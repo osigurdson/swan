@@ -14,6 +14,7 @@ Needs `wayland-client`, `wayland-protocols` and `wayland-scanner`.
 make            # .build/libswan.a and ./blink
 ./blink         # three blinking lights and a button that stops and starts them
 ./battery       # the shipped battery component and a custom clock pill
+./cpu           # CPU usage at 10 Hz as a scrolling graph (a custom component)
 make release    # optimised and stripped, in .build/release/ (about 75 KB each)
 make check      # libswan.a exports exactly the functions swan.h declares
 make test       # canvas and text tests, with sanitisers and golden images
