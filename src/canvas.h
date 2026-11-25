@@ -1,0 +1,42 @@
+/* Internal: drawing into ARGB8888 pixels, and text with tiny-font. No Wayland
+ * here, so tests can draw into plain memory. */
+#ifndef SWAN_CANVAS_H
+#define SWAN_CANVAS_H
+
+#include "tiny-font.h"
+#include <stdbool.h>
+#include <stdint.h>
+
+/* Premultiplied ARGB8888, as wl_shm expects; stride is width * 4. */
+struct canvas {
+	uint32_t *pixels;
+	int width, height;
+};
+
+struct rect {
+	int x, y, w, h;
+};
+
+/* Scale is in 120ths, as wp_fractional_scale_v1 reports it: 120 is 1x, 180 is
+ * 1.5x. Layout is in logical pixels; these convert to buffer pixels. */
+int scale_length(int logical, unsigned scale120);
+/* Converts both edges, so rects that touch in logical pixels still touch. */
+struct rect scale_rect(struct rect r, unsigned scale120);
+
+/* Colours passed in are straight (not premultiplied) 0xAARRGGBB. */
+void canvas_clear(struct canvas *canvas, uint32_t argb);
+void canvas_fill(struct canvas *canvas, struct rect r, uint32_t argb);
+/* An outline drawn inside r, thickness pixels wide. */
+void canvas_outline(struct canvas *canvas, struct rect r, int thickness,
+		    uint32_t argb);
+
+/* Decode one UTF-8 character from *text and advance past it. Invalid bytes
+ * decode as U+FFFD, one byte at a time. Returns 0 at the end of the string. */
+uint32_t utf8_next(const char **text);
+
+/* Text at the font's current size. y is the baseline. */
+int canvas_text_width(const struct tiny_font *font, const char *text);
+void canvas_text(struct canvas *canvas, struct tiny_font *font, int x, int y,
+		 const char *text, uint32_t argb);
+
+#endif

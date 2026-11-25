@@ -1,0 +1,246 @@
+/* Canvas and text tests. No compositor: draw into memory, check pixels, and
+ * compare whole images against tests/golden. SWAN_UPDATE_GOLDEN=1 rewrites
+ * the golden images instead of comparing. */
+#include "canvas.h"
+#include "font-default.h"
+#include "stb_image.h"
+#include "stb_image_write.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int failures;
+
+#define CHECK(condition)                                                       \
+	do {                                                                   \
+		if (!(condition)) {                                            \
+			fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, \
+				__LINE__, #condition);                         \
+			failures++;                                            \
+		}                                                              \
+	} while (0)
+
+static void test_utf8(void)
+{
+	const char *text = "a\xc3\xa9\xef\x84\x91";
+	CHECK(utf8_next(&text) == 'a');
+	CHECK(utf8_next(&text) == 0xe9); /* é */
+	CHECK(utf8_next(&text) == 0xf111); /* a Nerd Font circle */
+	CHECK(utf8_next(&text) == 0);
+
+	const char *bad = "\xff"
+			  "b";
+	CHECK(utf8_next(&bad) == 0xfffd);
+	CHECK(utf8_next(&bad) == 'b');
+
+	const char *truncated = "\xe2\x82";
+	CHECK(utf8_next(&truncated) == 0xfffd);
+
+	const char *overlong = "\xe0\x80\xaf";
+	CHECK(utf8_next(&overlong) == 0xfffd);
+}
+
+static void test_fill(void)
+{
+	uint32_t pixels[4 * 4];
+	struct canvas canvas = { pixels, 4, 4 };
+
+	canvas_clear(&canvas, 0xff000000);
+	/* Clipped at the edges: only the bottom-right 2 x 2 is filled. */
+	canvas_fill(&canvas, (struct rect){ 2, 2, 10, 10 }, 0xffffffff);
+	CHECK(pixels[0] == 0xff000000);
+	CHECK(pixels[2 * 4 + 2] == 0xffffffff);
+	CHECK(pixels[3 * 4 + 3] == 0xffffffff);
+	CHECK(pixels[1 * 4 + 3] == 0xff000000);
+
+	/* Half-transparent white over black is mid grey. */
+	canvas_fill(&canvas, (struct rect){ 0, 0, 1, 1 }, 0x80ffffff);
+	CHECK(pixels[0] == 0xff808080);
+
+	/* Fully off-canvas does nothing. */
+	canvas_fill(&canvas, (struct rect){ -5, -5, 3, 3 }, 0xffff0000);
+	CHECK(pixels[0] == 0xff808080);
+}
+
+static void test_text_width(struct tiny_font *font)
+{
+	int advance = tiny_font_metrics(font).advance;
+
+	CHECK(advance > 0);
+	CHECK(canvas_text_width(font, "") == 0);
+	CHECK(canvas_text_width(font, "hello") == 5 * advance);
+	CHECK(canvas_text_width(font, "\xc3\xa9") == advance);
+}
+
+/* Compare against tests/golden/NAME.png, or rewrite it. The actual image is
+ * always written to OUT_DIR/NAME.png for a look. */
+static void golden(const struct canvas *canvas, const char *name,
+		   const char *golden_dir, const char *out_dir)
+{
+	size_t count = (size_t)canvas->width * canvas->height;
+	unsigned char *rgba = malloc(count * 4);
+	char golden_path[512], out_path[512];
+
+	for (size_t i = 0; i < count; i++) {
+		uint32_t p = canvas->pixels[i];
+		rgba[i * 4 + 0] = (p >> 16) & 0xff;
+		rgba[i * 4 + 1] = (p >> 8) & 0xff;
+		rgba[i * 4 + 2] = p & 0xff;
+		rgba[i * 4 + 3] = p >> 24;
+	}
+	snprintf(golden_path, sizeof golden_path, "%s/%s.png", golden_dir,
+		 name);
+	snprintf(out_path, sizeof out_path, "%s/%s.png", out_dir, name);
+	stbi_write_png(out_path, canvas->width, canvas->height, 4, rgba,
+		       canvas->width * 4);
+
+	if (getenv("SWAN_UPDATE_GOLDEN")) {
+		stbi_write_png(golden_path, canvas->width, canvas->height, 4,
+			       rgba, canvas->width * 4);
+		printf("wrote %s\n", golden_path);
+		free(rgba);
+		return;
+	}
+
+	int width, height, channels;
+	unsigned char *expected =
+		stbi_load(golden_path, &width, &height, &channels, 4);
+	if (!expected) {
+		fprintf(stderr, "%s: missing; run `make golden` to create it\n",
+			golden_path);
+		failures++;
+	} else if (width != canvas->width || height != canvas->height) {
+		fprintf(stderr, "%s: size %dx%d, expected %dx%d\n", golden_path,
+			width, height, canvas->width, canvas->height);
+		failures++;
+	} else {
+		size_t differ = 0;
+		for (size_t i = 0; i < count * 4; i++) {
+			differ += expected[i] != rgba[i];
+		}
+		if (differ) {
+			fprintf(stderr,
+				"%s: %zu bytes differ; see %s, and run `make golden` if the change is intended\n",
+				golden_path, differ, out_path);
+			failures++;
+		}
+	}
+	stbi_image_free(expected);
+	free(rgba);
+}
+
+static void test_scale(void)
+{
+	CHECK(scale_length(8, 120) == 8);
+	CHECK(scale_length(8, 180) == 12);
+	CHECK(scale_length(1, 180) == 2); /* 1.5 rounds up */
+	CHECK(scale_length(3, 180) == 5);
+	CHECK(scale_length(-3, 180) == -5);
+	CHECK(scale_length(10, 150) == 13); /* 1.25x: 12.5 rounds up */
+
+	/* Rects that touch in logical pixels still touch after scaling, with
+	 * no gap or overlap, even when an edge lands on half a pixel. */
+	struct rect a = scale_rect((struct rect){ 0, 0, 3, 1 }, 180);
+	struct rect b = scale_rect((struct rect){ 3, 0, 3, 1 }, 180);
+	CHECK(a.x + a.w == b.x);
+	CHECK(a.w + b.w == scale_length(6, 180));
+}
+
+static void test_outline(void)
+{
+	uint32_t pixels[8 * 8];
+	struct canvas canvas = { pixels, 8, 8 };
+
+	canvas_clear(&canvas, 0xff000000);
+	canvas_outline(&canvas, (struct rect){ 0, 0, 8, 8 }, 2, 0xffffffff);
+	CHECK(pixels[0] == 0xffffffff);
+	CHECK(pixels[1 * 8 + 1] == 0xffffffff); /* inside the 2 px border */
+	CHECK(pixels[2 * 8 + 2] == 0xff000000); /* the hole */
+	CHECK(pixels[7 * 8 + 6] == 0xffffffff);
+}
+
+/* A label and a labelled button, laid out the way swan.c does it: positions
+ * and sizes in logical pixels, drawn at scale120 / 120. */
+static void test_label_and_button(struct tiny_font *font, unsigned scale120,
+				  const char *name, const char *golden_dir,
+				  const char *out_dir)
+{
+	int width = scale_length(240, scale120);
+	int height = scale_length(48, scale120);
+	uint32_t *pixels = malloc(sizeof *pixels * (size_t)width * height);
+	struct canvas canvas = { pixels, width, height };
+	const char *label = "hello \xef\x84\x91";
+
+	CHECK(tiny_font_set_size(font, 14 * 64 * scale120 / 120));
+	struct tiny_font_metrics m = tiny_font_metrics(font);
+	canvas_clear(&canvas, 0xff1e1e22);
+
+	/* Label: logical (8, 8), 32 high. */
+	struct rect row = scale_rect((struct rect){ 8, 8, 0, 32 }, scale120);
+	int baseline =
+		row.y + (row.h - (m.ascender - m.descender)) / 2 + m.ascender;
+	canvas_text(&canvas, font, row.x, baseline, label, 0xffe0e2e8);
+
+	/* Button: logical x 120, as wide as its text plus 12 each side. */
+	int text_width = canvas_text_width(font, "Toggle");
+	int text_logical =
+		(text_width * 120 + (int)scale120 - 1) / (int)scale120;
+	struct rect button = scale_rect(
+		(struct rect){ 120, 8, text_logical + 24, 32 }, scale120);
+	canvas_fill(&canvas, button, 0xff3a3a44);
+	canvas_outline(&canvas, button, scale_length(1, scale120), 0xff6a6a7a);
+	canvas_text(&canvas, font, button.x + (button.w - text_width) / 2,
+		    baseline, "Toggle", 0xffe0e2e8);
+	tiny_font_end_frame(font);
+
+	/* Some text was drawn: the label area isn't all background. */
+	size_t lit = 0;
+	int label_width = canvas_text_width(font, label);
+	for (int y = row.y; y < row.y + row.h; y++) {
+		for (int x = row.x; x < row.x + label_width; x++) {
+			lit += pixels[y * width + x] != 0xff1e1e22;
+		}
+	}
+	CHECK(lit > 50);
+
+	golden(&canvas, name, golden_dir, out_dir);
+	free(pixels);
+}
+
+int main(int argc, char **argv)
+{
+	if (argc != 3) {
+		fprintf(stderr, "usage: %s GOLDEN_DIR OUT_DIR\n", argv[0]);
+		return 2;
+	}
+
+	struct tiny_font *font =
+		tiny_font_open(font_default_data, font_default_size);
+	CHECK(font);
+	if (!font) {
+		return 1;
+	}
+	CHECK(tiny_font_set_size(font, 14 * 64));
+
+	/* Corrupt data is refused, not trusted. */
+	unsigned char broken[64] = "TVF1";
+	CHECK(!tiny_font_open(broken, sizeof broken));
+	CHECK(!tiny_font_open(NULL, 0));
+
+	test_utf8();
+	test_fill();
+	test_text_width(font);
+	test_scale();
+	test_outline();
+	test_label_and_button(font, 120, "label-and-button", argv[1], argv[2]);
+	test_label_and_button(font, 180, "label-and-button-1.5x", argv[1],
+			      argv[2]);
+
+	tiny_font_close(font);
+	if (failures) {
+		fprintf(stderr, "text-test: %d failure(s)\n", failures);
+		return 1;
+	}
+	printf("text-test: ok\n");
+	return 0;
+}
