@@ -10,13 +10,14 @@ CLANG_FORMAT ?= clang-format
 
 PYTHON ?= python3
 
-BUILD := .build
+# `make release` reruns make with BUILD and OPT changed; see below.
+BUILD ?= .build
 GEN := $(BUILD)/generated
 OBJ := $(BUILD)/obj
 TEST_BIN := $(BUILD)/tests
 
-CFLAGS ?= -O2 -g
-CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Werror
+OPT ?= -O2 -g
+CFLAGS += $(OPT) -std=c11 -Wall -Wextra -Wpedantic -Werror
 WAYLAND_CFLAGS := $(shell $(PKG_CONFIG) --cflags wayland-client)
 WAYLAND_LIBS := $(shell $(PKG_CONFIG) --libs wayland-client)
 PROTOCOLS_DIR := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols)
@@ -33,15 +34,17 @@ PROTOCOL_OBJECTS := $(PROTOCOLS:%=$(OBJ)/%-protocol.o)
 
 LIB := $(BUILD)/libswan.a
 SOURCES := src/swan.c src/canvas.c src/tiny-font.c
+COMPONENTS := $(wildcard components/*.c)
 HEADERS := include/swan.h $(wildcard src/*.h)
 FONT_SOURCE := $(GEN)/font-default.c
-LIB_OBJECTS := $(SOURCES:src/%.c=$(OBJ)/%.o) $(OBJ)/font-default.o $(PROTOCOL_OBJECTS)
-EXAMPLES := blink
+LIB_OBJECTS := $(SOURCES:src/%.c=$(OBJ)/%.o) $(COMPONENTS:components/%.c=$(OBJ)/component-%.o) \
+	$(OBJ)/font-default.o $(PROTOCOL_OBJECTS)
+EXAMPLES := blink battery
 
 # Tests run with AddressSanitizer and UBSan; TEST_SANITIZE= turns them off.
 TEST_SANITIZE ?= -fsanitize=address,undefined -fno-omit-frame-pointer
 
-.PHONY: all examples check test golden compile-commands format format-check clean
+.PHONY: all examples release release-examples check test golden compile-commands format format-check clean
 .SECONDARY:
 all: $(LIB) examples compile-commands
 examples: $(EXAMPLES)
@@ -59,6 +62,11 @@ $(OBJ)/%-protocol.o: $(GEN)/%-protocol.c | $(OBJ)
 
 $(OBJ)/%.o: src/%.c $(HEADERS) $(PROTOCOL_HEADERS) | $(OBJ)
 	$(CC) $(CFLAGS) -Iinclude -Isrc -I$(GEN) $(WAYLAND_CFLAGS) -c -o $@ $<
+
+# Shipped components see only include/, like an app, so they can only use
+# what an app could.
+$(OBJ)/component-%.o: components/%.c include/swan.h | $(OBJ)
+	$(CC) $(CFLAGS) -Iinclude -c -o $@ $<
 
 # The built-in font: fonts/default.tvf (a subset of JetBrains Mono Nerd Font,
 # made by mib's tools/subset-font.py) compiled in as C data. An app-chosen font
@@ -79,6 +87,19 @@ $(LIB): $(LIB_OBJECTS)
 # Apps see include/ and nothing else from swan.
 $(EXAMPLES): %: examples/%.c include/swan.h $(LIB)
 	$(CC) $(CFLAGS) -Iinclude -o $@ $< $(LIB) $(WAYLAND_LIBS)
+
+# Optimised, without debug info, in its own directory so it doesn't mix with
+# the debug build: each function in its own section so the linker can drop
+# unused ones, then stripped. Binaries land in .build/release/.
+RELEASE_OPT := -O2 -ffunction-sections -fdata-sections
+release:
+	@$(MAKE) --no-print-directory BUILD=$(BUILD)/release OPT="$(RELEASE_OPT)" release-examples
+release-examples: $(LIB)
+	@for e in $(EXAMPLES); do \
+		echo "$(CC) ... -o $(BUILD)/$$e"; \
+		$(CC) $(CFLAGS) -Iinclude -Wl,--gc-sections -s -o $(BUILD)/$$e examples/$$e.c $(LIB) $(WAYLAND_LIBS) || exit 1; \
+	done
+	@ls -l $(EXAMPLES:%=$(BUILD)/%) | awk '{ printf "%s: %d bytes\n", $$9, $$5 }'
 
 # Exported symbols must be exactly the functions swan.h declares.
 check: $(LIB)
@@ -108,7 +129,7 @@ golden: $(TEST_BIN)/text-test
 # flags each file is built with. It needs the generated protocol headers to exist.
 COMPILE_CFLAGS := $(CFLAGS) $(WAYLAND_CFLAGS)
 compile-commands: compile_commands.json
-compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(wildcard examples/*.c tests/*.c)
+compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(wildcard examples/*.c tests/*.c components/*.c)
 	@{ echo '['; sep=''; \
 	for f in $(SOURCES); do \
 		printf '%b  {"directory": "%s", "file": "%s", "command": "%s %s -Iinclude -Isrc -I$(GEN) -c %s"}' \
@@ -118,7 +139,7 @@ compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(wildcard examples/*.c test
 		printf ',\n  {"directory": "%s", "file": "%s", "command": "%s %s -Isrc -Ithird_party/stb -c %s"}' \
 			'$(CURDIR)' "$$f" '$(CC)' '$(CFLAGS)' "$$f"; \
 	done; \
-	for f in $(wildcard examples/*.c); do \
+	for f in $(wildcard examples/*.c components/*.c); do \
 		printf ',\n  {"directory": "%s", "file": "%s", "command": "%s %s -Iinclude -c %s"}' \
 			'$(CURDIR)' "$$f" '$(CC)' '$(CFLAGS)' "$$f"; \
 	done; \
@@ -126,7 +147,7 @@ compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(wildcard examples/*.c test
 	@echo "wrote $@"
 
 # tiny-font.c keeps mib's formatting so it stays easy to compare with mib.
-FORMAT_FILES := src/swan.c src/canvas.c $(filter-out src/tiny-font.h,$(wildcard src/*.h)) include/swan.h $(wildcard examples/*.c tests/*-test.c)
+FORMAT_FILES := src/swan.c src/canvas.c $(wildcard components/*.c) $(filter-out src/tiny-font.h,$(wildcard src/*.h)) include/swan.h $(wildcard examples/*.c tests/*-test.c)
 format:
 	$(CLANG_FORMAT) -i $(FORMAT_FILES)
 format-check:

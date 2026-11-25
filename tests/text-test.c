@@ -43,7 +43,7 @@ static void test_utf8(void)
 static void test_fill(void)
 {
 	uint32_t pixels[4 * 4];
-	struct canvas canvas = { pixels, 4, 4 };
+	struct canvas canvas = { .pixels = pixels, .width = 4, .height = 4 };
 
 	canvas_clear(&canvas, 0xff000000);
 	/* Clipped at the edges: only the bottom-right 2 x 2 is filled. */
@@ -149,7 +149,7 @@ static void test_scale(void)
 static void test_outline(void)
 {
 	uint32_t pixels[8 * 8];
-	struct canvas canvas = { pixels, 8, 8 };
+	struct canvas canvas = { .pixels = pixels, .width = 8, .height = 8 };
 
 	canvas_clear(&canvas, 0xff000000);
 	canvas_outline(&canvas, (struct rect){ 0, 0, 8, 8 }, 2, 0xffffffff);
@@ -157,6 +157,72 @@ static void test_outline(void)
 	CHECK(pixels[1 * 8 + 1] == 0xffffffff); /* inside the 2 px border */
 	CHECK(pixels[2 * 8 + 2] == 0xff000000); /* the hole */
 	CHECK(pixels[7 * 8 + 6] == 0xffffffff);
+}
+
+static void test_rounded_and_clip(void)
+{
+	uint32_t pixels[20 * 10];
+	struct canvas canvas = { .pixels = pixels, .width = 20, .height = 10 };
+
+	/* A pill: the corners stay background, the middle is filled, and the
+	 * curved edge is partly covered (antialiased). */
+	canvas_clear(&canvas, 0xff000000);
+	canvas_fill_rounded(&canvas, (struct rect){ 0, 0, 20, 10 }, 100,
+			    0xffffffff);
+	CHECK(pixels[0] == 0xff000000);
+	CHECK(pixels[5 * 20 + 10] == 0xffffffff);
+	uint32_t edge =
+		pixels[2 * 20 + 0]; /* centre 5.15 px from the arc centre */
+	CHECK(edge != 0xff000000 && edge != 0xffffffff);
+
+	/* A square fill clipped to the same pill keeps the pill's shape. */
+	canvas_clear(&canvas, 0xff000000);
+	canvas.clipped = true;
+	canvas.clip = (struct rect){ 0, 0, 20, 10 };
+	canvas.clip_radius = 5;
+	canvas_fill(&canvas, (struct rect){ 0, 5, 20, 5 }, 0xffffffff);
+	canvas.clipped = false;
+	CHECK(pixels[9 * 20 + 0] == 0xff000000); /* bottom-left corner cut */
+	CHECK(pixels[9 * 20 + 10] == 0xffffffff); /* bottom middle filled */
+	CHECK(pixels[2 * 20 + 10] == 0xff000000); /* above the fill */
+}
+
+/* The clock pill from examples/battery.c: translucent, fully rounded, filled
+ * from the bottom inside a clip, with text on top. */
+static void test_pill(struct tiny_font *font, unsigned scale120,
+		      const char *name, const char *golden_dir,
+		      const char *out_dir)
+{
+	int width = scale_length(80, scale120);
+	int height = scale_length(40, scale120);
+	uint32_t *pixels = malloc(sizeof *pixels * (size_t)width * height);
+	struct canvas canvas = { .pixels = pixels,
+				 .width = width,
+				 .height = height };
+	struct rect pill = scale_rect((struct rect){ 8, 6, 64, 28 }, scale120);
+
+	CHECK(tiny_font_set_size(font, 14 * 64 * scale120 / 120));
+	struct tiny_font_metrics m = tiny_font_metrics(font);
+	canvas_clear(&canvas, 0xff1e1e22);
+	canvas_fill_rounded(&canvas, pill, pill.h / 2.0f, 0xb22c2c32);
+	canvas.clipped = true;
+	canvas.clip = pill;
+	canvas.clip_radius = pill.h / 2.0f;
+	int level = pill.h * 40 / 100;
+	canvas_fill(&canvas,
+		    (struct rect){ pill.x, pill.y + pill.h - level, pill.w,
+				   level },
+		    0xb2c8b42d);
+	canvas.clipped = false;
+	int text_width = canvas_text_width(font, "12:34");
+	canvas_text(&canvas, font, pill.x + (pill.w - text_width) / 2,
+		    pill.y + (pill.h - (m.ascender - m.descender)) / 2 +
+			    m.ascender,
+		    "12:34", 0xfffafafa);
+	tiny_font_end_frame(font);
+
+	golden(&canvas, name, golden_dir, out_dir);
+	free(pixels);
 }
 
 /* A label and a labelled button, laid out the way swan.c does it: positions
@@ -168,7 +234,9 @@ static void test_label_and_button(struct tiny_font *font, unsigned scale120,
 	int width = scale_length(240, scale120);
 	int height = scale_length(48, scale120);
 	uint32_t *pixels = malloc(sizeof *pixels * (size_t)width * height);
-	struct canvas canvas = { pixels, width, height };
+	struct canvas canvas = { .pixels = pixels,
+				 .width = width,
+				 .height = height };
 	const char *label = "hello \xef\x84\x91";
 
 	CHECK(tiny_font_set_size(font, 14 * 64 * scale120 / 120));
@@ -232,9 +300,13 @@ int main(int argc, char **argv)
 	test_text_width(font);
 	test_scale();
 	test_outline();
+	test_rounded_and_clip();
 	test_label_and_button(font, 120, "label-and-button", argv[1], argv[2]);
 	test_label_and_button(font, 180, "label-and-button-1.5x", argv[1],
 			      argv[2]);
+
+	test_pill(font, 120, "pill", argv[1], argv[2]);
+	test_pill(font, 180, "pill-1.5x", argv[1], argv[2]);
 
 	tiny_font_close(font);
 	if (failures) {

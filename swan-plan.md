@@ -1,8 +1,9 @@
 # swan: plan
 
-Status: phase 0 is built, and most of phase 1 (section 8): a regular window with labels,
-boxes and buttons in the built-in font, a canvas split out of `swan.c`, and `make test` with a
-golden image. Still to do in phase 1: rounded rectangles and the translucent pill test.
+Status: phases 0 and 1 are built (section 8): a regular window with labels, buttons, a shipped
+battery component and the building blocks for custom components, text in the built-in font,
+fractional scaling, and `make test` with golden images. The clock pill exists as a custom
+component in `examples/battery.c`; it still needs a layer surface to sit on the screen edge.
 
 ## 1. What swan is
 
@@ -127,7 +128,7 @@ The main user is someone who asks an agent to write a small panel. That shapes t
 | Boundary | Library in `libswan.a` behind `swan.h`; apps use nothing else (section 2). |
 | Model | Immediate mode: a `frame(ui, state)` function runs on each redraw. |
 | Surface | A regular `xdg-shell` window first (phase 0), a `wlr-layer-shell` panel in phase 3. |
-| Widgets | First cut: box, button, row. Then label (phase 1), toggle and slider (phase 2). |
+| Widgets | Widgets: label, box, button, and shipped components (battery). Building blocks for your own: space, fill, clip, text. Toggle and slider in phase 2. |
 | Layout | Vertical stacking by default; `row_begin`/`row_end` for horizontal groups. |
 | Polling | The app reads the system in `poll(state)`, which swan calls every `poll_ms` on a fixed schedule; returning `true` triggers a frame. `frame` only draws the state. Replaced `ui_redraw_in` in phase 0: input-driven redraws made a timer that restarts each frame drift. |
 | Redraw after action | When a widget reports an action, swan runs `frame` again straight away, so widgets drawn earlier in the frame show the new state. |
@@ -342,9 +343,16 @@ Done so far:
   corrupt font data refused, and a golden image (`tests/golden/label-and-button.png`).
   `make golden` rewrites golden images after a deliberate change.
 
-Still to do:
+- Building blocks for components (question 11): `ui_space`, `ui_fill` with a corner radius,
+  `ui_clip_begin`/`ui_clip_end`, `ui_text`. Rounded fills and clips use a signed-distance
+  coverage per pixel, so edges are smooth at any scale. Buttons now have rounded corners.
+- The first shipped component, `ui_battery`, in `components/battery.c`.
+- `examples/battery.c`: the real battery, fixed levels, and the clock pill as an app-side
+  component, filled from the bottom inside a clip like the Waybar one. Golden images of the
+  pill at 1x and 1.5x.
 
-- Fully rounded rectangles, and a golden test of a translucent rounded pill with text.
+Phase 1 is done. Notes:
+
 - Fractional scaling, brought forward from phase 3: `wp_fractional_scale_v1` and
   `wp_viewporter`, with the integer `wl_surface` scale as a fallback. Layout stays in logical
   pixels; drawing converts with `scale_rect`, which keeps touching rects touching. The font is
@@ -425,7 +433,7 @@ Each question is listed with the phase that needs the answer.
 | 8 | **Keyboard.** Leave keyboard input out of v1? A layer surface with keyboard focus takes typing away from other windows. | Phase 3 |
 | 9 | **Outputs.** One surface per monitor, one output picked by name, or the compositor's choice? One panel per process either way. | Phase 3 |
 | 10 | **Code shared with mib.** Decided: copy. `src/tiny-font.c` is mib's with two changes (font data passed in; `calloc`/`free`), and keeps mib's formatting so the two stay easy to compare. | Done |
-| 11 | **Custom looks.** The pill is text over a level fill with an icon, which no planned widget draws. Add a specific widget (a "meter" button with a fill level), or a small drawing escape hatch inside a widget's rectangle (fill, rounded rectangle, text, icon)? The escape hatch is more general, but it is a second way to do things. | Phase 3 |
+| 11 | **Custom looks.** Decided: both. swan ships ready-made components (`ui_battery` so far) and exposes the building blocks they're made from: `ui_space`, `ui_fill` (with corner radius), `ui_clip_begin`/`ui_clip_end`, `ui_text`, `ui_text_width`, `ui_text_height`. Shipped components live in `components/` and are compiled with only `include/` visible, so they can't use anything an app couldn't. Apps never get raw pixels. Still open: clicks and hover for custom components (`ui_clicked(ui, rect)` or similar). | Done |
 | 12 | **Drawer.** Show the menu by growing the panel's surface on hover and shrinking it on leave, as Waybar does, so no `xdg_popup` is needed. That needs hover state for the whole panel and a call to change size, and the input region must match what is drawn. | Phase 3 |
 | 13 | **Slow work and commands.** `frame` runs on every hover and click, so reading status (for example `pgrep hyprsunset`) or running commands there would stall the panel. Status reading now belongs in `poll`, which runs on a schedule, not on every hover. Still open: running commands from a click without blocking (leave `fork`/`exec` to the app, or add a small `swan_spawn`?), separate intervals for cheap and expensive reads, and how a change made elsewhere (a keybinding toggles night light) reaches the panel sooner than the next poll. | Phase 4 |
 
@@ -447,5 +455,5 @@ Each question is listed with the phase that needs the answer.
 
 1. Check the name (question 1).
 2. Keep the north star in view: each phase's "done" test should move the clock pill closer.
-3. Phase 0 is built and phase 1 is mostly done. Next: rounded rectangles and the pill test,
-   then phase 2.
+3. Phases 0 and 1 are built. Next: the clock pill on a layer surface (transparent
+   background, layer-shell), then phase 2.

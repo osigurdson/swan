@@ -29,9 +29,11 @@ enum {
 	PADDING = 8,
 	GAP = 8,
 	BOX_SIZE = 32,
-	CONTROL_HEIGHT = 32, /* buttons and labels, so they line up in a row */
+	CONTROL_HEIGHT =
+		UI_ROW_HEIGHT, /* buttons and labels line up in a row */
 	BUTTON_MIN_WIDTH = 64,
 	BUTTON_TEXT_PADDING = 12,
+	BUTTON_RADIUS = 6,
 	TEXT_SIZE = 14,
 	MAX_WIDGETS = 256,
 	BUFFERS = 2,
@@ -222,6 +224,10 @@ static int place(struct ui *ui, const char *call, int w, int h)
 void ui_row_begin(struct ui *ui)
 {
 	check_frame(ui, "ui_row_begin");
+	if (ui->canvas.clipped) {
+		misuse("ui_clip_begin",
+		       "clip still active at the end of frame; call ui_clip_end");
+	}
 	if (ui->in_row) {
 		misuse("ui_row_begin",
 		       "rows don't nest; call ui_row_end first");
@@ -307,9 +313,14 @@ bool ui_button(struct ui *ui, const char *text)
 	}
 	struct rect pr = scale_rect(r, ui->scale120);
 	int text_width = canvas_text_width(ui->font, text);
-	canvas_fill(&ui->canvas, pr, color);
-	canvas_outline(&ui->canvas, pr, scale_length(1, ui->scale120),
-		       COLOR_BUTTON_BORDER);
+	/* A rounded border: the border colour, then the face inset by its
+	 * width. */
+	float radius = BUTTON_RADIUS * ui->scale120 / 120.0f;
+	int border = scale_length(1, ui->scale120);
+	struct rect face = { pr.x + border, pr.y + border, pr.w - 2 * border,
+			     pr.h - 2 * border };
+	canvas_fill_rounded(&ui->canvas, pr, radius, COLOR_BUTTON_BORDER);
+	canvas_fill_rounded(&ui->canvas, face, radius - border, color);
 	canvas_text(&ui->canvas, ui->font, pr.x + (pr.w - text_width) / 2,
 		    text_baseline(ui, pr), text, COLOR_TEXT);
 
@@ -319,6 +330,94 @@ bool ui_button(struct ui *ui, const char *text)
 		return true;
 	}
 	return false;
+}
+
+/* Building blocks for components. */
+
+static struct rect from_ui_rect(struct ui_rect r)
+{
+	return (struct rect){ r.x, r.y, r.w, r.h };
+}
+
+struct ui_rect ui_space(struct ui *ui, int w, int h)
+{
+	check_frame(ui, "ui_space");
+	if (w < 0 || h < 0) {
+		misuse("ui_space", "size %d x %d is negative; pass 0 or more",
+		       w, h);
+	}
+
+	int id = place(ui, "ui_space", w, h);
+	struct rect r = ui->rects[id];
+	return (struct ui_rect){ r.x, r.y, r.w, r.h };
+}
+
+void ui_fill(struct ui *ui, struct ui_rect r, int radius, uint32_t argb)
+{
+	check_frame(ui, "ui_fill");
+	if (radius < 0) {
+		misuse("ui_fill", "radius is %d; pass 0 for square corners",
+		       radius);
+	}
+	canvas_fill_rounded(&ui->canvas,
+			    scale_rect(from_ui_rect(r), ui->scale120),
+			    radius * ui->scale120 / 120.0f, argb);
+}
+
+void ui_clip_begin(struct ui *ui, struct ui_rect r, int radius)
+{
+	check_frame(ui, "ui_clip_begin");
+	if (ui->canvas.clipped) {
+		misuse("ui_clip_begin",
+		       "clips don't nest; call ui_clip_end first");
+	}
+	if (radius < 0) {
+		misuse("ui_clip_begin",
+		       "radius is %d; pass 0 for square corners", radius);
+	}
+	ui->canvas.clipped = true;
+	ui->canvas.clip = scale_rect(from_ui_rect(r), ui->scale120);
+	ui->canvas.clip_radius = radius * ui->scale120 / 120.0f;
+}
+
+void ui_clip_end(struct ui *ui)
+{
+	check_frame(ui, "ui_clip_end");
+	if (!ui->canvas.clipped) {
+		misuse("ui_clip_end",
+		       "no clip is active; call ui_clip_begin first");
+	}
+	ui->canvas.clipped = false;
+}
+
+void ui_text(struct ui *ui, int x, int y, const char *text, uint32_t argb)
+{
+	check_frame(ui, "ui_text");
+	if (!text) {
+		misuse("ui_text", "text is NULL; pass a string, such as \"\"");
+	}
+
+	struct tiny_font_metrics m = tiny_font_metrics(ui->font);
+	canvas_text(&ui->canvas, ui->font, scale_length(x, ui->scale120),
+		    scale_length(y, ui->scale120) + m.ascender, text, argb);
+}
+
+int ui_text_width(struct ui *ui, const char *text)
+{
+	check_frame(ui, "ui_text_width");
+	if (!text) {
+		misuse("ui_text_width",
+		       "text is NULL; pass a string, such as \"\"");
+	}
+	return text_width_logical(ui, text);
+}
+
+int ui_text_height(struct ui *ui)
+{
+	check_frame(ui, "ui_text_height");
+	struct tiny_font_metrics m = tiny_font_metrics(ui->font);
+	int height = m.ascender - m.descender;
+	return (int)(((int64_t)height * 120 + ui->scale120 - 1) / ui->scale120);
 }
 
 /* Buffers. */
@@ -430,8 +529,9 @@ static void redraw(struct ui *ui)
 	unsigned causes = ui->causes;
 	ui->causes = 0;
 
-	ui->canvas = (struct canvas){ buffer->pixels, buffer->width,
-				      buffer->height };
+	ui->canvas = (struct canvas){ .pixels = buffer->pixels,
+				      .width = buffer->width,
+				      .height = buffer->height };
 	canvas_clear(&ui->canvas, COLOR_BACKGROUND);
 
 	ui->count = 0;
@@ -445,6 +545,10 @@ static void redraw(struct ui *ui)
 	tiny_font_end_frame(
 		ui->font); /* free the glyph workspace, keep the cache */
 
+	if (ui->canvas.clipped) {
+		misuse("ui_clip_begin",
+		       "clip still active at the end of frame; call ui_clip_end");
+	}
 	if (ui->in_row) {
 		misuse("ui_row_begin",
 		       "row not closed at the end of frame; call ui_row_end");

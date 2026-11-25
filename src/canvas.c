@@ -1,4 +1,5 @@
 #include "canvas.h"
+#include <math.h>
 #include <stddef.h>
 
 static uint32_t premultiply(uint32_t argb, unsigned coverage)
@@ -28,15 +29,70 @@ static uint32_t over(uint32_t src, uint32_t dst)
 	return out;
 }
 
-static struct rect clip(const struct canvas *canvas, struct rect r)
+static struct rect bounds(const struct canvas *canvas, struct rect r)
 {
 	int x0 = r.x < 0 ? 0 : r.x;
 	int y0 = r.y < 0 ? 0 : r.y;
 	int x1 = r.x + r.w > canvas->width ? canvas->width : r.x + r.w;
 	int y1 = r.y + r.h > canvas->height ? canvas->height : r.y + r.h;
 
+	if (canvas->clipped) {
+		struct rect c = canvas->clip;
+		x0 = x0 > c.x ? x0 : c.x;
+		y0 = y0 > c.y ? y0 : c.y;
+		x1 = x1 < c.x + c.w ? x1 : c.x + c.w;
+		y1 = y1 < c.y + c.h ? y1 : c.y + c.h;
+	}
+
 	return (struct rect){ x0, y0, x1 > x0 ? x1 - x0 : 0,
 			      y1 > y0 ? y1 - y0 : 0 };
+}
+
+/* How much of pixel (x, y) is inside r with corners rounded to radius, from 0
+ * to 1, using the signed distance from the pixel centre to the edge. */
+static float rounded_coverage(struct rect r, float radius, int x, int y)
+{
+	float half_w = r.w / 2.0f, half_h = r.h / 2.0f;
+	float max_radius = half_w < half_h ? half_w : half_h;
+
+	if (radius > max_radius) {
+		radius = max_radius;
+	}
+	if (radius < 0) {
+		radius = 0;
+	}
+
+	float qx = fabsf(x + 0.5f - (r.x + half_w)) - (half_w - radius);
+	float qy = fabsf(y + 0.5f - (r.y + half_h)) - (half_h - radius);
+	float ox = qx > 0 ? qx : 0, oy = qy > 0 ? qy : 0;
+	float inside = qx > qy ? qx : qy;
+	float d = sqrtf(ox * ox + oy * oy) + (inside < 0 ? inside : 0) - radius;
+	float coverage = 0.5f - d;
+
+	return coverage <= 0 ? 0 : coverage >= 1 ? 1 : coverage;
+}
+
+static float clip_coverage(const struct canvas *canvas, int x, int y)
+{
+	if (!canvas->clipped) {
+		return 1;
+	}
+	return rounded_coverage(canvas->clip, canvas->clip_radius, x, y);
+}
+
+/* Blend argb over pixel (x, y) at coverage 0..1, inside the clip. */
+static void blend(struct canvas *canvas, int x, int y, uint32_t argb,
+		  float coverage)
+{
+	coverage *= clip_coverage(canvas, x, y);
+	if (coverage <= 0) {
+		return;
+	}
+
+	uint32_t *pixel = canvas->pixels + (size_t)y * canvas->width + x;
+	unsigned alpha = coverage >= 1 ? 255 :
+					 (unsigned)(coverage * 255 + 0.5f);
+	*pixel = over(premultiply(argb, alpha), *pixel);
 }
 
 int scale_length(int logical, unsigned scale120)
@@ -71,11 +127,38 @@ void canvas_fill(struct canvas *canvas, struct rect r, uint32_t argb)
 {
 	uint32_t src = premultiply(argb, 255);
 
-	r = clip(canvas, r);
+	r = bounds(canvas, r);
 	for (int y = r.y; y < r.y + r.h; y++) {
 		uint32_t *row = canvas->pixels + (size_t)y * canvas->width;
 		for (int x = r.x; x < r.x + r.w; x++) {
-			row[x] = over(src, row[x]);
+			if (canvas->clipped) {
+				blend(canvas, x, y, argb, 1);
+			} else {
+				row[x] = over(src, row[x]);
+			}
+		}
+	}
+}
+
+void canvas_fill_rounded(struct canvas *canvas, struct rect r, float radius,
+			 uint32_t argb)
+{
+	float half_w = r.w / 2.0f, half_h = r.h / 2.0f;
+	float max_radius = half_w < half_h ? half_w : half_h;
+
+	if (radius > max_radius) {
+		radius = max_radius;
+	}
+	if (radius <= 0) {
+		canvas_fill(canvas, r, argb);
+		return;
+	}
+
+	struct rect c = bounds(canvas, r);
+	for (int y = c.y; y < c.y + c.h; y++) {
+		for (int x = c.x; x < c.x + c.w; x++) {
+			blend(canvas, x, y, argb,
+			      rounded_coverage(r, radius, x, y));
 		}
 	}
 }
@@ -172,8 +255,6 @@ void canvas_text(struct canvas *canvas, struct tiny_font *font, int x, int y,
 				if (py < 0 || py >= canvas->height) {
 					continue;
 				}
-				uint32_t *row = canvas->pixels +
-						(size_t)py * canvas->width;
 				const uint8_t *alpha =
 					glyph->alpha +
 					(size_t)gy * glyph->width;
@@ -183,9 +264,8 @@ void canvas_text(struct canvas *canvas, struct tiny_font *font, int x, int y,
 					    !alpha[gx]) {
 						continue;
 					}
-					row[px] = over(premultiply(argb,
-								   alpha[gx]),
-						       row[px]);
+					blend(canvas, px, py, argb,
+					      alpha[gx] / 255.0f);
 				}
 			}
 		}

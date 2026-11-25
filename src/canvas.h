@@ -8,13 +8,18 @@
 #include <stdint.h>
 
 /* Premultiplied ARGB8888, as wl_shm expects; stride is width * 4. */
+struct rect {
+	int x, y, w, h;
+};
+
 struct canvas {
 	uint32_t *pixels;
 	int width, height;
-};
-
-struct rect {
-	int x, y, w, h;
+	/* While clipped, drawing only shows inside clip, a rectangle with
+	 * corners rounded to clip_radius, with antialiased edges. */
+	bool clipped;
+	struct rect clip;
+	float clip_radius;
 };
 
 /* Scale is in 120ths, as wp_fractional_scale_v1 reports it: 120 is 1x, 180 is
@@ -26,6 +31,10 @@ struct rect scale_rect(struct rect r, unsigned scale120);
 /* Colours passed in are straight (not premultiplied) 0xAARRGGBB. */
 void canvas_clear(struct canvas *canvas, uint32_t argb);
 void canvas_fill(struct canvas *canvas, struct rect r, uint32_t argb);
+/* A filled rectangle with corners rounded to radius pixels (clamped to half
+ * the shorter side, so a large radius makes a pill). Edges are antialiased. */
+void canvas_fill_rounded(struct canvas *canvas, struct rect r, float radius,
+			 uint32_t argb);
 /* An outline drawn inside r, thickness pixels wide. */
 void canvas_outline(struct canvas *canvas, struct rect r, int thickness,
 		    uint32_t argb);
