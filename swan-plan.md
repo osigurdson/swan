@@ -16,26 +16,25 @@ an app needs something swan can't do, write it down rather than working around i
 
 ```sh
 cd ~/dev/scratch/swan
-make                       # library, examples, compile_commands.json
-./blink                    # or ./battery, ./cpu
-SWAN_DEBUG=1 ./battery     # log every frame and what caused it
+make                       # library, compile_commands.json
+cd examples && swan run battery --watch   # or blink, cpu
+SWAN_DEBUG=1 swan run      # log every frame and what caused it
 make test && make check    # tests (sanitisers, golden images) and the export check
-make release               # optimised, stripped, in .build/release/
+make examples-release      # each example optimised and stripped, as examples/NAME
 ```
 
-A new app: copy `examples/battery.c` to `examples/NAME.c` and add `NAME` to `EXAMPLES` in the
-Makefile. Or build it anywhere with
-`cc -std=c11 -I$HOME/dev/scratch/swan/include app.c $HOME/dev/scratch/swan/.build/libswan.a -lwayland-client -lm`.
+A new app: `swan new NAME` in `examples/` (or `--example battery` to start from one) and add
+`NAME` to `EXAMPLES` in the Makefile. Outside the repo: `swan init myapp --link ~/dev/scratch/swan`.
 Hyprland tiles new windows; float one with `windowrule = float, class:^(NAME)$`.
 
 What an app has to work with today (`include/swan.h`, about 15 calls):
 
-- `swan_run(&config)` with `name`, `width`, `height`, `state`, `frame`, and optionally `poll`
-  and `poll_ms`. `poll` reads the system and returns true on change; `frame` only draws state.
-- Layout: widgets stack vertically; `ui_row_begin`/`ui_row_end` puts them side by side.
-- Widgets: `ui_label`, `ui_button` (returns true when clicked), `ui_box`, `ui_battery`.
-- Own components: `ui_space`, `ui_fill` (corner radius), `ui_clip_begin`/`ui_clip_end`,
-  `ui_text`, `ui_text_width`, `ui_text_height`, and `UI_ROW_HEIGHT` for lining up with rows.
+- `swan_run(&app)` with `draw`, and optionally `name`, `width`, `height` (400 x 300), `state`, `poll`
+  and `poll_ms`. `poll` reads the system and returns true on change; `draw` only shows state.
+- Layout: widgets stack vertically; `swan_row_begin`/`swan_row_end` puts them side by side.
+- Widgets: `swan_label`, `swan_button` (returns true when clicked), `swan_box`, `swan_battery`.
+- Own components: `swan_space`, `swan_fill` (corner radius), `swan_clip_begin`/`swan_clip_end`,
+  `swan_text`, `swan_text_width`, `swan_text_height`, and `SWAN_ROW_HEIGHT` for lining up with rows.
 
 ### Small apps to try
 
@@ -60,10 +59,10 @@ only samples on a timer.
 
 Known now, not yet built. If one gets in the way, note it in the friction log below:
 
-- **Text:** one size (14 px), one monospace font, one colour for labels. Workaround: `ui_text`
-  in a `ui_space` takes a colour. Characters outside the 134 in the subset draw as a box (no
+- **Text:** one size (14 px), one monospace font, one colour for labels. Workaround: `swan_text`
+  in a `swan_space` takes a colour. Characters outside the 134 in the subset draw as a box (no
   battery or bolt icons yet; question 3).
-- **Input:** custom components can't take clicks or hover (`ui_clicked(ui, rect)` is the
+- **Input:** custom components can't take clicks or hover (`swan_clicked(ui, rect)` is the
   likely shape). No toggle or slider (phase 2). No keyboard.
 - **Layout:** rows and vertical stacking only. No spacer, alignment or columns (question 7).
   The window size is fixed by the app; layout doesn't adapt to the size Hyprland gives it.
@@ -113,12 +112,12 @@ What that asks of swan, and where the plan covers it:
 |---|---|
 | Corner anchor, margin, no reserved space | Phase 3 (already planned) |
 | Transparent surface, translucent colours, a fully rounded shape | Translucent colours and rounded shapes done (phase 1). Still needed: a transparent window background |
-| Text over a level fill, plus a small icon, in one widget | Done: a custom component (`clock_pill` in `examples/battery.c`), using `ui_clip_begin` for the fill |
+| Text over a level fill, plus a small icon, in one widget | Done: a custom component (`clock_pill` in `examples/battery.c`), using `swan_clip_begin` for the fill |
 | Crisp text on a scaled display | Done (phase 1): fractional scale, font rendered at the real size |
 | Nerd Font icons (battery, bolt, power) | Question 3: add them to the subset (measured: +32 icons is +7 KB), or draw them as components |
 | Flashing once a second, reading battery and time | `poll` (phase 0) |
 | Hover drawer | Question 12: grow the surface on hover, without `xdg_popup` |
-| Rows that run commands and show slow-to-read status | Question 13: the app must not block `frame` |
+| Rows that run commands and show slow-to-read status | Question 13: the app must not block `draw` |
 
 The battery, the commands and the status reading belong to the app, not to swan (section 2).
 The app is `examples/clock-pill.c` in the swan repo, or lives in the dotfiles and only uses
@@ -165,18 +164,18 @@ two apart, and the build checks it.
 Rules:
 
 - **One header.** An app includes `swan.h` and the C standard library, nothing else from swan.
-  `struct ui` is opaque. Apps never see pixels, Wayland objects, or the event loop.
+  `struct swan_ui` is opaque. Apps never see pixels, Wayland objects, or the event loop.
 - **No app knowledge in the library.** No sizes, titles, colours or behaviour specific to one
   app in `src/`. If an example needs something swan can't do, the fix is a new public call,
   not a special case.
-- **One way in.** The library reaches the app only through `frame` (and any later callbacks
-  documented in `swan.h`). The app reaches the library only through `swan_*` and `ui_*` calls.
+- **One way in.** The library reaches the app only through `draw` (and any later callbacks
+  documented in `swan.h`). The app reaches the library only through `swan_*` calls.
 
 Enforced by the build:
 
 - `src/` builds into `libswan.a`. Examples compile with `-Iinclude` only, so `src/` headers
   can't be included, and link against `libswan.a`.
-- `make check` fails if `libswan.a` exports any symbol not named `swan_*` or `ui_*`. Internal
+- `make check` fails if `libswan.a` exports any symbol not named `swan_*`. Internal
   functions are `static`, or use a `swan__` prefix and are checked to be absent from `swan.h`.
 - An app change (size, colours, layout, behaviour) never needs a change in `src/`. Each
   phase's "done" test includes making one.
@@ -188,7 +187,7 @@ The main user is someone who asks an agent to write a small panel. That shapes t
 - The whole API should fit on one screen.
 - There should be one obvious way to do each thing.
 - Misuse should fail loudly, with a message naming the call and the fix. For example, calling a
-  widget outside `frame` should abort with that message, not draw nothing.
+  widget outside `draw` should abort with that message, not draw nothing.
 - Each example should be under 100 lines, and the example set should cover the common cases,
   so an agent can copy one and modify it.
 - A short reference document (`AGENTS.md`-style) lists the API and rules, and is the first
@@ -198,16 +197,17 @@ The main user is someone who asks an agent to write a small panel. That shapes t
 
 | Area | Decision |
 |---|---|
+| Naming (2026-11-26) | `struct swan_app` (was `swan_config`) and its `draw` function (was `frame`). If one program gets several windows, the window fields (`name`, size, later edge and margin) move to their own struct and `swan_app` keeps the shared state and `poll`. |
 | Name | swan, pending a collision check (question 1). |
 | Language | C11, to match mib. |
 | Licence | MIT. |
 | Boundary | Library in `libswan.a` behind `swan.h`; apps use nothing else (section 2). |
-| Model | Immediate mode: a `frame(ui, state)` function runs on each redraw. |
+| Model | Immediate mode: a `draw(ui, state)` function runs on each redraw. |
 | Surface | A regular `xdg-shell` window first (phase 0), a `wlr-layer-shell` panel in phase 3. |
 | Widgets | Widgets: label, box, button, and shipped components (battery). Building blocks for your own: space, fill, clip, text. Toggle and slider in phase 2. |
 | Layout | Vertical stacking by default; `row_begin`/`row_end` for horizontal groups. |
-| Polling | The app reads the system in `poll(state)`, which swan calls every `poll_ms` on a fixed schedule; returning `true` triggers a frame. `frame` only draws the state. Replaced `ui_redraw_in` in phase 0: input-driven redraws made a timer that restarts each frame drift. |
-| Redraw after action | When a widget reports an action, swan runs `frame` again straight away, so widgets drawn earlier in the frame show the new state. |
+| Polling | The app reads the system in `poll(state)`, which swan calls every `poll_ms` on a fixed schedule; returning `true` triggers a frame. `draw` only shows the state. Replaced `swan_redraw_in` in phase 0: input-driven redraws made a timer that restarts each frame drift. |
+| Redraw after action | When a widget reports an action, swan runs `draw` again straight away, so widgets drawn earlier in the frame show the new state. |
 | Fonts | Fonts are a build-time concern. For now there is one built-in font: mib's JetBrains Mono Nerd Font subset (`fonts/default.tvf`, 134 characters, OFL), drawn by mib's `tiny-font.c`. The font data is passed to `tiny_font_open(data, size)`, so an app-chosen font, converted at build time, can be added later without changing the drawing code. |
 | Rendering | Software canvas in ARGB8888, shared memory via `wl_shm`. |
 | Headless | A backend that renders to PNG so agents can inspect output without a compositor (phase 2). |
@@ -218,51 +218,51 @@ The main user is someone who asks an agent to write a small panel. That shapes t
 `include/swan.h` is the reference. As built:
 
 ```c
-struct ui_rect { int x, y, w, h; };     /* logical pixels */
-#define UI_ROW_HEIGHT 32                 /* labels and buttons */
+struct swan_rect { int x, y, w, h; };     /* logical pixels */
+#define SWAN_ROW_HEIGHT 32                 /* labels and buttons */
 
-struct swan_config {
-	const char *name;                    /* window title and app id */
-	int width, height;                   /* logical pixels */
-	void *state;
-	void (*frame)(struct ui *ui, void *state);   /* draws the state */
+struct swan_app {
+	const char *name;                    /* window title and app id; "swan" if NULL */
+	int width, height;                   /* logical pixels; 0 means 400 x 300 */
+	void *state;                         /* may be NULL */
+	void (*draw)(struct swan_ui *ui, void *state);    /* required: shows the state */
 	bool (*poll)(void *state);           /* optional: reads the system, true on change */
 	int poll_ms;
 };
-int swan_run(const struct swan_config *config);
+int swan_run(const struct swan_app *app);
 
-void ui_row_begin(struct ui *ui);
-void ui_row_end(struct ui *ui);
+void swan_row_begin(struct swan_ui *ui);
+void swan_row_end(struct swan_ui *ui);
 
-void ui_label(struct ui *ui, const char *text);
-void ui_box(struct ui *ui, uint32_t argb);
-bool ui_button(struct ui *ui, const char *text);
-void ui_battery(struct ui *ui, int percent, bool charging);       /* shipped component */
+void swan_label(struct swan_ui *ui, const char *text);
+void swan_box(struct swan_ui *ui, uint32_t argb);
+bool swan_button(struct swan_ui *ui, const char *text);
+void swan_battery(struct swan_ui *ui, int percent, bool charging);       /* shipped component */
 
-struct ui_rect ui_space(struct ui *ui, int w, int h);           /* building blocks */
-void ui_fill(struct ui *ui, struct ui_rect r, int radius, uint32_t argb);
-void ui_clip_begin(struct ui *ui, struct ui_rect r, int radius);
-void ui_clip_end(struct ui *ui);
-void ui_text(struct ui *ui, int x, int y, const char *text, uint32_t argb);
-int ui_text_width(struct ui *ui, const char *text);
-int ui_text_height(struct ui *ui);
+struct swan_rect swan_space(struct swan_ui *ui, int w, int h);           /* building blocks */
+void swan_fill(struct swan_ui *ui, struct swan_rect r, int radius, uint32_t argb);
+void swan_clip_begin(struct swan_ui *ui, struct swan_rect r, int radius);
+void swan_clip_end(struct swan_ui *ui);
+void swan_text(struct swan_ui *ui, int x, int y, const char *text, uint32_t argb);
+int swan_text_width(struct swan_ui *ui, const char *text);
+int swan_text_height(struct swan_ui *ui);
 ```
 
 `SWAN_DEBUG=1` in the environment logs each frame and what caused it (configure, pointer,
 button, poll, action), and scale changes.
 
-Misuse aborts with the call's name and the fix: widget calls outside `frame`, unclosed rows or
+Misuse aborts with the call's name and the fix: widget calls outside `draw`, unclosed rows or
 clips, nested rows or clips, NULL text, negative sizes or radii, `poll` without `poll_ms`.
 
 Likely additions, in rough order of need (decide from the friction log):
 
 | Call or field | Why |
 |---|---|
-| `ui_clicked(ui, rect)`, `ui_hovered(ui, rect)` | Input for custom components |
+| `swan_clicked(ui, rect)`, `swan_hovered(ui, rect)` | Input for custom components |
 | A label colour, and text sizes | The most visible gaps in text |
 | A background colour or transparency in the config | The pill needs transparent corners |
 | `anchor`, `margin`, `reserve_space`, `enum swan_edge` | Layer-shell (phase 3) |
-| `ui_toggle`, `ui_slider`, `ui_close` | Phase 2 |
+| `swan_toggle`, `swan_slider`, `swan_close` | Phase 2 |
 | Startup errors for layer-shell | Phase 3 |
 | Logging: one call that prints to stderr with the panel name as a prefix | Phase 4 |
 
@@ -363,9 +363,9 @@ cover draw, click, state change and redraw.
 
 | Call | Tests |
 |---|---|
-| `ui_box` | Output: the app chooses what is drawn, and the library draws it. |
-| `ui_button` | Input: a click comes back to the app as `true`. |
-| `ui_row_begin` / `ui_row_end` | Layout: the library places widgets. |
+| `swan_box` | Output: the app chooses what is drawn, and the library draws it. |
+| `swan_button` | Input: a click comes back to the app as `true`. |
+| `swan_row_begin` / `swan_row_end` | Layout: the library places widgets. |
 | `poll` / `poll_ms` | Time: the app reads the clock on swan's schedule, and a change triggers a frame. |
 
 `examples/blink.c`, in short:
@@ -381,18 +381,18 @@ static bool poll(void *data)          /* reads the clock; true when the lit ligh
 	return true;
 }
 
-static void frame(struct ui *ui, void *data)   /* draws the state; no clock reads */
+static void draw(struct swan_ui *ui, void *data)    /* shows the state; no clock reads */
 {
 	struct blink *b = data;
-	ui_row_begin(ui);
+	swan_row_begin(ui);
 	for (int i = 0; i < 3; i++)
-		ui_box(ui, b->on && b->lit == i ? 0xffffcc00 : 0xff333338);
-	if (ui_button(ui, "Toggle"))
+		swan_box(ui, b->on && b->lit == i ? 0xffffcc00 : 0xff333338);
+	if (swan_button(ui, "Toggle"))
 		b->on = !b->on;
-	ui_row_end(ui);
+	swan_row_end(ui);
 }
 
-/* main: .width = 400, .height = 80, .frame = frame, .poll = poll, .poll_ms = 100 */
+/* main: .width = 400, .height = 80, .draw = draw, .poll = poll, .poll_ms = 100 */
 ```
 
 Lessons from building it:
@@ -400,7 +400,7 @@ Lessons from building it:
 - A redraw timer that restarts every frame drifts once input causes redraws. Polling on a
   fixed schedule, and redrawing only on change, avoids that.
 - When a widget reports an action, the widgets drawn before it show the old state. swan runs
-  `frame` once more straight away.
+  `draw` once more straight away.
 - Without frame callbacks, mouse motion can cause more redraws than the display shows. Add
   frame callbacks (phase 3) sooner if that shows up in `SWAN_DEBUG` logs.
 
@@ -414,7 +414,7 @@ Steps in `swan.c`:
    config's size if it sends 0 x 0.
 3. Use two `wl_shm` buffers from a `memfd`, so swan never draws into one the compositor still
    holds, and recreate them when the size changes.
-4. Each redraw: clear, call `frame`, and lay widgets out left to right in a row. Record each
+4. Each redraw: clear, call `draw`, and lay widgets out left to right in a row. Record each
    widget's rectangle for the next frame's hit testing.
 5. Wait with `poll()` on the Wayland fd, with a timeout until the next app `poll` call. Redraw
    after input, or when the app's `poll` returns true.
@@ -442,16 +442,16 @@ Done so far:
   UTF-8, text). Font in `src/tiny-font.c`, copied from mib.
 - The built-in font: `fonts/default.tvf` and its manifest `fonts/default.json`, copied from mib
   with their licences, compiled in by `tools/embed-font.py` (plain Python, no fontTools).
-- `ui_label`, and text on buttons. Buttons size to their text. Labels and buttons share a
+- `swan_label`, and text on buttons. Buttons size to their text. Labels and buttons share a
   32 px height so they line up in a row.
 - `make test` (AddressSanitizer and UBSan): UTF-8 decoding, fills and blending, text width,
   corrupt font data refused, and a golden image (`tests/golden/label-and-button.png`).
   `make golden` rewrites golden images after a deliberate change.
 
-- Building blocks for components (question 11): `ui_space`, `ui_fill` with a corner radius,
-  `ui_clip_begin`/`ui_clip_end`, `ui_text`. Rounded fills and clips use a signed-distance
+- Building blocks for components (question 11): `swan_space`, `swan_fill` with a corner radius,
+  `swan_clip_begin`/`swan_clip_end`, `swan_text`. Rounded fills and clips use a signed-distance
   coverage per pixel, so edges are smooth at any scale. Buttons now have rounded corners.
-- The first shipped component, `ui_battery`, in `components/battery.c`.
+- The first shipped component, `swan_battery`, in `components/battery.c`.
 - `examples/battery.c`: the real battery, fixed levels, and the clock pill as an app-side
   component, filled from the bottom inside a clip like the Waybar one. Golden images of the
   pill at 1x and 1.5x.
@@ -467,12 +467,12 @@ Phase 1 is done. Notes:
 
 ### Phase 2: more widgets and the headless backend
 
-- Widget identity across frames (question 4), then `ui_toggle`, `ui_slider` and `ui_close`.
+- Widget identity across frames (question 4), then `swan_toggle`, `swan_slider` and `swan_close`.
 - Slider dead zone, rate limit and final value (section 6).
 - Headless backend: takes a scripted list of events (press, move, release, key), fixes the
   clock so output is repeatable, and writes one PNG per frame. How an app is run headlessly is
   question 5.
-- Tests: each widget's state change through scripted input. `frame` only reads the state, so
+- Tests: each widget's state change through scripted input. `draw` only reads the state, so
   golden images can set the state directly and skip `poll`.
 - Done when: a clock example renders headlessly, and a scripted slider drag changes the value
   as specified in section 6.
@@ -529,7 +529,7 @@ Each question is listed with the phase that needs the answer.
 | # | Question | Needed by |
 |---|---|---|
 | 1 | **Name.** Committed as swan for now. "blink" was floated; it collides with Chromium's Blink engine and the blink(1) USB light, and the example would need renaming. Decide together with question 14. | Before sharing |
-| 2 | **`ui_box`.** Kept for now (status dots, lights). May be redundant now that `ui_space` plus `ui_fill` can draw the same thing; drop it if no app uses it. | Phase 4 |
+| 2 | **`swan_box`.** Kept for now (status dots, lights). May be redundant now that `swan_space` plus `swan_fill` can draw the same thing; drop it if no app uses it. | Phase 4 |
 | 3 | **App-chosen fonts.** Decided: build time, not a run-time path. Later: a tool that turns an app's TTF into C data (mib's `subset-font.py` plus `embed-font.py`), an opaque `struct swan_font` and a `font` config field. Needs per-character widths for proportional fonts, and a way for the app to add characters (such as the pill's battery icons). | Phase 4 |
 | 4 | **Widget identity.** How does a widget keep its identity across frames? Sliders need it while dragging, and two buttons with the same label would collide. | Phase 2 |
 | 5 | **Headless runs.** Does an app's own binary render headlessly through an environment variable (such as `SWAN_HEADLESS=dir`), or through a separate test API? | Phase 2 |
@@ -538,10 +538,10 @@ Each question is listed with the phase that needs the answer.
 | 8 | **Keyboard.** Leave keyboard input out of v1? A layer surface with keyboard focus takes typing away from other windows. | Phase 3 |
 | 9 | **Outputs.** One surface per monitor, one output picked by name, or the compositor's choice? One panel per process either way. | Phase 3 |
 | 10 | **Code shared with mib.** Decided: copy. `src/tiny-font.c` is mib's with two changes (font data passed in; `calloc`/`free`), and keeps mib's formatting so the two stay easy to compare. | Done |
-| 11 | **Custom looks.** Decided: both. swan ships ready-made components (`ui_battery` so far) and exposes the building blocks they're made from: `ui_space`, `ui_fill` (with corner radius), `ui_clip_begin`/`ui_clip_end`, `ui_text`, `ui_text_width`, `ui_text_height`. Shipped components live in `components/` and are compiled with only `include/` visible, so they can't use anything an app couldn't. Apps never get raw pixels. Still open: clicks and hover for custom components (`ui_clicked(ui, rect)` or similar). | Done |
+| 11 | **Custom looks.** Decided: both. swan ships ready-made components (`swan_battery` so far) and exposes the building blocks they're made from: `swan_space`, `swan_fill` (with corner radius), `swan_clip_begin`/`swan_clip_end`, `swan_text`, `swan_text_width`, `swan_text_height`. Shipped components live in `components/` and are compiled with only `include/` visible, so they can't use anything an app couldn't. Apps never get raw pixels. Still open: clicks and hover for custom components (`swan_clicked(ui, rect)` or similar). | Done |
 | 12 | **Drawer.** Show the menu by growing the panel's surface on hover and shrinking it on leave, as Waybar does, so no `xdg_popup` is needed. That needs hover state for the whole panel and a call to change size, and the input region must match what is drawn. | Phase 3 |
-| 13 | **Slow work and commands.** `frame` runs on every hover and click, so reading status (for example `pgrep hyprsunset`) or running commands there would stall the panel. Status reading now belongs in `poll`, which runs on a schedule, not on every hover. Still open: running commands from a click without blocking (leave `fork`/`exec` to the app, or add a small `swan_spawn`?), separate intervals for cheap and expensive reads, and how a change made elsewhere (a keybinding toggles night light) reaches the panel sooner than the next poll. | Phase 4 |
-| 14 | **Prefix.** `ui_` is short but generic, and collides easily in C (static linking makes a clash a link error or a silent override). Use one prefix tied to the name (`swan_`, `sw_`, or the new name's) and rename `struct ui` with it. Six to fifteen calls to rename, so cheap now. | With question 1 |
+| 13 | **Slow work and commands.** `draw` runs on every hover and click, so reading status (for example `pgrep hyprsunset`) or running commands there would stall the panel. Status reading now belongs in `poll`, which runs on a schedule, not on every hover. Still open: running commands from a click without blocking (leave `fork`/`exec` to the app, or add a small `swan_spawn`?), separate intervals for cheap and expensive reads, and how a change made elsewhere (a keybinding toggles night light) reaches the panel sooner than the next poll. | Phase 4 |
+| 14 | **Prefix.** Done (2026-11-26): every public name is `swan_`, so `ui_label` is `swan_label` and `struct ui` is `struct swan_ui`. | Done |
 | 15 | **Linking.** Apps link `libswan.a` statically; `libwayland-client` and glibc stay dynamic. A fully static binary would need a self-built static libwayland and musl. Fine as is for panels on the same machine. | Later, if needed |
 
 ## 11. Risks
@@ -571,7 +571,7 @@ Each question is listed with the phase that needs the answer.
    - `examples/clock-pill.c`: the pill alone, top-right with Waybar's margins, next to Waybar.
      Check position at 1.5x, translucency, and whether Hyprland layer rules (blur, shadow)
      apply to the new namespace.
-3. **Input for custom components:** `ui_clicked(ui, rect)` and `ui_hovered(ui, rect)`. The pill
+3. **Input for custom components:** `swan_clicked(ui, rect)` and `swan_hovered(ui, rect)`. The pill
    needs a click (calendar) and hover (drawer).
 4. **Then phase 2** (toggle, slider, headless backend) or the drawer (question 12), whichever
    the apps and the pill push towards.
@@ -579,8 +579,6 @@ Each question is listed with the phase that needs the answer.
 
 Housekeeping:
 
-- `examples/clock.c` is the original draft; it uses calls that don't exist (`ui_slider`,
-  `anchor`) and isn't built. Rewrite it as a real clock example or delete it.
 - `.clang-format` comes from mib, which took it from the Linux kernel (GPL-2.0 header). It's a
   tool config, not code, but worth a look before publishing under MIT.
 - The `~/dev` directory is itself an empty git repository that now sees `scratch/swan` as a
