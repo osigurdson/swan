@@ -1,4 +1,5 @@
-# swan: build the library, the examples, the tests, and the library/app boundary check.
+# swan: build the library, the tests, the release layout, and the library/app boundary check.
+# The examples are swan projects of their own, built by the swan command (`make examples`).
 CC ?= cc
 LD ?= ld
 AR ?= ar
@@ -40,14 +41,15 @@ FONT_SOURCE := $(GEN)/font-default.c
 LIB_OBJECTS := $(SOURCES:src/%.c=$(OBJ)/%.o) $(COMPONENTS:components/%.c=$(OBJ)/component-%.o) \
 	$(OBJ)/font-default.o $(PROTOCOL_OBJECTS)
 EXAMPLES := blink battery cpu
+SWAN_CLI := cli/swan
 
 # Tests run with AddressSanitizer and UBSan; TEST_SANITIZE= turns them off.
 TEST_SANITIZE ?= -fsanitize=address,undefined -fno-omit-frame-pointer
 
-.PHONY: all examples release release-examples check test golden compile-commands format format-check clean
+.PHONY: all examples examples-release check check-gc dist dist-files install-cli FORCE \
+	test golden compile-commands format format-check clean
 .SECONDARY:
-all: $(LIB) examples compile-commands
-examples: $(EXAMPLES)
+all: $(LIB) compile-commands
 
 $(GEN) $(OBJ) $(TEST_BIN):
 	mkdir -p $@
@@ -77,34 +79,86 @@ $(OBJ)/font-default.o: $(FONT_SOURCE) | $(OBJ)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 # The library is one relocatable object with every symbol except swan_* and
-# ui_* made local, so apps can only reach what swan.h declares.
+# swan_* made local, so apps can only reach what swan.h declares.
 $(LIB): $(LIB_OBJECTS)
 	$(LD) -r -o $(OBJ)/libswan.o $(LIB_OBJECTS)
-	$(OBJCOPY) -w --keep-global-symbol='swan_*' --keep-global-symbol='ui_*' $(OBJ)/libswan.o
+	$(OBJCOPY) -w --keep-global-symbol='swan_*'  $(OBJ)/libswan.o
 	rm -f $@
 	$(AR) rcs $@ $(OBJ)/libswan.o
 
-# Apps see include/ and nothing else from swan.
-$(EXAMPLES): %: examples/%.c include/swan.h $(LIB)
-	$(CC) $(CFLAGS) -Iinclude -o $@ $< $(LIB) $(WAYLAND_LIBS)
+# examples/ is a swan project, one UI per .c file, linked to this checkout by
+# the relative path in its .swan-local. So the examples build the way any app
+# does: the swan command, against .build/dist. Binaries land next to their
+# sources (examples/blink), optimised and stripped with examples-release.
+examples:
+	@cd examples && $(CURDIR)/$(SWAN_CLI) build
+examples-release:
+	@cd examples && $(CURDIR)/$(SWAN_CLI) build --release
 
-# Optimised, without debug info, in its own directory so it doesn't mix with
-# the debug build: each function in its own section so the linker can drop
-# unused ones, then stripped. Binaries land in .build/release/.
-RELEASE_OPT := -O2 -ffunction-sections -fdata-sections
-release:
-	@$(MAKE) --no-print-directory BUILD=$(BUILD)/release OPT="$(RELEASE_OPT)" release-examples
-release-examples: $(LIB)
-	@for e in $(EXAMPLES); do \
-		echo "$(CC) ... -o $(BUILD)/$$e"; \
-		$(CC) $(CFLAGS) -Iinclude -Wl,--gc-sections -s -o $(BUILD)/$$e examples/$$e.c $(LIB) $(WAYLAND_LIBS) || exit 1; \
+# The library as a release ships it, unpacked into .build/dist/ in the release
+# tarball's layout (see swan-cli-plan.md). `swan link` builds apps against it.
+# Function and data sections let apps drop the parts they don't use; -fPIC lets
+# it link into the PIE executables most compilers make by default.
+SWAN_VERSION := 0.1.0
+DIST_OPT := -O2 -g -fPIC -ffunction-sections -fdata-sections
+DIST ?= $(BUILD)/dist
+DIST_FILES := $(DIST)/lib/libswan.a $(DIST)/lib/pkgconfig/swan.pc $(DIST)/include/swan.h \
+	$(DIST)/share/swan/templates/bar.c $(EXAMPLES:%=$(DIST)/share/swan/examples/%.c) \
+	$(DIST)/licenses/LICENSE $(DIST)/licenses/OFL.txt $(DIST)/licenses/NERD-FONTS-LICENSE.txt \
+	$(DIST)/VERSION
+dist:
+	@$(MAKE) --no-print-directory BUILD=$(BUILD)/dist-build DIST=$(DIST) OPT="$(DIST_OPT)" dist-files
+dist-files: $(DIST_FILES)
+
+$(DIST)/lib/libswan.a: $(LIB)
+	install -Dm644 $< $@
+$(DIST)/lib/pkgconfig/swan.pc: cli/swan.pc.in Makefile
+	@mkdir -p $(@D)
+	sed 's/@VERSION@/$(SWAN_VERSION)/' $< > $@
+$(DIST)/include/%: include/%
+	install -Dm644 $< $@
+$(DIST)/share/swan/templates/%: cli/templates/%
+	install -Dm644 $< $@
+$(DIST)/share/swan/examples/%: examples/%
+	install -Dm644 $< $@
+$(DIST)/licenses/LICENSE: LICENSE
+	install -Dm644 $< $@
+$(DIST)/licenses/%: fonts/%
+	install -Dm644 $< $@
+# Rewritten only when its contents change, so an unchanged dist stays a no-op.
+$(DIST)/VERSION: FORCE
+	@mkdir -p $(@D)
+	@printf 'version=%s\ntarget=%s\ncommit=%s\n' '$(SWAN_VERSION)' "$$($(CC) -dumpmachine)" \
+		"$$(git describe --always --dirty 2>/dev/null || echo unknown)" > $@.tmp
+	@if cmp -s $@.tmp $@; then rm $@.tmp; else mv $@.tmp $@; fi
+FORCE:
+
+# The swan command, linked rather than copied so edits to cli/swan take effect.
+install-cli:
+	mkdir -p $(HOME)/.local/bin
+	ln -sf $(CURDIR)/cli/swan $(HOME)/.local/bin/swan
+
+# Apps built against the dist library with --gc-sections (which swan.pc adds)
+# must not carry components they don't call: blink doesn't use swan_battery, and
+# battery does, which shows the check can tell. The starter template must build.
+GC_PKG := PKG_CONFIG_PATH=$(DIST)/lib/pkgconfig $(PKG_CONFIG)
+check-gc: dist
+	@for e in blink battery; do \
+		$(CC) -std=c11 -O2 $$($(GC_PKG) --cflags swan) -o $(BUILD)/gc-$$e examples/$$e.c \
+			$$($(GC_PKG) --libs swan) || exit 1; \
 	done
-	@ls -l $(EXAMPLES:%=$(BUILD)/%) | awk '{ printf "%s: %d bytes\n", $$9, $$5 }'
+	@$(CC) -std=c11 -Wall -Wextra -Werror $$($(GC_PKG) --cflags swan) -o $(BUILD)/gc-template \
+		cli/templates/bar.c $$($(GC_PKG) --libs swan)
+	@if $(NM) $(BUILD)/gc-blink | grep -q ' swan_battery$$'; then \
+		echo "check: blink contains swan_battery, so unused components aren't removed"; exit 1; fi
+	@if ! $(NM) $(BUILD)/gc-battery | grep -q ' swan_battery$$'; then \
+		echo "check: battery lacks swan_battery, so the removal check can't tell"; exit 1; fi
+	@echo "check: apps leave out components they don't use (blink has no swan_battery)"
 
 # Exported symbols must be exactly the functions swan.h declares.
-check: $(LIB)
+check: $(LIB) check-gc
 	@$(NM) -g --defined-only $(LIB) | awk 'NF == 3 { print $$3 }' | sort > $(BUILD)/exported.txt
-	@grep -oE '\b(swan|ui)_[a-z_]+\(' include/swan.h | tr -d '(' | sort -u > $(BUILD)/declared.txt
+	@grep -oE '\bswan_[a-z_]+\(' include/swan.h | tr -d '(' | sort -u > $(BUILD)/declared.txt
 	@if ! diff -u $(BUILD)/declared.txt $(BUILD)/exported.txt; then \
 		echo "check: libswan.a exports differ from swan.h (- declared only, + exported only)"; \
 		exit 1; \
@@ -129,7 +183,7 @@ golden: $(TEST_BIN)/text-test
 # flags each file is built with. It needs the generated protocol headers to exist.
 COMPILE_CFLAGS := $(CFLAGS) $(WAYLAND_CFLAGS)
 compile-commands: compile_commands.json
-compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(wildcard examples/*.c tests/*.c components/*.c)
+compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(wildcard tests/*.c components/*.c)
 	@{ echo '['; sep=''; \
 	for f in $(SOURCES); do \
 		printf '%b  {"directory": "%s", "file": "%s", "command": "%s %s -Iinclude -Isrc -I$(GEN) -c %s"}' \
@@ -139,7 +193,7 @@ compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(wildcard examples/*.c test
 		printf ',\n  {"directory": "%s", "file": "%s", "command": "%s %s -Isrc -Ithird_party/stb -c %s"}' \
 			'$(CURDIR)' "$$f" '$(CC)' '$(CFLAGS)' "$$f"; \
 	done; \
-	for f in $(wildcard examples/*.c components/*.c); do \
+	for f in $(wildcard components/*.c); do \
 		printf ',\n  {"directory": "%s", "file": "%s", "command": "%s %s -Iinclude -c %s"}' \
 			'$(CURDIR)' "$$f" '$(CC)' '$(CFLAGS)' "$$f"; \
 	done; \
@@ -147,11 +201,11 @@ compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(wildcard examples/*.c test
 	@echo "wrote $@"
 
 # tiny-font.c keeps mib's formatting so it stays easy to compare with mib.
-FORMAT_FILES := src/swan.c src/canvas.c $(wildcard components/*.c) $(filter-out src/tiny-font.h,$(wildcard src/*.h)) include/swan.h $(wildcard examples/*.c tests/*-test.c)
+FORMAT_FILES := src/swan.c src/canvas.c cli/templates/bar.c $(wildcard components/*.c) $(filter-out src/tiny-font.h,$(wildcard src/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(wildcard tests/*-test.c)
 format:
 	$(CLANG_FORMAT) -i $(FORMAT_FILES)
 format-check:
 	$(CLANG_FORMAT) --dry-run --Werror $(FORMAT_FILES)
 
 clean:
-	rm -rf $(BUILD) $(EXAMPLES) compile_commands.json
+	rm -rf $(BUILD) examples/.build $(EXAMPLES:%=examples/%) compile_commands.json

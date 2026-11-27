@@ -1,0 +1,3 @@
+# swan run and swan build keep .build/compile_commands.json up to date.
+CompileFlags:
+  CompilationDatabase: .build

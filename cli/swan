@@ -1,0 +1,1012 @@
+#!/bin/sh
+# swan: build and run swan apps without writing a Makefile.
+#
+# Plain POSIX sh, plus GNU find and date, which every Linux with Wayland has.
+# The plan is swan-cli-plan.md in the swan repo. For now swan comes only from a
+# local checkout (swan link); downloading releases comes later.
+set -eu
+
+SWAN_CLI_VERSION=0.1.0
+DATA_DIR=${XDG_DATA_HOME:-$HOME/.local/share}/swan
+BIN_DIR=$HOME/.local/bin
+NL='
+'
+
+usage() {
+	cat <<EOF
+swan: build and run swan apps
+
+A project is a folder of UIs, one .c file each: swan run bar, swan run battery.
+
+  swan init [dir] [--link PATH] [--example NAME] [--makefile]
+        Set up a folder for UIs: .swan-version, editor setup, and bar.c if
+        it has no UIs yet.
+  swan new NAME [--example EXAMPLE]
+        Add NAME.c, from the starter or from one of swan's examples.
+  swan run [NAME] [more.c...] [--watch] [--no-sanitize] [-o NAME] [-- app args]
+        Build a debug copy of the UI and run it. --watch rebuilds and restarts
+        when its files change. Other .c files given are linked in with it.
+  swan build [NAME [more.c...]] [--release] [-o NAME]
+        Build NAME next to NAME.c: a debug build, or optimised and stripped
+        with --release. With no name, builds every UI.
+  swan install [NAME] [-o NAME]
+        Release build, copied into ~/.local/bin.
+  swan link PATH    Use a local swan checkout instead of a release.
+  swan unlink       Go back to the project's pinned release.
+  swan doctor       Check that everything swan needs is installed.
+  swan path         Print where the swan library is, e.g. for a Makefile.
+  swan version      Print the versions in use.
+
+NAME is a file name with or without .c. With only one UI in the folder,
+run and install don't need it.
+EOF
+}
+
+# --- Output -----------------------------------------------------------------
+
+if [ -t 2 ]; then
+	dim=$(printf '\033[2m') red=$(printf '\033[31m') yellow=$(printf '\033[33m')
+	green=$(printf '\033[32m') reset=$(printf '\033[0m')
+else
+	dim='' red='' yellow='' green='' reset=''
+fi
+
+say() { printf '%s\n' "$*" >&2; }
+note() { printf '%s%s%s\n' "$dim" "$*" "$reset" >&2; }
+warn() { printf '%swarning:%s %s\n' "$yellow" "$reset" "$*" >&2; }
+error() { printf '%serror:%s %s\n' "$red" "$reset" "$*" >&2; }
+die() {
+	error "$*"
+	exit 1
+}
+
+# A path with the home directory shown as ~.
+pretty() {
+	case $1 in
+	"$HOME") printf '~' ;;
+	"$HOME"/*) printf '~%s' "${1#"$HOME"}" ;;
+	*) printf '%s' "$1" ;;
+	esac
+}
+
+now_ms() { echo $(($(date +%s%N) / 1000000)); }
+
+# --- Projects and the library ----------------------------------------------
+
+# The project root: the nearest directory, from here up, that has
+# .swan-version or .swan-local. Otherwise the current directory.
+find_root() {
+	dir=$PWD
+	while :; do
+		if [ -f "$dir/.swan-version" ] || [ -f "$dir/.swan-local" ]; then
+			printf '%s' "$dir"
+			return
+		fi
+		[ "$dir" = / ] && break
+		dir=$(dirname "$dir")
+	done
+	printf '%s' "$PWD"
+}
+
+# A value from a library's VERSION file: lib_info DIR KEY.
+lib_info() { sed -n "s/^$2=//p" "$1/VERSION" 2>/dev/null; }
+
+# Is $1 a swan checkout?
+is_checkout() { [ -f "$1/include/swan.h" ] && [ -f "$1/Makefile" ]; }
+
+# The checkout the project at $1 is linked to, from its .swan-local. A
+# relative path there is relative to the project, so a project inside a swan
+# checkout (like its examples, which hold ../..) can commit its link.
+linked_path() {
+	link=$(cat "$1/.swan-local")
+	case $link in
+	/*) ;;
+	*) link=$(cd "$1/$link" 2>/dev/null && pwd -P) || link=$1/$(cat "$1/.swan-local") ;;
+	esac
+	printf '%s' "$link"
+}
+
+# Build a linked checkout's .build/dist. Quiet unless it fails.
+build_dist() {
+	if ! out=$(make -s --no-print-directory -C "$1" dist 2>&1); then
+		say "$out"
+		error "building swan in $(pretty "$1") failed"
+		return 1
+	fi
+}
+
+# A checkout's commit, and whether it has uncommitted changes.
+checkout_desc() {
+	if ! commit=$(git -C "$1" rev-parse --short HEAD 2>/dev/null); then
+		printf 'not a git checkout'
+	elif [ -n "$(git -C "$1" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+		printf '%s, dirty' "$commit"
+	else
+		printf '%s' "$commit"
+	fi
+}
+
+# Sets LIB (the library: lib/, include/, share/) and LINKED (the linked
+# checkout, or empty) for the project at $1, building a linked checkout first.
+# With $2 = quiet, doesn't say which library it uses.
+resolve_lib() {
+	LINKED=''
+	if [ -f "$1/.swan-local" ]; then
+		LINKED=$(linked_path "$1")
+		is_checkout "$LINKED" ||
+			die "$(pretty "$1/.swan-local") points at $(pretty "$LINKED"), which isn't a swan checkout. Run: swan link <path to swan>"
+		command -v make >/dev/null 2>&1 ||
+			die "make isn't installed, and building the linked checkout needs it. Run: swan doctor"
+		build_dist "$LINKED" || exit 1
+		LIB=$LINKED/.build/dist
+		[ "${2:-}" = quiet ] || note "using local swan at $(pretty "$LINKED") ($(checkout_desc "$LINKED"))"
+		return
+	fi
+	[ -f "$1/.swan-version" ] ||
+		die "$(pretty "$1") isn't a swan project. Start one with: swan init --link <path to swan>"
+	version=$(tr -d ' \t\r\n' <"$1/.swan-version")
+	LIB=$DATA_DIR/$version
+	[ -f "$LIB/VERSION" ] ||
+		die "swan $version isn't on this machine, and downloading releases isn't available yet. Use a local checkout: swan link <path to swan>"
+}
+
+# pkg-config, finding swan.pc in $LIB.
+swan_pkg() {
+	PKG_CONFIG_PATH="$LIB/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" pkg-config "$@"
+}
+
+# Add a line to a project's .gitignore unless it's already there.
+ignore() {
+	gi=$1/.gitignore
+	if [ -f "$gi" ] && grep -qxF "$2" "$gi"; then
+		return 0
+	fi
+	if [ -s "$gi" ] && [ -n "$(tail -c1 "$gi")" ]; then
+		echo >>"$gi"
+	fi
+	printf '%s\n' "$2" >>"$gi"
+}
+
+# --- Building ---------------------------------------------------------------
+
+DEBUG_CFLAGS='-std=c11 -O0 -g -Wall -Wextra'
+SANITIZE='-fsanitize=address,undefined -fno-omit-frame-pointer'
+RELEASE_CFLAGS='-std=c11 -O2 -Wall -Wextra -ffunction-sections -fdata-sections -s'
+
+# A project folder holds any number of UIs, one .c file each. ROOT_UIS lists
+# the .c files in the project root, one per line, named relative to the root
+# when that's where swan runs, so compiler messages say bar.c rather than a
+# long path.
+root_uis() {
+	ROOT_UIS=''
+	for swan_file in "$ROOT"/*.c; do
+		[ -f "$swan_file" ] || continue
+		[ "$ROOT" = "$(pwd -P)" ] && swan_file=${swan_file##*/}
+		ROOT_UIS=$ROOT_UIS$swan_file$NL
+	done
+}
+
+# The UI names in ROOT_UIS, space separated, for messages.
+swan_names() { printf '%s' "$ROOT_UIS" | sed 's#.*/##; s/\.c$//' | tr '\n' ' ' | sed 's/ $//'; }
+
+# Sets SOURCES (one per line) from $1 (names, one per line). The first is the
+# UI and names the app; any others are linked in with it. A name without .c
+# means NAME.c, here or in the project root. With no names, the project's one
+# UI, or an error listing them when there are several.
+collect_sources() {
+	SOURCES=''
+	if [ -z "$1" ]; then
+		root_uis
+		case $(printf '%s' "$ROOT_UIS" | grep -c .) in
+		0) die "no UIs in $(pretty "$ROOT"). Add one with: swan new NAME" ;;
+		1) SOURCES=$ROOT_UIS ;;
+		*) die "$(pretty "$ROOT") has several UIs: $(swan_names). Pick one, e.g.: swan $CMD $(printf '%s' "$ROOT_UIS" | head -n1 | sed 's#.*/##; s/\.c$//')" ;;
+		esac
+		return 0
+	fi
+	old_ifs=$IFS
+	IFS=$NL
+	set -f
+	for f in $1; do
+		case $f in
+		*.c) ;;
+		*.*) die "$f isn't a .c file" ;;
+		*) if [ -f "$f.c" ]; then f=$f.c; elif [ -f "$ROOT/$f.c" ]; then f=$ROOT/$f.c; else f=$f.c; fi ;;
+		esac
+		if [ ! -f "$f" ]; then
+			set +f
+			root_uis
+			die "$f doesn't exist.${ROOT_UIS:+ The UIs here are: $(swan_names)}"
+		fi
+		SOURCES=$SOURCES$f$NL
+	done
+	set +f
+	IFS=$old_ifs
+}
+
+first_source() { printf '%s' "$SOURCES" | head -n1; }
+
+# The app's name: -o if given, else its UI's file name.
+app_name() {
+	if [ -n "$NAME" ]; then
+		printf '%s' "$NAME"
+	else
+		basename "$(first_source)" .c
+	fi
+}
+
+# Stop at the first compile error: one problem at a time is easier to read.
+error_limit() {
+	# shellcheck disable=SC2086 # CC may be a command with arguments
+	if ${CC:-cc} --version 2>/dev/null | grep -qi clang; then
+		printf '%s' -ferror-limit=1
+	else
+		printf '%s' -fmax-errors=1
+	fi
+}
+
+# Explain linker errors in swan's terms. $1 is the compiler's output. Returns
+# nonzero if there was nothing it could explain.
+explain_link_errors() {
+	explained=''
+	if grep -q "multiple definition of \`main'" "$1"; then
+		error "more than one file has a main() function."
+		say "  Run one of them, e.g.: swan run $(basename "$(first_source)")"
+		explained=1
+	elif grep -q "undefined reference to \`main'" "$1"; then
+		error "there's no main() function in: $(printf '%s' "$SOURCES" | xargs -n1 basename | tr '\n' ' ')"
+		explained=1
+	fi
+	if grep -q "undefined reference to \`wl_" "$1"; then
+		error "libwayland-client wasn't linked. Check it's installed with: swan doctor"
+		explained=1
+	fi
+	# GNU ld: "path/bar.c:12:(.text+0x1f): undefined reference to `name'".
+	missing=$(sed -n "s/^\(.*\):(\.[^)]*): undefined reference to \`\([A-Za-z_][A-Za-z0-9_]*\)'.*/\2 \1/p" "$1" |
+		grep -v -e '^main ' -e '^wl_' | sort -u -k1,1)
+	if [ -n "$missing" ]; then
+		version=$(lib_info "$LIB" version)
+		printf '%s\n' "$missing" | while read -r sym where; do
+			where=$(pretty "$where")
+			case $sym in
+			swan_*)
+				error "$where: $sym isn't in swan $version."
+				say "  Check the spelling against swan.h: $(pretty "$LIB/include/swan.h")"
+				;;
+			*)
+				error "$where: $sym is used but never defined."
+				say "  Check the spelling, or that the file defining it is part of the build."
+				;;
+			esac
+		done
+		explained=1
+	fi
+	[ -n "$explained" ]
+}
+
+# compile MODE OUT: build $SOURCES into OUT. MODE is debug, debug-nosan or
+# release. Prints warnings, and errors made readable. Nonzero on failure.
+compile() {
+	mode=$1 out=$2
+	case $mode in
+	debug) flags="$DEBUG_CFLAGS $SANITIZE" ;;
+	debug-nosan) flags=$DEBUG_CFLAGS ;;
+	release) flags=$RELEASE_CFLAGS ;;
+	esac
+	if ! pc_cflags=$(swan_pkg --cflags swan 2>&1) || ! pc_libs=$(swan_pkg --libs swan 2>&1); then
+		say "$pc_cflags"
+		error "pkg-config can't find what swan needs. Run: swan doctor"
+		return 1
+	fi
+	color=''
+	[ -t 2 ] && color=-fdiagnostics-color=always
+	mkdir -p "$ROOT/.build" "$(dirname "$out")"
+	log=$ROOT/.build/compile.log
+
+	old_ifs=$IFS
+	IFS=$NL
+	set -f
+	set --
+	for s in $SOURCES; do
+		set -- "$@" "$s"
+	done
+	IFS=$old_ifs
+	rc=0
+	# Built to a new file and then moved into place, so a running copy is
+	# untouched. The flag lists split on spaces on purpose.
+	# shellcheck disable=SC2086
+	${CC:-cc} $flags $color $(error_limit) ${CFLAGS:-} $pc_cflags -o "$out.new" "$@" \
+		$pc_libs ${LDFLAGS:-} >"$log" 2>&1 || rc=$?
+	set +f
+
+	if [ "$rc" -eq 0 ]; then
+		cat "$log" >&2
+		mv "$out.new" "$out"
+		return 0
+	fi
+	rm -f "$out.new"
+	if grep -q -e 'undefined reference' -e 'multiple definition' "$log"; then
+		explain_link_errors "$log" || cat "$log" >&2
+	else
+		cat "$log" >&2
+	fi
+	return 1
+}
+
+# .build/compile_commands.json, so clangd (pointed there by .clangd) finds
+# swan.h and uses the same flags as the build.
+write_compile_db() {
+	mkdir -p "$ROOT/.build"
+	db=$ROOT/.build/compile_commands.json
+	cflags=$(swan_pkg --cflags swan 2>/dev/null) || cflags="-I$LIB/include"
+	{
+		printf '['
+		sep=$NL
+		for f in "$ROOT"/*.c; do
+			[ -f "$f" ] || continue
+			printf '%s  {"directory": "%s", "file": "%s", "command": "%s %s %s -c %s"}' \
+				"$sep" "$ROOT" "$f" "${CC:-cc}" "$DEBUG_CFLAGS" "$cflags" "$f"
+			sep=",$NL"
+		done
+		printf '\n]\n'
+	} >"$db.new"
+	mv "$db.new" "$db"
+}
+
+# --- Watching ---------------------------------------------------------------
+
+# Is process $1 running? A finished child the shell hasn't collected yet is a
+# zombie, which counts as finished.
+alive() {
+	[ -r "/proc/$1/stat" ] && [ "$(sed 's/.*) \(.\).*/\1/' "/proc/$1/stat" 2>/dev/null)" != Z ]
+}
+
+start_app() {
+	"$@" &
+	APP_PID=$!
+}
+
+stop_app() {
+	[ -n "$APP_PID" ] || return 0
+	kill "$APP_PID" 2>/dev/null || true
+	i=0
+	while alive "$APP_PID" && [ "$i" -lt 40 ]; do
+		sleep 0.05
+		i=$((i + 1))
+	done
+	if alive "$APP_PID"; then
+		kill -9 "$APP_PID" 2>/dev/null || true
+	fi
+	wait "$APP_PID" 2>/dev/null || true
+	APP_PID=''
+}
+
+# If the app has exited on its own, say so. It isn't restarted until the next
+# change, so an app that crashes at startup doesn't loop.
+check_app() {
+	if [ -z "$APP_PID" ] || alive "$APP_PID"; then
+		return 0
+	fi
+	rc=0
+	wait "$APP_PID" || rc=$?
+	APP_PID=''
+	if [ "$rc" -eq 0 ]; then
+		note "── the app exited; waiting for changes ──"
+	else
+		note "── the app exited with status $rc; waiting for changes ──"
+	fi
+}
+
+# What the watch compares: names, sizes and times of the files that matter:
+# this UI's sources, the project's headers, and the linked checkout. Saving
+# another UI in the same folder doesn't restart this one.
+signature() {
+	{
+		find "$ROOT" \( -name .build -o -name .git \) -prune -o -type f \
+			\( -name '*.h' -o -name .swan-version -o -name .swan-local \
+			-o -path "$ROOT/fonts/*" \) -printf '%T@ %s %p\n'
+		printf '%s' "$SOURCES" | while IFS= read -r src; do
+			find "$src" -maxdepth 0 -printf '%T@ %s %p\n'
+		done
+		if [ -n "$LINKED" ]; then
+			find "$LINKED/src" "$LINKED/components" "$LINKED/include" "$LINKED/fonts" \
+				-type f -printf '%T@ %s %p\n'
+		fi
+	} 2>/dev/null | sort | cksum
+}
+
+# Wait a moment, or until something changes if inotifywait is installed. Either
+# way the caller compares signatures, so a missed event can't be lost.
+wait_for_change() {
+	if [ -z "$HAVE_INOTIFY" ]; then
+		sleep 0.25
+	elif [ -n "$LINKED" ]; then
+		inotifywait -qq -r -t 1 -e close_write -e moved_to -e create -e delete \
+			--exclude '/\.(build|git)(/|$)' "$ROOT" "$LINKED/src" "$LINKED/components" \
+			"$LINKED/include" 2>/dev/null || true
+	else
+		inotifywait -qq -r -t 1 -e close_write -e moved_to -e create -e delete \
+			--exclude '/\.(build|git)(/|$)' "$ROOT" 2>/dev/null || true
+	fi
+}
+
+# watch_loop MODE FILES APP-ARGS...: the app is already built and $OUT set.
+watch_loop() {
+	mode=$1 files=$2
+	shift 2
+	HAVE_INOTIFY=''
+	command -v inotifywait >/dev/null 2>&1 && HAVE_INOTIFY=1
+	APP_PID=''
+	trap 'stop_app; exit 130' INT
+	trap 'stop_app; exit 143' TERM HUP
+
+	start_app "$OUT" "$@"
+	note "watching $(pretty "$ROOT")${LINKED:+ and $(pretty "$LINKED")} (Ctrl-C to stop)"
+	sig=$(signature)
+	while :; do
+		check_app
+		wait_for_change
+		new=$(signature)
+		[ "$new" = "$sig" ] && continue
+		# Let a burst of saves settle before building.
+		while :; do
+			sleep 0.1
+			settled=$(signature)
+			[ "$settled" = "$new" ] && break
+			new=$settled
+		done
+		sig=$new
+
+		if [ -n "$APP_PID" ]; then
+			kept="still running the previous version"
+		else
+			kept="waiting for changes"
+		fi
+		started=$(now_ms)
+		if [ -n "$LINKED" ] && ! build_dist "$LINKED"; then
+			note "── swan didn't build; $kept ──"
+			continue
+		fi
+		collect_sources "$files"
+		OUT=$ROOT/.build/$(app_name)
+		write_compile_db
+		if compile "$mode" "$OUT"; then
+			stop_app
+			note "── rebuilt in $(($(now_ms) - started))ms ──"
+			start_app "$OUT" "$@"
+		else
+			note "── build failed; $kept ──"
+		fi
+	done
+}
+
+# --- Commands ---------------------------------------------------------------
+
+cmd_run() {
+	watch='' mode=debug NAME='' files=''
+	while [ $# -gt 0 ]; do
+		case $1 in
+		-w | --watch) watch=1 ;;
+		--no-sanitize) mode=debug-nosan ;;
+		-o)
+			[ $# -ge 2 ] || die "-o needs a name"
+			NAME=$2
+			shift
+			;;
+		--)
+			shift
+			break
+			;;
+		-h | --help)
+			usage
+			return
+			;;
+		-*) die "unknown option $1 (see: swan help)" ;;
+		*) files=$files$1$NL ;;
+		esac
+		shift
+	done
+	ROOT=$(find_root)
+	collect_sources "$files"
+	resolve_lib "$ROOT"
+	OUT=$ROOT/.build/$(app_name)
+	write_compile_db
+	compile "$mode" "$OUT" || exit 1
+	if [ -z "$watch" ]; then
+		exec "$OUT" "$@"
+	fi
+	watch_loop "$mode" "$SOURCES" "$@"
+}
+
+# Parses build and install options into release, NAME and files.
+parse_build_args() {
+	release='' NAME='' files=''
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--release) release=1 ;;
+		-o)
+			[ $# -ge 2 ] || die "-o needs a name"
+			NAME=$2
+			shift
+			;;
+		-h | --help)
+			usage
+			exit 0
+			;;
+		-*) die "unknown option $1 (see: swan help)" ;;
+		*) files=$files$1$NL ;;
+		esac
+		shift
+	done
+}
+
+size_kb() { echo $((($(wc -c <"$1") + 1023) / 1024)); }
+
+# Build $SOURCES into one app next to its sources, debug or (with $release)
+# release, and keep it out of git. swan run and swan install build their own
+# copies in .build/, so this one is only ever what you asked for.
+build_one() {
+	name=$(app_name)
+	OUT=$ROOT/$name
+	[ ! -d "$OUT" ] || die "can't build $name: $(pretty "$OUT") is a directory. Name the app with -o"
+	if [ -n "$release" ]; then
+		compile release "$OUT" || exit 1
+	else
+		compile debug "$OUT" || exit 1
+	fi
+	ignore "$ROOT" "/$name"
+	say "built $(pretty "$OUT") ($(size_kb "$OUT") KB${release:+, release})"
+}
+
+cmd_build() {
+	parse_build_args "$@"
+	ROOT=$(find_root)
+	if [ -n "$files" ]; then
+		collect_sources "$files"
+	fi
+	resolve_lib "$ROOT"
+	write_compile_db
+	if [ -n "$files" ]; then
+		build_one
+		return
+	fi
+	# No names: every UI in the project, each its own app.
+	root_uis
+	[ -n "$ROOT_UIS" ] || die "no UIs in $(pretty "$ROOT"). Add one with: swan new NAME"
+	if [ -n "$NAME" ] && [ "$(printf '%s' "$ROOT_UIS" | grep -c .)" -gt 1 ]; then
+		die "-o names one app, and $(pretty "$ROOT") has several UIs. Pick one, e.g.: swan build $(printf '%s' "$ROOT_UIS" | head -n1 | sed 's#.*/##; s/\.c$//') -o $NAME"
+	fi
+	printf '%s' "$ROOT_UIS" | while IFS= read -r ui; do
+		SOURCES=$ui$NL
+		build_one
+	done
+}
+
+cmd_install() {
+	parse_build_args "$@"
+	ROOT=$(find_root)
+	collect_sources "$files"
+	resolve_lib "$ROOT"
+	name=$(app_name)
+	OUT=$ROOT/.build/release/$name
+	compile release "$OUT" || exit 1
+	mkdir -p "$BIN_DIR"
+	cp "$OUT" "$BIN_DIR/.$name.new"
+	mv "$BIN_DIR/.$name.new" "$BIN_DIR/$name"
+	say "installed $(pretty "$BIN_DIR/$name") ($(size_kb "$OUT") KB)"
+	case ":$PATH:" in
+	*":$BIN_DIR:"*) ;;
+	*) warn "$(pretty "$BIN_DIR") isn't on your PATH. Add it in your shell's config, e.g.: export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
+	esac
+	say "To start it with your session, add it to your compositor's config. For Hyprland:"
+	say "  exec-once = $name"
+}
+
+cmd_link() {
+	case ${1:-} in -h | --help)
+		usage
+		return
+		;;
+	esac
+	[ $# -eq 1 ] || die "usage: swan link <path to swan checkout>"
+	[ -d "$1" ] || die "$1 isn't a directory"
+	path=$(cd "$1" && pwd -P)
+	is_checkout "$path" || die "$(pretty "$path") isn't a swan checkout (it has no include/swan.h)"
+	ROOT=$(find_root)
+	printf '%s\n' "$path" >"$ROOT/.swan-local"
+	ignore "$ROOT" .swan-local
+	resolve_lib "$ROOT" quiet
+	write_compile_db
+	say "$(pretty "$ROOT") now uses local swan at $(pretty "$path") ($(checkout_desc "$path"))"
+}
+
+cmd_unlink() {
+	ROOT=$(find_root)
+	[ -f "$ROOT/.swan-local" ] || die "$(pretty "$ROOT") isn't linked to a local swan"
+	rm "$ROOT/.swan-local"
+	if [ ! -f "$ROOT/.swan-version" ]; then
+		say "unlinked. $(pretty "$ROOT") has no pinned version (.swan-version), so link it again to build."
+		return
+	fi
+	version=$(tr -d ' \t\r\n' <"$ROOT/.swan-version")
+	say "unlinked. $(pretty "$ROOT") now uses its pinned swan $version."
+	LIB=$DATA_DIR/$version
+	if [ -f "$LIB/VERSION" ]; then
+		write_compile_db
+	else
+		warn "swan $version isn't on this machine, and downloading releases isn't available yet."
+	fi
+}
+
+# The names of the examples the library ships, space separated.
+example_names() { (cd "$LIB/share/swan/examples" 2>/dev/null && ls -- *.c) | sed 's/\.c$//' | tr '\n' ' ' | sed 's/ $//'; }
+
+# add_ui NAME [EXAMPLE]: write $ROOT/NAME.c from the starter template or from
+# a shipped example, with its window named NAME. Sets ADDED to its file name,
+# or leaves it empty if the file was already there. Needs LIB.
+add_ui() {
+	case $1 in
+	*[!A-Za-z0-9_-]* | '' | -*) die "$1 can't be a UI name: use letters, digits, - and _" ;;
+	esac
+	if [ -n "${2:-}" ]; then
+		src=$LIB/share/swan/examples/$2.c
+		[ -f "$src" ] || die "there's no example called $2. There are: $(example_names)"
+		old=$2
+	else
+		src=$LIB/share/swan/templates/bar.c
+		old=bar
+	fi
+	ADDED=''
+	dest=$ROOT/$1.c
+	if [ -e "$dest" ]; then
+		note "kept your existing $1.c"
+		return
+	fi
+	sed -e "s/\.name = \"$old\"/.name = \"$1\"/" -e "s/swan run $old /swan run $1 /" "$src" >"$dest.new"
+	mv "$dest.new" "$dest"
+	ADDED=$1.c
+}
+
+cmd_init() {
+	dir='' example='' makefile='' link=''
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--link)
+			[ $# -ge 2 ] || die "--link needs the path to a swan checkout"
+			link=$2
+			shift
+			;;
+		--example)
+			[ $# -ge 2 ] || die "--example needs a name, e.g. --example cpu"
+			example=$2
+			shift
+			;;
+		--makefile) makefile=1 ;;
+		-h | --help)
+			usage
+			return
+			;;
+		-*) die "unknown option $1 (see: swan help)" ;;
+		*)
+			[ -z "$dir" ] || die "init takes one directory"
+			dir=$1
+			;;
+		esac
+		shift
+	done
+	dir=${dir:-.}
+
+	if [ -n "$link" ]; then
+		[ -d "$link" ] || die "$link isn't a directory"
+		link=$(cd "$link" && pwd -P)
+		is_checkout "$link" || die "$(pretty "$link") isn't a swan checkout (it has no include/swan.h)"
+	fi
+	mkdir -p "$dir"
+	ROOT=$(cd "$dir" && pwd -P)
+	basics_check
+	created=''
+
+	if [ -n "$link" ]; then
+		[ -f "$ROOT/.gitignore" ] || created="$created .gitignore"
+		printf '%s\n' "$link" >"$ROOT/.swan-local"
+		ignore "$ROOT" .swan-local
+	elif [ ! -f "$ROOT/.swan-local" ] && [ ! -f "$ROOT/.swan-version" ]; then
+		die "swan init needs a swan library, and downloading releases isn't available yet. Use a local checkout: swan init --link <path to swan>"
+	fi
+	resolve_lib "$ROOT" quiet
+	version=$(lib_info "$LIB" version)
+	if [ ! -f "$ROOT/.swan-version" ]; then
+		printf '%s\n' "$version" >"$ROOT/.swan-version"
+		created="$created .swan-version"
+	fi
+
+	# A starter UI only in a folder without any yet, or the example asked for.
+	root_uis
+	ADDED=''
+	if [ -n "$example" ]; then
+		add_ui "$example" "$example"
+	elif [ -z "$ROOT_UIS" ]; then
+		add_ui bar
+	fi
+	[ -z "$ADDED" ] || created="$created $ADDED"
+
+	[ -f "$ROOT/.gitignore" ] || created="$created .gitignore"
+	ignore "$ROOT" .build/
+	if [ ! -f "$ROOT/.clangd" ]; then
+		printf '%s\n' '# swan run and swan build keep .build/compile_commands.json up to date.' \
+			'CompileFlags:' '  CompilationDatabase: .build' >"$ROOT/.clangd"
+		created="$created .clangd"
+	fi
+	if [ -n "$makefile" ] && [ ! -f "$ROOT/Makefile" ]; then
+		cat >"$ROOT/Makefile" <<'MAKEFILE'
+# Builds every UI here (one per .c file) with make, as an alternative to swan
+# build: `make`, or `make NAME` for one. `swan path` prints where the swan
+# library is: the linked checkout, or the pinned version.
+SWAN := $(shell swan path)
+PKG := PKG_CONFIG_PATH=$(SWAN)/lib/pkgconfig pkg-config
+CFLAGS ?= -std=c11 -O2 -g -Wall -Wextra
+UIS := $(basename $(wildcard *.c))
+
+all: $(UIS)
+%: %.c
+	$(CC) $(CFLAGS) $$($(PKG) --cflags swan) -o $@ $< $$($(PKG) --libs swan)
+
+clean:
+	rm -f $(UIS)
+MAKEFILE
+		created="$created Makefile"
+	fi
+	write_compile_db
+
+	if [ -n "$created" ]; then
+		say "created in $(pretty "$ROOT"):$created"
+	else
+		say "$(pretty "$ROOT") already has everything; nothing created"
+	fi
+	if [ -n "$LINKED" ]; then
+		say "using local swan at $(pretty "$LINKED") ($(checkout_desc "$LINKED"))"
+	fi
+	root_uis
+	say ""
+	say "Next:"
+	[ "$ROOT" = "$(pwd -P)" ] || say "  cd $(pretty "$ROOT")"
+	say "  swan run $(printf '%s' "$ROOT_UIS" | head -n1 | sed 's#.*/##; s/\.c$//') --watch"
+	say "  swan new NAME              # another UI in this folder"
+}
+
+cmd_new() {
+	name='' example=''
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--example)
+			[ $# -ge 2 ] || die "--example needs a name, e.g. --example cpu"
+			example=$2
+			shift
+			;;
+		-h | --help)
+			usage
+			return
+			;;
+		-*) die "unknown option $1 (see: swan help)" ;;
+		*)
+			[ -z "$name" ] || die "new takes one name"
+			name=${1%.c}
+			;;
+		esac
+		shift
+	done
+	name=${name:-$example}
+	[ -n "$name" ] || die "usage: swan new NAME [--example EXAMPLE]"
+	ROOT=$(find_root)
+	resolve_lib "$ROOT" quiet
+	[ ! -e "$ROOT/$name.c" ] || die "$(pretty "$ROOT/$name.c") already exists"
+	add_ui "$name" "$example"
+	write_compile_db
+	say "created $(pretty "$ROOT/$ADDED")"
+	say "Run it: swan run $name --watch"
+}
+
+cmd_path() {
+	ROOT=$(find_root)
+	resolve_lib "$ROOT" quiet
+	printf '%s\n' "$LIB"
+}
+
+cmd_version() {
+	echo "swan CLI $SWAN_CLI_VERSION"
+	ROOT=$(find_root)
+	if [ -f "$ROOT/.swan-local" ]; then
+		linked=$(linked_path "$ROOT")
+		echo "library: local swan at $(pretty "$linked") ($(checkout_desc "$linked"))"
+	elif [ -f "$ROOT/.swan-version" ]; then
+		echo "library: swan $(tr -d ' \t\r\n' <"$ROOT/.swan-version") (pinned)"
+	fi
+}
+
+# --- Doctor -----------------------------------------------------------------
+
+distro() { (
+	# shellcheck disable=SC1091
+	. /etc/os-release 2>/dev/null || true
+	printf ' %s %s ' "${ID:-}" "${ID_LIKE:-}"
+); }
+
+# The package that provides $1 on this distro, if known.
+package_for() {
+	case $(distro) in
+	*" arch "*)
+		case $1 in
+		cc | make) echo base-devel ;;
+		pkg-config) echo pkgconf ;;
+		wayland-client | wayland-scanner) echo wayland ;;
+		wayland-protocols) echo wayland-protocols ;;
+		inotifywait) echo inotify-tools ;;
+		python3) echo python ;;
+		esac
+		;;
+	*" debian "* | *" ubuntu "*)
+		case $1 in
+		cc | make) echo build-essential ;;
+		pkg-config) echo pkg-config ;;
+		wayland-client) echo libwayland-dev ;;
+		wayland-scanner) echo libwayland-bin ;;
+		wayland-protocols) echo wayland-protocols ;;
+		inotifywait) echo inotify-tools ;;
+		python3) echo python3 ;;
+		esac
+		;;
+	*" fedora "* | *" rhel "*)
+		case $1 in
+		cc) echo gcc ;;
+		make) echo make ;;
+		pkg-config) echo pkgconf-pkg-config ;;
+		wayland-client | wayland-scanner) echo wayland-devel ;;
+		wayland-protocols) echo wayland-protocols-devel ;;
+		inotifywait) echo inotify-tools ;;
+		python3) echo python3 ;;
+		esac
+		;;
+	esac
+}
+
+install_command() {
+	case $(distro) in
+	*" arch "*) echo "sudo pacman -S --needed" ;;
+	*" debian "* | *" ubuntu "*) echo "sudo apt install" ;;
+	*" fedora "* | *" rhel "*) echo "sudo dnf install" ;;
+	esac
+}
+
+# Each check: what, whether it's there, a detail line.
+check_ok() { printf '  %s✓%s %s\n' "$green" "$reset" "$*"; }
+check_missing() {
+	printf '  %s✗%s %s\n' "$red" "$reset" "$2"
+	PROBLEMS=$((PROBLEMS + 1))
+	pkg=$(package_for "$1")
+	case " $PACKAGES " in *" $pkg "*) ;; *) PACKAGES="$PACKAGES $pkg" ;; esac
+}
+check_optional() {
+	printf '  %s-%s %s\n' "$yellow" "$reset" "$2"
+	pkg=$(package_for "$1")
+	[ -z "$pkg" ] || OPTIONAL="$OPTIONAL $pkg"
+}
+
+# What every build needs: a compiler, pkg-config and libwayland-client.
+check_basics() {
+	# shellcheck disable=SC2086
+	if command -v ${CC:-cc} >/dev/null 2>&1; then
+		check_ok "C compiler: $(${CC:-cc} --version 2>/dev/null | head -n1)"
+	else
+		check_missing cc "C compiler: ${CC:-cc} not found"
+	fi
+	if command -v pkg-config >/dev/null 2>&1; then
+		check_ok "pkg-config"
+		if v=$(pkg-config --modversion wayland-client 2>/dev/null); then
+			check_ok "libwayland-client $v"
+		else
+			check_missing wayland-client "libwayland-client: not found by pkg-config"
+		fi
+	else
+		check_missing pkg-config "pkg-config: not found"
+		check_missing wayland-client "libwayland-client: can't check without pkg-config"
+	fi
+}
+
+# swan init runs the basic checks, and only speaks up if something's missing.
+basics_check() {
+	PROBLEMS=0 PACKAGES='' OPTIONAL=''
+	report=$(check_basics)
+	if [ "$PROBLEMS" -gt 0 ] || printf '%s' "$report" | grep -q '✗'; then
+		say "$report"
+		warn "something swan needs is missing; builds will fail until it's installed. Details: swan doctor"
+	fi
+}
+
+cmd_doctor() {
+	PROBLEMS=0 PACKAGES='' OPTIONAL=''
+	ROOT=$(find_root)
+	say "Building apps:"
+	check_basics >&2
+
+	say "Project $(pretty "$ROOT"):"
+	if [ -f "$ROOT/.swan-local" ]; then
+		linked=$(linked_path "$ROOT")
+		if is_checkout "$linked"; then
+			check_ok "linked to local swan at $(pretty "$linked") ($(checkout_desc "$linked"))" >&2
+		else
+			check_missing none "linked to $(pretty "$linked"), which isn't a swan checkout. Run: swan link <path>" >&2
+		fi
+		say "Building the linked checkout:"
+		for tool in make wayland-scanner python3; do
+			if command -v "$tool" >/dev/null 2>&1; then
+				check_ok "$tool" >&2
+			else
+				check_missing "$tool" "$tool: not found" >&2
+			fi
+		done
+		if pkg-config --exists wayland-protocols 2>/dev/null; then
+			check_ok "wayland-protocols $(pkg-config --modversion wayland-protocols)" >&2
+		else
+			check_missing wayland-protocols "wayland-protocols: not found by pkg-config" >&2
+		fi
+	elif [ -f "$ROOT/.swan-version" ]; then
+		version=$(tr -d ' \t\r\n' <"$ROOT/.swan-version")
+		if [ -f "$DATA_DIR/$version/VERSION" ]; then
+			check_ok "swan $version" >&2
+		else
+			check_missing none "swan $version isn't on this machine. Run: swan link <path to swan>" >&2
+		fi
+	else
+		note "  not a swan project; start one with: swan init --link <path to swan>"
+	fi
+
+	say "Nice to have:"
+	if command -v inotifywait >/dev/null 2>&1; then
+		check_ok "inotifywait, for quicker swan run --watch" >&2
+	else
+		check_optional inotifywait "inotifywait: swan run --watch reacts quicker with it (it checks 4 times a second without)" >&2
+	fi
+	if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+		check_ok "Wayland session ($WAYLAND_DISPLAY)" >&2
+	else
+		check_optional none "no Wayland session in this terminal: apps build, but can't open windows" >&2
+	fi
+	case ":$PATH:" in
+	*":$BIN_DIR:"*) check_ok "$(pretty "$BIN_DIR") is on PATH, for swan install" >&2 ;;
+	*) check_optional none "$(pretty "$BIN_DIR") isn't on PATH, so apps from swan install won't be found" >&2 ;;
+	esac
+
+	PACKAGES=$(printf '%s' "$PACKAGES" | sed 's/^ *//')
+	OPTIONAL=$(printf '%s' "$OPTIONAL" | sed 's/^ *//')
+	cmd=$(install_command)
+	say ""
+	if [ "$PROBLEMS" -eq 0 ]; then
+		say "${green}Everything swan needs is installed.${reset}"
+		[ -z "$OPTIONAL" ] || [ -z "$cmd" ] || say "Optional: $cmd $OPTIONAL"
+		return 0
+	fi
+	if [ -n "$PACKAGES" ] && [ -n "$cmd" ]; then
+		say "Install what's missing with: $cmd $PACKAGES"
+	fi
+	return 1
+}
+
+# --- Main -------------------------------------------------------------------
+
+cmd=${1:-help}
+[ $# -eq 0 ] || shift
+CMD=$cmd
+case $cmd in
+init) cmd_init "$@" ;;
+new) cmd_new "$@" ;;
+run) cmd_run "$@" ;;
+build) cmd_build "$@" ;;
+install) cmd_install "$@" ;;
+link) cmd_link "$@" ;;
+unlink) cmd_unlink "$@" ;;
+doctor) cmd_doctor "$@" ;;
+path) cmd_path "$@" ;;
+version | --version | -V) cmd_version ;;
+help | -h | --help) usage ;;
+*) die "unknown command: $cmd (see: swan help)" ;;
+esac

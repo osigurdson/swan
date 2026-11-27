@@ -1,0 +1,11 @@
+# Made by `make dist`. ${pcfiledir} keeps it working wherever the directory is.
+prefix=${pcfiledir}/../..
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: swan
+Description: Small Wayland panels in plain C
+Version: @VERSION@
+Requires: wayland-client
+Cflags: -I${includedir}
+Libs: -L${libdir} -lswan -lm -Wl,--gc-sections
