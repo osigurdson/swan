@@ -1,8 +1,8 @@
 /* The shipped battery component next to a custom one built in this file.
  *
- * ui_battery comes with swan. clock_pill below is an app's own component:
- * it claims a space with ui_space and draws in it with ui_fill and ui_text,
- * the same building blocks ui_battery uses. */
+ * swan_battery comes with swan. clock_pill below is an app's own component:
+ * it claims a space with swan_space and draws in it with swan_fill and swan_text,
+ * the same building blocks swan_battery uses. */
 #include "swan.h"
 #include <stdio.h>
 #include <string.h>
@@ -64,11 +64,11 @@ static bool poll(void *data)
 
 /* A custom component: the Waybar clock pill. The battery level fills it from
  * the bottom, clipped to the pill's shape, with the time on top. */
-static void clock_pill(struct ui *ui, const char *text, int percent,
+static void clock_pill(struct swan_ui *ui, const char *text, int percent,
 		       bool charging)
 {
-	struct ui_rect space = ui_space(ui, 64, UI_ROW_HEIGHT);
-	struct ui_rect pill = { space.x, space.y + 2, space.w, space.h - 4 };
+	struct swan_rect space = swan_space(ui, 64, SWAN_ROW_HEIGHT);
+	struct swan_rect pill = { space.x, space.y + 2, space.w, space.h - 4 };
 	int radius = pill.h / 2;
 	uint32_t level = 0xb240444d;
 
@@ -80,21 +80,22 @@ static void clock_pill(struct ui *ui, const char *text, int percent,
 		level = 0xb2c8b42d;
 	}
 
-	ui_fill(ui, pill, radius, 0xb22c2c32);
+	swan_fill(ui, pill, radius, 0xb22c2c32);
 	if (percent > 0) {
 		int height = pill.h * percent / 100;
-		ui_clip_begin(ui, pill, radius);
-		ui_fill(ui,
-			(struct ui_rect){ pill.x, pill.y + pill.h - height,
-					  pill.w, height },
-			0, level);
-		ui_clip_end(ui);
+		swan_clip_begin(ui, pill, radius);
+		swan_fill(ui,
+			  (struct swan_rect){ pill.x, pill.y + pill.h - height,
+					      pill.w, height },
+			  0, level);
+		swan_clip_end(ui);
 	}
-	ui_text(ui, pill.x + (pill.w - ui_text_width(ui, text)) / 2,
-		pill.y + (pill.h - ui_text_height(ui)) / 2, text, 0xfffafafa);
+	swan_text(ui, pill.x + (pill.w - swan_text_width(ui, text)) / 2,
+		  pill.y + (pill.h - swan_text_height(ui)) / 2, text,
+		  0xfffafafa);
 }
 
-static void frame(struct ui *ui, void *data)
+static void draw(struct swan_ui *ui, void *data)
 {
 	struct battery *b = data;
 	char percent[16];
@@ -105,42 +106,42 @@ static void frame(struct ui *ui, void *data)
 		snprintf(percent, sizeof percent, "%d%%", b->percent);
 	}
 
-	ui_row_begin(ui);
-	ui_label(ui, "This laptop");
-	ui_battery(ui, b->percent, b->charging);
-	ui_label(ui, percent);
-	ui_row_end(ui);
+	swan_row_begin(ui);
+	swan_label(ui, "This laptop");
+	swan_battery(ui, b->percent, b->charging);
+	swan_label(ui, percent);
+	swan_row_end(ui);
 
-	ui_row_begin(ui);
-	ui_label(ui, "Levels     ");
-	ui_battery(ui, 100, false);
-	ui_battery(ui, 67, false);
-	ui_battery(ui, 25, false);
-	ui_battery(ui, 10, false);
-	ui_battery(ui, 40, true);
-	ui_row_end(ui);
+	swan_row_begin(ui);
+	swan_label(ui, "Levels     ");
+	swan_battery(ui, 100, false);
+	swan_battery(ui, 67, false);
+	swan_battery(ui, 25, false);
+	swan_battery(ui, 10, false);
+	swan_battery(ui, 40, true);
+	swan_row_end(ui);
 
-	ui_row_begin(ui);
-	ui_label(ui, "Custom     ");
+	swan_row_begin(ui);
+	swan_label(ui, "Custom     ");
 	clock_pill(ui, b->clock, b->percent, b->charging);
 	clock_pill(ui, "12:34", 67, false);
 	clock_pill(ui, "12:34", 20, false);
 	clock_pill(ui, "12:34", 10, false);
-	ui_row_end(ui);
+	swan_row_end(ui);
 }
 
 int main(void)
 {
 	struct battery battery = { .percent = -1 };
-	struct swan_config config = {
+	struct swan_app app = {
 		.name = "battery",
 		.width = 420,
 		.height = 128,
 		.state = &battery,
-		.frame = frame,
+		.draw = draw,
 		.poll = poll,
 		.poll_ms = 1000,
 	};
 
-	return swan_run(&config);
+	return swan_run(&app);
 }

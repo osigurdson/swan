@@ -23,38 +23,38 @@ static bool poll(void *data)
 }
 
 /* Draw the state. No clock reads here. */
-static void frame(struct ui *ui, void *data)
+static void draw(struct swan_ui *ui, void *data)
 {
 	struct blink *blink = data;
 
-	ui_row_begin(ui);
-	ui_label(ui, blink->on ? "Blinking" : "Stopped");
+	swan_row_begin(ui);
+	swan_label(ui, blink->on ? "Blinking" : "Stopped");
 	for (int i = 0; i < LIGHTS; i++) {
-		ui_box(ui,
-		       blink->on && blink->lit == i ? 0xffffcc00 : 0xff333338);
+		swan_box(ui, blink->on && blink->lit == i ? 0xffffcc00 :
+							    0xff333338);
 	}
-	if (ui_button(ui, blink->on ? "Stop" : "Start")) {
+	if (swan_button(ui, blink->on ? "Stop" : "Start")) {
 		blink->on = !blink->on;
 	}
-	ui_row_end(ui);
+	swan_row_end(ui);
 
-	ui_row_begin(ui);
-	ui_box(ui, 0xffffcc00);
-	ui_row_end(ui);
+	swan_row_begin(ui);
+	swan_box(ui, 0xffffcc00);
+	swan_row_end(ui);
 }
 
 int main(void)
 {
 	struct blink blink = { .on = true };
-	struct swan_config config = {
+	struct swan_app app = {
 		.name = "blink",
 		.width = 400,
 		.height = 80,
 		.state = &blink,
-		.frame = frame,
+		.draw = draw,
 		.poll = poll,
 		.poll_ms = 100,
 	};
 
-	return swan_run(&config);
+	return swan_run(&app);
 }

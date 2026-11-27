@@ -30,11 +30,14 @@ enum {
 	GAP = 8,
 	BOX_SIZE = 32,
 	CONTROL_HEIGHT =
-		UI_ROW_HEIGHT, /* buttons and labels line up in a row */
+		SWAN_ROW_HEIGHT, /* buttons and labels line up in a row */
 	BUTTON_MIN_WIDTH = 64,
 	BUTTON_TEXT_PADDING = 12,
 	BUTTON_RADIUS = 6,
 	TEXT_SIZE = 14,
+	/* The size when the app sets none and the compositor leaves it to us. */
+	DEFAULT_WIDTH = 400,
+	DEFAULT_HEIGHT = 300,
 	MAX_WIDGETS = 256,
 	BUFFERS = 2,
 	NO_WIDGET = -1,
@@ -55,8 +58,8 @@ struct buffer {
 	bool busy;
 };
 
-struct ui {
-	const struct swan_config *config;
+struct swan_ui {
+	const struct swan_app *app;
 
 	/* Wayland objects. */
 	struct wl_display *display;
@@ -80,6 +83,7 @@ struct ui {
 	/* Window state. width and height are logical pixels; the buffer is
 	 * width x height scaled by scale120 / 120. */
 	int width, height;
+	int want_width, want_height; /* the size we ask for */
 	unsigned scale120;
 	bool configured;
 	bool running;
@@ -122,15 +126,15 @@ static void misuse(const char *call, const char *fmt, ...)
 	abort();
 }
 
-static void check_frame(struct ui *ui, const char *call)
+static void check_frame(struct swan_ui *ui, const char *call)
 {
 	if (!ui) {
 		misuse(call,
-		       "ui is NULL; pass the ui given to your frame function");
+		       "ui is NULL; pass the ui given to your draw function");
 	}
 	if (!ui->in_frame) {
 		misuse(call,
-		       "called outside frame; widget calls only work inside the frame function");
+		       "called outside draw; widget calls only work inside the draw function");
 	}
 }
 
@@ -161,13 +165,13 @@ enum {
 	CAUSE_ACTION = 16,
 };
 
-static void request_redraw(struct ui *ui, unsigned cause)
+static void request_redraw(struct swan_ui *ui, unsigned cause)
 {
 	ui->needs_redraw = true;
 	ui->causes |= cause;
 }
 
-static void log_frame(struct ui *ui, const struct buffer *buffer)
+static void log_frame(struct swan_ui *ui, const struct buffer *buffer)
 {
 	static const char *const names[] = { "configure", "pointer", "button",
 					     "poll", "action" };
@@ -192,7 +196,7 @@ static bool contains(struct rect r, int x, int y)
 	return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
 }
 
-static int widget_at(const struct ui *ui, int x, int y)
+static int widget_at(const struct swan_ui *ui, int x, int y)
 {
 	for (int i = 0; i < ui->last_count; i++) {
 		if (contains(ui->last_rects[i], x, y)) {
@@ -202,7 +206,7 @@ static int widget_at(const struct ui *ui, int x, int y)
 	return NO_WIDGET;
 }
 
-static int place(struct ui *ui, const char *call, int w, int h)
+static int place(struct swan_ui *ui, const char *call, int w, int h)
 {
 	if (ui->count == MAX_WIDGETS) {
 		misuse(call, "more than %d widgets in one frame", MAX_WIDGETS);
@@ -221,26 +225,27 @@ static int place(struct ui *ui, const char *call, int w, int h)
 	return id;
 }
 
-void ui_row_begin(struct ui *ui)
+void swan_row_begin(struct swan_ui *ui)
 {
-	check_frame(ui, "ui_row_begin");
+	check_frame(ui, "swan_row_begin");
 	if (ui->canvas.clipped) {
-		misuse("ui_clip_begin",
-		       "clip still active at the end of frame; call ui_clip_end");
+		misuse("swan_clip_begin",
+		       "clip still active at the end of draw; call swan_clip_end");
 	}
 	if (ui->in_row) {
-		misuse("ui_row_begin",
-		       "rows don't nest; call ui_row_end first");
+		misuse("swan_row_begin",
+		       "rows don't nest; call swan_row_end first");
 	}
 	ui->in_row = true;
 	ui->row_height = 0;
 }
 
-void ui_row_end(struct ui *ui)
+void swan_row_end(struct swan_ui *ui)
 {
-	check_frame(ui, "ui_row_end");
+	check_frame(ui, "swan_row_end");
 	if (!ui->in_row) {
-		misuse("ui_row_end", "no row is open; call ui_row_begin first");
+		misuse("swan_row_end",
+		       "no row is open; call swan_row_begin first");
 	}
 	ui->in_row = false;
 	ui->cursor_x = PADDING;
@@ -249,16 +254,16 @@ void ui_row_end(struct ui *ui)
 
 /* Widgets. */
 
-void ui_box(struct ui *ui, uint32_t argb)
+void swan_box(struct swan_ui *ui, uint32_t argb)
 {
-	check_frame(ui, "ui_box");
-	int id = place(ui, "ui_box", BOX_SIZE, BOX_SIZE);
+	check_frame(ui, "swan_box");
+	int id = place(ui, "swan_box", BOX_SIZE, BOX_SIZE);
 	canvas_fill(&ui->canvas, scale_rect(ui->rects[id], ui->scale120), argb);
 }
 
 /* Text is measured in buffer pixels; layout needs logical pixels, rounded up
  * so the text always fits. */
-static int text_width_logical(const struct ui *ui, const char *text)
+static int text_width_logical(const struct swan_ui *ui, const char *text)
 {
 	int width = canvas_text_width(ui->font, text);
 
@@ -266,7 +271,7 @@ static int text_width_logical(const struct ui *ui, const char *text)
 }
 
 /* The baseline that centres a line of text vertically in r (buffer pixels). */
-static int text_baseline(const struct ui *ui, struct rect r)
+static int text_baseline(const struct swan_ui *ui, struct rect r)
 {
 	struct tiny_font_metrics m = tiny_font_metrics(ui->font);
 	int text_height = m.ascender - m.descender;
@@ -274,25 +279,26 @@ static int text_baseline(const struct ui *ui, struct rect r)
 	return r.y + (r.h - text_height) / 2 + m.ascender;
 }
 
-void ui_label(struct ui *ui, const char *text)
+void swan_label(struct swan_ui *ui, const char *text)
 {
-	check_frame(ui, "ui_label");
+	check_frame(ui, "swan_label");
 	if (!text) {
-		misuse("ui_label", "text is NULL; pass a string, such as \"\"");
+		misuse("swan_label",
+		       "text is NULL; pass a string, such as \"\"");
 	}
 
-	int id = place(ui, "ui_label", text_width_logical(ui, text),
+	int id = place(ui, "swan_label", text_width_logical(ui, text),
 		       CONTROL_HEIGHT);
 	struct rect r = scale_rect(ui->rects[id], ui->scale120);
 	canvas_text(&ui->canvas, ui->font, r.x, text_baseline(ui, r), text,
 		    COLOR_TEXT);
 }
 
-bool ui_button(struct ui *ui, const char *text)
+bool swan_button(struct swan_ui *ui, const char *text)
 {
-	check_frame(ui, "ui_button");
+	check_frame(ui, "swan_button");
 	if (!text) {
-		misuse("ui_button",
+		misuse("swan_button",
 		       "text is NULL; pass a label such as \"OK\"");
 	}
 
@@ -300,7 +306,7 @@ bool ui_button(struct ui *ui, const char *text)
 	if (width < BUTTON_MIN_WIDTH) {
 		width = BUTTON_MIN_WIDTH;
 	}
-	int id = place(ui, "ui_button", width, CONTROL_HEIGHT);
+	int id = place(ui, "swan_button", width, CONTROL_HEIGHT);
 	struct rect r = ui->rects[id];
 	bool hover = ui->pointer_inside &&
 		     contains(r, ui->pointer_x, ui->pointer_y);
@@ -334,67 +340,70 @@ bool ui_button(struct ui *ui, const char *text)
 
 /* Building blocks for components. */
 
-static struct rect from_ui_rect(struct ui_rect r)
+static struct rect from_swan_rect(struct swan_rect r)
 {
 	return (struct rect){ r.x, r.y, r.w, r.h };
 }
 
-struct ui_rect ui_space(struct ui *ui, int w, int h)
+struct swan_rect swan_space(struct swan_ui *ui, int w, int h)
 {
-	check_frame(ui, "ui_space");
+	check_frame(ui, "swan_space");
 	if (w < 0 || h < 0) {
-		misuse("ui_space", "size %d x %d is negative; pass 0 or more",
+		misuse("swan_space", "size %d x %d is negative; pass 0 or more",
 		       w, h);
 	}
 
-	int id = place(ui, "ui_space", w, h);
+	int id = place(ui, "swan_space", w, h);
 	struct rect r = ui->rects[id];
-	return (struct ui_rect){ r.x, r.y, r.w, r.h };
+	return (struct swan_rect){ r.x, r.y, r.w, r.h };
 }
 
-void ui_fill(struct ui *ui, struct ui_rect r, int radius, uint32_t argb)
+void swan_fill(struct swan_ui *ui, struct swan_rect r, int radius,
+	       uint32_t argb)
 {
-	check_frame(ui, "ui_fill");
+	check_frame(ui, "swan_fill");
 	if (radius < 0) {
-		misuse("ui_fill", "radius is %d; pass 0 for square corners",
+		misuse("swan_fill", "radius is %d; pass 0 for square corners",
 		       radius);
 	}
 	canvas_fill_rounded(&ui->canvas,
-			    scale_rect(from_ui_rect(r), ui->scale120),
+			    scale_rect(from_swan_rect(r), ui->scale120),
 			    radius * ui->scale120 / 120.0f, argb);
 }
 
-void ui_clip_begin(struct ui *ui, struct ui_rect r, int radius)
+void swan_clip_begin(struct swan_ui *ui, struct swan_rect r, int radius)
 {
-	check_frame(ui, "ui_clip_begin");
+	check_frame(ui, "swan_clip_begin");
 	if (ui->canvas.clipped) {
-		misuse("ui_clip_begin",
-		       "clips don't nest; call ui_clip_end first");
+		misuse("swan_clip_begin",
+		       "clips don't nest; call swan_clip_end first");
 	}
 	if (radius < 0) {
-		misuse("ui_clip_begin",
+		misuse("swan_clip_begin",
 		       "radius is %d; pass 0 for square corners", radius);
 	}
 	ui->canvas.clipped = true;
-	ui->canvas.clip = scale_rect(from_ui_rect(r), ui->scale120);
+	ui->canvas.clip = scale_rect(from_swan_rect(r), ui->scale120);
 	ui->canvas.clip_radius = radius * ui->scale120 / 120.0f;
 }
 
-void ui_clip_end(struct ui *ui)
+void swan_clip_end(struct swan_ui *ui)
 {
-	check_frame(ui, "ui_clip_end");
+	check_frame(ui, "swan_clip_end");
 	if (!ui->canvas.clipped) {
-		misuse("ui_clip_end",
-		       "no clip is active; call ui_clip_begin first");
+		misuse("swan_clip_end",
+		       "no clip is active; call swan_clip_begin first");
 	}
 	ui->canvas.clipped = false;
 }
 
-void ui_text(struct ui *ui, int x, int y, const char *text, uint32_t argb)
+void swan_text(struct swan_ui *ui, int x, int y, const char *text,
+	       uint32_t argb)
 {
-	check_frame(ui, "ui_text");
+	check_frame(ui, "swan_text");
 	if (!text) {
-		misuse("ui_text", "text is NULL; pass a string, such as \"\"");
+		misuse("swan_text",
+		       "text is NULL; pass a string, such as \"\"");
 	}
 
 	struct tiny_font_metrics m = tiny_font_metrics(ui->font);
@@ -402,19 +411,19 @@ void ui_text(struct ui *ui, int x, int y, const char *text, uint32_t argb)
 		    scale_length(y, ui->scale120) + m.ascender, text, argb);
 }
 
-int ui_text_width(struct ui *ui, const char *text)
+int swan_text_width(struct swan_ui *ui, const char *text)
 {
-	check_frame(ui, "ui_text_width");
+	check_frame(ui, "swan_text_width");
 	if (!text) {
-		misuse("ui_text_width",
+		misuse("swan_text_width",
 		       "text is NULL; pass a string, such as \"\"");
 	}
 	return text_width_logical(ui, text);
 }
 
-int ui_text_height(struct ui *ui)
+int swan_text_height(struct swan_ui *ui)
 {
-	check_frame(ui, "ui_text_height");
+	check_frame(ui, "swan_text_height");
 	struct tiny_font_metrics m = tiny_font_metrics(ui->font);
 	int height = m.ascender - m.descender;
 	return (int)(((int64_t)height * 120 + ui->scale120 - 1) / ui->scale120);
@@ -443,7 +452,7 @@ static void buffer_destroy(struct buffer *buffer)
 	*buffer = (struct buffer){ 0 };
 }
 
-static bool buffer_create(struct ui *ui, struct buffer *buffer, int width,
+static bool buffer_create(struct swan_ui *ui, struct buffer *buffer, int width,
 			  int height)
 {
 	int stride = width * 4;
@@ -484,7 +493,7 @@ static bool buffer_create(struct ui *ui, struct buffer *buffer, int width,
 }
 
 /* A free buffer of the current size, or NULL if both are with the compositor. */
-static struct buffer *next_buffer(struct ui *ui)
+static struct buffer *next_buffer(struct swan_ui *ui)
 {
 	int width = scale_length(ui->width, ui->scale120);
 	int height = scale_length(ui->height, ui->scale120);
@@ -514,7 +523,7 @@ static struct buffer *next_buffer(struct ui *ui)
 
 /* Frame. */
 
-static void redraw(struct ui *ui)
+static void redraw(struct swan_ui *ui)
 {
 	struct buffer *buffer = next_buffer(ui);
 
@@ -540,18 +549,18 @@ static void redraw(struct ui *ui)
 	ui->cursor_y = PADDING;
 	ui->acted = false;
 	ui->in_frame = true;
-	ui->config->frame(ui, ui->config->state);
+	ui->app->draw(ui, ui->app->state);
 	ui->in_frame = false;
 	tiny_font_end_frame(
 		ui->font); /* free the glyph workspace, keep the cache */
 
 	if (ui->canvas.clipped) {
-		misuse("ui_clip_begin",
-		       "clip still active at the end of frame; call ui_clip_end");
+		misuse("swan_clip_begin",
+		       "clip still active at the end of draw; call swan_clip_end");
 	}
 	if (ui->in_row) {
-		misuse("ui_row_begin",
-		       "row not closed at the end of frame; call ui_row_end");
+		misuse("swan_row_begin",
+		       "row not closed at the end of draw; call swan_row_end");
 	}
 
 	/* A click on a widget that no longer exists is dropped. */
@@ -604,7 +613,7 @@ static const struct xdg_wm_base_listener wm_base_listener = {
 static void xdg_surface_configure(void *data, struct xdg_surface *xdg_surface,
 				  uint32_t serial)
 {
-	struct ui *ui = data;
+	struct swan_ui *ui = data;
 
 	xdg_surface_ack_configure(xdg_surface, serial);
 	ui->configured = true;
@@ -619,19 +628,19 @@ static void toplevel_configure(void *data, struct xdg_toplevel *toplevel,
 			       int32_t width, int32_t height,
 			       struct wl_array *states)
 {
-	struct ui *ui = data;
+	struct swan_ui *ui = data;
 
 	(void)toplevel;
 	(void)states;
 	/* 0 means the compositor leaves the size to us. */
-	ui->width = width > 0 ? width : ui->config->width;
-	ui->height = height > 0 ? height : ui->config->height;
+	ui->width = width > 0 ? width : ui->want_width;
+	ui->height = height > 0 ? height : ui->want_height;
 }
 
 static void toplevel_close(void *data, struct xdg_toplevel *toplevel)
 {
 	(void)toplevel;
-	((struct ui *)data)->running = false;
+	((struct swan_ui *)data)->running = false;
 }
 
 static void toplevel_configure_bounds(void *data, struct xdg_toplevel *toplevel,
@@ -664,7 +673,7 @@ static void pointer_enter(void *data, struct wl_pointer *pointer,
 			  uint32_t serial, struct wl_surface *surface,
 			  wl_fixed_t x, wl_fixed_t y)
 {
-	struct ui *ui = data;
+	struct swan_ui *ui = data;
 
 	(void)pointer;
 	(void)surface;
@@ -682,7 +691,7 @@ static void pointer_enter(void *data, struct wl_pointer *pointer,
 static void pointer_leave(void *data, struct wl_pointer *pointer,
 			  uint32_t serial, struct wl_surface *surface)
 {
-	struct ui *ui = data;
+	struct swan_ui *ui = data;
 
 	(void)pointer;
 	(void)serial;
@@ -695,7 +704,7 @@ static void pointer_leave(void *data, struct wl_pointer *pointer,
 static void pointer_motion(void *data, struct wl_pointer *pointer,
 			   uint32_t time, wl_fixed_t x, wl_fixed_t y)
 {
-	struct ui *ui = data;
+	struct swan_ui *ui = data;
 
 	(void)pointer;
 	(void)time;
@@ -708,7 +717,7 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
 			   uint32_t serial, uint32_t time, uint32_t button,
 			   uint32_t state)
 {
-	struct ui *ui = data;
+	struct swan_ui *ui = data;
 	int id = widget_at(ui, ui->pointer_x, ui->pointer_y);
 
 	(void)pointer;
@@ -786,7 +795,7 @@ static const struct wl_pointer_listener pointer_listener = {
 static void seat_capabilities(void *data, struct wl_seat *seat,
 			      uint32_t capabilities)
 {
-	struct ui *ui = data;
+	struct swan_ui *ui = data;
 	bool has_pointer = capabilities & WL_SEAT_CAPABILITY_POINTER;
 
 	if (has_pointer && !ui->pointer) {
@@ -826,7 +835,7 @@ static void registry_global(void *data, struct wl_registry *registry,
 			    uint32_t name, const char *interface,
 			    uint32_t version)
 {
-	struct ui *ui = data;
+	struct swan_ui *ui = data;
 
 	if (strcmp(interface, wl_compositor_interface.name) == 0) {
 		/* Version 6 sends the preferred integer scale. */
@@ -876,7 +885,7 @@ static const struct wl_registry_listener registry_listener = {
 
 /* Run. */
 
-static void cleanup(struct ui *ui)
+static void cleanup(struct swan_ui *ui)
 {
 	tiny_font_close(ui->font);
 	for (int i = 0; i < BUFFERS; i++) {
@@ -932,36 +941,37 @@ static void cleanup(struct ui *ui)
 	}
 }
 
-static bool check_config(const struct swan_config *config)
+static bool check_app(const struct swan_app *app)
 {
-	if (!config) {
-		fail("swan_run: config is NULL; pass a struct swan_config");
+	if (!app) {
+		fail("swan_run: app is NULL; pass a struct swan_app");
 		return false;
 	}
-	if (!config->frame) {
-		fail("swan_run: config.frame is NULL; set it to your frame function");
+	if (!app->draw) {
+		fail("swan_run: app.draw is NULL; set it to your draw function");
 		return false;
 	}
-	if (config->width <= 0 || config->height <= 0) {
-		fail("swan_run: config.width and config.height must be positive (got %d x %d)",
-		     config->width, config->height);
+	if (app->width < 0 || app->height < 0) {
+		fail("swan_run: app.width and app.height can't be negative (got %d x %d); "
+		     "leave them 0 for the default size",
+		     app->width, app->height);
 		return false;
 	}
-	if (config->poll && config->poll_ms <= 0) {
-		fail("swan_run: config.poll is set but config.poll_ms is %d; set how often to poll, "
+	if (app->poll && app->poll_ms <= 0) {
+		fail("swan_run: app.poll is set but app.poll_ms is %d; set how often to poll, "
 		     "such as 1000",
-		     config->poll_ms);
+		     app->poll_ms);
 		return false;
 	}
-	if (!config->poll && config->poll_ms != 0) {
-		fail("swan_run: config.poll_ms is set but config.poll is NULL; set your poll "
+	if (!app->poll && app->poll_ms != 0) {
+		fail("swan_run: app.poll_ms is set but app.poll is NULL; set your poll "
 		     "function or leave poll_ms at 0");
 		return false;
 	}
 	return true;
 }
 
-static bool wayland_connect(struct ui *ui)
+static bool wayland_connect(struct swan_ui *ui)
 {
 	ui->display = wl_display_connect(NULL);
 	if (!ui->display) {
@@ -987,7 +997,7 @@ static bool wayland_connect(struct ui *ui)
 
 /* Scale. */
 
-static void set_scale(struct ui *ui, unsigned scale120)
+static void set_scale(struct swan_ui *ui, unsigned scale120)
 {
 	if (scale120 == 0 || scale120 == ui->scale120) {
 		return;
@@ -1033,7 +1043,7 @@ static void surface_preferred_buffer_scale(void *data,
 					   struct wl_surface *surface,
 					   int32_t factor)
 {
-	struct ui *ui = data;
+	struct swan_ui *ui = data;
 
 	(void)surface;
 	if (!ui->fractional_scale && factor > 0 && factor <= 16) {
@@ -1057,9 +1067,9 @@ static const struct wl_surface_listener surface_listener = {
 	.preferred_buffer_transform = surface_preferred_buffer_transform,
 };
 
-static void open_window(struct ui *ui)
+static void open_window(struct swan_ui *ui)
 {
-	const char *name = ui->config->name ? ui->config->name : "swan";
+	const char *name = ui->app->name ? ui->app->name : "swan";
 
 	ui->surface = wl_compositor_create_surface(ui->compositor);
 	wl_surface_add_listener(ui->surface, &surface_listener, ui);
@@ -1085,26 +1095,26 @@ static void open_window(struct ui *ui)
 
 /* Call the app's poll on its own fixed schedule, which redraws for input
  * don't move. If poll reports a change, redraw. */
-static void run_poll(struct ui *ui)
+static void run_poll(struct swan_ui *ui)
 {
 	int64_t now = now_ms();
 
 	if (ui->next_poll < 0 || now < ui->next_poll) {
 		return;
 	}
-	ui->next_poll += ui->config->poll_ms;
+	ui->next_poll += ui->app->poll_ms;
 	if (ui->next_poll <= now) {
 		/* Fell behind (a slow poll, or the machine slept): don't catch
 		 * up with a burst of calls. */
-		ui->next_poll = now + ui->config->poll_ms;
+		ui->next_poll = now + ui->app->poll_ms;
 	}
-	if (ui->config->poll(ui->config->state)) {
+	if (ui->app->poll(ui->app->state)) {
 		request_redraw(ui, CAUSE_POLL);
 	}
 }
 
 /* Wait for Wayland events or the redraw timer, then dispatch. */
-static bool wait_and_dispatch(struct ui *ui)
+static bool wait_and_dispatch(struct swan_ui *ui)
 {
 	while (wl_display_prepare_read(ui->display) != 0) {
 		if (wl_display_dispatch_pending(ui->display) < 0) {
@@ -1141,20 +1151,22 @@ static bool wait_and_dispatch(struct ui *ui)
 	return true;
 }
 
-int swan_run(const struct swan_config *config)
+int swan_run(const struct swan_app *app)
 {
-	if (!check_config(config)) {
+	if (!check_app(app)) {
 		return 1;
 	}
 
-	struct ui *ui = calloc(1, sizeof *ui);
+	struct swan_ui *ui = calloc(1, sizeof *ui);
 	if (!ui) {
 		fail("out of memory");
 		return 1;
 	}
-	ui->config = config;
-	ui->width = config->width;
-	ui->height = config->height;
+	ui->app = app;
+	ui->want_width = app->width > 0 ? app->width : DEFAULT_WIDTH;
+	ui->want_height = app->height > 0 ? app->height : DEFAULT_HEIGHT;
+	ui->width = ui->want_width;
+	ui->height = ui->want_height;
 	ui->scale120 = 120;
 	ui->next_poll = -1;
 	ui->pressed = NO_WIDGET;
@@ -1176,10 +1188,10 @@ int swan_run(const struct swan_config *config)
 	}
 	open_window(ui);
 
-	/* Poll once before the first frame, so frame starts from real state. */
-	if (config->poll) {
-		config->poll(config->state);
-		ui->next_poll = now_ms() + config->poll_ms;
+	/* Poll once before the first frame, so draw starts from real state. */
+	if (app->poll) {
+		app->poll(app->state);
+		ui->next_poll = now_ms() + app->poll_ms;
 	}
 
 	while (ui->running) {
