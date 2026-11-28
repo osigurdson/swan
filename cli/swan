@@ -284,6 +284,20 @@ explain_link_errors() {
 	[ -n "$explained" ]
 }
 
+# The pkg-config packages named on swan-pkg: lines in $SOURCES, such as
+#     /* swan-pkg: libpulse-simple */
+# so a UI can use a system library without a Makefile.
+source_pkgs() {
+	old_ifs=$IFS
+	IFS=$NL
+	set -f
+	# shellcheck disable=SC2086
+	sed -n 's/.*swan-pkg:[[:space:]]*\([A-Za-z0-9_.+ -]*\).*/\1/p' $SOURCES 2>/dev/null |
+		tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//'
+	set +f
+	IFS=$old_ifs
+}
+
 # compile MODE OUT: build $SOURCES into OUT. MODE is debug, debug-nosan or
 # release. Prints warnings, and errors made readable. Nonzero on failure.
 compile() {
@@ -297,6 +311,19 @@ compile() {
 		say "$pc_cflags"
 		error "pkg-config can't find what swan needs. Run: swan doctor"
 		return 1
+	fi
+	# Libraries a UI asks for in a comment: swan-pkg: libpulse-simple
+	extra=$(source_pkgs)
+	if [ -n "$extra" ]; then
+		# shellcheck disable=SC2086
+		if ! extra_cflags=$(pkg-config --cflags $extra 2>&1) ||
+			! extra_libs=$(pkg-config --libs $extra 2>&1); then
+			say "$extra_cflags"
+			error "pkg-config can't find $extra, named by swan-pkg: in the source"
+			return 1
+		fi
+		pc_cflags="$pc_cflags $extra_cflags"
+		pc_libs="$pc_libs $extra_libs"
 	fi
 	color=''
 	[ -t 2 ] && color=-fdiagnostics-color=always
@@ -339,6 +366,9 @@ write_compile_db() {
 	mkdir -p "$ROOT/.build"
 	db=$ROOT/.build/compile_commands.json
 	cflags=$(swan_pkg --cflags swan 2>/dev/null) || cflags="-I$LIB/include"
+	extra=$(source_pkgs)
+	# shellcheck disable=SC2086
+	[ -z "$extra" ] || cflags="$cflags $(pkg-config --cflags $extra 2>/dev/null)"
 	{
 		printf '['
 		sep=$NL

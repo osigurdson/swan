@@ -104,6 +104,19 @@ Details:
 - State doesn't survive a reload: each reload is a new process. Bars mostly refill from `poll`
   in the first frame. A save/restore hook can come later if someone asks.
 
+### Other libraries: `swan-pkg:`
+
+A UI that needs a system library names its pkg-config packages in a comment, anywhere in its
+source:
+
+```c
+/* swan-pkg: libpulse-simple */
+```
+
+`run`, `build` and `install` add `pkg-config --cflags --libs` for them, and the editor setup
+(`compile_commands.json`) gets the include flags. A missing package is an error naming it. This
+keeps one-file UIs one file, with no Makefile, when they reach for audio, D-Bus and so on.
+
 ### `swan build [--debug]` and `swan install`
 
 `build` writes the app next to its source (`bar.c` builds `./bar`, added to `.gitignore`).
