@@ -57,3 +57,10 @@ to reclaim.
 Keep the policy if it recovers meaningful memory on large windows without a
 noticeable hitch after idle. Tune the timeout if pauses during ordinary use
 cause repeated allocations.
+
+## Small fixes noted
+
+- `add_node` in `src/ui.c` calls `realloc` on the `nodes` array for every node,
+  to keep it the same capacity as `layout`, even when the capacity hasn't
+  changed. It's a no-op in practice, so it costs a library call per widget
+  per frame, not memory. Only realloc `nodes` when `reserve` grew `layout`.
