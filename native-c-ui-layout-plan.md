@@ -39,6 +39,7 @@ Assumptions: C11 baseline, immediate-mode tree construction, a single UI context
 | 8 | Rendering and widget composition | Small usable application |
 | 9 | Diagnostics, reliability and documentation | Regression suite and agent exercise |
 | 10 | Optional extensions | Individual feature demos |
+| T | Themes and widget variants (independent of steps 2–7; can land first) | Same bar in three themes, no code change |
 
 ## 0. Establish the build and API sandbox
 
@@ -301,7 +302,7 @@ Build a settings panel containing a title, a long description, a sidebar, an exp
 
 Keep the layout core independent of the graphics API. Generate a render-command buffer containing rectangles, borders, text and images; introduce clipping when implementing overflow. A native backend (SDL, OpenGL, WebGPU or another chosen backend) consumes the commands. Start with one backend only.
 
-Add visual utilities separately from layout utilities: `BG(color)`, `TEXT_COLOR(color)`, `TEXT_LG`, `FONT_BOLD`, `ROUNDED(n)`, and border properties. Define consistent units and avoid implicit style inheritance initially unless explicitly documented.
+Add visual utilities separately from layout utilities: `BG(color)`, `TEXT_COLOR(color)`, `TEXT_LG`, `FONT_BOLD`, `ROUNDED(n)`, and border properties. Colours come from theme roles (milestone T), not raw values. Define consistent units and avoid implicit style inheritance initially unless explicitly documented.
 
 Provide container-specific functions only where behaviour differs:
 
@@ -360,6 +361,75 @@ Write `AGENTS.md` with the supported utility vocabulary, defaults, units, sizing
 ### Evaluation point 9
 
 Give a coding agent only the public header, AGENTS.md and examples. Ask it to build a dashboard with a fixed sidebar, responsive content panel, nested rows and columns, and reusable widgets. Compile and inspect the output. Record any invented utilities, incorrect stack usage or confusing defaults and improve the contract. Repeat with a human familiar with web development but relatively new to C, if available.
+
+## T. Themes and widget variants
+
+This milestone does not depend on the flex engine and can land before step 2. It uses swan's naming (`swan_*` functions, `SWAN_*` style macros, `ui` as the first argument), which the rest of this plan will adopt.
+
+The model is DaisyUI's: an app says what a thing *is* (a primary button, a card, a warning) and the theme decides how it looks. Apps pick roles, not colours. Switching theme re-skins every app and every built-in widget with no code change. That suits panels: a user downloads a bar and makes it match their desktop by name.
+
+### Roles
+
+| Role | Use |
+|---|---|
+| `PRIMARY`, `SECONDARY`, `ACCENT`, `NEUTRAL` | Emphasis and brand |
+| `BASE_100`, `BASE_200`, `BASE_300` | Window background, raised surfaces, borders and wells |
+| `INFO`, `SUCCESS`, `WARNING`, `ERROR` | Status |
+
+Every role has a paired content colour (DaisyUI's `primary-content`, `base-content`), which is the readable text and icon colour on that background. A widget drawn on a role uses its content colour automatically, so text stays legible in every theme. `SWAN_MUTED` is base content at reduced contrast, for secondary text. This is the one deliberate case of implied text colour; containers still don't pass styles down to their children.
+
+### Variants and sizes
+
+Widgets take a role plus variant and size modifiers:
+
+- Variants: solid (default), `SWAN_OUTLINE`, `SWAN_GHOST`, `SWAN_SOFT`.
+- Sizes: `SWAN_XS`, `SWAN_SM`, default, `SWAN_LG`. A size sets padding, corner radius and font size together.
+
+Hover, pressed and disabled states are derived from the role colour, for example by mixing it 10–20% toward its content colour. Themes don't specify them, which keeps a theme to about 20 values.
+
+```c
+if (swan_button_styled(ui, "Save", SWAN_PRIMARY)) save(app);
+if (swan_button_styled(ui, "Cancel", SWAN_GHOST)) close(app);
+if (swan_button_styled(ui, "Delete", SWAN_ERROR, SWAN_OUTLINE, SWAN_SM)) ...
+
+swan_badge(ui, "3", SWAN_ACCENT);
+swan_progress(ui, bar->cpu, SWAN_WARNING);
+
+swan_card_begin(ui, SWAN_P(12), SWAN_GAP(8));
+  swan_label_styled(ui, "Battery", SWAN_MUTED);
+  swan_label_styled(ui, "87%", SWAN_TEXT_LG, SWAN_BOLD);
+  swan_progress(ui, 87, SWAN_SUCCESS);
+swan_card_end(ui);
+```
+
+Containers use the base levels: `swan_div_begin(ui, SWAN_ROW, SWAN_BASE_200)`. Until step 2 lands, the same roles apply to today's `swan_row_begin`, `swan_label`, `swan_button` and `swan_battery`.
+
+### Colour values
+
+A colour in a style operation is a tagged value: a theme role (resolved at draw time) or a raw colour (`SWAN_RGB(0x1e1e2e)`). This is the reason for the tagged union in step 1. Raw colours are an escape hatch; examples, README and AGENTS.md teach roles first. Building blocks such as `swan_fill` and `swan_text` gain a way to resolve a role (for example `swan_color(ui, SWAN_SUCCESS)`) so custom components follow the theme too.
+
+### Themes
+
+A theme is a plain struct: the role colours and their content colours, plus a corner radius and a border width. Built-in themes are named:
+
+```c
+struct swan_app app = {
+    .draw = draw,
+    .theme = "nord",   /* NULL means the default dark theme */
+};
+```
+
+The `SWAN_THEME` environment variable overrides the app's choice, so `SWAN_THEME=light ./bar` works without rebuilding. An app can also pass its own `struct swan_theme`. Start with a small set: `dark` (the default, matching today's colours), `light`, and two or three popular desktop palettes. Each theme is about 100 bytes, so ten themes stay well under 1 KB against the ~75 KB release budget. Theme values may be adapted from DaisyUI (MIT) with attribution in `LICENSE`, or written fresh.
+
+### Migration
+
+- `src/swan.c` background, button, hover, pressed, border and text constants become `BASE_100`, `NEUTRAL`, derived states, `BASE_300` and base content.
+- `components/battery.c` green, yellow and red become `SUCCESS`, `WARNING` and `ERROR`; the empty outline uses base content.
+- Golden images for the default theme should not change. Add golden images for one other theme.
+
+### Evaluation point T
+
+Run the same bar example under `dark`, `light` and one desktop palette by changing only `SWAN_THEME`. Every label stays readable, button states are visible, and the battery's states still read as good, low and critical. Ask a coding agent to restyle a small app using only AGENTS.md; it should reach for roles and variants, not invent colour utilities or raw hex values. Check the release binary size before and after.
 
 ## 10. Extend only after the core is stable
 

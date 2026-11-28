@@ -1,0 +1,1071 @@
+/* The frame: draw calls build a tree of nodes with their styles, then swan
+ * lays it out (layout.c) and paints it (canvas.c). Painting after layout means
+ * a container's size can depend on what comes after its begin call.
+ *
+ * Paint order is call order: a container's background, then its children,
+ * then whatever comes next. Custom drawing (swan_fill, swan_text, clips) is
+ * recorded relative to a node and painted in the same order. */
+#include "ui.h"
+#include "font-default.h"
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum {
+	ROOT_PADDING = 8,
+	DEFAULT_GAP = 8,
+	TEXT_PX = 14, /* the default text size */
+	BOX_SIZE = 32,
+	NO_TEXT = -1,
+};
+
+enum kind {
+	K_ROOT,
+	K_ROW,
+	K_COL,
+	K_SPACER,
+	K_LABEL,
+	K_BUTTON,
+	K_PROGRESS,
+	K_GRAPH,
+	K_SPACE,
+	K_BOX,
+};
+
+static const char *const kind_names[] = { "window",   "row",   "col",
+					  "spacer",   "label", "button",
+					  "progress", "graph", "space",
+					  "box" };
+
+enum size { SIZE_SM, SIZE_MD, SIZE_LG };
+enum variant { VARIANT_SOLID, VARIANT_OUTLINE, VARIANT_GHOST };
+
+/* Per size: control height, side padding, text size, minimum width, and the
+ * height of a progress bar. */
+static const struct {
+	int height, padding, text_px, min_width, bar;
+} sizes[] = {
+	[SIZE_SM] = { 24, 8, 12, 40, 6 },
+	[SIZE_MD] = { SWAN_ROW_HEIGHT, 12, 14, 64, 8 },
+	[SIZE_LG] = { 40, 16, 16, 80, 12 },
+};
+
+struct node {
+	unsigned char kind, size, variant, text_px;
+	bool bold, has_bg, text_px_set, has_text;
+	uint32_t bg, bg_content; /* bg_content: text colour on bg */
+	uint32_t text; /* from SWAN_TEXT */
+	uint32_t content; /* the text colour here, and for children */
+	uint32_t parent_content;
+	uint32_t surface; /* the background colour here, painted or inherited */
+	uint32_t parent_surface; /* the background colour behind this node */
+	float radius; /* -1: the default for the kind */
+	float value; /* progress */
+	long text_at; /* arena offset, or NO_TEXT */
+	long values_at; /* arena offset of graph values */
+	int value_count;
+	uint32_t argb; /* box */
+};
+
+enum paint_type { P_NODE, P_FILL, P_TEXT, P_CLIP_BEGIN, P_CLIP_END };
+
+struct paint {
+	unsigned char type;
+	int node;
+	struct swan_rect r; /* relative to node */
+	int radius;
+	uint32_t argb;
+	long text_at;
+};
+
+/* Misuse is reported loudly: name the call and the fix, then abort. */
+static void misuse(const char *call, const char *fmt, ...)
+{
+	va_list args;
+
+	fprintf(stderr, "swan: %s: ", call);
+	va_start(args, fmt);
+	vfprintf(stderr, fmt, args);
+	va_end(args);
+	fputc('\n', stderr);
+	abort();
+}
+
+static void check_frame(struct swan_ui *ui, const char *call)
+{
+	if (!ui) {
+		misuse(call,
+		       "ui is NULL; pass the ui given to your draw function");
+	}
+	if (!ui->in_frame) {
+		misuse(call,
+		       "called outside draw; widget calls only work inside the draw function");
+	}
+}
+
+/* Grow *array to hold at least need items of size bytes. */
+static void reserve(void **array, int *capacity, int need, size_t size)
+{
+	if (need <= *capacity) {
+		return;
+	}
+	int next = *capacity ? *capacity * 2 : 64;
+	while (next < need) {
+		next *= 2;
+	}
+	void *grown = realloc(*array, (size_t)next * size);
+	if (!grown) {
+		misuse("swan", "out of memory");
+	}
+	*array = grown;
+	*capacity = next;
+}
+
+static long arena_push(struct swan_ui *ui, const void *data, size_t size)
+{
+	size_t at = (ui->arena_used + 7) & ~(size_t)7;
+
+	if (at + size > ui->arena_capacity) {
+		size_t next = ui->arena_capacity ? ui->arena_capacity * 2 :
+						   4096;
+		while (next < at + size) {
+			next *= 2;
+		}
+		char *grown = realloc(ui->arena, next);
+		if (!grown) {
+			misuse("swan", "out of memory");
+		}
+		ui->arena = grown;
+		ui->arena_capacity = next;
+	}
+	memcpy(ui->arena + at, data, size);
+	ui->arena_used = at + size;
+	return (long)at;
+}
+
+static void add_paint(struct swan_ui *ui, struct paint p)
+{
+	reserve((void **)&ui->paint, &ui->paint_capacity, ui->paint_count + 1,
+		sizeof *ui->paint);
+	ui->paint[ui->paint_count++] = p;
+}
+
+/* Colours. */
+
+static uint32_t mix(uint32_t a, uint32_t b, unsigned t /* 0..256 */)
+{
+	uint32_t out = 0;
+
+	for (int shift = 0; shift < 32; shift += 8) {
+		unsigned ca = (a >> shift) & 0xff, cb = (b >> shift) & 0xff;
+		out |= ((ca * (256 - t) + cb * t) >> 8) << shift;
+	}
+	return out;
+}
+
+static uint32_t with_alpha(uint32_t argb, unsigned alpha)
+{
+	return (argb & 0xffffff) | (uint32_t)alpha << 24;
+}
+
+static int luminance(uint32_t c)
+{
+	return (int)((((c >> 16) & 0xff) * 299 + ((c >> 8) & 0xff) * 587 +
+		      (c & 0xff) * 114) /
+		     1000);
+}
+
+/* The text colour for a background colour: its _CONTENT partner. */
+static enum swan_color content_of(enum swan_color c)
+{
+	switch (c) {
+	case SWAN_BASE_100:
+	case SWAN_BASE_200:
+	case SWAN_BASE_300:
+	case SWAN_MUTED:
+		return SWAN_BASE_CONTENT;
+	case SWAN_BASE_CONTENT:
+		return SWAN_BASE_100;
+	default:
+		/* Colours and their content colours come in pairs. */
+		return c % 2 == 0 ? c + 1 : c - 1;
+	}
+}
+
+/* For a raw background: whichever of the theme's text or window colour
+ * stands out more. */
+static uint32_t contrast(const struct swan_theme *t, uint32_t bg)
+{
+	int l = luminance(bg);
+	uint32_t a = t->colors[SWAN_BASE_CONTENT], b = t->colors[SWAN_BASE_100];
+	return abs(luminance(a) - l) >= abs(luminance(b) - l) ? a : b;
+}
+
+static uint32_t theme_color(struct swan_ui *ui, float value, const char *call)
+{
+	int c = (int)value;
+	if (value != (float)c || c < 0 || c >= SWAN_COLOR_COUNT) {
+		misuse(call,
+		       "%g isn't a theme colour; use SWAN_PRIMARY, SWAN_BASE_200 and so on",
+		       (double)value);
+	}
+	return ui->theme->colors[c];
+}
+
+/* Text. Sizes are logical pixels; the font works in buffer pixels. */
+
+static void use_text_size(struct swan_ui *ui, int px)
+{
+	tiny_font_set_size(ui->font, (unsigned)px * 64 * ui->scale120 / 120);
+}
+
+static float to_logical(const struct swan_ui *ui, int buffer_px)
+{
+	return (float)buffer_px * 120 / (float)ui->scale120;
+}
+
+static float text_width(struct swan_ui *ui, const char *text, int px, bool bold)
+{
+	use_text_size(ui, px);
+	return to_logical(ui,
+			  canvas_text_width(ui->font, text) + (bold ? 1 : 0));
+}
+
+static float text_height(struct swan_ui *ui, int px)
+{
+	struct tiny_font_metrics m = tiny_font_metrics_at(
+		ui->font, (unsigned)px * 64 * ui->scale120 / 120);
+	return to_logical(ui, m.ascender - m.descender);
+}
+
+/* Nodes. */
+
+static int add_node(struct swan_ui *ui, enum kind kind, const char *call)
+{
+	reserve((void **)&ui->layout, &ui->capacity, ui->count + 1,
+		sizeof *ui->layout);
+	/* Both arrays share one capacity; grow nodes to match. */
+	struct node *nodes =
+		realloc(ui->nodes, (size_t)ui->capacity * sizeof *ui->nodes);
+	if (!nodes) {
+		misuse(call, "out of memory");
+	}
+	ui->nodes = nodes;
+
+	int id = ui->count++;
+	ui->layout[id] = layout_default();
+	uint32_t inherited =
+		id > 0 ? ui->nodes[ui->stack[ui->depth - 1]].content :
+			 ui->theme->colors[SWAN_BASE_CONTENT];
+	ui->nodes[id] = (struct node){
+		.kind = (unsigned char)kind,
+		.size = SIZE_MD,
+		.text_px = TEXT_PX,
+		.radius = -1,
+		.text_at = NO_TEXT,
+		.content = inherited,
+		.parent_content = inherited,
+		.surface = id > 0 ?
+				   ui->nodes[ui->stack[ui->depth - 1]].surface :
+				   ui->theme->colors[SWAN_BASE_100],
+	};
+	ui->nodes[id].parent_surface = ui->nodes[id].surface;
+	if (id > 0) {
+		layout_append(ui->layout, ui->stack[ui->depth - 1], id);
+	}
+	add_paint(ui, (struct paint){ .type = P_NODE, .node = id });
+	ui->draw_node = -1;
+	return id;
+}
+
+static float style_number(struct swan_style s, const char *call,
+			  const char *what)
+{
+	if (!isfinite(s.value) || s.value < 0) {
+		misuse(call, "%s is %g; pass a number, 0 or more", what,
+		       (double)s.value);
+	}
+	return s.value;
+}
+
+static void apply_styles(struct swan_ui *ui, int id,
+			 const struct swan_style *styles, int count,
+			 const char *call)
+{
+	struct layout_node *l = &ui->layout[id];
+	struct node *n = &ui->nodes[id];
+
+	if (count < 0 || (count > 0 && !styles)) {
+		misuse(call, "styles are missing; pass SWAN_* styles");
+	}
+	for (int i = 0; i < count; i++) {
+		struct swan_style s = styles[i];
+		switch (s.kind) {
+		case SWAN__W:
+			l->w_mode = LAYOUT_FIXED;
+			l->w = style_number(s, call, "SWAN_W");
+			break;
+		case SWAN__H:
+			l->h_mode = LAYOUT_FIXED;
+			l->h = style_number(s, call, "SWAN_H");
+			break;
+		case SWAN__W_FULL:
+			l->w_mode = LAYOUT_FULL;
+			break;
+		case SWAN__H_FULL:
+			l->h_mode = LAYOUT_FULL;
+			break;
+		case SWAN__P:
+			for (int side = 0; side < 4; side++) {
+				l->pad[side] = style_number(s, call, "SWAN_P");
+			}
+			break;
+		case SWAN__PX:
+			l->pad[LAYOUT_LEFT] = l->pad[LAYOUT_RIGHT] =
+				style_number(s, call, "SWAN_PX");
+			break;
+		case SWAN__PY:
+			l->pad[LAYOUT_TOP] = l->pad[LAYOUT_BOTTOM] =
+				style_number(s, call, "SWAN_PY");
+			break;
+		case SWAN__GAP:
+			l->gap = style_number(s, call, "SWAN_GAP");
+			break;
+		case SWAN__GROW:
+			l->grow = style_number(s, call, "SWAN_GROW");
+			l->basis_zero = false;
+			break;
+		case SWAN__FLEX_1:
+			l->grow = 1;
+			l->basis_zero = true;
+			break;
+		case SWAN__JUSTIFY:
+			l->justify = (unsigned char)s.value;
+			break;
+		case SWAN__ITEMS:
+			l->items = (unsigned char)s.value;
+			break;
+		case SWAN__CENTER:
+			l->justify = l->items = LAYOUT_CENTER;
+			break;
+		case SWAN__BG:
+			n->has_bg = true;
+			n->bg = theme_color(ui, s.value, call);
+			n->bg_content = ui->theme->colors[content_of(
+				(enum swan_color)(int)s.value)];
+			break;
+		case SWAN__BG_RGB:
+			n->has_bg = true;
+			n->bg = 0xff000000 | (s.rgb & 0xffffff);
+			n->bg_content = contrast(ui->theme, n->bg);
+			break;
+		case SWAN__TEXT:
+			n->has_text = true;
+			n->text = theme_color(ui, s.value, call);
+			break;
+		case SWAN__TEXT_RGB:
+			n->has_text = true;
+			n->text = 0xff000000 | (s.rgb & 0xffffff);
+			break;
+		case SWAN__ROUNDED:
+			n->radius = style_number(s, call, "SWAN_ROUNDED");
+			break;
+		case SWAN__BOLD:
+			n->bold = true;
+			break;
+		case SWAN__TEXT_SIZE:
+			n->text_px = (unsigned char)s.value;
+			n->text_px_set = true;
+			break;
+		case SWAN__SIZE:
+			n->size = (unsigned char)s.value;
+			break;
+		case SWAN__VARIANT:
+			n->variant = (unsigned char)s.value;
+			break;
+		default:
+			misuse(call, "unknown style %d; use the SWAN_* styles",
+			       (int)s.kind);
+		}
+	}
+	if (n->has_bg) {
+		n->surface = n->bg;
+	}
+	n->content = n->has_text ? n->text :
+		     n->has_bg	 ? n->bg_content :
+				   n->parent_content;
+}
+
+/* Containers. */
+
+static void container_begin(struct swan_ui *ui, enum kind kind,
+			    const struct swan_style *styles, int count,
+			    const char *call)
+{
+	check_frame(ui, call);
+	if (ui->depth == UI_MAX_DEPTH) {
+		misuse(call, "more than %d rows and columns inside each other",
+		       UI_MAX_DEPTH);
+	}
+	int id = add_node(ui, kind, call);
+	struct layout_node *l = &ui->layout[id];
+	l->container = true;
+	l->dir = kind == K_ROW ? LAYOUT_ROW : LAYOUT_COL;
+	l->gap = DEFAULT_GAP;
+	l->items = kind == K_ROW ? LAYOUT_CENTER : LAYOUT_START;
+	apply_styles(ui, id, styles, count, call);
+	ui->stack[ui->depth++] = id;
+}
+
+static void container_end(struct swan_ui *ui, enum kind kind, const char *call)
+{
+	check_frame(ui, call);
+	if (ui->depth <= 1) {
+		misuse(call, "nothing is open; call swan_%s_begin first",
+		       kind_names[kind]);
+	}
+	int open = ui->stack[ui->depth - 1];
+	if (ui->nodes[open].kind != kind) {
+		misuse(call, "the open container is a %s; call swan_%s_end",
+		       kind_names[ui->nodes[open].kind],
+		       kind_names[ui->nodes[open].kind]);
+	}
+	ui->depth--;
+	ui->draw_node = -1;
+}
+
+void swan_row_begin_with(struct swan_ui *ui, const struct swan_style *styles,
+			 int count)
+{
+	container_begin(ui, K_ROW, styles, count, "swan_row_begin");
+}
+
+void swan_col_begin_with(struct swan_ui *ui, const struct swan_style *styles,
+			 int count)
+{
+	container_begin(ui, K_COL, styles, count, "swan_col_begin");
+}
+
+void swan_row_end(struct swan_ui *ui)
+{
+	container_end(ui, K_ROW, "swan_row_end");
+}
+
+void swan_col_end(struct swan_ui *ui)
+{
+	container_end(ui, K_COL, "swan_col_end");
+}
+
+void swan_spacer(struct swan_ui *ui)
+{
+	check_frame(ui, "swan_spacer");
+	int id = add_node(ui, K_SPACER, "swan_spacer");
+	ui->layout[id].grow = 1;
+}
+
+/* Widgets. */
+
+static long copy_text(struct swan_ui *ui, const char *text, const char *call)
+{
+	if (!text) {
+		misuse(call, "text is NULL; pass a string, such as \"\"");
+	}
+	return arena_push(ui, text, strlen(text) + 1);
+}
+
+static const char *text_at(const struct swan_ui *ui, long at)
+{
+	return ui->arena + at;
+}
+
+/* A widget's natural size, unless a style set its own. */
+static void set_natural(struct swan_ui *ui, int id, float w, float h)
+{
+	ui->layout[id].natural_w = w;
+	ui->layout[id].natural_h = h;
+}
+
+void swan_label_with(struct swan_ui *ui, const char *text,
+		     const struct swan_style *styles, int count)
+{
+	check_frame(ui, "swan_label");
+	long at = copy_text(ui, text, "swan_label");
+	int id = add_node(ui, K_LABEL, "swan_label");
+	apply_styles(ui, id, styles, count, "swan_label");
+
+	struct node *n = &ui->nodes[id];
+	struct layout_node *l = &ui->layout[id];
+	n->text_at = at;
+	set_natural(ui, id,
+		    text_width(ui, text, n->text_px, n->bold) +
+			    l->pad[LAYOUT_LEFT] + l->pad[LAYOUT_RIGHT],
+		    text_height(ui, n->text_px) + l->pad[LAYOUT_TOP] +
+			    l->pad[LAYOUT_BOTTOM]);
+}
+
+bool swan_button_with(struct swan_ui *ui, const char *text,
+		      const struct swan_style *styles, int count)
+{
+	check_frame(ui, "swan_button");
+	long at = copy_text(ui, text, "swan_button");
+	int id = add_node(ui, K_BUTTON, "swan_button");
+	apply_styles(ui, id, styles, count, "swan_button");
+
+	struct node *n = &ui->nodes[id];
+	if (n->size > SIZE_LG) {
+		n->size = SIZE_MD;
+	}
+	if (!n->text_px_set) {
+		n->text_px = (unsigned char)sizes[n->size].text_px;
+	}
+	n->text_at = at;
+	float width = text_width(ui, text, n->text_px, n->bold) +
+		      2.0f * (float)sizes[n->size].padding;
+	if (width < (float)sizes[n->size].min_width) {
+		width = (float)sizes[n->size].min_width;
+	}
+	set_natural(ui, id, width, (float)sizes[n->size].height);
+
+	if (ui->released == id) {
+		ui->released = UI_NO_WIDGET;
+		ui->acted = true;
+		return true;
+	}
+	return false;
+}
+
+void swan_progress_with(struct swan_ui *ui, float percent,
+			const struct swan_style *styles, int count)
+{
+	check_frame(ui, "swan_progress");
+	int id = add_node(ui, K_PROGRESS, "swan_progress");
+	apply_styles(ui, id, styles, count, "swan_progress");
+
+	struct node *n = &ui->nodes[id];
+	if (n->size > SIZE_LG) {
+		n->size = SIZE_MD;
+	}
+	n->value = isfinite(percent) ? percent : 0;
+	n->value = n->value < 0 ? 0 : n->value > 100 ? 100 : n->value;
+	set_natural(ui, id, 120, (float)sizes[n->size].bar);
+}
+
+void swan_graph_with(struct swan_ui *ui, const float *values, int count,
+		     const struct swan_style *styles, int style_count)
+{
+	check_frame(ui, "swan_graph");
+	if (count < 0 || (count > 0 && !values)) {
+		misuse("swan_graph",
+		       "values are missing; pass an array and its length");
+	}
+	long at =
+		count ? arena_push(ui, values, sizeof *values * (size_t)count) :
+			0;
+	int id = add_node(ui, K_GRAPH, "swan_graph");
+	apply_styles(ui, id, styles, style_count, "swan_graph");
+	ui->nodes[id].values_at = at;
+	ui->nodes[id].value_count = count;
+	set_natural(ui, id, 160, 48);
+}
+
+void swan_box(struct swan_ui *ui, uint32_t argb)
+{
+	check_frame(ui, "swan_box");
+	int id = add_node(ui, K_BOX, "swan_box");
+	ui->nodes[id].argb = argb;
+	set_natural(ui, id, BOX_SIZE, BOX_SIZE);
+}
+
+/* Building blocks. */
+
+struct swan_rect swan_space(struct swan_ui *ui, int w, int h)
+{
+	check_frame(ui, "swan_space");
+	if (w < 0 || h < 0) {
+		misuse("swan_space", "size %d x %d is negative; pass 0 or more",
+		       w, h);
+	}
+	int id = add_node(ui, K_SPACE, "swan_space");
+	set_natural(ui, id, (float)w, (float)h);
+	ui->draw_node = id;
+	return (struct swan_rect){ 0, 0, w, h };
+}
+
+uint32_t swan_color(struct swan_ui *ui, enum swan_color color)
+{
+	check_frame(ui, "swan_color");
+	return theme_color(ui, (float)color, "swan_color");
+}
+
+static int draw_node(const struct swan_ui *ui)
+{
+	return ui->draw_node >= 0 ? ui->draw_node : ui->stack[ui->depth - 1];
+}
+
+void swan_fill(struct swan_ui *ui, struct swan_rect r, int radius,
+	       uint32_t argb)
+{
+	check_frame(ui, "swan_fill");
+	if (radius < 0) {
+		misuse("swan_fill", "radius is %d; pass 0 for square corners",
+		       radius);
+	}
+	add_paint(ui, (struct paint){ .type = P_FILL,
+				      .node = draw_node(ui),
+				      .r = r,
+				      .radius = radius,
+				      .argb = argb });
+}
+
+void swan_clip_begin(struct swan_ui *ui, struct swan_rect r, int radius)
+{
+	check_frame(ui, "swan_clip_begin");
+	if (ui->clip_open) {
+		misuse("swan_clip_begin",
+		       "clips don't nest; call swan_clip_end first");
+	}
+	if (radius < 0) {
+		misuse("swan_clip_begin",
+		       "radius is %d; pass 0 for square corners", radius);
+	}
+	ui->clip_open = true;
+	add_paint(ui, (struct paint){ .type = P_CLIP_BEGIN,
+				      .node = draw_node(ui),
+				      .r = r,
+				      .radius = radius });
+}
+
+void swan_clip_end(struct swan_ui *ui)
+{
+	check_frame(ui, "swan_clip_end");
+	if (!ui->clip_open) {
+		misuse("swan_clip_end",
+		       "no clip is active; call swan_clip_begin first");
+	}
+	ui->clip_open = false;
+	add_paint(ui, (struct paint){ .type = P_CLIP_END });
+}
+
+void swan_text(struct swan_ui *ui, int x, int y, const char *text,
+	       uint32_t argb)
+{
+	check_frame(ui, "swan_text");
+	long at = copy_text(ui, text, "swan_text");
+	add_paint(ui, (struct paint){ .type = P_TEXT,
+				      .node = draw_node(ui),
+				      .r = { x, y, 0, 0 },
+				      .argb = argb,
+				      .text_at = at });
+}
+
+int swan_text_width(struct swan_ui *ui, const char *text)
+{
+	check_frame(ui, "swan_text_width");
+	if (!text) {
+		misuse("swan_text_width",
+		       "text is NULL; pass a string, such as \"\"");
+	}
+	return (int)ceilf(text_width(ui, text, TEXT_PX, false));
+}
+
+int swan_text_height(struct swan_ui *ui)
+{
+	check_frame(ui, "swan_text_height");
+	return (int)ceilf(text_height(ui, TEXT_PX));
+}
+
+/* Painting. */
+
+static int iround(float v)
+{
+	return v >= 0 ? (int)(v + 0.5f) : -(int)(-v + 0.5f);
+}
+
+/* Logical to buffer pixels, rounding each edge, so boxes that touch in
+ * logical pixels still touch at any scale. */
+static struct rect to_buffer(const struct swan_ui *ui, float x, float y,
+			     float w, float h)
+{
+	float s = (float)ui->scale120 / 120;
+	int x0 = iround(x * s), y0 = iround(y * s);
+	int x1 = iround((x + w) * s), y1 = iround((y + h) * s);
+	return (struct rect){ x0, y0, x1 - x0, y1 - y0 };
+}
+
+static struct rect node_rect(const struct swan_ui *ui, int id)
+{
+	const struct layout_node *l = &ui->layout[id];
+	return to_buffer(ui, l->x, l->y, l->width, l->height);
+}
+
+static float scaled(const struct swan_ui *ui, float logical)
+{
+	return logical * (float)ui->scale120 / 120;
+}
+
+/* Text vertically centred in r, from x. */
+static void paint_text(struct swan_ui *ui, int x, struct rect r,
+		       const char *text, int px, bool bold, uint32_t argb)
+{
+	use_text_size(ui, px);
+	struct tiny_font_metrics m = tiny_font_metrics(ui->font);
+	int baseline =
+		r.y + (r.h - (m.ascender - m.descender)) / 2 + m.ascender;
+	canvas_text(&ui->canvas, ui->font, x, baseline, text, argb);
+	if (bold) {
+		canvas_text(&ui->canvas, ui->font, x + 1, baseline, text, argb);
+	}
+}
+
+static bool hovered(const struct swan_ui *ui, int id)
+{
+	const struct layout_node *l = &ui->layout[id];
+	float px = (float)ui->pointer_x, py = (float)ui->pointer_y;
+	return ui->pointer_inside && px >= l->x && px < l->x + l->width &&
+	       py >= l->y && py < l->y + l->height;
+}
+
+static void paint_button(struct swan_ui *ui, int id)
+{
+	const struct node *n = &ui->nodes[id];
+	const uint32_t *colors = ui->theme->colors;
+	struct rect r = node_rect(ui, id);
+	float radius = scaled(ui, n->radius >= 0 ? n->radius :
+						   (float)ui->theme->radius);
+	bool hover = hovered(ui, id) &&
+		     (ui->pressed == UI_NO_WIDGET || ui->pressed == id);
+	bool down = hover && ui->pressed == id;
+	int border = iround(scaled(ui, 1));
+	uint32_t face = 0, line = 0, text;
+
+	border = border < 1 ? 1 : border;
+	if (n->variant == VARIANT_OUTLINE) {
+		/* A line in the colour; filled with it on hover. */
+		uint32_t color = n->has_bg ? n->bg : n->parent_content;
+		uint32_t on = n->has_bg ? n->bg_content : n->parent_surface;
+		line = color;
+		face = hover ? (down ? mix(color, on, 48) : color) :
+			       n->parent_surface;
+		text = hover ? on : n->has_text ? n->text : color;
+	} else if (n->variant == VARIANT_GHOST) {
+		/* Just text, with a faint face on hover. */
+		text = n->has_text ? n->text :
+		       n->has_bg   ? n->bg :
+				     n->parent_content;
+		face = hover ? with_alpha(text, down ? 0x3d : 0x1f) : 0;
+	} else {
+		uint32_t bg = n->has_bg ? n->bg : colors[SWAN_NEUTRAL];
+		uint32_t on = n->has_bg ? n->bg_content :
+					  colors[SWAN_NEUTRAL_CONTENT];
+		face = down ? mix(bg, on, 60) : hover ? mix(bg, on, 30) : bg;
+		text = n->has_text ? n->text : on;
+		line = n->has_bg ? 0 : mix(bg, on, 64);
+	}
+
+	if (line) {
+		struct rect inner = { r.x + border, r.y + border,
+				      r.w - 2 * border, r.h - 2 * border };
+		canvas_fill_rounded(&ui->canvas, r, radius, line);
+		canvas_fill_rounded(&ui->canvas, inner, radius - (float)border,
+				    face);
+	} else if (face) {
+		canvas_fill_rounded(&ui->canvas, r, radius, face);
+	}
+
+	const char *label = text_at(ui, n->text_at);
+	use_text_size(ui, n->text_px);
+	int width = canvas_text_width(ui->font, label) + (n->bold ? 1 : 0);
+	paint_text(ui, r.x + (r.w - width) / 2, r, label, n->text_px, n->bold,
+		   text);
+
+	const struct layout_node *l = &ui->layout[id];
+	reserve((void **)&ui->hits, &ui->hit_capacity, ui->hit_count + 1,
+		sizeof *ui->hits);
+	ui->hits[ui->hit_count++] =
+		(struct hit){ id, l->x, l->y, l->width, l->height };
+}
+
+static void paint_progress(struct swan_ui *ui, int id)
+{
+	const struct node *n = &ui->nodes[id];
+	struct rect r = node_rect(ui, id);
+	float radius = n->radius >= 0 ? scaled(ui, n->radius) : r.h / 2.0f;
+	uint32_t fill = n->has_bg ? n->bg : ui->theme->colors[SWAN_PRIMARY];
+	struct rect level = r;
+
+	canvas_fill_rounded(&ui->canvas, r, radius,
+			    with_alpha(n->parent_content, 0x33));
+	level.w = iround((float)r.w * n->value / 100);
+	if (level.w > 0) {
+		/* Clip to the track, so a short level keeps the track's ends. */
+		struct canvas saved = ui->canvas;
+		ui->canvas.clipped = true;
+		ui->canvas.clip = r;
+		ui->canvas.clip_radius = radius;
+		canvas_fill(&ui->canvas, level, fill);
+		ui->canvas = saved;
+	}
+}
+
+static void paint_graph(struct swan_ui *ui, int id)
+{
+	const struct node *n = &ui->nodes[id];
+	struct rect r = node_rect(ui, id);
+	uint32_t color = n->has_bg ? n->bg : ui->theme->colors[SWAN_PRIMARY];
+	const float *values = (const float *)(ui->arena + n->values_at);
+
+	for (int i = 0; i < n->value_count; i++) {
+		int x0 = r.x + r.w * i / n->value_count;
+		int x1 = r.x + r.w * (i + 1) / n->value_count;
+		float v = isfinite(values[i]) ? values[i] : 0;
+		v = v < 0 ? 0 : v > 100 ? 100 : v;
+		int h = iround((float)r.h * v / 100);
+		if (x1 - x0 >= 3) {
+			x1--; /* a gap between bars when there's room */
+		}
+		h = h < 1 ? 1 : h;
+		canvas_fill(&ui->canvas,
+			    (struct rect){ x0, r.y + r.h - h, x1 - x0, h },
+			    color);
+	}
+}
+
+static void paint_node(struct swan_ui *ui, int id)
+{
+	const struct node *n = &ui->nodes[id];
+	struct rect r = node_rect(ui, id);
+
+	if (n->has_bg && n->kind != K_BUTTON && n->kind != K_PROGRESS &&
+	    n->kind != K_GRAPH) {
+		canvas_fill_rounded(&ui->canvas, r,
+				    scaled(ui, n->radius > 0 ? n->radius : 0),
+				    n->bg);
+	}
+	switch (n->kind) {
+	case K_LABEL: {
+		const struct layout_node *l = &ui->layout[id];
+		struct rect inner = to_buffer(
+			ui, l->x + l->pad[LAYOUT_LEFT],
+			l->y + l->pad[LAYOUT_TOP],
+			l->width - l->pad[LAYOUT_LEFT] - l->pad[LAYOUT_RIGHT],
+			l->height - l->pad[LAYOUT_TOP] - l->pad[LAYOUT_BOTTOM]);
+		paint_text(ui, inner.x, inner, text_at(ui, n->text_at),
+			   n->text_px, n->bold, n->content);
+		break;
+	}
+	case K_BUTTON:
+		paint_button(ui, id);
+		break;
+	case K_PROGRESS:
+		paint_progress(ui, id);
+		break;
+	case K_GRAPH:
+		paint_graph(ui, id);
+		break;
+	case K_BOX:
+		canvas_fill(&ui->canvas, r, n->argb);
+		break;
+	default:
+		break;
+	}
+}
+
+/* Custom drawing, relative to its node. */
+static struct rect custom_rect(const struct swan_ui *ui, const struct paint *p)
+{
+	const struct layout_node *l = &ui->layout[p->node];
+	return to_buffer(ui, l->x + (float)p->r.x, l->y + (float)p->r.y,
+			 (float)p->r.w, (float)p->r.h);
+}
+
+static void paint_all(struct swan_ui *ui)
+{
+	for (int i = 0; i < ui->paint_count; i++) {
+		const struct paint *p = &ui->paint[i];
+		switch (p->type) {
+		case P_NODE:
+			paint_node(ui, p->node);
+			break;
+		case P_FILL:
+			canvas_fill_rounded(&ui->canvas, custom_rect(ui, p),
+					    scaled(ui, (float)p->radius),
+					    p->argb);
+			break;
+		case P_TEXT: {
+			struct rect at = custom_rect(ui, p);
+			use_text_size(ui, TEXT_PX);
+			canvas_text(&ui->canvas, ui->font, at.x,
+				    at.y + tiny_font_metrics(ui->font).ascender,
+				    text_at(ui, p->text_at), p->argb);
+			break;
+		}
+		case P_CLIP_BEGIN:
+			ui->canvas.clipped = true;
+			ui->canvas.clip = custom_rect(ui, p);
+			ui->canvas.clip_radius = scaled(ui, (float)p->radius);
+			break;
+		case P_CLIP_END:
+			ui->canvas.clipped = false;
+			break;
+		}
+	}
+	ui->canvas.clipped = false;
+}
+
+static void dump_layout(const struct swan_ui *ui)
+{
+	fprintf(stderr, "swan: layout\n");
+	for (int i = 0; i < ui->count; i++) {
+		const struct layout_node *l = &ui->layout[i];
+		int depth = 0;
+		for (int p = l->parent; p != LAYOUT_NONE;
+		     p = ui->layout[p].parent) {
+			depth++;
+		}
+		fprintf(stderr, "  %*s%s", depth * 2, "",
+			kind_names[ui->nodes[i].kind]);
+		if (ui->nodes[i].text_at != NO_TEXT) {
+			fprintf(stderr, " \"%s\"",
+				text_at(ui, ui->nodes[i].text_at));
+		}
+		fprintf(stderr, " at %g,%g size %g x %g\n", (double)l->x,
+			(double)l->y, (double)l->width, (double)l->height);
+	}
+}
+
+void ui_render(struct swan_ui *ui, uint32_t *pixels, int width, int height)
+{
+	ui->canvas = (struct canvas){ .pixels = pixels,
+				      .width = width,
+				      .height = height };
+	ui->count = 0;
+	ui->paint_count = 0;
+	ui->arena_used = 0;
+	ui->hit_count = 0;
+	ui->depth = 0;
+	ui->clip_open = false;
+	ui->acted = false;
+
+	/* The window: a column with padding, the size of the window. */
+	int root = add_node(ui, K_ROOT, "swan");
+	struct layout_node *l = &ui->layout[root];
+	l->container = true;
+	l->gap = DEFAULT_GAP;
+	l->w_mode = l->h_mode = LAYOUT_FIXED;
+	l->w = (float)ui->width;
+	l->h = (float)ui->height;
+	for (int side = 0; side < 4; side++) {
+		l->pad[side] = ROOT_PADDING;
+	}
+	ui->stack[ui->depth++] = root;
+
+	ui->in_frame = true;
+	ui->app->draw(ui, ui->app->state);
+	ui->in_frame = false;
+
+	if (ui->clip_open) {
+		misuse("swan_clip_begin",
+		       "clip still active at the end of draw; call swan_clip_end");
+	}
+	if (ui->depth > 1) {
+		const char *name = kind_names[ui->nodes[ui->stack[1]].kind];
+		misuse("draw",
+		       "a %s is still open at the end of draw; call swan_%s_end",
+		       name, name);
+	}
+
+	layout_measure(ui->layout, ui->count);
+	layout_arrange(ui->layout, ui->count, 0, 0, (float)ui->width,
+		       (float)ui->height);
+	if (ui->debug_layout) {
+		dump_layout(ui);
+	}
+
+	canvas_clear(&ui->canvas, ui->theme->colors[SWAN_BASE_100]);
+	paint_all(ui);
+	tiny_font_end_frame(ui->font); /* free the glyph workspace */
+
+	/* A click on a widget that no longer exists is dropped. */
+	ui->released = UI_NO_WIDGET;
+	reserve((void **)&ui->last_hits, &ui->last_hit_capacity, ui->hit_count,
+		sizeof *ui->last_hits);
+	if (ui->hit_count) {
+		memcpy(ui->last_hits, ui->hits,
+		       sizeof *ui->hits * (size_t)ui->hit_count);
+	}
+	ui->last_hit_count = ui->hit_count;
+}
+
+int ui_widget_at(const struct swan_ui *ui, int x, int y)
+{
+	float px = (float)x, py = (float)y;
+
+	for (int i = 0; i < ui->last_hit_count; i++) {
+		const struct hit *h = &ui->last_hits[i];
+		if (px >= h->x && px < h->x + h->w && py >= h->y &&
+		    py < h->y + h->h) {
+			return h->id;
+		}
+	}
+	return UI_NO_WIDGET;
+}
+
+void ui_set_scale(struct swan_ui *ui, unsigned scale120)
+{
+	ui->scale120 = scale120;
+}
+
+bool ui_init(struct swan_ui *ui, const struct swan_app *app)
+{
+	const char *env = getenv("SWAN_THEME");
+	const char *debug = getenv("SWAN_DEBUG");
+
+	*ui = (struct swan_ui){ .app = app,
+				.scale120 = 120,
+				.pressed = UI_NO_WIDGET,
+				.released = UI_NO_WIDGET,
+				.draw_node = -1 };
+	ui->debug_layout = debug && strstr(debug, "layout");
+	if (env && *env) {
+		ui->theme = theme_find(env);
+		if (!ui->theme) {
+			fprintf(stderr,
+				"swan: SWAN_THEME=%s isn't a theme; use one of: %s\n",
+				env, theme_names());
+			return false;
+		}
+	} else if (app->custom_theme) {
+		ui->theme = app->custom_theme;
+	} else if (app->theme) {
+		ui->theme = theme_find(app->theme);
+		if (!ui->theme) {
+			fprintf(stderr,
+				"swan: app.theme \"%s\" isn't a theme; use one of: %s\n",
+				app->theme, theme_names());
+			return false;
+		}
+	} else {
+		ui->theme = theme_find("dark");
+	}
+
+	ui->font = tiny_font_open(font_default_data, font_default_size);
+	if (!ui->font || !tiny_font_set_size(ui->font, TEXT_PX * 64)) {
+		fprintf(stderr,
+			"swan: the built-in font is missing or corrupt; rebuild swan\n");
+		return false;
+	}
+	return true;
+}
+
+void ui_free(struct swan_ui *ui)
+{
+	tiny_font_close(ui->font);
+	free(ui->layout);
+	free(ui->nodes);
+	free(ui->paint);
+	free(ui->arena);
+	free(ui->hits);
+	free(ui->last_hits);
+}

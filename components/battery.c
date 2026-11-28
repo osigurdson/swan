@@ -13,12 +13,13 @@ void swan_battery(struct swan_ui *ui, int percent, bool charging)
 		NUB_H = 6,
 		INSET = 2
 	};
-	struct swan_rect space = swan_space(ui, WIDTH, SWAN_ROW_HEIGHT);
-	int top = space.y + (space.h - BODY_H) / 2;
+	struct swan_rect space = swan_space(ui, WIDTH, BODY_H);
+	int top = space.y;
 	struct swan_rect body = { space.x, top, BODY_W, BODY_H };
 	struct swan_rect nub = { space.x + BODY_W, top + (BODY_H - NUB_H) / 2,
 				 NUB_W, NUB_H };
-	uint32_t fill = 0xffe0e2e8;
+	uint32_t text = swan_color(ui, SWAN_BASE_CONTENT);
+	uint32_t fill = text;
 
 	if (percent < 0) {
 		percent = 0;
@@ -26,16 +27,17 @@ void swan_battery(struct swan_ui *ui, int percent, bool charging)
 		percent = 100;
 	}
 	if (charging) {
-		fill = 0xffa6e3a1;
+		fill = swan_color(ui, SWAN_SUCCESS);
 	} else if (percent < 15) {
-		fill = 0xffe06c75;
+		fill = swan_color(ui, SWAN_ERROR);
 	} else if (percent < 30) {
-		fill = 0xffe5c07b;
+		fill = swan_color(ui, SWAN_WARNING);
 	}
 
 	/* A faint body, so the empty part shows on any background. */
-	swan_fill(ui, body, 3, 0x50e0e2e8);
-	swan_fill(ui, nub, 1, 0x50e0e2e8);
+	uint32_t faint = (text & 0xffffff) | 0x50000000;
+	swan_fill(ui, body, 3, faint);
+	swan_fill(ui, nub, 1, faint);
 
 	int inner_w = BODY_W - 2 * INSET;
 	int level_w = (inner_w * percent + 50) / 100;

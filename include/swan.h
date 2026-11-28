@@ -1,6 +1,6 @@
-/* swan: small Wayland panels in plain C.
+/* swan: small Wayland panels and apps in plain C.
  *
- * A panel is a state struct and two functions:
+ * An app is a state struct and two functions:
  *
  * - poll reads the system (the time, a battery level, ...) into the state on a
  *   fixed schedule, and returns true if anything changed.
@@ -10,16 +10,24 @@
  * Widgets return true when the user acted on them, so draw can change the
  * state directly.
  *
- * Two ways to put things on screen:
+ * Layout works like Tailwind's flexbox utilities, and colours like DaisyUI's
+ * theme colours:
  *
- * - Widgets: labels, buttons, and ready-made components such as swan_battery.
- * - Your own components: claim a space with swan_space, then draw inside it with
- *   swan_fill and swan_text. The shipped components are built exactly this way.
+ *     swan_row_begin(ui, SWAN_P(8), SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(8));
+ *       swan_label(ui, "Hello");
+ *       swan_spacer(ui);
+ *       if (swan_button(ui, "OK", SWAN_BG(SWAN_PRIMARY))) ...
+ *     swan_row_end(ui);
  *
- * All positions and sizes are logical pixels; swan handles display scaling.
- * Text uses the built-in font (JetBrains Mono Nerd Font, 14 px). */
-#ifndef SWAN_H
-#define SWAN_H
+ * Every widget and container takes optional styles after its required
+ * arguments. Styles are SWAN_* values; anything else is a compile error.
+ * When a style is given twice, the last one wins.
+ *
+ * All positions and sizes are logical pixels (like CSS px, not Tailwind's
+ * 4 px units); swan handles display scaling. Text uses the built-in font
+ * (JetBrains Mono Nerd Font). */
+#ifndef SWAN_SWAN_H
+#define SWAN_SWAN_H
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -31,9 +39,45 @@ struct swan_rect {
 	int x, y, w, h;
 };
 
-/* The height of labels and buttons, so custom components can line up with
- * them in a row. */
+/* The height of a default button, so custom components can line up. */
 #define SWAN_ROW_HEIGHT 32
+
+/* Theme colours. Use these, not raw colours, and the app follows the theme.
+ * Each background colour has a matching _CONTENT colour for text on it;
+ * swan uses it automatically for anything inside SWAN_BG(colour). */
+enum swan_color {
+	SWAN_PRIMARY,
+	SWAN_PRIMARY_CONTENT,
+	SWAN_SECONDARY,
+	SWAN_SECONDARY_CONTENT,
+	SWAN_ACCENT,
+	SWAN_ACCENT_CONTENT,
+	SWAN_NEUTRAL,
+	SWAN_NEUTRAL_CONTENT,
+	SWAN_BASE_100, /* the window */
+	SWAN_BASE_200, /* raised: cards, panels */
+	SWAN_BASE_300, /* raised further, wells, borders */
+	SWAN_BASE_CONTENT,
+	SWAN_INFO,
+	SWAN_INFO_CONTENT,
+	SWAN_SUCCESS,
+	SWAN_SUCCESS_CONTENT,
+	SWAN_WARNING,
+	SWAN_WARNING_CONTENT,
+	SWAN_ERROR,
+	SWAN_ERROR_CONTENT,
+	SWAN_MUTED, /* secondary text */
+	SWAN_COLOR_COUNT
+};
+
+/* A theme: a colour for each enum swan_color (0xAARRGGBB) and the corner
+ * radius of buttons. Built in: "dark" (the default), "light", "nord" and
+ * "dracula". */
+struct swan_theme {
+	const char *name;
+	uint32_t colors[SWAN_COLOR_COUNT];
+	int radius;
+};
 
 /* What swan runs: the app's state and functions, and its window. */
 struct swan_app {
@@ -48,39 +92,123 @@ struct swan_app {
 	 * milliseconds. Return true if the state changed and needs drawing. */
 	bool (*poll)(void *state);
 	int poll_ms;
+
+	/* Optional: a built-in theme by name, or your own theme. The
+	 * SWAN_THEME environment variable overrides both, so users can pick a
+	 * theme without rebuilding. */
+	const char *theme;
+	const struct swan_theme *custom_theme;
 };
 
 /* Open the window and run until it is closed. Returns 0 on a clean exit, or
  * nonzero after printing why it could not start. */
 int swan_run(const struct swan_app *app);
 
-/* Layout: widgets stack top to bottom. A row puts the widgets between the
- * begin and end calls side by side. Rows don't nest. */
-void swan_row_begin(struct swan_ui *ui);
+/* Styles. */
+
+/* Size. Without these, things take their natural size. */
+#define SWAN_W(n) SWAN__STYLE(SWAN__W, (n), 0)
+#define SWAN_H(n) SWAN__STYLE(SWAN__H, (n), 0)
+#define SWAN_W_FULL SWAN__STYLE(SWAN__W_FULL, 0, 0) /* parent's full width */
+#define SWAN_H_FULL SWAN__STYLE(SWAN__H_FULL, 0, 0)
+
+/* Space. Rows and columns have an 8 px gap between children by default and
+ * no padding; SWAN_GAP(0) removes the gap. */
+#define SWAN_P(n) SWAN__STYLE(SWAN__P, (n), 0)
+#define SWAN_PX(n) SWAN__STYLE(SWAN__PX, (n), 0) /* left and right */
+#define SWAN_PY(n) SWAN__STYLE(SWAN__PY, (n), 0) /* top and bottom */
+#define SWAN_GAP(n) SWAN__STYLE(SWAN__GAP, (n), 0)
+
+/* Flex. GROW shares a container's spare room in proportion to n. FLEX_1
+ * starts from zero and grows by 1, so FLEX_1 siblings get equal sizes. A
+ * container only has spare room when it is bigger than its contents: give it
+ * a size, W_FULL or GROW in its own parent. */
+#define SWAN_GROW(n) SWAN__STYLE(SWAN__GROW, (n), 0)
+#define SWAN_FLEX_1 SWAN__STYLE(SWAN__FLEX_1, 1, 0)
+
+/* Alignment, on rows and columns. JUSTIFY works along the direction (left to
+ * right in a row), ITEMS across it. Rows centre their items by default;
+ * columns start them at the left. */
+#define SWAN_JUSTIFY_START SWAN__STYLE(SWAN__JUSTIFY, 0, 0)
+#define SWAN_JUSTIFY_CENTER SWAN__STYLE(SWAN__JUSTIFY, 1, 0)
+#define SWAN_JUSTIFY_END SWAN__STYLE(SWAN__JUSTIFY, 2, 0)
+#define SWAN_JUSTIFY_BETWEEN SWAN__STYLE(SWAN__JUSTIFY, 3, 0)
+#define SWAN_ITEMS_START SWAN__STYLE(SWAN__ITEMS, 0, 0)
+#define SWAN_ITEMS_CENTER SWAN__STYLE(SWAN__ITEMS, 1, 0)
+#define SWAN_ITEMS_END SWAN__STYLE(SWAN__ITEMS, 2, 0)
+#define SWAN_ITEMS_STRETCH SWAN__STYLE(SWAN__ITEMS, 4, 0)
+#define SWAN_CENTER SWAN__STYLE(SWAN__CENTER, 1, 0) /* both ways */
+
+/* Colour. Text inside a background uses that background's _CONTENT colour
+ * unless SWAN_TEXT says otherwise; SWAN_TEXT on a row or column applies to
+ * everything inside it. The _RGB forms take 0xRRGGBB and ignore the theme. */
+#define SWAN_BG(color) SWAN__STYLE(SWAN__BG, (color), 0)
+#define SWAN_TEXT(color) SWAN__STYLE(SWAN__TEXT, (color), 0)
+#define SWAN_BG_RGB(rgb) SWAN__STYLE(SWAN__BG_RGB, 0, (rgb))
+#define SWAN_TEXT_RGB(rgb) SWAN__STYLE(SWAN__TEXT_RGB, 0, (rgb))
+
+/* Shape and text. */
+#define SWAN_ROUNDED(n) SWAN__STYLE(SWAN__ROUNDED, (n), 0)
+#define SWAN_ROUNDED_FULL SWAN__STYLE(SWAN__ROUNDED, 9999, 0) /* a pill */
+#define SWAN_BOLD SWAN__STYLE(SWAN__BOLD, 1, 0)
+#define SWAN_TEXT_SM SWAN__STYLE(SWAN__TEXT_SIZE, 12, 0)
+#define SWAN_TEXT_LG SWAN__STYLE(SWAN__TEXT_SIZE, 18, 0)
+#define SWAN_TEXT_XL SWAN__STYLE(SWAN__TEXT_SIZE, 24, 0)
+
+/* Widget sizes and variants: buttons and progress bars. A size sets height,
+ * padding and text size together. */
+#define SWAN_SM SWAN__STYLE(SWAN__SIZE, 0, 0)
+#define SWAN_LG SWAN__STYLE(SWAN__SIZE, 2, 0)
+#define SWAN_OUTLINE SWAN__STYLE(SWAN__VARIANT, 1, 0)
+#define SWAN_GHOST SWAN__STYLE(SWAN__VARIANT, 2, 0)
+
+/* Layout: rows put children side by side, columns stack them. They nest.
+ * The window itself is a column with 8 px padding. Each begin needs its
+ * matching end. */
+#define swan_row_begin(...) SWAN__CALL1(swan_row_begin_with, __VA_ARGS__, )
+#define swan_col_begin(...) SWAN__CALL1(swan_col_begin_with, __VA_ARGS__, )
 void swan_row_end(struct swan_ui *ui);
+void swan_col_end(struct swan_ui *ui);
+
+/* Empty space that takes the spare room in a row or column: put one between
+ * things to push them apart. */
+void swan_spacer(struct swan_ui *ui);
+
+/* Widgets. */
 
 /* A line of UTF-8 text. */
-void swan_label(struct swan_ui *ui, const char *text);
-
-/* A coloured square. argb is 0xAARRGGBB; use 0xff for opaque. */
-void swan_box(struct swan_ui *ui, uint32_t argb);
+#define swan_label(...) SWAN__CALL2(swan_label_with, __VA_ARGS__, )
 
 /* A button labelled with text. Returns true on the frame after it was clicked.
  * Buttons are told apart by call order, so keep the order of widgets stable
  * between frames. */
-bool swan_button(struct swan_ui *ui, const char *text);
+#define swan_button(...) SWAN__CALL2(swan_button_with, __VA_ARGS__, )
+
+/* A bar filled to percent (0 to 100), SWAN_BG(colour) for the fill. */
+#define swan_progress(...) SWAN__CALL2(swan_progress_with, __VA_ARGS__, )
+
+/* A bar graph of count values (0 to 100), oldest first, SWAN_BG(colour) for
+ * the bars. 160 x 48 unless sized. */
+#define swan_graph(...) SWAN__CALL3(swan_graph_with, __VA_ARGS__, )
+
+/* A coloured square. argb is 0xAARRGGBB; use 0xff for opaque. */
+void swan_box(struct swan_ui *ui, uint32_t argb);
 
 /* Ready-made components. */
 
-/* A battery icon filled to percent (0 to 100): green when charging, yellow
- * below 30%, red below 15%. */
+/* A battery icon filled to percent (0 to 100): SUCCESS when charging,
+ * WARNING below 30%, ERROR below 15%. */
 void swan_battery(struct swan_ui *ui, int percent, bool charging);
 
 /* Building blocks for your own components. */
 
-/* Claim w x h logical pixels at the next spot in the layout, and return where
- * they are. Draw inside the returned rectangle. */
+/* Claim w x h logical pixels at the next spot in the layout. Returns the
+ * space as { 0, 0, w, h }: drawing calls that follow are relative to its
+ * top-left corner, until the next widget or container. */
 struct swan_rect swan_space(struct swan_ui *ui, int w, int h);
+
+/* A theme colour as 0xAARRGGBB, for swan_fill and swan_text. */
+uint32_t swan_color(struct swan_ui *ui, enum swan_color color);
 
 /* Fill r with argb (0xAARRGGBB, straight alpha). radius rounds the corners;
  * a radius of half the height or more makes a pill. 0 gives square corners. */
@@ -100,5 +228,69 @@ void swan_text(struct swan_ui *ui, int x, int y, const char *text,
 /* The size of a line of text, for centring it. */
 int swan_text_width(struct swan_ui *ui, const char *text);
 int swan_text_height(struct swan_ui *ui);
+
+/* Everything below is how the macros above work. Apps don't need it, but
+ * the _with functions can be called directly with an array of styles. */
+
+enum swan__style_kind {
+	SWAN__END,
+	SWAN__W,
+	SWAN__H,
+	SWAN__W_FULL,
+	SWAN__H_FULL,
+	SWAN__P,
+	SWAN__PX,
+	SWAN__PY,
+	SWAN__GAP,
+	SWAN__GROW,
+	SWAN__FLEX_1,
+	SWAN__JUSTIFY,
+	SWAN__ITEMS,
+	SWAN__CENTER,
+	SWAN__BG,
+	SWAN__TEXT,
+	SWAN__BG_RGB,
+	SWAN__TEXT_RGB,
+	SWAN__ROUNDED,
+	SWAN__BOLD,
+	SWAN__TEXT_SIZE,
+	SWAN__SIZE,
+	SWAN__VARIANT,
+};
+
+struct swan_style {
+	enum swan__style_kind kind;
+	float value;
+	uint32_t rgb;
+};
+
+void swan_row_begin_with(struct swan_ui *ui, const struct swan_style *styles,
+			 int count);
+void swan_col_begin_with(struct swan_ui *ui, const struct swan_style *styles,
+			 int count);
+void swan_label_with(struct swan_ui *ui, const char *text,
+		     const struct swan_style *styles, int count);
+bool swan_button_with(struct swan_ui *ui, const char *text,
+		      const struct swan_style *styles, int count);
+void swan_progress_with(struct swan_ui *ui, float percent,
+			const struct swan_style *styles, int count);
+void swan_graph_with(struct swan_ui *ui, const float *values, int count,
+		     const struct swan_style *styles, int style_count);
+
+#define SWAN__STYLE(k, v, c) \
+	((struct swan_style){ .kind = (k), .value = (float)(v), .rgb = (c) })
+/* The styles as an array and a count. The leading { .kind = SWAN__END } lets
+ * the list be empty in strict C11; the extra comma from SWAN__CALL is fine
+ * in an initializer. sizeof doesn't evaluate, so each style runs once. */
+#define SWAN__LIST(...)                                                        \
+	(const struct swan_style[]){ { .kind = SWAN__END }, __VA_ARGS__ } + 1, \
+		(int)(sizeof((const struct swan_style[]){                      \
+			      { .kind = SWAN__END }, __VA_ARGS__ }) /          \
+		      sizeof(struct swan_style)) -                             \
+			1
+#define SWAN__CALL1(fn, ui, ...) fn((ui), SWAN__LIST(__VA_ARGS__))
+#define SWAN__CALL2(fn, ui, a, ...) fn((ui), (a), SWAN__LIST(__VA_ARGS__))
+#define SWAN__CALL3(fn, ui, a, b, ...) \
+	fn((ui), (a), (b), SWAN__LIST(__VA_ARGS__))
 
 #endif

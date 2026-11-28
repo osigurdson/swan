@@ -1,0 +1,379 @@
+#define _POSIX_C_SOURCE 200809L
+/* Layout and whole-frame tests. No compositor: layout numbers are checked
+ * directly, and apps render into memory and are compared against
+ * tests/golden like text-test. SWAN_UPDATE_GOLDEN=1 rewrites them. */
+#include "ui.h"
+#include "stb_image.h"
+#include "stb_image_write.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int failures;
+
+#define CHECK(condition)                                                       \
+	do {                                                                   \
+		if (!(condition)) {                                            \
+			fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, \
+				__LINE__, #condition);                         \
+			failures++;                                            \
+		}                                                              \
+	} while (0)
+
+#define NEAR(a, b) (fabsf((float)(a) - (float)(b)) < 0.01f)
+
+/* Layout, straight from the numbers in native-c-ui-layout-plan.md. */
+
+static int add(struct layout_node *nodes, int *count, int parent, float w,
+	       float h)
+{
+	int id = (*count)++;
+	nodes[id] = layout_default();
+	nodes[id].natural_w = w;
+	nodes[id].natural_h = h;
+	if (parent >= 0) {
+		layout_append(nodes, parent, id);
+	}
+	return id;
+}
+
+static int add_box(struct layout_node *nodes, int *count, int parent,
+		   unsigned char dir)
+{
+	int id = add(nodes, count, parent, 0, 0);
+	nodes[id].container = true;
+	nodes[id].dir = dir;
+	return id;
+}
+
+static void lay_out(struct layout_node *nodes, int count, float w, float h)
+{
+	layout_measure(nodes, count);
+	layout_arrange(nodes, count, 0, 0, w, h);
+}
+
+static void test_fixed(void)
+{
+	for (int dir = LAYOUT_COL; dir <= LAYOUT_ROW; dir++) {
+		struct layout_node n[3];
+		int count = 0;
+		int box = add_box(n, &count, -1, (unsigned char)dir);
+		for (int side = 0; side < 4; side++) {
+			n[box].pad[side] = 10;
+		}
+		n[box].gap = 8;
+		int a = add(n, &count, box, 100, 30);
+		int b = add(n, &count, box, 80, 40);
+		lay_out(n, count, 400, 200);
+
+		CHECK(NEAR(n[a].x, 10) && NEAR(n[a].y, 10));
+		CHECK(NEAR(n[a].width, 100) && NEAR(n[a].height, 30));
+		if (dir == LAYOUT_ROW) {
+			CHECK(NEAR(n[b].x, 118) && NEAR(n[b].y, 10));
+		} else {
+			CHECK(NEAR(n[b].x, 10) && NEAR(n[b].y, 48));
+		}
+	}
+}
+
+static void test_natural_size(void)
+{
+	struct layout_node n[4];
+	int count = 0;
+	int root = add_box(n, &count, -1, LAYOUT_COL);
+	int col = add_box(n, &count, root, LAYOUT_COL);
+	for (int side = 0; side < 4; side++) {
+		n[col].pad[side] = 8;
+	}
+	n[col].gap = 4;
+	add(n, &count, col, 40, 16); /* "Hello" at 8 px a character */
+	add(n, &count, col, 72, 16); /* "Native UI" */
+	lay_out(n, count, 800, 600);
+	CHECK(NEAR(n[col].width, 88) && NEAR(n[col].height, 52));
+}
+
+static void test_grow(void)
+{
+	struct layout_node n[4];
+	int count = 0;
+	int row = add_box(n, &count, -1, LAYOUT_ROW);
+	n[row].gap = 10;
+	int a = add(n, &count, row, 100, 40);
+	int b = add(n, &count, row, 0, 40);
+	int c = add(n, &count, row, 0, 40);
+	n[b].grow = 1;
+	n[c].grow = 2;
+	lay_out(n, count, 500, 80);
+	CHECK(NEAR(n[a].width, 100));
+	CHECK(fabsf(n[b].width - 126.67f) < 0.05f);
+	CHECK(fabsf(n[c].width - 253.33f) < 0.05f);
+}
+
+static void test_justify(void)
+{
+	static const struct {
+		unsigned char justify;
+		float a, b;
+	} cases[] = {
+		{ LAYOUT_START, 0, 50 },
+		{ LAYOUT_CENTER, 100, 150 },
+		{ LAYOUT_END, 200, 250 },
+		{ LAYOUT_BETWEEN, 0, 250 },
+	};
+	for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+		struct layout_node n[3];
+		int count = 0;
+		int row = add_box(n, &count, -1, LAYOUT_ROW);
+		n[row].justify = cases[i].justify;
+		int a = add(n, &count, row, 50, 30);
+		int b = add(n, &count, row, 50, 30);
+		lay_out(n, count, 300, 100);
+		CHECK(NEAR(n[a].x, cases[i].a) && NEAR(n[b].x, cases[i].b));
+	}
+
+	static const struct {
+		unsigned char items;
+		float y, h;
+	} across[] = {
+		{ LAYOUT_START, 0, 30 },
+		{ LAYOUT_CENTER, 35, 30 },
+		{ LAYOUT_END, 70, 30 },
+		{ LAYOUT_STRETCH, 0, 100 },
+	};
+	for (size_t i = 0; i < sizeof across / sizeof across[0]; i++) {
+		struct layout_node n[2];
+		int count = 0;
+		int row = add_box(n, &count, -1, LAYOUT_ROW);
+		n[row].items = across[i].items;
+		int a = add(n, &count, row, 50, 30);
+		lay_out(n, count, 300, 100);
+		CHECK(NEAR(n[a].y, across[i].y) &&
+		      NEAR(n[a].height, across[i].h));
+	}
+}
+
+/* The bar from the plan: equal flex-1 sides keep the clock centred in the
+ * window, whatever is on either side. */
+static void test_centred_clock(void)
+{
+	struct layout_node n[6];
+	int count = 0;
+	int row = add_box(n, &count, -1, LAYOUT_ROW);
+	n[row].gap = 8;
+	int left = add_box(n, &count, row, LAYOUT_ROW);
+	add(n, &count, left, 40, 20);
+	int clock = add(n, &count, row, 60, 20);
+	int right = add_box(n, &count, row, LAYOUT_ROW);
+	add(n, &count, right, 100, 20);
+	n[left].grow = n[right].grow = 1;
+	n[left].basis_zero = n[right].basis_zero = true;
+	lay_out(n, count, 800, 32);
+	CHECK(NEAR(n[clock].x + n[clock].width / 2, 400));
+	CHECK(NEAR(n[left].width, n[right].width));
+}
+
+/* Whole frames. */
+
+static void golden(const uint32_t *pixels, int width, int height,
+		   const char *name, const char *golden_dir,
+		   const char *out_dir)
+{
+	size_t bytes = (size_t)width * height * 4;
+	unsigned char *rgba = malloc(bytes);
+	char golden_path[512], out_path[512];
+
+	/* Premultiplied ARGB to RGBA; everything here is opaque. */
+	for (size_t i = 0; i < (size_t)width * height; i++) {
+		rgba[i * 4 + 0] = (unsigned char)(pixels[i] >> 16);
+		rgba[i * 4 + 1] = (unsigned char)(pixels[i] >> 8);
+		rgba[i * 4 + 2] = (unsigned char)pixels[i];
+		rgba[i * 4 + 3] = (unsigned char)(pixels[i] >> 24);
+	}
+	snprintf(golden_path, sizeof golden_path, "%s/%s.png", golden_dir,
+		 name);
+	snprintf(out_path, sizeof out_path, "%s/%s.png", out_dir, name);
+	stbi_write_png(out_path, width, height, 4, rgba, width * 4);
+
+	const char *update = getenv("SWAN_UPDATE_GOLDEN");
+	if (update && *update) {
+		stbi_write_png(golden_path, width, height, 4, rgba, width * 4);
+		printf("wrote %s\n", golden_path);
+		free(rgba);
+		return;
+	}
+	int w, h, channels;
+	unsigned char *expected = stbi_load(golden_path, &w, &h, &channels, 4);
+	if (!expected) {
+		fprintf(stderr, "%s: missing; run `make golden` to create it\n",
+			golden_path);
+		failures++;
+	} else if (w != width || h != height) {
+		fprintf(stderr, "%s: size %dx%d, expected %dx%d\n", golden_path,
+			width, height, w, h);
+		failures++;
+	} else if (memcmp(expected, rgba, bytes) != 0) {
+		fprintf(stderr,
+			"%s: differs; see %s, and run `make golden` if the change is intended\n",
+			golden_path, out_path);
+		failures++;
+	}
+	stbi_image_free(expected);
+	free(rgba);
+}
+
+/* Render app at width x height logical pixels and scale120. */
+static void render(const struct swan_app *app, int width, int height,
+		   unsigned scale120, const char *name, const char *golden_dir,
+		   const char *out_dir)
+{
+	struct swan_ui ui;
+	CHECK(ui_init(&ui, app));
+	ui.width = width;
+	ui.height = height;
+	ui_set_scale(&ui, scale120);
+	int bw = width * (int)scale120 / 120, bh = height * (int)scale120 / 120;
+	uint32_t *pixels = malloc(sizeof *pixels * (size_t)bw * bh);
+	ui_render(&ui, pixels, bw, bh);
+	/* A second frame reuses the arrays and must give the same picture. */
+	uint32_t *again = malloc(sizeof *again * (size_t)bw * bh);
+	ui_render(&ui, again, bw, bh);
+	CHECK(memcmp(pixels, again, sizeof *pixels * (size_t)bw * bh) == 0);
+	golden(pixels, bw, bh, name, golden_dir, out_dir);
+	free(again);
+	free(pixels);
+	ui_free(&ui);
+}
+
+/* The system monitor from the plan, with made-up numbers. */
+struct monitor {
+	float cpu, mem;
+	const char *cpu_text, *mem_text;
+	float history[60];
+};
+
+static void meter(struct swan_ui *ui, const char *name, float pct,
+		  const char *value)
+{
+	swan_col_begin(ui, SWAN_FLEX_1, SWAN_P(12), SWAN_BG(SWAN_BASE_200),
+		       SWAN_ROUNDED(8));
+	swan_row_begin(ui, SWAN_W_FULL, SWAN_JUSTIFY_BETWEEN);
+	swan_label(ui, name, SWAN_BOLD);
+	swan_label(ui, value, SWAN_TEXT(SWAN_MUTED));
+	swan_row_end(ui);
+	swan_progress(ui, pct, SWAN_W_FULL,
+		      SWAN_BG(pct > 85 ? SWAN_ERROR : SWAN_PRIMARY));
+	swan_col_end(ui);
+}
+
+static void monitor_draw(struct swan_ui *ui, void *data)
+{
+	struct monitor *m = data;
+
+	swan_row_begin(ui, SWAN_W_FULL);
+	swan_label(ui, "System", SWAN_TEXT_LG, SWAN_BOLD);
+	swan_spacer(ui);
+	swan_button(ui, "Pause", SWAN_GHOST, SWAN_SM);
+	swan_row_end(ui);
+
+	swan_row_begin(ui, SWAN_W_FULL);
+	meter(ui, "CPU", m->cpu, m->cpu_text);
+	meter(ui, "Memory", m->mem, m->mem_text);
+	swan_row_end(ui);
+
+	swan_col_begin(ui, SWAN_W_FULL, SWAN_GROW(1), SWAN_P(12),
+		       SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(8));
+	swan_label(ui, "CPU, last minute", SWAN_TEXT(SWAN_MUTED), SWAN_TEXT_SM);
+	swan_graph(ui, m->history, 60, SWAN_W_FULL, SWAN_GROW(1),
+		   SWAN_BG(SWAN_PRIMARY));
+	swan_col_end(ui);
+}
+
+/* Buttons, a bar with a centred clock, and a warning, for the themes. */
+static void widgets_draw(struct swan_ui *ui, void *data)
+{
+	(void)data;
+	swan_row_begin(ui, SWAN_W_FULL, SWAN_PX(8), SWAN_PY(4),
+		       SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(8));
+	swan_row_begin(ui, SWAN_FLEX_1);
+	swan_label(ui, "1 2 3", SWAN_BOLD);
+	swan_row_end(ui);
+	swan_row_begin(ui, SWAN_PX(12), SWAN_PY(2), SWAN_BG(SWAN_PRIMARY),
+		       SWAN_ROUNDED_FULL);
+	swan_label(ui, "12:34", SWAN_BOLD);
+	swan_row_end(ui);
+	swan_row_begin(ui, SWAN_FLEX_1, SWAN_JUSTIFY_END);
+	swan_battery(ui, 87, false);
+	swan_label(ui, "87%");
+	swan_row_end(ui);
+	swan_row_end(ui);
+
+	swan_row_begin(ui);
+	swan_button(ui, "Default");
+	swan_button(ui, "Primary", SWAN_BG(SWAN_PRIMARY));
+	swan_button(ui, "Outline", SWAN_BG(SWAN_SECONDARY), SWAN_OUTLINE);
+	swan_button(ui, "Ghost", SWAN_GHOST);
+	swan_button(ui, "Delete", SWAN_BG(SWAN_ERROR), SWAN_SM);
+	swan_row_end(ui);
+
+	swan_row_begin(ui, SWAN_W_FULL, SWAN_P(8), SWAN_BG(SWAN_WARNING),
+		       SWAN_ROUNDED(6));
+	swan_label(ui, "Battery low", SWAN_BOLD);
+	swan_label(ui, "Plug in soon.");
+	swan_row_end(ui);
+
+	swan_row_begin(ui);
+	swan_battery(ui, 100, false);
+	swan_battery(ui, 25, false);
+	swan_battery(ui, 10, false);
+	swan_battery(ui, 40, true);
+	swan_label(ui, "muted", SWAN_TEXT(SWAN_MUTED));
+	swan_label(ui, "accent", SWAN_TEXT(SWAN_ACCENT));
+	swan_row_end(ui);
+}
+
+int main(int argc, char **argv)
+{
+	if (argc != 3) {
+		fprintf(stderr, "usage: %s GOLDEN_DIR OUT_DIR\n", argv[0]);
+		return 2;
+	}
+	unsetenv("SWAN_THEME");
+
+	test_fixed();
+	test_natural_size();
+	test_grow();
+	test_justify();
+	test_centred_clock();
+
+	struct monitor m = { .cpu = 37,
+			     .mem = 91,
+			     .cpu_text = "37%",
+			     .mem_text = "14.6 / 16.0 GB" };
+	for (int i = 0; i < 60; i++) {
+		m.history[i] =
+			30 + 25 * sinf((float)i / 5) + (float)(i % 7) * 3;
+	}
+	struct swan_app monitor = { .draw = monitor_draw, .state = &m };
+	render(&monitor, 420, 260, 120, "monitor", argv[1], argv[2]);
+	render(&monitor, 420, 260, 180, "monitor-1.5x", argv[1], argv[2]);
+	monitor.theme = "light";
+	render(&monitor, 420, 260, 120, "monitor-light", argv[1], argv[2]);
+
+	static const char *const themes[] = { "dark", "light", "nord",
+					      "dracula" };
+	for (int i = 0; i < 4; i++) {
+		char name[64];
+		struct swan_app app = { .draw = widgets_draw,
+					.theme = themes[i] };
+		snprintf(name, sizeof name, "widgets-%s", themes[i]);
+		render(&app, 460, 180, 120, name, argv[1], argv[2]);
+	}
+
+	if (failures) {
+		fprintf(stderr, "ui-test: %d failure(s)\n", failures);
+		return 1;
+	}
+	printf("ui-test: ok\n");
+	return 0;
+}

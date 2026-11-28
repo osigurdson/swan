@@ -7,12 +7,17 @@ the next steps, so start with its "Pick up here" section.
 ## Layout
 
 - `include/swan.h`: the only public header. `struct swan_ui` is opaque.
-- `src/`: the library (window, event loop, canvas, text). Builds into `.build/libswan.a`.
+- `src/`: the library. Builds into `.build/libswan.a`.
+  - `swan.c`: the Wayland window, input and the poll loop.
+  - `ui.c`: the frame. `draw` builds a tree of nodes, then it is laid out and painted.
+  - `layout.c`: flex-style layout over a flat node array (no drawing, tested directly).
+  - `themes.c`: the built-in themes. `canvas.c`, `tiny-font.c`: pixels and glyphs.
 - `components/`: shipped components such as `swan_battery`. Compiled with only `include/` visible.
 - `examples/`: a swan project of example UIs, one `.c` file each, built by the CLI against this
   checkout (`.swan-local` holds `..`). To add one, list it in `EXAMPLES` in the Makefile.
 - `cli/`: the optional `swan` command (`init`, `run`, `build`, `link`). See `swan-cli-plan.md`.
-- `tests/`: canvas and text tests, with golden images in `tests/golden/`.
+- `tests/`: canvas and text tests, and `ui-test.c`, which checks layout numbers and renders
+  whole apps headless. Golden images are in `tests/golden/`.
 - `fonts/`, `tools/embed-font.py`: the built-in font, compiled in as C data.
 
 ## Commands
@@ -30,6 +35,13 @@ cd examples && ../cli/swan run blink   # SWAN_DEBUG=1 logs each frame
 Run `make test && make check && make examples` before you call a change done. The build uses `-Werror`.
 
 ## Rules
+
+- **Layout is Tailwind-flavoured, colour is DaisyUI-flavoured.** Containers are
+  `swan_row_begin`/`swan_col_begin` with optional `SWAN_*` styles. Sizes are logical pixels,
+  not Tailwind's 4 px units. Containers have an 8 px gap by default; rows centre their items.
+  Colours are theme roles (`SWAN_BG(SWAN_PRIMARY)`), not hex. Text picks the `_CONTENT`
+  colour of the background it's on.
+- Grow the core vocabulary only when an app needs it and can't be written well without it.
 
 - **Keep the library and the app separate.** An app includes only `swan.h` and links
   `libswan.a`. Don't put app-specific sizes, colours or behaviour in `src/`. If an app needs

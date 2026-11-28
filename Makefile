@@ -34,13 +34,13 @@ PROTOCOL_HEADERS := $(PROTOCOLS:%=$(GEN)/%-client-protocol.h)
 PROTOCOL_OBJECTS := $(PROTOCOLS:%=$(OBJ)/%-protocol.o)
 
 LIB := $(BUILD)/libswan.a
-SOURCES := src/swan.c src/canvas.c src/tiny-font.c
+SOURCES := src/swan.c src/ui.c src/layout.c src/themes.c src/canvas.c src/tiny-font.c
 COMPONENTS := $(wildcard components/*.c)
 HEADERS := include/swan.h $(wildcard src/*.h)
 FONT_SOURCE := $(GEN)/font-default.c
 LIB_OBJECTS := $(SOURCES:src/%.c=$(OBJ)/%.o) $(COMPONENTS:components/%.c=$(OBJ)/component-%.o) \
 	$(OBJ)/font-default.o $(PROTOCOL_OBJECTS)
-EXAMPLES := blink battery cpu
+EXAMPLES := blink battery cpu monitor
 SWAN_CLI := cli/swan
 
 # Tests run with AddressSanitizer and UBSan; TEST_SANITIZE= turns them off.
@@ -158,7 +158,8 @@ check-gc: dist
 # Exported symbols must be exactly the functions swan.h declares.
 check: $(LIB) check-gc
 	@$(NM) -g --defined-only $(LIB) | awk 'NF == 3 { print $$3 }' | sort > $(BUILD)/exported.txt
-	@grep -oE '\bswan_[a-z_]+\(' include/swan.h | tr -d '(' | sort -u > $(BUILD)/declared.txt
+	@grep -E '^[a-z][a-z0-9_ *]*\bswan_[a-z0-9_]+\(' include/swan.h | \
+		grep -oE 'swan_[a-z0-9_]+\(' | tr -d '(' | sort -u > $(BUILD)/declared.txt
 	@if ! diff -u $(BUILD)/declared.txt $(BUILD)/exported.txt; then \
 		echo "check: libswan.a exports differ from swan.h (- declared only, + exported only)"; \
 		exit 1; \
@@ -174,10 +175,19 @@ $(TEST_BIN)/text-test: $(TEST_SOURCES) $(HEADERS) $(TEST_BIN)/stb.o | $(TEST_BIN
 $(TEST_BIN)/stb.o: tests/stb.c | $(TEST_BIN)
 	$(CC) -O2 -w $(TEST_SANITIZE) -Ithird_party/stb -c -o $@ $<
 
-test: $(TEST_BIN)/text-test
+# ui-test renders whole apps into memory: layout, themes and widgets.
+UI_TEST_SOURCES := tests/ui-test.c $(COMPONENTS) src/ui.c src/layout.c src/themes.c src/canvas.c src/tiny-font.c \
+	$(FONT_SOURCE)
+$(TEST_BIN)/ui-test: $(UI_TEST_SOURCES) $(HEADERS) $(TEST_BIN)/stb.o | $(TEST_BIN)
+	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -Isrc -Ithird_party/stb -o $@ $(UI_TEST_SOURCES) \
+		$(TEST_BIN)/stb.o -lm
+
+test: $(TEST_BIN)/text-test $(TEST_BIN)/ui-test
 	$(TEST_BIN)/text-test tests/golden $(TEST_BIN)
-golden: $(TEST_BIN)/text-test
+	$(TEST_BIN)/ui-test tests/golden $(TEST_BIN)
+golden: $(TEST_BIN)/text-test $(TEST_BIN)/ui-test
 	SWAN_UPDATE_GOLDEN=1 $(TEST_BIN)/text-test tests/golden $(TEST_BIN)
+	SWAN_UPDATE_GOLDEN=1 $(TEST_BIN)/ui-test tests/golden $(TEST_BIN)
 
 # compile_commands.json tells clangd (and other editor tooling) the include paths and
 # flags each file is built with. It needs the generated protocol headers to exist.
@@ -190,7 +200,7 @@ compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(wildcard tests/*.c compone
 			"$$sep" '$(CURDIR)' "$$f" '$(CC)' '$(COMPILE_CFLAGS)' "$$f"; sep=',\n'; \
 	done; \
 	for f in $(wildcard tests/*.c); do \
-		printf ',\n  {"directory": "%s", "file": "%s", "command": "%s %s -Isrc -Ithird_party/stb -c %s"}' \
+		printf ',\n  {"directory": "%s", "file": "%s", "command": "%s %s -Iinclude -Isrc -Ithird_party/stb -c %s"}' \
 			'$(CURDIR)' "$$f" '$(CC)' '$(CFLAGS)' "$$f"; \
 	done; \
 	for f in $(wildcard components/*.c); do \
@@ -201,7 +211,7 @@ compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(wildcard tests/*.c compone
 	@echo "wrote $@"
 
 # tiny-font.c keeps mib's formatting so it stays easy to compare with mib.
-FORMAT_FILES := src/swan.c src/canvas.c cli/templates/bar.c $(wildcard components/*.c) $(filter-out src/tiny-font.h,$(wildcard src/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(wildcard tests/*-test.c)
+FORMAT_FILES := src/swan.c src/ui.c src/layout.c src/canvas.c cli/templates/bar.c $(wildcard components/*.c) $(filter-out src/tiny-font.h,$(wildcard src/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(wildcard tests/*-test.c)
 format:
 	$(CLANG_FORMAT) -i $(FORMAT_FILES)
 format-check:
