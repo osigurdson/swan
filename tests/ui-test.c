@@ -286,6 +286,24 @@ static void widgets_draw(struct swan_ui *ui, void *data)
 	}
 }
 
+/* A long decaying tone (reduced to min/max pairs), and a short one (fewer
+ * samples than columns), around their centre lines. */
+static void waveform_draw(struct swan_ui *ui, void *data)
+{
+	(void)data;
+	static float tone[20000], few[40];
+	for (int i = 0; i < 20000; i++) {
+		tone[i] = sinf((float)i * 0.05f) * expf(-(float)i / 6000);
+	}
+	for (int i = 0; i < 40; i++) {
+		few[i] = (float)((i % 8) - 4) / 4;
+	}
+	swan_col(ui, SWAN_P(8), SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(8)) {
+		swan_waveform(ui, tone, 20000, SWAN_W_FULL, SWAN_H(60));
+		swan_waveform(ui, few, 40, SWAN_BG(SWAN_ACCENT));
+	}
+}
+
 int main(int argc, char **argv)
 {
 	if (argc != 3) {
@@ -313,6 +331,9 @@ int main(int argc, char **argv)
 	render(&monitor, 420, 260, 180, "monitor-1.5x", argv[1], argv[2]);
 	monitor.theme = "light";
 	render(&monitor, 420, 260, 120, "monitor-light", argv[1], argv[2]);
+
+	struct swan_app waveform = { .draw = waveform_draw };
+	render(&waveform, 300, 160, 120, "waveform", argv[1], argv[2]);
 
 	static const char *const themes[] = { "dark", "light", "nord",
 					      "dracula" };

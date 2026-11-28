@@ -222,6 +222,11 @@ void swan_spacer(struct swan_ui *ui);
  * the bars. 160 x 48 unless sized. */
 #define swan_graph(...) SWAN__CALL3(swan_graph_with, __VA_ARGS__, )
 
+/* A waveform of count audio samples (-1 to 1) around a centre line, each
+ * column spanning its samples' min to max. SWAN_BG(colour) for the wave.
+ * 160 x 48 unless sized. Any length works; it's reduced as it's called. */
+#define swan_waveform(...) SWAN__CALL3(swan_waveform_with, __VA_ARGS__, )
+
 /* A coloured square. argb is 0xAARRGGBB; use 0xff for opaque. */
 void swan_box(struct swan_ui *ui, uint32_t argb);
 
@@ -308,6 +313,8 @@ void swan_progress_with(struct swan_ui *ui, float percent,
 			const struct swan_style *styles, int count);
 void swan_graph_with(struct swan_ui *ui, const float *values, int count,
 		     const struct swan_style *styles, int style_count);
+void swan_waveform_with(struct swan_ui *ui, const float *samples, int count,
+			const struct swan_style *styles, int style_count);
 
 #define SWAN__STYLE(k, v, c) \
 	((struct swan_style){ .kind = (k), .value = (float)(v), .rgb = (c) })

@@ -32,12 +32,13 @@ enum kind {
 	K_GRAPH,
 	K_SPACE,
 	K_BOX,
+	K_WAVEFORM,
 };
 
-static const char *const kind_names[] = { "window",   "row",   "col",
-					  "spacer",   "label", "button",
-					  "progress", "graph", "space",
-					  "box" };
+static const char *const kind_names[] = { "window",   "row",	 "col",
+					  "spacer",   "label",	 "button",
+					  "progress", "graph",	 "space",
+					  "box",      "waveform" };
 
 enum size { SIZE_SM, SIZE_MD, SIZE_LG };
 enum variant { VARIANT_SOLID, VARIANT_OUTLINE, VARIANT_GHOST };
@@ -589,6 +590,41 @@ void swan_graph_with(struct swan_ui *ui, const float *values, int count,
 	set_natural_fixed(ui, id, 160, 48);
 }
 
+/* Waveforms keep at most this many min/max pairs, however long the audio:
+ * more than a column each at 2x on a wide window, and 16 KB to copy. */
+enum { WAVE_BUCKETS = 2048 };
+
+void swan_waveform_with(struct swan_ui *ui, const float *samples, int count,
+			const struct swan_style *styles, int style_count)
+{
+	check_frame(ui, "swan_waveform");
+	if (count < 0 || (count > 0 && !samples)) {
+		misuse("swan_waveform",
+		       "samples are missing; pass an array and its length");
+	}
+	/* Reduce to min/max pairs now, so the copy stays small. */
+	int buckets = count < WAVE_BUCKETS ? count : WAVE_BUCKETS;
+	long at = 0;
+	for (int b = 0; b < buckets; b++) {
+		int from = (int)((long long)count * b / buckets);
+		int to = (int)((long long)count * (b + 1) / buckets);
+		float pair[2] = { 1, -1 };
+		for (int i = from; i < to; i++) {
+			float v = isfinite(samples[i]) ? samples[i] : 0;
+			v = v < -1 ? -1 : v > 1 ? 1 : v;
+			pair[0] = v < pair[0] ? v : pair[0];
+			pair[1] = v > pair[1] ? v : pair[1];
+		}
+		long here = arena_push(ui, pair, sizeof pair);
+		at = b == 0 ? here : at;
+	}
+	int id = add_node(ui, K_WAVEFORM, "swan_waveform");
+	apply_styles(ui, id, styles, style_count, "swan_waveform");
+	ui->nodes[id].values_at = at;
+	ui->nodes[id].value_count = buckets;
+	set_natural_fixed(ui, id, 160, 48);
+}
+
 void swan_box(struct swan_ui *ui, uint32_t argb)
 {
 	check_frame(ui, "swan_box");
@@ -852,13 +888,62 @@ static void paint_graph(struct swan_ui *ui, int id)
 	}
 }
 
+/* Each column spans the min to max of its samples, around a centre line. */
+static void paint_waveform(struct swan_ui *ui, int id)
+{
+	const struct node *n = &ui->nodes[id];
+	struct rect r = node_rect(ui, id);
+	uint32_t color = n->has_bg ? n->bg : ui->theme->colors[SWAN_PRIMARY];
+	const float *pairs = (const float *)(ui->arena + n->values_at);
+	int buckets = n->value_count;
+	float mid = (float)r.y + (float)r.h / 2, half = (float)r.h / 2;
+
+	canvas_fill(&ui->canvas,
+		    (struct rect){ r.x, r.y + r.h / 2, r.w, r.h > 0 ? 1 : 0 },
+		    with_alpha(n->parent_content, 0x33));
+	if (buckets == 0 || r.w <= 0) {
+		return;
+	}
+	float prev_lo = 0, prev_hi = 0;
+	bool have_prev = false;
+	for (int x = 0; x < r.w; x++) {
+		int b0 = (int)((long long)buckets * x / r.w);
+		int b1 = (int)((long long)buckets * (x + 1) / r.w);
+		b1 = b1 > b0 ? b1 : b0 + 1;
+		float lo = 1, hi = -1;
+		for (int b = b0; b < b1 && b < buckets; b++) {
+			lo = pairs[b * 2] < lo ? pairs[b * 2] : lo;
+			hi = pairs[b * 2 + 1] > hi ? pairs[b * 2 + 1] : hi;
+		}
+		if (hi < lo) {
+			continue; /* no samples here */
+		}
+		/* Reach the previous column, so sparse samples draw a line. */
+		float column_lo = lo, column_hi = hi;
+		if (have_prev) {
+			lo = prev_hi < lo ? prev_hi : lo;
+			hi = prev_lo > hi ? prev_lo : hi;
+		}
+		prev_lo = column_lo;
+		prev_hi = column_hi;
+		have_prev = true;
+		int top = iround(mid - hi * half);
+		int bottom = iround(mid - lo * half);
+		canvas_fill(&ui->canvas,
+			    (struct rect){ r.x + x, top, 1,
+					   bottom - top > 1 ? bottom - top :
+							      1 },
+			    color);
+	}
+}
+
 static void paint_node(struct swan_ui *ui, int id)
 {
 	const struct node *n = &ui->nodes[id];
 	struct rect r = node_rect(ui, id);
 
 	if (n->has_bg && n->kind != K_BUTTON && n->kind != K_PROGRESS &&
-	    n->kind != K_GRAPH) {
+	    n->kind != K_GRAPH && n->kind != K_WAVEFORM) {
 		canvas_fill_rounded(&ui->canvas, r,
 				    scaled(ui, n->radius > 0 ? n->radius : 0),
 				    n->bg);
@@ -883,6 +968,9 @@ static void paint_node(struct swan_ui *ui, int id)
 		break;
 	case K_GRAPH:
 		paint_graph(ui, id);
+		break;
+	case K_WAVEFORM:
+		paint_waveform(ui, id);
 		break;
 	case K_BOX:
 		canvas_fill(&ui->canvas, r, n->argb);
