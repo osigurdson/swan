@@ -18,7 +18,7 @@ swan: build and run swan apps
 
 A project is a folder of UIs, one .c file each: swan run bar, swan run battery.
 
-  swan init [dir] [--link PATH] [--example NAME] [--makefile]
+  swan init [dir] [--link PATH] [--example NAME]
         Set up a folder for UIs: .swan-version, editor setup, and bar.c if
         it has no UIs yet.
   swan new NAME [--example EXAMPLE]
@@ -26,9 +26,9 @@ A project is a folder of UIs, one .c file each: swan run bar, swan run battery.
   swan run [NAME] [more.c...] [--watch] [--no-sanitize] [-o NAME] [-- app args]
         Build a debug copy of the UI and run it. --watch rebuilds and restarts
         when its files change. Other .c files given are linked in with it.
-  swan build [NAME [more.c...]] [--release] [-o NAME]
-        Build NAME next to NAME.c: a debug build, or optimised and stripped
-        with --release. With no name, builds every UI.
+  swan build [NAME [more.c...]] [--debug] [-o NAME]
+        Build NAME next to NAME.c, optimised and stripped. --debug gives a
+        debug build with sanitizers instead. With no name, builds every UI.
   swan install [NAME] [-o NAME]
         Release build, copied into ~/.local/bin.
   swan link PATH    Use a local swan checkout instead of a release.
@@ -520,10 +520,11 @@ cmd_run() {
 
 # Parses build and install options into release, NAME and files.
 parse_build_args() {
-	release='' NAME='' files=''
+	release=1 NAME='' files=''
 	while [ $# -gt 0 ]; do
 		case $1 in
 		--release) release=1 ;;
+		--debug) release='' ;;
 		-o)
 			[ $# -ge 2 ] || die "-o needs a name"
 			NAME=$2
@@ -668,7 +669,7 @@ add_ui() {
 }
 
 cmd_init() {
-	dir='' example='' makefile='' link=''
+	dir='' example='' link=''
 	while [ $# -gt 0 ]; do
 		case $1 in
 		--link)
@@ -681,7 +682,6 @@ cmd_init() {
 			example=$2
 			shift
 			;;
-		--makefile) makefile=1 ;;
 		-h | --help)
 			usage
 			return
@@ -736,25 +736,6 @@ cmd_init() {
 		printf '%s\n' '# swan run and swan build keep .build/compile_commands.json up to date.' \
 			'CompileFlags:' '  CompilationDatabase: .build' >"$ROOT/.clangd"
 		created="$created .clangd"
-	fi
-	if [ -n "$makefile" ] && [ ! -f "$ROOT/Makefile" ]; then
-		cat >"$ROOT/Makefile" <<'MAKEFILE'
-# Builds every UI here (one per .c file) with make, as an alternative to swan
-# build: `make`, or `make NAME` for one. `swan path` prints where the swan
-# library is: the linked checkout, or the pinned version.
-SWAN := $(shell swan path)
-PKG := PKG_CONFIG_PATH=$(SWAN)/lib/pkgconfig pkg-config
-CFLAGS ?= -std=c11 -O2 -g -Wall -Wextra
-UIS := $(basename $(wildcard *.c))
-
-all: $(UIS)
-%: %.c
-	$(CC) $(CFLAGS) $$($(PKG) --cflags swan) -o $@ $< $$($(PKG) --libs swan)
-
-clean:
-	rm -f $(UIS)
-MAKEFILE
-		created="$created Makefile"
 	fi
 	write_compile_db
 

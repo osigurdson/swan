@@ -68,8 +68,6 @@ network: fetching belongs to "make sure the pinned version is present" (section 
   `.build/compile_commands.json`, which `init`, `link`, `run` and `build` keep up to date.
   Without it, the editor reports `swan.h` missing. `.clangd` holds no paths, so it can be
   committed.
-- `--makefile` also writes a short, readable Makefile using `swan.pc`, for people who want to
-  own the build.
 - Then fetches the pinned version. If that fails, `init` still succeeds and warns.
 
 ### `swan run [file.c...] [--watch]`
@@ -106,15 +104,15 @@ Details:
 - State doesn't survive a reload: each reload is a new process. Bars mostly refill from `poll`
   in the first frame. A save/restore hook can come later if someone asks.
 
-### `swan build [--release]` and `swan install`
+### `swan build [--debug]` and `swan install`
 
-`build` is the same build as `run`, without running, and writes the app next to its source
-(`bar.c` builds `./bar`, added to `.gitignore`). `--release` uses `-O2`, `-Wl,--gc-sections` and
-`-s`. `run` and `install` keep their own copies in `.build/`.
+`build` writes the app next to its source (`bar.c` builds `./bar`, added to `.gitignore`).
+By default it's optimised: `-O2`, `-Wl,--gc-sections` and `-s`. `--debug` gives the same build
+as `run` (`-O0 -g` with sanitizers). `run` and `install` keep their own copies in `.build/`.
 
 `install` makes a release build and copies it into `~/.local/bin`, then prints the line to
 start it with the session (e.g. `exec-once = mybar` for Hyprland). It's separate from
-`build --release` (like `cargo build` and `cargo install`) so that building never writes
+`build` (like `cargo build` and `cargo install`) so that building never writes
 outside the project. `-o NAME` names the app for both.
 
 ### Version commands
@@ -125,7 +123,7 @@ outside the project. `-o NAME` names the app for both.
 - `swan doctor` runs the dependency checks from `init`, plus what building a linked checkout
   needs, and prints the distro's install command for what's missing.
 - `swan path` prints where the library is (the linked checkout's `.build/dist`, or the pinned
-  version), for Makefiles: `init --makefile` writes one that uses it.
+  version), for Makefiles and scripts you write yourself.
 
 ### `swan link <path>` / `swan unlink`
 
@@ -234,7 +232,7 @@ symbols can be hidden), so the linker takes all of it, and removing unused code 
 
 1. The library built with `-ffunction-sections -fdata-sections`, which the tarball's is. The
    repo's normal build (`-O2 -g`) isn't; only `make release` is.
-2. The app linked with `-Wl,--gc-sections`: `swan build --release` passes it, and `swan.pc` has
+2. The app linked with `-Wl,--gc-sections`: `swan build` passes it, and `swan.pc` has
    it for people with their own Makefile.
 
 Then shipping many components doesn't grow apps that don't use them, as long as components stay

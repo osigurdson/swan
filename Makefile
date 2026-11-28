@@ -91,9 +91,9 @@ $(LIB): $(LIB_OBJECTS)
 # does: the swan command, against .build/dist. Binaries land next to their
 # sources (examples/blink), optimised and stripped with examples-release.
 examples:
-	@cd examples && $(CURDIR)/$(SWAN_CLI) build
+	@cd examples && $(CURDIR)/$(SWAN_CLI) build --debug
 examples-release:
-	@cd examples && $(CURDIR)/$(SWAN_CLI) build --release
+	@cd examples && $(CURDIR)/$(SWAN_CLI) build
 
 # The library as a release ships it, unpacked into .build/dist/ in the release
 # tarball's layout (see swan-cli-plan.md). `swan link` builds apps against it.

@@ -17,7 +17,7 @@ make dist       # the library in the release layout, in .build/dist/
 make test       # canvas and text tests, with sanitisers and golden images
 make golden     # rewrite golden images after a deliberate visual change
 make format     # clang-format, using mib's .clang-format
-make examples   # build every example with the swan command (examples-release: optimised)
+make examples   # debug builds of every example (examples-release: optimised)
 ```
 
 ## Examples
@@ -67,7 +67,7 @@ cd myuis
 swan run bar --watch                     # rebuilds and restarts when bar.c is saved
 swan new battery --example battery       # another UI in the same folder
 swan run battery
-swan build --release                     # every UI, as ./bar, ./battery (about 70 KB each)
+swan build                               # every UI, optimised, as ./bar, ./battery (about 70 KB each)
 swan install bar -o mybar                # into ~/.local/bin
 swan doctor                              # what's missing, and the command to install it
 ```
