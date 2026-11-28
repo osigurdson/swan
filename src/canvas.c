@@ -154,11 +154,25 @@ void canvas_fill_rounded(struct canvas *canvas, struct rect r, float radius,
 		return;
 	}
 
+	/* Only the corner squares, corner x corner pixels, are partly
+	 * covered; everything else is a plain fill. Skipping the distance
+	 * maths there makes big rounded panels cheap. */
+	int corner = (int)ceilf(radius);
+	uint32_t src = premultiply(argb, 255);
 	struct rect c = bounds(canvas, r);
 	for (int y = c.y; y < c.y + c.h; y++) {
+		uint32_t *row = canvas->pixels + (size_t)y * canvas->width;
+		bool band = y < r.y + corner || y >= r.y + r.h - corner;
 		for (int x = c.x; x < c.x + c.w; x++) {
-			blend(canvas, x, y, argb,
-			      rounded_coverage(r, radius, x, y));
+			if (band &&
+			    (x < r.x + corner || x >= r.x + r.w - corner)) {
+				blend(canvas, x, y, argb,
+				      rounded_coverage(r, radius, x, y));
+			} else if (canvas->clipped) {
+				blend(canvas, x, y, argb, 1);
+			} else {
+				row[x] = over(src, row[x]);
+			}
 		}
 	}
 }
