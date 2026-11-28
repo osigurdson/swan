@@ -286,6 +286,38 @@ static void widgets_draw(struct swan_ui *ui, void *data)
 	}
 }
 
+/* swan_set_theme switches from the next frame, and refuses unknown names. */
+static void theme_switch_draw(struct swan_ui *ui, void *data)
+{
+	const char **want = data;
+	CHECK(!swan_set_theme(ui, "no-such-theme"));
+	CHECK(swan_set_theme(ui, *want));
+	CHECK(strcmp(swan_theme_name(ui), *want) == 0);
+	swan_label(ui, "hello");
+}
+
+static void test_theme_switch(void)
+{
+	const char *want = "light";
+	struct swan_app app = { .draw = theme_switch_draw, .state = &want };
+	struct swan_ui ui;
+	uint32_t pixels[40 * 30];
+
+	CHECK(ui_init(&ui, &app));
+	ui.width = 40;
+	ui.height = 30;
+	ui_render(&ui, pixels, 40, 30);
+	CHECK(pixels[0] == theme_find("dark")->colors[SWAN_BASE_100]);
+	CHECK(ui.acted); /* asks for the next frame */
+	ui_render(&ui, pixels, 40, 30);
+	CHECK(pixels[0] == theme_find("light")->colors[SWAN_BASE_100]);
+	CHECK(!ui.acted); /* already light: no more frames */
+	ui_free(&ui);
+
+	CHECK(strcmp(swan_theme_at(0), "dark") == 0);
+	CHECK(swan_theme_at(3) && !swan_theme_at(4) && !swan_theme_at(-1));
+}
+
 /* A long decaying tone (reduced to min/max pairs), and a short one (fewer
  * samples than columns), around their centre lines. */
 static void waveform_draw(struct swan_ui *ui, void *data)
@@ -317,6 +349,7 @@ int main(int argc, char **argv)
 	test_grow();
 	test_justify();
 	test_centred_clock();
+	test_theme_switch();
 
 	struct monitor m = { .cpu = 37,
 			     .mem = 91,

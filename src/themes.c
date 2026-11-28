@@ -87,6 +87,12 @@ const struct swan_theme *theme_find(const char *name)
 	return NULL;
 }
 
+const struct swan_theme *theme_at(int index)
+{
+	int count = (int)(sizeof themes / sizeof themes[0]);
+	return index >= 0 && index < count ? &themes[index] : NULL;
+}
+
 const char *theme_names(void)
 {
 	return "dark, light, nord, dracula";

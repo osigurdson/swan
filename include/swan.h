@@ -246,6 +246,19 @@ struct swan_rect swan_space(struct swan_ui *ui, int w, int h);
 /* A theme colour as 0xAARRGGBB, for swan_fill and swan_text. */
 uint32_t swan_color(struct swan_ui *ui, enum swan_color color);
 
+/* Themes. */
+
+/* Switch to a built-in theme by name, from the next frame (swan redraws
+ * straight away). Returns false, and changes nothing, if there's no such
+ * theme. */
+bool swan_set_theme(struct swan_ui *ui, const char *name);
+
+/* The current theme's name, or "custom" for an app's own theme. */
+const char *swan_theme_name(struct swan_ui *ui);
+
+/* The built-in themes' names, from 0, then NULL: for a theme picker. */
+const char *swan_theme_at(int index);
+
 /* Fill r with argb (0xAARRGGBB, straight alpha). radius rounds the corners;
  * a radius of half the height or more makes a pill. 0 gives square corners. */
 void swan_fill(struct swan_ui *ui, struct swan_rect r, int radius,

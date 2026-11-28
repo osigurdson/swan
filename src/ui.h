@@ -24,6 +24,7 @@ struct hit {
 struct swan_ui {
 	const struct swan_app *app;
 	const struct swan_theme *theme;
+	const struct swan_theme *next_theme; /* from swan_set_theme */
 	struct tiny_font *font;
 	unsigned scale120; /* 120 is 1x, 180 is 1.5x */
 	int width, height; /* the window, in logical pixels */
@@ -68,6 +69,7 @@ int ui_widget_at(const struct swan_ui *ui, int x, int y);
 
 /* Built-in themes, NULL if name isn't one; and their names for messages. */
 const struct swan_theme *theme_find(const char *name);
+const struct swan_theme *theme_at(int index);
 const char *theme_names(void);
 
 #endif

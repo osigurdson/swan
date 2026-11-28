@@ -654,6 +654,37 @@ uint32_t swan_color(struct swan_ui *ui, enum swan_color color)
 	return theme_color(ui, (float)color, "swan_color");
 }
 
+/* Themes. A switch waits for the next frame, so one frame never mixes two
+ * themes' colours. */
+
+bool swan_set_theme(struct swan_ui *ui, const char *name)
+{
+	check_frame(ui, "swan_set_theme");
+	const struct swan_theme *theme = name ? theme_find(name) : NULL;
+	if (!theme) {
+		return false;
+	}
+	if (theme != ui->theme) {
+		ui->next_theme = theme;
+		ui->acted = true; /* draw again, in the new theme */
+	}
+	return true;
+}
+
+const char *swan_theme_name(struct swan_ui *ui)
+{
+	check_frame(ui, "swan_theme_name");
+	const struct swan_theme *theme = ui->next_theme ? ui->next_theme :
+							  ui->theme;
+	return theme->name ? theme->name : "custom";
+}
+
+const char *swan_theme_at(int index)
+{
+	const struct swan_theme *theme = theme_at(index);
+	return theme ? theme->name : NULL;
+}
+
 static int draw_node(const struct swan_ui *ui)
 {
 	return ui->draw_node >= 0 ? ui->draw_node : ui->stack[ui->depth - 1];
@@ -1048,6 +1079,10 @@ void ui_render(struct swan_ui *ui, uint32_t *pixels, int width, int height)
 	ui->canvas = (struct canvas){ .pixels = pixels,
 				      .width = width,
 				      .height = height };
+	if (ui->next_theme) {
+		ui->theme = ui->next_theme;
+		ui->next_theme = NULL;
+	}
 	ui->count = 0;
 	ui->paint_count = 0;
 	ui->arena_used = 0;

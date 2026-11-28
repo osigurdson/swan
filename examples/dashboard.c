@@ -11,6 +11,7 @@
  */
 #include "swan.h"
 #include <stdio.h>
+#include <string.h>
 
 enum page { OVERVIEW, SETTINGS, ABOUT, PAGES };
 
@@ -20,7 +21,6 @@ static const char *const page_names[PAGES] = { "Overview", "Settings",
 struct app {
 	enum page page;
 	bool notifications;
-	bool dark;
 	int saves;
 };
 
@@ -47,6 +47,24 @@ static bool setting(struct swan_ui *ui, const char *name, bool on)
 				    SWAN_BG(on ? SWAN_SUCCESS : SWAN_NEUTRAL));
 	}
 	return clicked;
+}
+
+/* A settings line with a button for each built-in theme. */
+static void theme_picker(struct swan_ui *ui)
+{
+	swan_row(ui, SWAN_P(12), SWAN_ITEMS_CENTER, SWAN_BG(SWAN_BASE_200),
+		 SWAN_ROUNDED(8)) {
+		swan_label(ui, "Theme", SWAN_FLEX_1);
+		const char *name;
+		for (int i = 0; (name = swan_theme_at(i)); i++) {
+			bool current = strcmp(name, swan_theme_name(ui)) == 0;
+			if (swan_button(ui, name, SWAN_SM,
+					current ? SWAN_BG(SWAN_PRIMARY) :
+						  SWAN_GHOST)) {
+				swan_set_theme(ui, name);
+			}
+		}
+	}
 }
 
 static void header(struct swan_ui *ui, struct app *app)
@@ -101,9 +119,7 @@ static void content(struct swan_ui *ui, struct app *app)
 			if (setting(ui, "Notifications", app->notifications)) {
 				app->notifications = !app->notifications;
 			}
-			if (setting(ui, "Dark mode", app->dark)) {
-				app->dark = !app->dark;
-			}
+			theme_picker(ui);
 			break;
 		case ABOUT:
 			swan_label(ui, "A swan layout example.");
