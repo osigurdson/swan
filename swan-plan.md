@@ -1,83 +1,154 @@
 # swan: plan
 
-Status (2026-11-24): phases 0 and 1 are built (section 8): a regular window with labels,
-buttons, a shipped battery component and the building blocks for custom components, text in
-the built-in font, fractional scaling, `poll` for reading the system, and `make test` with
-golden images. Two commits on `main`. The clock pill exists as a custom component in
-`examples/battery.c`; it still needs a layer surface to sit on the screen edge.
+Status (2026-11-28): the `layout-themes` branch (16 commits on top of `main`, not merged or
+pushed) turns swan from a panel library into one that also makes small apps: nestable flex
+layout, Tailwind-flavoured styles, DaisyUI-flavoured themes, new widgets, frame pacing and a
+headless test harness. The sections below "Pick up here" still describe the API before this
+branch; updating them is the first job (see "Next steps").
 
-## Pick up here: write small apps and see how it feels
+## Pick up here: the layout-themes branch
 
-The next session's focus is using swan, not extending it: write a few small apps, notice what
-is awkward, and let that decide what to build next. Keep the library/app rule (section 2): if
-an app needs something swan can't do, write it down rather than working around it in `src/`.
+### What the branch did
+
+Written in one evening session, tried by hand in Hyprland (dashboard, DAW, focus timer,
+hello) and covered by headless tests (layout numbers, golden images in every theme).
+
+- **Layout** (`src/layout.c`, about 200 lines, no drawing): nestable rows and columns as
+  blocks, `swan_row(ui, ...) { }` and `swan_col(ui, ...) { }`, written as a for loop that runs
+  once (like `wl_list_for_each`). `draw` builds a tree; swan measures (children first),
+  arranges (parents first) and then paints (`src/ui.c`). `src/swan.c` keeps only the window,
+  input and the poll loop.
+- **Styles**: optional `SWAN_*` arguments on every widget and container, in strict C11 (an
+  extra comma from the macro makes an empty list legal). Size `W`, `H`, `W_FULL`, `H_FULL`;
+  space `P`, `PX`, `PY`, `GAP`; flex `GROW`, `FLEX_1` (grows from zero, so siblings share
+  equally); alignment `JUSTIFY_*`, `ITEMS_*`, `CENTER`; look `BG`, `TEXT`, `BG_RGB`, `TEXT_RGB`,
+  `ROUNDED`, `ROUNDED_FULL`, `BOLD`, `TEXT_SM`/`LG`/`XL`; widgets `SM`, `LG`, `OUTLINE`, `GHOST`.
+- **Themes** (`src/themes.c`): `enum swan_color` with DaisyUI roles (`PRIMARY`, `BASE_200`,
+  `SUCCESS`, ... each with a `_CONTENT` text colour, plus `MUTED`). Twelve built in: dark
+  (default), light, nord, dracula, catppuccin, latte, gruvbox, solarized, tokyo-night,
+  rose-pine, everforest, synthwave. Picked by `app.theme`, `app.custom_theme` or `SWAN_THEME`;
+  switched at runtime with `swan_set_theme` (from the next frame). A WCAG contrast test checks
+  every theme.
+- **Widgets**: `swan_spacer`, `swan_progress`, `swan_graph`, `swan_waveform` (min/max per
+  column, any length reduced to 2048 pairs), `swan_color` for custom components.
+  `swan_battery` uses theme colours.
+- **Frames**: pointer motion redraws only when the button under it changes; frames wait for
+  the compositor's frame callback and are capped at 30 a second.
+- **CLI**: `swan build` is optimised by default (`--debug` for sanitizers); `--watch` keeps
+  the window size across restarts (`SWAN_SIZE_FILE`); `swan-pkg: NAME` in a comment links a
+  system library through pkg-config (the DAW uses `libpulse-simple`).
+- **Tests**: `tests/ui-test.c` (layout numbers from `native-c-ui-layout-plan.md`, renders in
+  every theme, theme switching, contrast) and `tests/example-test.c` (renders an example's
+  first frame against `tests/golden/example-NAME.png`; the dashboard so far). `make golden`
+  rewrites the images; look at them before committing.
+- **Examples**: `examples/monitor.c` (a system monitor) and `examples/dashboard.c` (header,
+  sidebar, content, footer, theme picker).
+
+### Decisions made, and why
+
+- **Tailwind for layout, DaisyUI for colour.** Agents and web developers already know the
+  vocabulary; theme roles keep apps from hard-coding hex values, so every app follows the
+  user's theme.
+- **Our own small layout engine, not Clay.** The core needs about 30 style names and two
+  loops. Clay would bring wrapping, scrolling and floating elements but thousands of lines
+  and its own API; since apps only see `swan_*`, it could still go underneath later.
+- **Only blocks for containers.** `swan_row_begin`/`swan_col_begin` macros were removed so there's
+  one way to write a row. `swan_row_end`/`swan_col_end` stay public for leaving a block early
+  (close it, then `return`); `swan_row_begin_with` and the other `_with` functions stay for
+  other languages.
+- **Defaults like Tailwind**: items stretch (text sits at the top of its box); rows that mix
+  labels, buttons and icons say `SWAN_ITEMS_CENTER`. Swan differs in two places, both
+  documented in AGENTS.md: sizes are logical pixels, not 4 px units, and containers have an
+  8 px gap by default. Text takes the `_CONTENT` colour of the nearest background.
+- **Sizes**: progress bars, graphs, waveforms, boxes and `swan_space` keep their own size
+  under stretch, as CSS does for `<progress>` and `<img>`.
+- **Drawing happens after `draw` returns**, so `swan_space` returns `{ 0, 0, w, h }` and
+  custom drawing is relative to it.
+- **Audio stays out of swan.** Apps use a sound library on their own thread (the DAW uses
+  PulseAudio's simple API); `swan-pkg:` makes that a one-file app.
+- **CPU drawing stays.** For mostly-idle panels and small apps it's cheaper than waking a
+  GPU, and the compositor already composites on the GPU. The lever is drawing less (see
+  "Next steps").
+
+### Measured
+
+- Release binaries: 88 to 96 KB (were about 75 KB). Private memory about 300 KiB; the pixel
+  buffers are shared memory (width x height x 4 bytes each, one or two of them).
+- A dashboard frame: 0.9 ms at 1x, 2.9 ms at 2x (after rounded fills stopped computing a
+  square root for every pixel; was 2.0 and 7.9 ms).
+- The DAW while playing: a frame is 1.5 ms at 1x and 3.0 ms at 1.5x, redrawn 30 times a
+  second; its audio thread is about 2 % of a core. GNOME System Monitor showed 5 % (of all 8
+  cores) under `swan run`, about 25 % of one core, mostly because `swan run` builds the app at
+  `-O0` with sanitizers. A release build should be roughly 7 to 12 % of one core.
+
+### Next steps
+
+1. **Merge or keep iterating.** Decide whether `layout-themes` goes to `main`. Then update the
+   rest of this file (sections 4, 5, 7 and 8, and the v1 non-goals, which still say "no layout
+   engine" and "no theming") and `native-c-ui-layout-plan.md` (still `ui_*` names; steps 2 to
+   6 and milestone T are largely done; shrink, min/max, margins and text wrapping were deferred
+   on purpose).
+2. **Repaint less.** Every frame repaints and re-uploads the whole window. Either damage
+   tracking (compare each node with the last frame) or repaint regions: hash what's drawn
+   inside each card (or a `SWAN_REPAINT_BOUNDARY` container) and repaint only the ones that
+   changed, reporting only those rectangles to the compositor. Likely several times less work
+   for the DAW. Notes in `memory-efficiency-plan.md`.
+3. **Widget gaps found tonight**: a slider (the DAW uses - and + buttons); left-aligned button
+   text (sidebars); margins (`SWAN_M`), today done by wrapping in a padded container; "..."
+   when a label doesn't fit, and text wrapping; a button with both a fill and an outline (the
+   DAW's playhead); `swan_space` that can stretch (`W_FULL`) for custom components; the battery
+   always uses `BASE_CONTENT`, so it doesn't match on a coloured background.
+4. **Hyprland moves restarted windows** back to the focused monitor under `--watch`. Wayland
+   apps can't place windows; the CLI could save and restore the window with `hyprctl` (the
+   library stays compositor-neutral), or use a window rule.
+5. **Phase 3 is still the north star**: a layer-shell surface so the clock pill sits on the
+   screen edge and replaces Waybar.
+6. **More examples.** `~/dev/scratch/swantest` (not in git) has `daw.c` (4 tracks, 3 song
+   sections, PulseAudio, waveform, theme button) and `focus.c` (a focus timer). The DAW would
+   make a good showcase in `examples/`; its example test would have to skip audio.
 
 ### Getting going
 
 ```sh
-cd ~/dev/scratch/swan
-make                       # library, compile_commands.json
-cd examples && swan run battery --watch   # or blink, cpu
-SWAN_DEBUG=1 swan run      # log every frame and what caused it
-make test && make check    # tests (sanitisers, golden images) and the export check
-make examples-release      # each example optimised and stripped, as examples/NAME
+cd ~/dev/scratch/swan && git switch layout-themes
+make && make test && make check && make examples   # all should pass
+cd examples && swan run dashboard --watch          # or monitor, battery, blink, cpu
+SWAN_THEME=nord swan run monitor                   # any theme, no rebuild
+SWAN_DEBUG=1 swan run dashboard                    # log each frame and what caused it
+SWAN_DEBUG=layout swan run dashboard               # print the laid-out tree each frame
+cd ~/dev/scratch/swantest && swan run daw          # the DAW (needs a sound server)
 ```
 
-A new app: `swan new NAME` in `examples/` (or `--example battery` to start from one) and add
-`NAME` to `EXAMPLES` in the Makefile. Outside the repo: `swan init myapp --link ~/dev/scratch/swan`.
-Hyprland tiles new windows; float one with `windowrule = float, class:^(NAME)$`.
+The smallest app:
 
-What an app has to work with today (`include/swan.h`, about 15 calls):
-
-- `swan_run(&app)` with `draw`, and optionally `name`, `width`, `height` (400 x 300), `state`, `poll`
-  and `poll_ms`. `poll` reads the system and returns true on change; `draw` only shows state.
-- Layout: widgets stack vertically; `swan_row_begin`/`swan_row_end` puts them side by side.
-- Widgets: `swan_label`, `swan_button` (returns true when clicked), `swan_box`, `swan_battery`.
-- Own components: `swan_space`, `swan_fill` (corner radius), `swan_clip_begin`/`swan_clip_end`,
-  `swan_text`, `swan_text_width`, `swan_text_height`, and `SWAN_ROW_HEIGHT` for lining up with rows.
-
-### Small apps to try
-
-Each fits what swan can do today and should run into at least one gap:
-
-| App | Exercises | Likely to hit |
-|---|---|---|
-| Clock and date | `poll` once a second, labels | No text sizes: a big clock face isn't possible |
-| System monitor: add memory from `/proc/meminfo` to `examples/cpu.c` | `poll` keeping deltas, custom bar components | Label colours are fixed; no right-alignment |
-| Pomodoro timer: start, pause, reset, countdown | Button state, a custom progress ring or bar | Clicks on custom components |
-| Toggles: night light, brown noise | Buttons that run commands | Running a command blocks the panel (question 13); no toggle widget |
-| Volume: `wpctl get-volume` in `poll`, + and - buttons | Reading slow commands | No slider; `popen` in `poll` blocks |
-
-Performance, measured: a busy frame (15 clipped rounded pills and text at 1.5x) takes about
-1.3 ms to draw, so 10 Hz data costs around 1% of a core. `examples/cpu.c` samples at 10 Hz and
-uses under 0.1% of a core and about 10 MB resident. If it's ever needed: rounded fills compute a
-square root for every pixel (only the corners need it), and every frame redraws and re-uploads
-the whole window. Data pushed from a socket or pipe needs fd watching (question 13); `poll`
-only samples on a timer.
-
-### Gaps you will probably hit
-
-Known now, not yet built. If one gets in the way, note it in the friction log below:
-
-- **Text:** one size (14 px), one monospace font, one colour for labels. Workaround: `swan_text`
-  in a `swan_space` takes a colour. Characters outside the 134 in the subset draw as a box (no
-  battery or bolt icons yet; question 3).
-- **Input:** custom components can't take clicks or hover (`swan_clicked(ui, rect)` is the
-  likely shape). No toggle or slider (phase 2). No keyboard.
-- **Layout:** rows and vertical stacking only. No spacer, alignment or columns (question 7).
-  The window size is fixed by the app; layout doesn't adapt to the size Hyprland gives it.
-- **Window:** a regular, tiled window with a fixed dark background. No transparency and no
-  screen-edge placement until layer-shell (phase 3).
-- **Commands:** `system`/`popen` in `poll` or a click blocks the event loop while it runs.
-- **Identity:** widgets are told apart by call order, so showing a widget only sometimes
-  shifts the ones after it. Harmless unless a click lands mid-change.
+```c
+static void draw(struct swan_ui *ui, void *state)
+{
+	(void)state;
+	swan_row(ui, SWAN_P(8), SWAN_ITEMS_CENTER, SWAN_BG(SWAN_BASE_200)) {
+		swan_label(ui, "Hello");
+		swan_spacer(ui);
+		if (swan_button(ui, "OK", SWAN_BG(SWAN_PRIMARY))) {
+			/* ... */
+		}
+	}
+}
+```
 
 ### Friction log
 
 Add a line per awkward moment while writing apps: what you tried, what got in the way, and the
-workaround. This list decides the next phase.
+workaround. This list decides what comes next.
 
-- (empty)
+- A row inside a row with no styles looks like one long row: nesting only shows with a
+  background, padding or a column. `SWAN_DEBUG=layout` shows the real tree.
+- A label next to a two-line column sat between the lines while rows centred their items;
+  fixed by making items stretch the default, like Tailwind.
+- Two spacers don't centre a clock in a bar unless both sides are the same width; use two
+  `SWAN_FLEX_1` groups around it (the bar in `tests/ui-test.c`).
+- Twelve theme buttons in one row overflow the window: no wrapping, so the dashboard's picker
+  is a grid of four to a row.
+- The DAW's volume and tempo need - and + buttons: no slider.
 
 ## 1. What swan is
 

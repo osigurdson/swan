@@ -64,3 +64,38 @@ cause repeated allocations.
   to keep it the same capacity as `layout`, even when the capacity hasn't
   changed. It's a no-op in practice, so it costs a library call per widget
   per frame, not memory. Only realloc `nodes` when `reserve` grew `layout`.
+
+## Findings, 2026-11-27 (layout-themes branch)
+
+- **Pixel buffers dominate memory.** Private memory of a swan app is about 300 KiB (node
+  arrays, the 50 KB font cache, heap, stack); system monitors usually show only that. The
+  window's buffers are shared memory (`RssShmem`), width x height x 4 bytes each, one or two.
+  That's the floor for CPU drawing; GPU drawing would add tens of MB of driver.
+- **Buffers are reused correctly**, only after the compositor's release, and the second one is
+  only created when the first is still held. Resizing does recreate both at every size step
+  (memfd, mmap, pool); grow-only buffers would make resizing cheaper, not smaller.
+- **Frames**: motion only redraws when hover changes, frames wait for the frame callback, and
+  there are at most 30 a second (`FRAME_MS` in `src/swan.c`).
+- **Rounded fills were the hot spot**: a square root per pixel of every rounded shape. Now only
+  the corner squares do it; a DAW frame went from 7 ms to 2 ms, pixel-identical.
+- **What's left is full repaints.** A busy app (the DAW playing) redraws the whole window 30
+  times a second even when only the playhead column, the meters and part of the waveform
+  changed, and the compositor re-uploads all of it.
+
+## Next: repaint regions
+
+Repaint only what changed, and report only that to the compositor
+(`wl_surface_damage_buffer` per rectangle instead of the whole buffer).
+
+- **How**: hash what each region draws (its rectangle, colours, text, values, hover) and
+  compare with the last frame. Unchanged: keep its pixels, which are still in the buffer if
+  swan draws into the same buffer it last showed (or copies the damaged parts across from it,
+  with two buffers). Changed or moved: repaint its old and new rectangles.
+- **Which regions**: start automatic, at the card level (nodes with a background), which suits
+  how apps are written (the DAW's track cards, the monitor's meters). Add an explicit
+  `SWAN_REPAINT_BOUNDARY` style only if an app needs finer control. Missing a boundary only
+  costs speed, never correctness.
+- **Prior art**: Flutter's `RepaintBoundary`, browser compositing layers, Qt and GTK's
+  invalidation, microui's hashed command regions, Nuklear's skip-if-unchanged frame.
+- **Test**: count repainted pixels per frame under `SWAN_DEBUG`; compare a playing DAW's CPU
+  in a release build before and after.
