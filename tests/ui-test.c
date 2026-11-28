@@ -315,7 +315,67 @@ static void test_theme_switch(void)
 	ui_free(&ui);
 
 	CHECK(strcmp(swan_theme_at(0), "dark") == 0);
-	CHECK(swan_theme_at(3) && !swan_theme_at(4) && !swan_theme_at(-1));
+	CHECK(swan_theme_at(11) && !swan_theme_at(12) && !swan_theme_at(-1));
+}
+
+/* WCAG contrast between two opaque colours: 1 (none) to 21. */
+static float luminance(uint32_t c)
+{
+	float rgb[3];
+	for (int i = 0; i < 3; i++) {
+		float v = (float)((c >> (16 - 8 * i)) & 0xff) / 255;
+		rgb[i] = v <= 0.03928f ? v / 12.92f :
+					 powf((v + 0.055f) / 1.055f, 2.4f);
+	}
+	return 0.2126f * rgb[0] + 0.7152f * rgb[1] + 0.0722f * rgb[2];
+}
+
+static float contrast(uint32_t a, uint32_t b)
+{
+	float la = luminance(a), lb = luminance(b);
+	return la > lb ? (la + 0.05f) / (lb + 0.05f) :
+			 (lb + 0.05f) / (la + 0.05f);
+}
+
+/* Every theme's text is readable on the backgrounds it's used on: 4.5 for
+ * body text (WCAG AA), 3 for muted text, and for the bold, short labels on
+ * coloured buttons and badges. */
+static void test_theme_contrast(void)
+{
+	static const struct {
+		enum swan_color bg, fg;
+		float min;
+	} pairs[] = {
+		{ SWAN_BASE_100, SWAN_BASE_CONTENT, 4.5f },
+		{ SWAN_BASE_200, SWAN_BASE_CONTENT, 4.5f },
+		{ SWAN_BASE_300, SWAN_BASE_CONTENT, 3 },
+		{ SWAN_BASE_100, SWAN_MUTED, 3 },
+		{ SWAN_BASE_200, SWAN_MUTED, 3 },
+		{ SWAN_PRIMARY, SWAN_PRIMARY_CONTENT, 3 },
+		{ SWAN_SECONDARY, SWAN_SECONDARY_CONTENT, 3 },
+		{ SWAN_ACCENT, SWAN_ACCENT_CONTENT, 3 },
+		{ SWAN_NEUTRAL, SWAN_NEUTRAL_CONTENT, 3 },
+		{ SWAN_INFO, SWAN_INFO_CONTENT, 3 },
+		{ SWAN_SUCCESS, SWAN_SUCCESS_CONTENT, 3 },
+		{ SWAN_WARNING, SWAN_WARNING_CONTENT, 3 },
+		{ SWAN_ERROR, SWAN_ERROR_CONTENT, 3 },
+	};
+	const struct swan_theme *t;
+
+	for (int i = 0; (t = theme_at(i)); i++) {
+		for (size_t p = 0; p < sizeof pairs / sizeof pairs[0]; p++) {
+			float c = contrast(t->colors[pairs[p].bg],
+					   t->colors[pairs[p].fg]);
+			if (c < pairs[p].min) {
+				fprintf(stderr,
+					"theme %s: colours %d on %d have contrast %.2f, under %.1f\n",
+					t->name, (int)pairs[p].fg,
+					(int)pairs[p].bg, (double)c,
+					(double)pairs[p].min);
+				failures++;
+			}
+		}
+	}
 }
 
 /* A long decaying tone (reduced to min/max pairs), and a short one (fewer
@@ -350,6 +410,7 @@ int main(int argc, char **argv)
 	test_justify();
 	test_centred_clock();
 	test_theme_switch();
+	test_theme_contrast();
 
 	struct monitor m = { .cpu = 37,
 			     .mem = 91,
@@ -368,13 +429,11 @@ int main(int argc, char **argv)
 	struct swan_app waveform = { .draw = waveform_draw };
 	render(&waveform, 300, 160, 120, "waveform", argv[1], argv[2]);
 
-	static const char *const themes[] = { "dark", "light", "nord",
-					      "dracula" };
-	for (int i = 0; i < 4; i++) {
+	const char *theme;
+	for (int i = 0; (theme = swan_theme_at(i)); i++) {
 		char name[64];
-		struct swan_app app = { .draw = widgets_draw,
-					.theme = themes[i] };
-		snprintf(name, sizeof name, "widgets-%s", themes[i]);
+		struct swan_app app = { .draw = widgets_draw, .theme = theme };
+		snprintf(name, sizeof name, "widgets-%s", theme);
 		render(&app, 460, 180, 120, name, argv[1], argv[2]);
 	}
 

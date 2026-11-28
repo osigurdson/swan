@@ -71,8 +71,9 @@ enum swan_color {
 };
 
 /* A theme: a colour for each enum swan_color (0xAARRGGBB) and the corner
- * radius of buttons. Built in: "dark" (the default), "light", "nord" and
- * "dracula". */
+ * radius of buttons. Built in: "dark" (the default), "light", "nord",
+ * "dracula", "catppuccin", "latte", "gruvbox", "solarized", "tokyo-night",
+ * "rose-pine", "everforest" and "synthwave"; swan_theme_at lists them. */
 struct swan_theme {
 	const char *name;
 	uint32_t colors[SWAN_COLOR_COUNT];

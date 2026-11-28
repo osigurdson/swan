@@ -49,19 +49,37 @@ static bool setting(struct swan_ui *ui, const char *name, bool on)
 	return clicked;
 }
 
-/* A settings line with a button for each built-in theme. */
+/* A settings block with a button for each built-in theme, four to a row. */
 static void theme_picker(struct swan_ui *ui)
 {
-	swan_row(ui, SWAN_P(12), SWAN_ITEMS_CENTER, SWAN_BG(SWAN_BASE_200),
-		 SWAN_ROUNDED(8)) {
+	swan_row(ui, SWAN_P(12), SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(8)) {
 		swan_label(ui, "Theme", SWAN_FLEX_1);
-		const char *name;
-		for (int i = 0; (name = swan_theme_at(i)); i++) {
-			bool current = strcmp(name, swan_theme_name(ui)) == 0;
-			if (swan_button(ui, name, SWAN_SM,
-					current ? SWAN_BG(SWAN_PRIMARY) :
-						  SWAN_GHOST)) {
-				swan_set_theme(ui, name);
+		swan_col(ui, SWAN_GAP(4)) {
+			for (int row = 0; swan_theme_at(row * 4); row++) {
+				swan_row(ui, SWAN_GAP(4)) {
+					for (int i = row * 4; i < row * 4 + 4;
+					     i++) {
+						const char *name =
+							swan_theme_at(i);
+						if (!name) {
+							break;
+						}
+						bool current =
+							strcmp(name,
+							       swan_theme_name(
+								       ui)) ==
+							0;
+						if (swan_button(
+							    ui, name, SWAN_SM,
+							    SWAN_W(96),
+							    current ?
+								    SWAN_BG(SWAN_PRIMARY) :
+								    SWAN_GHOST)) {
+							swan_set_theme(ui,
+								       name);
+						}
+					}
+				}
 			}
 		}
 	}
