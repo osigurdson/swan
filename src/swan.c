@@ -69,6 +69,12 @@ struct window {
 	bool configured;
 	bool running;
 	bool needs_redraw;
+	/* The compositor's frame callback: drawing waits for it, so frames
+	 * come at most once per display refresh, and stop while hidden. */
+	struct wl_callback *frame;
+	/* The button under the pointer, so motion only redraws when it
+	 * changes. */
+	int hover;
 	int64_t next_poll; /* monotonic ms of the next poll call, or -1 for none */
 
 	/* SWAN_DEBUG=1 logs each frame and what caused it. */
@@ -221,6 +227,19 @@ static struct buffer *next_buffer(struct window *win)
 
 /* Frame. */
 
+static void frame_done(void *data, struct wl_callback *callback, uint32_t time)
+{
+	struct window *win = data;
+
+	(void)time;
+	wl_callback_destroy(callback);
+	win->frame = NULL;
+}
+
+static const struct wl_callback_listener frame_listener = {
+	.done = frame_done,
+};
+
 /* Read a size saved by an earlier run into want_width and want_height. */
 static void load_size(struct window *win)
 {
@@ -294,6 +313,8 @@ static void redraw(struct window *win)
 	wl_surface_attach(win->surface, buffer->wl, 0, 0);
 	wl_surface_damage_buffer(win->surface, 0, 0, buffer->width,
 				 buffer->height);
+	win->frame = wl_surface_frame(win->surface);
+	wl_callback_add_listener(win->frame, &frame_listener, win);
 	wl_surface_commit(win->surface);
 	buffer->busy = true;
 	save_size(win);
@@ -387,6 +408,8 @@ static void pointer_enter(void *data, struct wl_pointer *pointer,
 	win->ui.pointer_inside = true;
 	win->ui.pointer_x = wl_fixed_to_int(x);
 	win->ui.pointer_y = wl_fixed_to_int(y);
+	win->hover =
+		ui_widget_at(&win->ui, win->ui.pointer_x, win->ui.pointer_y);
 	request_redraw(win, CAUSE_POINTER);
 }
 
@@ -400,6 +423,7 @@ static void pointer_leave(void *data, struct wl_pointer *pointer,
 	(void)surface;
 	win->ui.pointer_inside = false;
 	win->ui.pressed = UI_NO_WIDGET;
+	win->hover = UI_NO_WIDGET;
 	request_redraw(win, CAUSE_POINTER);
 }
 
@@ -412,7 +436,14 @@ static void pointer_motion(void *data, struct wl_pointer *pointer,
 	(void)time;
 	win->ui.pointer_x = wl_fixed_to_int(x);
 	win->ui.pointer_y = wl_fixed_to_int(y);
-	request_redraw(win, CAUSE_POINTER);
+	/* Only hover changes what's drawn, so moving within a button or
+	 * over empty space doesn't need a frame. */
+	int hover =
+		ui_widget_at(&win->ui, win->ui.pointer_x, win->ui.pointer_y);
+	if (hover != win->hover) {
+		win->hover = hover;
+		request_redraw(win, CAUSE_POINTER);
+	}
 }
 
 static void pointer_button(void *data, struct wl_pointer *pointer,
@@ -590,6 +621,9 @@ static const struct wl_registry_listener registry_listener = {
 static void cleanup(struct window *win)
 {
 	ui_free(&win->ui);
+	if (win->frame) {
+		wl_callback_destroy(win->frame);
+	}
 	for (int i = 0; i < BUFFERS; i++) {
 		buffer_destroy(&win->buffers[i]);
 	}
@@ -878,6 +912,7 @@ int swan_run(const struct swan_app *app)
 	win->ui.width = win->want_width;
 	win->ui.height = win->want_height;
 	win->next_poll = -1;
+	win->hover = UI_NO_WIDGET;
 	win->running = true;
 	const char *debug = getenv("SWAN_DEBUG");
 	win->debug = debug && *debug && strcmp(debug, "0") != 0;
@@ -895,7 +930,7 @@ int swan_run(const struct swan_app *app)
 	}
 
 	while (win->running) {
-		if (win->configured && win->needs_redraw) {
+		if (win->configured && win->needs_redraw && !win->frame) {
 			redraw(win);
 		}
 		if (!wait_and_dispatch(win)) {
