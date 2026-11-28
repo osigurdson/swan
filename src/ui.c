@@ -414,7 +414,7 @@ static void container_begin(struct swan_ui *ui, enum kind kind,
 	l->container = true;
 	l->dir = kind == K_ROW ? LAYOUT_ROW : LAYOUT_COL;
 	l->gap = DEFAULT_GAP;
-	l->items = kind == K_ROW ? LAYOUT_CENTER : LAYOUT_START;
+	l->items = LAYOUT_STRETCH; /* like Tailwind: items-stretch */
 	apply_styles(ui, id, styles, count, call);
 	ui->stack[ui->depth++] = id;
 }
@@ -487,6 +487,24 @@ static void set_natural(struct swan_ui *ui, int id, float w, float h)
 	ui->layout[id].natural_h = h;
 }
 
+/* For widgets with a size of their own (bars, graphs, custom spaces): the
+ * natural size is fixed, so items-stretch leaves them alone, as CSS does
+ * for <progress> and <img>. W_FULL, H_FULL and GROW still apply. */
+static void set_natural_fixed(struct swan_ui *ui, int id, float w, float h)
+{
+	struct layout_node *l = &ui->layout[id];
+
+	set_natural(ui, id, w, h);
+	if (l->w_mode == LAYOUT_AUTO) {
+		l->w_mode = LAYOUT_FIXED;
+		l->w = w;
+	}
+	if (l->h_mode == LAYOUT_AUTO) {
+		l->h_mode = LAYOUT_FIXED;
+		l->h = h;
+	}
+}
+
 void swan_label_with(struct swan_ui *ui, const char *text,
 		     const struct swan_style *styles, int count)
 {
@@ -549,7 +567,7 @@ void swan_progress_with(struct swan_ui *ui, float percent,
 	}
 	n->value = isfinite(percent) ? percent : 0;
 	n->value = n->value < 0 ? 0 : n->value > 100 ? 100 : n->value;
-	set_natural(ui, id, 120, (float)sizes[n->size].bar);
+	set_natural_fixed(ui, id, 120, (float)sizes[n->size].bar);
 }
 
 void swan_graph_with(struct swan_ui *ui, const float *values, int count,
@@ -567,7 +585,7 @@ void swan_graph_with(struct swan_ui *ui, const float *values, int count,
 	apply_styles(ui, id, styles, style_count, "swan_graph");
 	ui->nodes[id].values_at = at;
 	ui->nodes[id].value_count = count;
-	set_natural(ui, id, 160, 48);
+	set_natural_fixed(ui, id, 160, 48);
 }
 
 void swan_box(struct swan_ui *ui, uint32_t argb)
@@ -575,7 +593,7 @@ void swan_box(struct swan_ui *ui, uint32_t argb)
 	check_frame(ui, "swan_box");
 	int id = add_node(ui, K_BOX, "swan_box");
 	ui->nodes[id].argb = argb;
-	set_natural(ui, id, BOX_SIZE, BOX_SIZE);
+	set_natural_fixed(ui, id, BOX_SIZE, BOX_SIZE);
 }
 
 /* Building blocks. */
@@ -588,7 +606,7 @@ struct swan_rect swan_space(struct swan_ui *ui, int w, int h)
 		       w, h);
 	}
 	int id = add_node(ui, K_SPACE, "swan_space");
-	set_natural(ui, id, (float)w, (float)h);
+	set_natural_fixed(ui, id, (float)w, (float)h);
 	ui->draw_node = id;
 	return (struct swan_rect){ 0, 0, w, h };
 }
@@ -705,14 +723,15 @@ static float scaled(const struct swan_ui *ui, float logical)
 	return logical * (float)ui->scale120 / 120;
 }
 
-/* Text vertically centred in r, from x. */
+/* Text from x: at the top of r, as in CSS, or centred in it (buttons). */
 static void paint_text(struct swan_ui *ui, int x, struct rect r,
-		       const char *text, int px, bool bold, uint32_t argb)
+		       const char *text, int px, bool bold, uint32_t argb,
+		       bool centre)
 {
 	use_text_size(ui, px);
 	struct tiny_font_metrics m = tiny_font_metrics(ui->font);
-	int baseline =
-		r.y + (r.h - (m.ascender - m.descender)) / 2 + m.ascender;
+	int top = centre ? (r.h - (m.ascender - m.descender)) / 2 : 0;
+	int baseline = r.y + top + m.ascender;
 	canvas_text(&ui->canvas, ui->font, x, baseline, text, argb);
 	if (bold) {
 		canvas_text(&ui->canvas, ui->font, x + 1, baseline, text, argb);
@@ -778,7 +797,7 @@ static void paint_button(struct swan_ui *ui, int id)
 	use_text_size(ui, n->text_px);
 	int width = canvas_text_width(ui->font, label) + (n->bold ? 1 : 0);
 	paint_text(ui, r.x + (r.w - width) / 2, r, label, n->text_px, n->bold,
-		   text);
+		   text, true);
 
 	const struct layout_node *l = &ui->layout[id];
 	reserve((void **)&ui->hits, &ui->hit_capacity, ui->hit_count + 1,
@@ -852,7 +871,7 @@ static void paint_node(struct swan_ui *ui, int id)
 			l->width - l->pad[LAYOUT_LEFT] - l->pad[LAYOUT_RIGHT],
 			l->height - l->pad[LAYOUT_TOP] - l->pad[LAYOUT_BOTTOM]);
 		paint_text(ui, inner.x, inner, text_at(ui, n->text_at),
-			   n->text_px, n->bold, n->content);
+			   n->text_px, n->bold, n->content, false);
 		break;
 	}
 	case K_BUTTON:
@@ -952,6 +971,7 @@ void ui_render(struct swan_ui *ui, uint32_t *pixels, int width, int height)
 	int root = add_node(ui, K_ROOT, "swan");
 	struct layout_node *l = &ui->layout[root];
 	l->container = true;
+	l->items = LAYOUT_STRETCH;
 	l->gap = DEFAULT_GAP;
 	l->w_mode = l->h_mode = LAYOUT_FIXED;
 	l->w = (float)ui->width;

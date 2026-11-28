@@ -127,8 +127,11 @@ int swan_run(const struct swan_app *app);
 #define SWAN_FLEX_1 SWAN__STYLE(SWAN__FLEX_1, 1, 0)
 
 /* Alignment, on rows and columns. JUSTIFY works along the direction (left to
- * right in a row), ITEMS across it. Rows centre their items by default;
- * columns start them at the left. */
+ * right in a row), ITEMS across it. As in Tailwind, items stretch across by
+ * default: in a row, children are as tall as the row, with text at the top;
+ * in a column, as wide. Bars, graphs and custom spaces keep their own size.
+ * Use SWAN_ITEMS_CENTER to line up a row of mixed heights, such as a label
+ * next to a button. */
 #define SWAN_JUSTIFY_START SWAN__STYLE(SWAN__JUSTIFY, 0, 0)
 #define SWAN_JUSTIFY_CENTER SWAN__STYLE(SWAN__JUSTIFY, 1, 0)
 #define SWAN_JUSTIFY_END SWAN__STYLE(SWAN__JUSTIFY, 2, 0)

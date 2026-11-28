@@ -107,7 +107,7 @@ static void draw(struct swan_ui *ui, void *data)
 {
 	struct monitor *m = data;
 
-	swan_row(ui, SWAN_W_FULL) {
+	swan_row(ui, SWAN_ITEMS_CENTER, SWAN_W_FULL) {
 		swan_label(ui, "System", SWAN_TEXT_LG, SWAN_BOLD);
 		swan_spacer(ui);
 		if (swan_button(ui, m->paused ? "Resume" : "Pause", SWAN_GHOST,

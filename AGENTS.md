@@ -40,7 +40,8 @@ Run `make test && make check && make examples` before you call a change done. Th
   blocks, `swan_row(ui, ...) { }` and `swan_col(ui, ...) { }`, with optional `SWAN_*` styles.
   Never leave a block with `return`, `break` or `goto`; use `swan_row_begin`/`swan_row_end`
   for code that must leave early. Sizes are logical pixels,
-  not Tailwind's 4 px units. Containers have an 8 px gap by default; rows centre their items.
+  not Tailwind's 4 px units. Containers have an 8 px gap by default, and items stretch across like Tailwind's
+  `items-stretch`: add `SWAN_ITEMS_CENTER` to rows that mix labels, buttons and icons.
   Colours are theme roles (`SWAN_BG(SWAN_PRIMARY)`), not hex. Text picks the `_CONTENT`
   colour of the background it's on.
 - Grow the core vocabulary only when an app needs it and can't be written well without it.

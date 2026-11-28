@@ -27,7 +27,7 @@ static void draw(struct swan_ui *ui, void *data)
 {
 	struct blink *blink = data;
 
-	swan_row(ui) {
+	swan_row(ui, SWAN_ITEMS_CENTER) {
 		swan_label(ui, blink->on ? "Blinking" : "Stopped");
 		for (int i = 0; i < LIGHTS; i++) {
 			swan_box(ui, blink->on && blink->lit == i ? 0xffffcc00 :
@@ -38,7 +38,7 @@ static void draw(struct swan_ui *ui, void *data)
 		}
 	}
 
-	swan_row(ui) {
+	swan_row(ui, SWAN_ITEMS_CENTER) {
 		swan_box(ui, 0xffffcc00);
 	}
 }

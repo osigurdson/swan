@@ -37,7 +37,7 @@ static void draw(struct swan_ui *ui, void *data)
 
 	snprintf(label, sizeof label, "Clicked %d", bar->clicks);
 
-	swan_row(ui) {
+	swan_row(ui, SWAN_ITEMS_CENTER) {
 		swan_label(ui, bar->time);
 		if (swan_button(ui, label)) {
 			bar->clicks++;
