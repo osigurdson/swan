@@ -40,7 +40,7 @@ HEADERS := include/swan.h $(wildcard src/*.h)
 FONT_SOURCE := $(GEN)/font-default.c
 LIB_OBJECTS := $(SOURCES:src/%.c=$(OBJ)/%.o) $(COMPONENTS:components/%.c=$(OBJ)/component-%.o) \
 	$(OBJ)/font-default.o $(PROTOCOL_OBJECTS)
-EXAMPLES := blink battery cpu monitor
+EXAMPLES := blink battery cpu monitor dashboard
 SWAN_CLI := cli/swan
 
 # Tests run with AddressSanitizer and UBSan; TEST_SANITIZE= turns them off.
@@ -176,18 +176,31 @@ $(TEST_BIN)/stb.o: tests/stb.c | $(TEST_BIN)
 	$(CC) -O2 -w $(TEST_SANITIZE) -Ithird_party/stb -c -o $@ $<
 
 # ui-test renders whole apps into memory: layout, themes and widgets.
-UI_TEST_SOURCES := tests/ui-test.c $(COMPONENTS) src/ui.c src/layout.c src/themes.c src/canvas.c src/tiny-font.c \
-	$(FONT_SOURCE)
-$(TEST_BIN)/ui-test: $(UI_TEST_SOURCES) $(HEADERS) $(TEST_BIN)/stb.o | $(TEST_BIN)
+UI_SOURCES := $(COMPONENTS) src/ui.c src/layout.c src/themes.c src/canvas.c src/tiny-font.c \
+	$(FONT_SOURCE) tests/golden.c
+UI_TEST_SOURCES := tests/ui-test.c $(UI_SOURCES)
+$(TEST_BIN)/ui-test: $(UI_TEST_SOURCES) $(HEADERS) tests/golden.h $(TEST_BIN)/stb.o | $(TEST_BIN)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -Isrc -Ithird_party/stb -o $@ $(UI_TEST_SOURCES) \
 		$(TEST_BIN)/stb.o -lm
 
-test: $(TEST_BIN)/text-test $(TEST_BIN)/ui-test
+# Examples rendered headless (tests/example-test.c stands in for the window)
+# and compared against tests/golden/example-NAME.png.
+EXAMPLE_TESTS := dashboard
+$(TEST_BIN)/example-%: examples/%.c tests/example-test.c $(UI_SOURCES) $(HEADERS) tests/golden.h \
+		$(TEST_BIN)/stb.o | $(TEST_BIN)
+	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -Isrc -Ithird_party/stb -o $@ $< \
+		tests/example-test.c $(UI_SOURCES) $(TEST_BIN)/stb.o -lm
+EXAMPLE_TEST_BINS := $(EXAMPLE_TESTS:%=$(TEST_BIN)/example-%)
+EXAMPLE_ENV := SWAN_GOLDEN_DIR=tests/golden SWAN_OUT_DIR=$(TEST_BIN)
+
+test: $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(EXAMPLE_TEST_BINS)
 	$(TEST_BIN)/text-test tests/golden $(TEST_BIN)
 	$(TEST_BIN)/ui-test tests/golden $(TEST_BIN)
-golden: $(TEST_BIN)/text-test $(TEST_BIN)/ui-test
+	@for t in $(EXAMPLE_TEST_BINS); do $(EXAMPLE_ENV) $$t || exit 1; done
+golden: $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(EXAMPLE_TEST_BINS)
 	SWAN_UPDATE_GOLDEN=1 $(TEST_BIN)/text-test tests/golden $(TEST_BIN)
 	SWAN_UPDATE_GOLDEN=1 $(TEST_BIN)/ui-test tests/golden $(TEST_BIN)
+	@for t in $(EXAMPLE_TEST_BINS); do SWAN_UPDATE_GOLDEN=1 $(EXAMPLE_ENV) $$t; done
 
 # compile_commands.json tells clangd (and other editor tooling) the include paths and
 # flags each file is built with. It needs the generated protocol headers to exist.
@@ -211,7 +224,7 @@ compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(wildcard tests/*.c compone
 	@echo "wrote $@"
 
 # tiny-font.c keeps mib's formatting so it stays easy to compare with mib.
-FORMAT_FILES := src/swan.c src/ui.c src/layout.c src/canvas.c cli/templates/bar.c $(wildcard components/*.c) $(filter-out src/tiny-font.h,$(wildcard src/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(wildcard tests/*-test.c)
+FORMAT_FILES := src/swan.c src/ui.c src/layout.c src/canvas.c cli/templates/bar.c $(wildcard components/*.c) $(filter-out src/tiny-font.h,$(wildcard src/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
 format:
 	$(CLANG_FORMAT) -i $(FORMAT_FILES)
 format-check:
