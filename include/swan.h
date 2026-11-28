@@ -13,11 +13,11 @@
  * Layout works like Tailwind's flexbox utilities, and colours like DaisyUI's
  * theme colours:
  *
- *     swan_row_begin(ui, SWAN_P(8), SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(8));
+ *     swan_row(ui, SWAN_P(8), SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(8)) {
  *       swan_label(ui, "Hello");
  *       swan_spacer(ui);
  *       if (swan_button(ui, "OK", SWAN_BG(SWAN_PRIMARY))) ...
- *     swan_row_end(ui);
+ *     }
  *
  * Every widget and container takes optional styles after its required
  * arguments. Styles are SWAN_* values; anything else is a compile error.
@@ -163,8 +163,27 @@ int swan_run(const struct swan_app *app);
 #define SWAN_GHOST SWAN__STYLE(SWAN__VARIANT, 2, 0)
 
 /* Layout: rows put children side by side, columns stack them. They nest.
- * The window itself is a column with 8 px padding. Each begin needs its
- * matching end. */
+ * The window itself is a column with 8 px padding.
+ *
+ *     swan_row(ui, SWAN_GAP(4)) {
+ *       swan_label(ui, "Hello");
+ *     }
+ *
+ * swan_row and swan_col open the container, run the block once, then close
+ * it: a for loop that runs once, like list_for_each in Wayland and kernel
+ * code. Don't leave the block with return, break or goto, as that skips
+ * the close; swan stops at the end of draw if a row is left open. */
+#define swan_row(...)                                           \
+	for (int SWAN__ONCE = (swan_row_begin(__VA_ARGS__), 0); \
+	     SWAN__ONCE < 1;                                    \
+	     SWAN__ONCE = 1, swan_row_end(SWAN__FIRST(__VA_ARGS__, )))
+#define swan_col(...)                                           \
+	for (int SWAN__ONCE = (swan_col_begin(__VA_ARGS__), 0); \
+	     SWAN__ONCE < 1;                                    \
+	     SWAN__ONCE = 1, swan_col_end(SWAN__FIRST(__VA_ARGS__, )))
+
+/* The same as separate calls, for code that needs to leave early. Each begin
+ * needs its matching end. */
 #define swan_row_begin(...) SWAN__CALL1(swan_row_begin_with, __VA_ARGS__, )
 #define swan_col_begin(...) SWAN__CALL1(swan_col_begin_with, __VA_ARGS__, )
 void swan_row_end(struct swan_ui *ui);
@@ -289,6 +308,12 @@ void swan_graph_with(struct swan_ui *ui, const float *values, int count,
 		      sizeof(struct swan_style)) -                             \
 			1
 #define SWAN__CALL1(fn, ui, ...) fn((ui), SWAN__LIST(__VA_ARGS__))
+#define SWAN__FIRST(first, ...) first
+/* The once variable is named after the line, so nested blocks don't shadow
+ * each other. */
+#define SWAN__JOIN2(a, b) a##b
+#define SWAN__JOIN(a, b) SWAN__JOIN2(a, b)
+#define SWAN__ONCE SWAN__JOIN(swan__once_, __LINE__)
 #define SWAN__CALL2(fn, ui, a, ...) fn((ui), (a), SWAN__LIST(__VA_ARGS__))
 #define SWAN__CALL3(fn, ui, a, b, ...) \
 	fn((ui), (a), (b), SWAN__LIST(__VA_ARGS__))

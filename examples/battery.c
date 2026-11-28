@@ -106,28 +106,28 @@ static void draw(struct swan_ui *ui, void *data)
 		snprintf(percent, sizeof percent, "%d%%", b->percent);
 	}
 
-	swan_row_begin(ui);
-	swan_label(ui, "This laptop");
-	swan_battery(ui, b->percent, b->charging);
-	swan_label(ui, percent);
-	swan_row_end(ui);
+	swan_row(ui) {
+		swan_label(ui, "This laptop");
+		swan_battery(ui, b->percent, b->charging);
+		swan_label(ui, percent);
+	}
 
-	swan_row_begin(ui);
-	swan_label(ui, "Levels     ");
-	swan_battery(ui, 100, false);
-	swan_battery(ui, 67, false);
-	swan_battery(ui, 25, false);
-	swan_battery(ui, 10, false);
-	swan_battery(ui, 40, true);
-	swan_row_end(ui);
+	swan_row(ui) {
+		swan_label(ui, "Levels     ");
+		swan_battery(ui, 100, false);
+		swan_battery(ui, 67, false);
+		swan_battery(ui, 25, false);
+		swan_battery(ui, 10, false);
+		swan_battery(ui, 40, true);
+	}
 
-	swan_row_begin(ui);
-	swan_label(ui, "Custom     ");
-	clock_pill(ui, b->clock, b->percent, b->charging);
-	clock_pill(ui, "12:34", 67, false);
-	clock_pill(ui, "12:34", 20, false);
-	clock_pill(ui, "12:34", 10, false);
-	swan_row_end(ui);
+	swan_row(ui) {
+		swan_label(ui, "Custom     ");
+		clock_pill(ui, b->clock, b->percent, b->charging);
+		clock_pill(ui, "12:34", 67, false);
+		clock_pill(ui, "12:34", 20, false);
+		clock_pill(ui, "12:34", 10, false);
+	}
 }
 
 int main(void)

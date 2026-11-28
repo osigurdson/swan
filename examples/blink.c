@@ -27,20 +27,20 @@ static void draw(struct swan_ui *ui, void *data)
 {
 	struct blink *blink = data;
 
-	swan_row_begin(ui);
-	swan_label(ui, blink->on ? "Blinking" : "Stopped");
-	for (int i = 0; i < LIGHTS; i++) {
-		swan_box(ui, blink->on && blink->lit == i ? 0xffffcc00 :
-							    0xff333338);
+	swan_row(ui) {
+		swan_label(ui, blink->on ? "Blinking" : "Stopped");
+		for (int i = 0; i < LIGHTS; i++) {
+			swan_box(ui, blink->on && blink->lit == i ? 0xffffcc00 :
+								    0xff333338);
+		}
+		if (swan_button(ui, blink->on ? "Stop" : "Start")) {
+			blink->on = !blink->on;
+		}
 	}
-	if (swan_button(ui, blink->on ? "Stop" : "Start")) {
-		blink->on = !blink->on;
-	}
-	swan_row_end(ui);
 
-	swan_row_begin(ui);
-	swan_box(ui, 0xffffcc00);
-	swan_row_end(ui);
+	swan_row(ui) {
+		swan_box(ui, 0xffffcc00);
+	}
 }
 
 int main(void)

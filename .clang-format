@@ -69,6 +69,8 @@ FixNamespaceComments: false
 # Wayland iteration macro used by mib (instead of the kernel-only macro list).
 ForEachMacros:
   - wl_array_for_each
+  - swan_row
+  - swan_col
 
 IncludeBlocks: Preserve
 IncludeCategories:

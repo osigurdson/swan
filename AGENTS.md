@@ -37,7 +37,9 @@ Run `make test && make check && make examples` before you call a change done. Th
 ## Rules
 
 - **Layout is Tailwind-flavoured, colour is DaisyUI-flavoured.** Containers are
-  `swan_row_begin`/`swan_col_begin` with optional `SWAN_*` styles. Sizes are logical pixels,
+  blocks, `swan_row(ui, ...) { }` and `swan_col(ui, ...) { }`, with optional `SWAN_*` styles.
+  Never leave a block with `return`, `break` or `goto`; use `swan_row_begin`/`swan_row_end`
+  for code that must leave early. Sizes are logical pixels,
   not Tailwind's 4 px units. Containers have an 8 px gap by default; rows centre their items.
   Colours are theme roles (`SWAN_BG(SWAN_PRIMARY)`), not hex. Text picks the `_CONTENT`
   colour of the background it's on.

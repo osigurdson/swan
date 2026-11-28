@@ -255,81 +255,83 @@ struct monitor {
 static void meter(struct swan_ui *ui, const char *name, float pct,
 		  const char *value)
 {
-	swan_col_begin(ui, SWAN_FLEX_1, SWAN_P(12), SWAN_BG(SWAN_BASE_200),
-		       SWAN_ROUNDED(8));
-	swan_row_begin(ui, SWAN_W_FULL, SWAN_JUSTIFY_BETWEEN);
-	swan_label(ui, name, SWAN_BOLD);
-	swan_label(ui, value, SWAN_TEXT(SWAN_MUTED));
-	swan_row_end(ui);
-	swan_progress(ui, pct, SWAN_W_FULL,
-		      SWAN_BG(pct > 85 ? SWAN_ERROR : SWAN_PRIMARY));
-	swan_col_end(ui);
+	swan_col(ui, SWAN_FLEX_1, SWAN_P(12), SWAN_BG(SWAN_BASE_200),
+		 SWAN_ROUNDED(8)) {
+		swan_row(ui, SWAN_W_FULL, SWAN_JUSTIFY_BETWEEN) {
+			swan_label(ui, name, SWAN_BOLD);
+			swan_label(ui, value, SWAN_TEXT(SWAN_MUTED));
+		}
+		swan_progress(ui, pct, SWAN_W_FULL,
+			      SWAN_BG(pct > 85 ? SWAN_ERROR : SWAN_PRIMARY));
+	}
 }
 
 static void monitor_draw(struct swan_ui *ui, void *data)
 {
 	struct monitor *m = data;
 
-	swan_row_begin(ui, SWAN_W_FULL);
-	swan_label(ui, "System", SWAN_TEXT_LG, SWAN_BOLD);
-	swan_spacer(ui);
-	swan_button(ui, "Pause", SWAN_GHOST, SWAN_SM);
-	swan_row_end(ui);
+	swan_row(ui, SWAN_W_FULL) {
+		swan_label(ui, "System", SWAN_TEXT_LG, SWAN_BOLD);
+		swan_spacer(ui);
+		swan_button(ui, "Pause", SWAN_GHOST, SWAN_SM);
+	}
 
-	swan_row_begin(ui, SWAN_W_FULL);
-	meter(ui, "CPU", m->cpu, m->cpu_text);
-	meter(ui, "Memory", m->mem, m->mem_text);
-	swan_row_end(ui);
+	swan_row(ui, SWAN_W_FULL) {
+		meter(ui, "CPU", m->cpu, m->cpu_text);
+		meter(ui, "Memory", m->mem, m->mem_text);
+	}
 
-	swan_col_begin(ui, SWAN_W_FULL, SWAN_GROW(1), SWAN_P(12),
-		       SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(8));
-	swan_label(ui, "CPU, last minute", SWAN_TEXT(SWAN_MUTED), SWAN_TEXT_SM);
-	swan_graph(ui, m->history, 60, SWAN_W_FULL, SWAN_GROW(1),
-		   SWAN_BG(SWAN_PRIMARY));
-	swan_col_end(ui);
+	swan_col(ui, SWAN_W_FULL, SWAN_GROW(1), SWAN_P(12),
+		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(8)) {
+		swan_label(ui, "CPU, last minute", SWAN_TEXT(SWAN_MUTED),
+			   SWAN_TEXT_SM);
+		swan_graph(ui, m->history, 60, SWAN_W_FULL, SWAN_GROW(1),
+			   SWAN_BG(SWAN_PRIMARY));
+	}
 }
 
 /* Buttons, a bar with a centred clock, and a warning, for the themes. */
 static void widgets_draw(struct swan_ui *ui, void *data)
 {
 	(void)data;
-	swan_row_begin(ui, SWAN_W_FULL, SWAN_PX(8), SWAN_PY(4),
-		       SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(8));
-	swan_row_begin(ui, SWAN_FLEX_1);
-	swan_label(ui, "1 2 3", SWAN_BOLD);
-	swan_row_end(ui);
-	swan_row_begin(ui, SWAN_PX(12), SWAN_PY(2), SWAN_BG(SWAN_PRIMARY),
-		       SWAN_ROUNDED_FULL);
-	swan_label(ui, "12:34", SWAN_BOLD);
-	swan_row_end(ui);
-	swan_row_begin(ui, SWAN_FLEX_1, SWAN_JUSTIFY_END);
-	swan_battery(ui, 87, false);
-	swan_label(ui, "87%");
-	swan_row_end(ui);
-	swan_row_end(ui);
+	swan_row(ui, SWAN_W_FULL, SWAN_PX(8), SWAN_PY(4),
+		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(8)) {
+		swan_row(ui, SWAN_FLEX_1) {
+			swan_label(ui, "1 2 3", SWAN_BOLD);
+		}
+		swan_row(ui, SWAN_PX(12), SWAN_PY(2), SWAN_BG(SWAN_PRIMARY),
+			 SWAN_ROUNDED_FULL) {
+			swan_label(ui, "12:34", SWAN_BOLD);
+		}
+		swan_row(ui, SWAN_FLEX_1, SWAN_JUSTIFY_END) {
+			swan_battery(ui, 87, false);
+			swan_label(ui, "87%");
+		}
+	}
 
-	swan_row_begin(ui);
-	swan_button(ui, "Default");
-	swan_button(ui, "Primary", SWAN_BG(SWAN_PRIMARY));
-	swan_button(ui, "Outline", SWAN_BG(SWAN_SECONDARY), SWAN_OUTLINE);
-	swan_button(ui, "Ghost", SWAN_GHOST);
-	swan_button(ui, "Delete", SWAN_BG(SWAN_ERROR), SWAN_SM);
-	swan_row_end(ui);
+	swan_row(ui) {
+		swan_button(ui, "Default");
+		swan_button(ui, "Primary", SWAN_BG(SWAN_PRIMARY));
+		swan_button(ui, "Outline", SWAN_BG(SWAN_SECONDARY),
+			    SWAN_OUTLINE);
+		swan_button(ui, "Ghost", SWAN_GHOST);
+		swan_button(ui, "Delete", SWAN_BG(SWAN_ERROR), SWAN_SM);
+	}
 
-	swan_row_begin(ui, SWAN_W_FULL, SWAN_P(8), SWAN_BG(SWAN_WARNING),
-		       SWAN_ROUNDED(6));
-	swan_label(ui, "Battery low", SWAN_BOLD);
-	swan_label(ui, "Plug in soon.");
-	swan_row_end(ui);
+	swan_row(ui, SWAN_W_FULL, SWAN_P(8), SWAN_BG(SWAN_WARNING),
+		 SWAN_ROUNDED(6)) {
+		swan_label(ui, "Battery low", SWAN_BOLD);
+		swan_label(ui, "Plug in soon.");
+	}
 
-	swan_row_begin(ui);
-	swan_battery(ui, 100, false);
-	swan_battery(ui, 25, false);
-	swan_battery(ui, 10, false);
-	swan_battery(ui, 40, true);
-	swan_label(ui, "muted", SWAN_TEXT(SWAN_MUTED));
-	swan_label(ui, "accent", SWAN_TEXT(SWAN_ACCENT));
-	swan_row_end(ui);
+	swan_row(ui) {
+		swan_battery(ui, 100, false);
+		swan_battery(ui, 25, false);
+		swan_battery(ui, 10, false);
+		swan_battery(ui, 40, true);
+		swan_label(ui, "muted", SWAN_TEXT(SWAN_MUTED));
+		swan_label(ui, "accent", SWAN_TEXT(SWAN_ACCENT));
+	}
 }
 
 int main(int argc, char **argv)
