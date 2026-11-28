@@ -27,6 +27,9 @@ enum {
 	DEFAULT_WIDTH = 400,
 	DEFAULT_HEIGHT = 300,
 	BUFFERS = 2,
+	/* At most 30 frames a second: plenty for panels and small apps, and
+	 * half the work of following a 60 Hz display. */
+	FRAME_MS = 1000 / 30,
 };
 
 struct buffer {
@@ -75,6 +78,7 @@ struct window {
 	/* The button under the pointer, so motion only redraws when it
 	 * changes. */
 	int hover;
+	int64_t last_frame; /* monotonic ms when the last frame was drawn */
 	int64_t next_poll; /* monotonic ms of the next poll call, or -1 for none */
 
 	/* SWAN_DEBUG=1 logs each frame and what caused it. */
@@ -270,6 +274,17 @@ static void save_size(struct window *win)
 	}
 	win->saved_width = win->ui.width;
 	win->saved_height = win->ui.height;
+}
+
+/* Milliseconds until the next frame may be drawn: 0 now, -1 if nothing
+ * is waiting to be drawn (or the compositor's frame callback hasn't come). */
+static int64_t frame_wait(const struct window *win)
+{
+	if (!win->configured || !win->needs_redraw || win->frame) {
+		return -1;
+	}
+	int64_t left = win->last_frame + FRAME_MS - now_ms();
+	return left > 0 ? left : 0;
 }
 
 static void redraw(struct window *win)
@@ -859,11 +874,17 @@ static bool wait_and_dispatch(struct window *win)
 	}
 	wl_display_flush(win->display);
 
-	int timeout = -1;
+	/* Wake for the next poll, or for a frame held back by the cap. */
+	int64_t wake = -1;
 	if (win->next_poll >= 0) {
 		int64_t left = win->next_poll - now_ms();
-		timeout = left < 0 ? 0 : (int)left;
+		wake = left < 0 ? 0 : left;
 	}
+	int64_t frame = frame_wait(win);
+	if (frame >= 0 && (wake < 0 || frame < wake)) {
+		wake = frame;
+	}
+	int timeout = (int)wake;
 
 	struct pollfd fd = { .fd = wl_display_get_fd(win->display),
 			     .events = POLLIN };
@@ -930,7 +951,8 @@ int swan_run(const struct swan_app *app)
 	}
 
 	while (win->running) {
-		if (win->configured && win->needs_redraw && !win->frame) {
+		if (frame_wait(win) == 0) {
+			win->last_frame = now_ms();
 			redraw(win);
 		}
 		if (!wait_and_dispatch(win)) {
