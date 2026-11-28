@@ -62,6 +62,10 @@ struct window {
 
 	/* The window's logical size and scale are in win. */
 	int want_width, want_height; /* the size we ask for */
+	/* SWAN_SIZE_FILE, set by swan run --watch: the window's size is kept
+	 * there, so a restarted app opens at the size the user last gave it. */
+	const char *size_file;
+	int saved_width, saved_height;
 	bool configured;
 	bool running;
 	bool needs_redraw;
@@ -217,6 +221,38 @@ static struct buffer *next_buffer(struct window *win)
 
 /* Frame. */
 
+/* Read a size saved by an earlier run into want_width and want_height. */
+static void load_size(struct window *win)
+{
+	FILE *f = win->size_file ? fopen(win->size_file, "r") : NULL;
+	int w, h;
+
+	if (!f) {
+		return;
+	}
+	if (fscanf(f, "%d %d", &w, &h) == 2 && w > 0 && h > 0 && w <= 16384 &&
+	    h <= 16384) {
+		win->want_width = win->saved_width = w;
+		win->want_height = win->saved_height = h;
+	}
+	fclose(f);
+}
+
+static void save_size(struct window *win)
+{
+	if (!win->size_file || (win->ui.width == win->saved_width &&
+				win->ui.height == win->saved_height)) {
+		return;
+	}
+	FILE *f = fopen(win->size_file, "w");
+	if (f) {
+		fprintf(f, "%d %d\n", win->ui.width, win->ui.height);
+		fclose(f);
+	}
+	win->saved_width = win->ui.width;
+	win->saved_height = win->ui.height;
+}
+
 static void redraw(struct window *win)
 {
 	struct buffer *buffer = next_buffer(win);
@@ -260,6 +296,7 @@ static void redraw(struct window *win)
 				 buffer->height);
 	wl_surface_commit(win->surface);
 	buffer->busy = true;
+	save_size(win);
 }
 
 /* xdg-shell. */
@@ -835,6 +872,9 @@ int swan_run(const struct swan_app *app)
 	win->app = app;
 	win->want_width = app->width > 0 ? app->width : DEFAULT_WIDTH;
 	win->want_height = app->height > 0 ? app->height : DEFAULT_HEIGHT;
+	const char *size_file = getenv("SWAN_SIZE_FILE");
+	win->size_file = size_file && *size_file ? size_file : NULL;
+	load_size(win);
 	win->ui.width = win->want_width;
 	win->ui.height = win->want_height;
 	win->next_poll = -1;

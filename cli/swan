@@ -440,6 +440,12 @@ watch_loop() {
 	trap 'stop_app; exit 130' INT
 	trap 'stop_app; exit 143' TERM HUP
 
+	# The app keeps its window size here, so a restart opens at the size
+	# it was resized to. A new watch starts from the app's own size.
+	SWAN_SIZE_FILE=$ROOT/.build/$(app_name).size
+	export SWAN_SIZE_FILE
+	rm -f "$SWAN_SIZE_FILE"
+
 	start_app "$OUT" "$@"
 	note "watching $(pretty "$ROOT")${LINKED:+ and $(pretty "$LINKED")} (Ctrl-C to stop)"
 	sig=$(signature)
