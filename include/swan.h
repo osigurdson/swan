@@ -174,21 +174,30 @@ int swan_run(const struct swan_app *app);
  *
  * swan_row and swan_col open the container, run the block once, then close
  * it: a for loop that runs once, like list_for_each in Wayland and kernel
- * code. Don't leave the block with return, break or goto, as that skips
- * the close; swan stops at the end of draw if a row is left open. */
-#define swan_row(...)                                           \
-	for (int SWAN__ONCE = (swan_row_begin(__VA_ARGS__), 0); \
-	     SWAN__ONCE < 1;                                    \
+ * code. return, break or goto inside the block skip the close, so to leave
+ * early, close it first:
+ *
+ *     swan_row(ui) {
+ *       if (!data) {
+ *         swan_row_end(ui);
+ *         return;
+ *       }
+ *       ...
+ *     }
+ *
+ * swan stops at the end of draw if a row or column is left open. */
+#define swan_row(...)                                                      \
+	for (int SWAN__ONCE =                                              \
+		     (SWAN__CALL1(swan_row_begin_with, __VA_ARGS__, ), 0); \
+	     SWAN__ONCE < 1;                                               \
 	     SWAN__ONCE = 1, swan_row_end(SWAN__FIRST(__VA_ARGS__, )))
-#define swan_col(...)                                           \
-	for (int SWAN__ONCE = (swan_col_begin(__VA_ARGS__), 0); \
-	     SWAN__ONCE < 1;                                    \
+#define swan_col(...)                                                      \
+	for (int SWAN__ONCE =                                              \
+		     (SWAN__CALL1(swan_col_begin_with, __VA_ARGS__, ), 0); \
+	     SWAN__ONCE < 1;                                               \
 	     SWAN__ONCE = 1, swan_col_end(SWAN__FIRST(__VA_ARGS__, )))
 
-/* The same as separate calls, for code that needs to leave early. Each begin
- * needs its matching end. */
-#define swan_row_begin(...) SWAN__CALL1(swan_row_begin_with, __VA_ARGS__, )
-#define swan_col_begin(...) SWAN__CALL1(swan_col_begin_with, __VA_ARGS__, )
+/* Close the open row or column: only to leave a block early (see above). */
 void swan_row_end(struct swan_ui *ui);
 void swan_col_end(struct swan_ui *ui);
 
@@ -251,8 +260,9 @@ void swan_text(struct swan_ui *ui, int x, int y, const char *text,
 int swan_text_width(struct swan_ui *ui, const char *text);
 int swan_text_height(struct swan_ui *ui);
 
-/* Everything below is how the macros above work. Apps don't need it, but
- * the _with functions can be called directly with an array of styles. */
+/* Everything below is how the macros above work. Apps don't need it. The
+ * _with functions take the styles as an array and a count, for languages
+ * that can't use C macros; swan_row_begin_with pairs with swan_row_end. */
 
 enum swan__style_kind {
 	SWAN__END,

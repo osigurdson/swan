@@ -423,8 +423,9 @@ static void container_end(struct swan_ui *ui, enum kind kind, const char *call)
 {
 	check_frame(ui, call);
 	if (ui->depth <= 1) {
-		misuse(call, "nothing is open; call swan_%s_begin first",
-		       kind_names[kind]);
+		misuse(call,
+		       "no %s is open; call it only inside swan_%s(ui) { }",
+		       kind_names[kind], kind_names[kind]);
 	}
 	int open = ui->stack[ui->depth - 1];
 	if (ui->nodes[open].kind != kind) {
@@ -439,13 +440,13 @@ static void container_end(struct swan_ui *ui, enum kind kind, const char *call)
 void swan_row_begin_with(struct swan_ui *ui, const struct swan_style *styles,
 			 int count)
 {
-	container_begin(ui, K_ROW, styles, count, "swan_row_begin");
+	container_begin(ui, K_ROW, styles, count, "swan_row");
 }
 
 void swan_col_begin_with(struct swan_ui *ui, const struct swan_style *styles,
 			 int count)
 {
-	container_begin(ui, K_COL, styles, count, "swan_col_begin");
+	container_begin(ui, K_COL, styles, count, "swan_col");
 }
 
 void swan_row_end(struct swan_ui *ui)
@@ -992,8 +993,10 @@ void ui_render(struct swan_ui *ui, uint32_t *pixels, int width, int height)
 	if (ui->depth > 1) {
 		const char *name = kind_names[ui->nodes[ui->stack[1]].kind];
 		misuse("draw",
-		       "a %s is still open at the end of draw; call swan_%s_end",
-		       name, name);
+		       "a %s is still open at the end of draw; a return, break or "
+		       "goto inside swan_%s(ui) { } skips its close, so call "
+		       "swan_%s_end first",
+		       name, name, name);
 	}
 
 	layout_measure(ui->layout, ui->count);
