@@ -155,6 +155,12 @@ int swan_run(const struct swan_app *app);
 #define SWAN_ROUNDED(n) SWAN__STYLE(SWAN__ROUNDED, (n), 0)
 #define SWAN_ROUNDED_FULL SWAN__STYLE(SWAN__ROUNDED, 9999, 0) /* a pill */
 #define SWAN_BOLD SWAN__STYLE(SWAN__BOLD, 1, 0)
+/* Where text sits in its box: labels default to the left, buttons to the
+ * centre. Labels only show a difference when they're wider than their
+ * text (W_FULL, a fixed W, or stretched in a column). */
+#define SWAN_TEXT_LEFT SWAN__STYLE(SWAN__TEXT_ALIGN, 1, 0)
+#define SWAN_TEXT_CENTER SWAN__STYLE(SWAN__TEXT_ALIGN, 2, 0)
+#define SWAN_TEXT_RIGHT SWAN__STYLE(SWAN__TEXT_ALIGN, 3, 0)
 #define SWAN_TEXT_SM SWAN__STYLE(SWAN__TEXT_SIZE, 12, 0)
 #define SWAN_TEXT_LG SWAN__STYLE(SWAN__TEXT_SIZE, 18, 0)
 #define SWAN_TEXT_XL SWAN__STYLE(SWAN__TEXT_SIZE, 24, 0)
@@ -307,6 +313,7 @@ enum swan__style_kind {
 	SWAN__TEXT_SIZE,
 	SWAN__SIZE,
 	SWAN__VARIANT,
+	SWAN__TEXT_ALIGN,
 };
 
 struct swan_style {

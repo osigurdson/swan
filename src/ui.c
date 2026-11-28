@@ -41,6 +41,7 @@ static const char *const kind_names[] = { "window",   "row",	 "col",
 					  "box",      "waveform" };
 
 enum size { SIZE_SM, SIZE_MD, SIZE_LG };
+enum align { ALIGN_DEFAULT, ALIGN_LEFT, ALIGN_CENTER, ALIGN_RIGHT };
 enum variant { VARIANT_SOLID, VARIANT_OUTLINE, VARIANT_GHOST };
 
 /* Per size: control height, side padding, text size, minimum width, and the
@@ -55,6 +56,7 @@ static const struct {
 
 struct node {
 	unsigned char kind, size, variant, text_px;
+	unsigned char align; /* ALIGN_*, or ALIGN_DEFAULT for the kind's own */
 	bool bold, has_bg, text_px_set, has_text;
 	uint32_t bg, bg_content; /* bg_content: text colour on bg */
 	uint32_t text; /* from SWAN_TEXT */
@@ -385,6 +387,9 @@ static void apply_styles(struct swan_ui *ui, int id,
 			break;
 		case SWAN__VARIANT:
 			n->variant = (unsigned char)s.value;
+			break;
+		case SWAN__TEXT_ALIGN:
+			n->align = (unsigned char)s.value;
 			break;
 		default:
 			misuse(call, "unknown style %d; use the SWAN_* styles",
@@ -864,8 +869,11 @@ static void paint_button(struct swan_ui *ui, int id)
 	const char *label = text_at(ui, n->text_at);
 	use_text_size(ui, n->text_px);
 	int width = canvas_text_width(ui->font, label) + (n->bold ? 1 : 0);
-	paint_text(ui, r.x + (r.w - width) / 2, r, label, n->text_px, n->bold,
-		   text, true);
+	int pad = iround(scaled(ui, (float)sizes[n->size].padding));
+	int x = n->align == ALIGN_LEFT	? r.x + pad :
+		n->align == ALIGN_RIGHT ? r.x + r.w - pad - width :
+					  r.x + (r.w - width) / 2;
+	paint_text(ui, x, r, label, n->text_px, n->bold, text, true);
 
 	const struct layout_node *l = &ui->layout[id];
 	reserve((void **)&ui->hits, &ui->hit_capacity, ui->hit_count + 1,
@@ -987,8 +995,17 @@ static void paint_node(struct swan_ui *ui, int id)
 			l->y + l->pad[LAYOUT_TOP],
 			l->width - l->pad[LAYOUT_LEFT] - l->pad[LAYOUT_RIGHT],
 			l->height - l->pad[LAYOUT_TOP] - l->pad[LAYOUT_BOTTOM]);
-		paint_text(ui, inner.x, inner, text_at(ui, n->text_at),
-			   n->text_px, n->bold, n->content, false);
+		const char *text = text_at(ui, n->text_at);
+		int x = inner.x;
+		if (n->align == ALIGN_CENTER || n->align == ALIGN_RIGHT) {
+			use_text_size(ui, n->text_px);
+			int width = canvas_text_width(ui->font, text) +
+				    (n->bold ? 1 : 0);
+			x += n->align == ALIGN_RIGHT ? inner.w - width :
+						       (inner.w - width) / 2;
+		}
+		paint_text(ui, x, inner, text, n->text_px, n->bold, n->content,
+			   false);
 		break;
 	}
 	case K_BUTTON:

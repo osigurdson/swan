@@ -378,6 +378,20 @@ static void test_theme_contrast(void)
 	}
 }
 
+/* Buttons and full-width labels with their text left, centred and right. */
+static void align_draw(struct swan_ui *ui, void *data)
+{
+	(void)data;
+	swan_col(ui, SWAN_GAP(4)) {
+		swan_button(ui, "Left", SWAN_TEXT_LEFT, SWAN_GHOST);
+		swan_button(ui, "Centre", SWAN_GHOST);
+		swan_button(ui, "Right", SWAN_TEXT_RIGHT, SWAN_GHOST);
+		swan_label(ui, "left");
+		swan_label(ui, "centre", SWAN_TEXT_CENTER);
+		swan_label(ui, "right", SWAN_TEXT_RIGHT);
+	}
+}
+
 /* A long decaying tone (reduced to min/max pairs), and a short one (fewer
  * samples than columns), around their centre lines. */
 static void waveform_draw(struct swan_ui *ui, void *data)
@@ -425,6 +439,9 @@ int main(int argc, char **argv)
 	render(&monitor, 420, 260, 180, "monitor-1.5x", argv[1], argv[2]);
 	monitor.theme = "light";
 	render(&monitor, 420, 260, 120, "monitor-light", argv[1], argv[2]);
+
+	struct swan_app align = { .draw = align_draw };
+	render(&align, 200, 190, 120, "text-align", argv[1], argv[2]);
 
 	struct swan_app waveform = { .draw = waveform_draw };
 	render(&waveform, 300, 160, 120, "waveform", argv[1], argv[2]);
