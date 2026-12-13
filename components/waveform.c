@@ -3,17 +3,35 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-/* Each physical column spans its samples' minimum and maximum. */
-static void paint_waveform(const struct swan_canvas *canvas, const void *data,
-			   size_t bytes)
+/* Each display column spans its samples' minimum and maximum. */
+static void paint_columns(const struct swan_canvas *canvas, const void *data,
+			  size_t bytes, bool dotted)
 {
 	const float *pairs = data;
 	int buckets = (int)(bytes / (2 * sizeof *pairs));
+	/* A Braille-like grid in physical pixels. Keep an odd row count
+	 * so silence always lands on a dot, even in very small drawings. */
+	enum { PITCH = 3, DOT = 2 };
 	int width = canvas->width;
-	float half = canvas->height / 2.0f;
-	swan_canvas_fill(canvas,
-			 (struct swan_rect){ 0, canvas->height / 2, width, 1 },
-			 (canvas->content & 0xffffff) | 0x33000000);
+	int mid = (canvas->height - DOT) / (2 * PITCH);
+	int center = (canvas->height - DOT) / 2;
+	int left = 0;
+	uint32_t baseline = (canvas->content & 0xffffff) | 0x33000000;
+	if (dotted) {
+		width = 1 + (canvas->width - DOT) / PITCH;
+		left = (canvas->width - ((width - 1) * PITCH + DOT)) / 2;
+		for (int x = 0; x < width; x++) {
+			swan_canvas_fill(canvas,
+					 (struct swan_rect){ left + x * PITCH,
+							     center, DOT, DOT },
+					 baseline);
+		}
+	} else {
+		swan_canvas_fill(canvas,
+				 (struct swan_rect){ 0, canvas->height / 2,
+						     width, 1 },
+				 baseline);
+	}
 	if (!buckets) {
 		return;
 	}
@@ -40,18 +58,44 @@ static void paint_waveform(const struct swan_canvas *canvas, const void *data,
 		prev_lo = column_lo;
 		prev_hi = column_hi;
 		have_prev = true;
-		int top = (int)(half - hi * half + 0.5f);
-		int bottom = (int)(half - lo * half + 0.5f);
-		/* A sample at -1 belongs on the last row, inside the canvas. */
-		if (top == canvas->height) {
-			top--;
+		if (!dotted) {
+			float half = canvas->height / 2.0f;
+			int top = (int)(half - hi * half + 0.5f);
+			int bottom = (int)(half - lo * half + 0.5f);
+			/* A sample at -1 belongs on the last row, inside the canvas. */
+			if (top == canvas->height) {
+				top--;
+			}
+			swan_canvas_fill(
+				canvas,
+				(struct swan_rect){
+					x, top, 1,
+					bottom - top > 1 ? bottom - top : 1 },
+				canvas->color);
+			continue;
 		}
-		swan_canvas_fill(canvas,
-				 (struct swan_rect){
-					 x, top, 1,
-					 bottom - top > 1 ? bottom - top : 1 },
-				 canvas->color);
+		int top = (int)((1 - hi) * mid + 0.5f);
+		int bottom = (int)((1 - lo) * mid + 0.5f);
+		for (int row = top; row <= bottom; row++) {
+			int y = center + (row - mid) * PITCH;
+			swan_canvas_fill(canvas,
+					 (struct swan_rect){ left + x * PITCH,
+							     y, DOT, DOT },
+					 canvas->color);
+		}
 	}
+}
+
+static void paint_waveform(const struct swan_canvas *canvas, const void *data,
+			   size_t bytes)
+{
+	paint_columns(canvas, data, bytes, false);
+}
+
+static void paint_dotted(const struct swan_canvas *canvas, const void *data,
+			 size_t bytes)
+{
+	paint_columns(canvas, data, bytes, true);
 }
 
 /* Waveforms keep at most this many min/max pairs, however long the audio:
@@ -64,6 +108,11 @@ void swan_waveform_with(struct swan_ui *ui, const float *samples, int count,
 	if (count < 0 || (count && !samples)) {
 		fputs("swan_waveform: pass an array and its length\n", stderr);
 		abort();
+	}
+	bool dotted = false, filled = false;
+	for (int i = 0; i < style_count; i++) {
+		dotted |= styles[i].kind == SWAN__DOTTED;
+		filled |= styles[i].kind == SWAN__FILLED;
 	}
 	float pairs[2 * WAVE_BUCKETS];
 	int buckets = count < WAVE_BUCKETS ? count : WAVE_BUCKETS;
@@ -78,10 +127,17 @@ void swan_waveform_with(struct swan_ui *ui, const float *samples, int count,
 			pair[0] = v < pair[0] ? v : pair[0];
 			pair[1] = v > pair[1] ? v : pair[1];
 		}
+		if (filled) {
+			float peak = -pair[0] > pair[1] ? -pair[0] : pair[1];
+			pair[0] = -peak;
+			pair[1] = peak;
+		}
 		pairs[2 * b] = pair[0];
 		pairs[2 * b + 1] = pair[1];
 	}
-	struct swan_drawing drawing = { 160, 48, paint_waveform, pairs,
+	struct swan_drawing drawing = { 160, 48,
+					dotted ? paint_dotted : paint_waveform,
+					pairs,
 					(size_t)buckets * 2 * sizeof *pairs };
 	swan_custom_with(ui, &drawing, styles, style_count);
 }

@@ -36,7 +36,9 @@ hello) and covered by headless tests (layout numbers, golden images in every the
   for layout-dependent sizes. The latter copies the component's data into the
   frame arena and calls its painter after layout with a clipped, local canvas
   in physical pixels. Waveform reduction (at most 2048 min/max pairs) stays in
-  the component. Samples at −1 now stay inside the bottom edge.
+  the component. Waveforms default to a continuous trace. `SWAN_DOTTED` draws
+  2×2 dots on a 3 px grid without adding font glyphs. `SWAN_FILLED` mirrors
+  peaks around zero. The swantest DAW uses both for its Master display.
 - **Frames**: pointer motion redraws only when the button under it changes; frames wait for
   the compositor's frame callback and are capped at 30 a second.
 - **CLI**: `swan build` is optimised by default (`--debug` for sanitizers); `--watch` keeps

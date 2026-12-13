@@ -397,6 +397,9 @@ static void apply_styles(struct swan_ui *ui, int id,
 		case SWAN__SIZE:
 			n->size = (unsigned char)s.value;
 			break;
+		case SWAN__DOTTED:
+		case SWAN__FILLED:
+			break; /* handled by the waveform component */
 		case SWAN__VARIANT:
 			n->variant = (unsigned char)s.value;
 			break;

@@ -48,6 +48,15 @@ Swan ships `swan_battery`, `swan_graph` and `swan_waveform`. Each component live
 in `components/` and builds against `swan.h` alone. The release linker drops unused
 components. `make check` verifies this with four small apps.
 
+By default, `swan_waveform` draws a continuous trace from each column's minimum
+to its maximum. Add `SWAN_DOTTED` for a Braille-like grid or `SWAN_FILLED` to
+mirror each column's largest absolute sample around zero. The DAW combines both.
+
+```c
+swan_waveform(ui, samples, count, SWAN_DOTTED, SWAN_FILLED,
+              SWAN_BG(SWAN_PRIMARY), SWAN_W_FULL, SWAN_H(70));
+```
+
 For a fixed size, claim space with `swan_space` and draw relative to it with
 `swan_fill`, `swan_text` and `swan_clip_begin` / `swan_clip_end`. For example,
 Blink now draws its own light in place of the removed `swan_box` call.

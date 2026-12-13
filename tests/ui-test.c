@@ -407,6 +407,10 @@ static void waveform_draw(struct swan_ui *ui, void *data)
 	swan_col(ui, SWAN_P(8), SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(8)) {
 		swan_waveform(ui, tone, 20000, SWAN_W_FULL, SWAN_H(60));
 		swan_waveform(ui, few, 40, SWAN_BG(SWAN_ACCENT));
+		swan_waveform(ui, few, 40, SWAN_DOTTED, SWAN_BG(SWAN_ACCENT));
+		swan_waveform(ui, few, 40, SWAN_FILLED, SWAN_BG(SWAN_ACCENT));
+		swan_waveform(ui, few, 40, SWAN_DOTTED, SWAN_FILLED,
+			      SWAN_BG(SWAN_ACCENT));
 	}
 }
 
@@ -602,7 +606,7 @@ int main(int argc, char **argv)
 	render(&align, 200, 190, 120, "text-align", argv[1], argv[2]);
 
 	struct swan_app waveform = { .draw = waveform_draw };
-	render(&waveform, 300, 160, 120, "waveform", argv[1], argv[2]);
+	render(&waveform, 300, 300, 120, "waveform", argv[1], argv[2]);
 
 	const char *theme;
 	for (int i = 0; (theme = swan_theme_at(i)); i++) {

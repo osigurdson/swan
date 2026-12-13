@@ -237,6 +237,11 @@ void swan_spacer(struct swan_ui *ui);
  * the bars. 160 x 48 unless sized. */
 #define swan_graph(...) SWAN__CALL3(swan_graph_with, __VA_ARGS__, )
 
+/* SWAN_DOTTED draws a grid of dots. SWAN_FILLED mirrors each column's
+ * peak about zero. Combine them for a dotted peak envelope. */
+#define SWAN_DOTTED SWAN__STYLE(SWAN__DOTTED, 1, 0)
+#define SWAN_FILLED SWAN__STYLE(SWAN__FILLED, 1, 0)
+
 /* A waveform of count audio samples (-1 to 1) around a centre line, each
  * column spanning its samples' min to max. SWAN_BG(colour) for the wave.
  * 160 x 48 unless sized. Any length works; it's reduced as it's called. */
@@ -344,6 +349,8 @@ enum swan__style_kind {
 	SWAN__VARIANT,
 	SWAN__TEXT_ALIGN,
 	SWAN__CACHE,
+	SWAN__DOTTED,
+	SWAN__FILLED,
 };
 
 struct swan_style {
