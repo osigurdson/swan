@@ -29,9 +29,14 @@ hello) and covered by headless tests (layout numbers, golden images in every the
   rose-pine, everforest, synthwave. Picked by `app.theme`, `app.custom_theme` or `SWAN_THEME`;
   switched at runtime with `swan_set_theme` (from the next frame). A WCAG contrast test checks
   every theme.
-- **Widgets**: `swan_spacer`, `swan_progress`, `swan_graph`, `swan_waveform` (min/max per
-  column, any length reduced to 2048 pairs), `swan_color` for custom components.
-  `swan_battery` uses theme colours.
+- **Core** includes rows, columns, spacers, labels, buttons and progress bars.
+  The battery, graph and waveform live in `components/` and use only `swan.h`.
+  `make check` checks four linked apps for unwanted component symbols.
+- **Custom drawing** uses `swan_space` for fixed logical sizes or `swan_custom`
+  for layout-dependent sizes. The latter copies the component's data into the
+  frame arena and calls its painter after layout with a clipped, local canvas
+  in physical pixels. Waveform reduction (at most 2048 min/max pairs) stays in
+  the component. Samples at −1 now stay inside the bottom edge.
 - **Frames**: pointer motion redraws only when the button under it changes; frames wait for
   the compositor's frame callback and are capped at 30 a second.
 - **CLI**: `swan build` is optimised by default (`--debug` for sanitizers); `--watch` keeps
@@ -60,7 +65,7 @@ hello) and covered by headless tests (layout numbers, golden images in every the
   labels, buttons and icons say `SWAN_ITEMS_CENTER`. Swan differs in two places, both
   documented in AGENTS.md: sizes are logical pixels, not 4 px units, and containers have an
   8 px gap by default. Text takes the `_CONTENT` colour of the nearest background.
-- **Sizes**: progress bars, graphs, waveforms, boxes and `swan_space` keep their own size
+- **Sizes**: progress bars, graphs, waveforms and `swan_space` keep their own size
   under stretch, as CSS does for `<progress>` and `<img>`.
 - **Drawing happens after `draw` returns**, so `swan_space` returns `{ 0, 0, w, h }` and
   custom drawing is relative to it.
@@ -70,16 +75,36 @@ hello) and covered by headless tests (layout numbers, golden images in every the
   GPU, and the compositor already composites on the GPU. The lever is drawing less (see
   "Next steps").
 
+### Cached rows and columns
+
+- `SWAN_CACHE(version)` opts a container into partial painting. A changed parent
+  covers its descendants. A changed child can repaint on its own. Each shared
+  buffer keeps node geometry, versions and button state, with no extra pixel copy.
+- Repaint damaged rectangles in paint order, including their backgrounds. Clip
+  cached contents at the container boundary. Fall back to a full repaint on
+  structural changes, moving cache boundaries, new buffers or too many rectangles.
+  Switching buffers reports full surface damage because Wayland compares against
+  the most recent commit. See README.md for the app contract.
+- The sibling swantest DAW caches each track with nested meters and groups of
+  four steps. In a 96-frame headless run at 1.5x with a step every other frame,
+  CPU time fell from about 2 ms to 0.8 ms per frame. This excludes sound and
+  the compositor. No change to polling or the frame cap.
+
 ### Measured
+
+- GCC 16 with `-ftree-vectorize` on canvas.c cleared a 400 × 300 buffer in about
+  13 µs versus 40 µs at plain `-O2` (15,000 repeated clears, no Wayland).
+  The redraw timer also sleeps while both buffers are busy. A Wayland release
+  wakes the loop, and app polling keeps its own schedule.
 
 - Release binaries: 88 to 96 KB (were about 75 KB). Private memory about 300 KiB; the pixel
   buffers are shared memory (width x height x 4 bytes each, one or two of them).
 - A dashboard frame: 0.9 ms at 1x, 2.9 ms at 2x (after rounded fills stopped computing a
   square root for every pixel; was 2.0 and 7.9 ms).
-- The DAW while playing: a frame is 1.5 ms at 1x and 3.0 ms at 1.5x, redrawn 30 times a
-  second; its audio thread is about 2 % of a core. GNOME System Monitor showed 5 % (of all 8
-  cores) under `swan run`, about 25 % of one core, mostly because `swan run` builds the app at
-  `-O0` with sanitizers. A release build should be roughly 7 to 12 % of one core.
+- The DAW (740 × 600, release objects, 150 headless frames with the playhead
+  advancing) went from 1.48 to 0.79 ms at 1x, 3.14 to 1.62 ms at 1.5x and
+  5.38 to 2.78 ms at 2x after splitting solid fills from corner blending.
+  This excludes audio and Wayland. The final frames matched at all three scales.
 
 ### Next steps
 
@@ -88,15 +113,12 @@ hello) and covered by headless tests (layout numbers, golden images in every the
    engine" and "no theming") and `native-c-ui-layout-plan.md` (still `ui_*` names; steps 2 to
    6 and milestone T are largely done; shrink, min/max, margins and text wrapping were deferred
    on purpose).
-2. **Repaint less.** Every frame repaints and re-uploads the whole window. Either damage
-   tracking (compare each node with the last frame) or repaint regions: hash what's drawn
-   inside each card (or a `SWAN_REPAINT_BOUNDARY` container) and repaint only the ones that
-   changed, reporting only those rectangles to the compositor. Likely several times less work
-   for the DAW. Notes in `memory-efficiency-plan.md`.
+2. **Measure partial repaints** with more apps using `SWAN_CACHE`. See the
+   cached rows and columns section above.
 3. **Widget gaps found tonight**: a slider (the DAW uses - and + buttons); left-aligned button
    text (sidebars); margins (`SWAN_M`), today done by wrapping in a padded container; "..."
    when a label doesn't fit, and text wrapping; a button with both a fill and an outline (the
-   DAW's playhead); `swan_space` that can stretch (`W_FULL`) for custom components; the battery
+   DAW's playhead). The battery
    always uses `BASE_CONTENT`, so it doesn't match on a coloured background.
 4. **Hyprland moves restarted windows** back to the focused monitor under `--watch`. Wayland
    apps can't place windows; the CLI could save and restore the window with `hyprctl` (the
@@ -275,7 +297,7 @@ The main user is someone who asks an agent to write a small panel. That shapes t
 | Boundary | Library in `libswan.a` behind `swan.h`; apps use nothing else (section 2). |
 | Model | Immediate mode: a `draw(ui, state)` function runs on each redraw. |
 | Surface | A regular `xdg-shell` window first (phase 0), a `wlr-layer-shell` panel in phase 3. |
-| Widgets | Widgets: label, box, button, and shipped components (battery). Building blocks for your own: space, fill, clip, text. Toggle and slider in phase 2. |
+| Widgets | Labels, buttons, progress bars and shipped components (battery, graph, waveform). Building blocks for your own include space, fill, clip, text and custom drawings. Toggle and slider in phase 2. |
 | Layout | Vertical stacking by default; `row_begin`/`row_end` for horizontal groups. |
 | Polling | The app reads the system in `poll(state)`, which swan calls every `poll_ms` on a fixed schedule; returning `true` triggers a frame. `draw` only shows the state. Replaced `swan_redraw_in` in phase 0: input-driven redraws made a timer that restarts each frame drift. |
 | Redraw after action | When a widget reports an action, swan runs `draw` again straight away, so widgets drawn earlier in the frame show the new state. |
@@ -306,7 +328,6 @@ void swan_row_begin(struct swan_ui *ui);
 void swan_row_end(struct swan_ui *ui);
 
 void swan_label(struct swan_ui *ui, const char *text);
-void swan_box(struct swan_ui *ui, uint32_t argb);
 bool swan_button(struct swan_ui *ui, const char *text);
 void swan_battery(struct swan_ui *ui, int percent, bool charging);       /* shipped component */
 
@@ -434,7 +455,7 @@ cover draw, click, state change and redraw.
 
 | Call | Tests |
 |---|---|
-| `swan_box` | Output: the app chooses what is drawn, and the library draws it. |
+| `swan_space` and `swan_fill` | Output: the app chooses what is drawn, and the library draws it. |
 | `swan_button` | Input: a click comes back to the app as `true`. |
 | `swan_row_begin` / `swan_row_end` | Layout: the library places widgets. |
 | `poll` / `poll_ms` | Time: the app reads the clock on swan's schedule, and a change triggers a frame. |
@@ -457,7 +478,7 @@ static void draw(struct swan_ui *ui, void *data)    /* shows the state; no clock
 	struct blink *b = data;
 	swan_row_begin(ui);
 	for (int i = 0; i < 3; i++)
-		swan_box(ui, b->on && b->lit == i ? 0xffffcc00 : 0xff333338);
+		swan_fill(ui, swan_space(ui, 32, 32), 0, b->on && b->lit == i ? 0xffffcc00 : 0xff333338);
 	if (swan_button(ui, "Toggle"))
 		b->on = !b->on;
 	swan_row_end(ui);
@@ -600,7 +621,7 @@ Each question is listed with the phase that needs the answer.
 | # | Question | Needed by |
 |---|---|---|
 | 1 | **Name.** Committed as swan for now. "blink" was floated; it collides with Chromium's Blink engine and the blink(1) USB light, and the example would need renaming. Decide together with question 14. | Before sharing |
-| 2 | **`swan_box`.** Kept for now (status dots, lights). May be redundant now that `swan_space` plus `swan_fill` can draw the same thing; drop it if no app uses it. | Phase 4 |
+| 2 | **`swan_box`.** Removed. Blink draws its lights with `swan_space` and `swan_fill`. | Done |
 | 3 | **App-chosen fonts.** Decided: build time, not a run-time path. Later: a tool that turns an app's TTF into C data (mib's `subset-font.py` plus `embed-font.py`), an opaque `struct swan_font` and a `font` config field. Needs per-character widths for proportional fonts, and a way for the app to add characters (such as the pill's battery icons). | Phase 4 |
 | 4 | **Widget identity.** How does a widget keep its identity across frames? Sliders need it while dragging, and two buttons with the same label would collide. | Phase 2 |
 | 5 | **Headless runs.** Does an app's own binary render headlessly through an environment variable (such as `SWAN_HEADLESS=dir`), or through a separate test API? | Phase 2 |
@@ -609,7 +630,7 @@ Each question is listed with the phase that needs the answer.
 | 8 | **Keyboard.** Leave keyboard input out of v1? A layer surface with keyboard focus takes typing away from other windows. | Phase 3 |
 | 9 | **Outputs.** One surface per monitor, one output picked by name, or the compositor's choice? One panel per process either way. | Phase 3 |
 | 10 | **Code shared with mib.** Decided: copy. `src/tiny-font.c` is mib's with two changes (font data passed in; `calloc`/`free`), and keeps mib's formatting so the two stay easy to compare. | Done |
-| 11 | **Custom looks.** Decided: both. swan ships ready-made components (`swan_battery` so far) and exposes the building blocks they're made from: `swan_space`, `swan_fill` (with corner radius), `swan_clip_begin`/`swan_clip_end`, `swan_text`, `swan_text_width`, `swan_text_height`. Shipped components live in `components/` and are compiled with only `include/` visible, so they can't use anything an app couldn't. Apps never get raw pixels. Still open: clicks and hover for custom components (`swan_clicked(ui, rect)` or similar). | Done |
+| 11 | **Custom looks.** Decided: both. swan ships ready-made components (`swan_battery`, `swan_graph`, `swan_waveform`) and exposes the building blocks they're made from: `swan_space`, `swan_fill` (with corner radius), `swan_clip_begin`/`swan_clip_end`, `swan_text`, `swan_text_width`, `swan_text_height`, `swan_custom`, `swan_canvas_fill`. Shipped components live in `components/` and are compiled with only `include/` visible, so they can't use anything an app couldn't. Apps never get raw pixels. Still open: clicks and hover for custom components (`swan_clicked(ui, rect)` or similar). | Done |
 | 12 | **Drawer.** Show the menu by growing the panel's surface on hover and shrinking it on leave, as Waybar does, so no `xdg_popup` is needed. That needs hover state for the whole panel and a call to change size, and the input region must match what is drawn. | Phase 3 |
 | 13 | **Slow work and commands.** `draw` runs on every hover and click, so reading status (for example `pgrep hyprsunset`) or running commands there would stall the panel. Status reading now belongs in `poll`, which runs on a schedule, not on every hover. Still open: running commands from a click without blocking (leave `fork`/`exec` to the app, or add a small `swan_spawn`?), separate intervals for cheap and expensive reads, and how a change made elsewhere (a keybinding toggles night light) reaches the panel sooner than the next poll. | Phase 4 |
 | 14 | **Prefix.** Done (2026-11-26): every public name is `swan_`, so `ui_label` is `swan_label` and `struct ui` is `struct swan_ui`. | Done |

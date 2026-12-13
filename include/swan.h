@@ -23,7 +23,7 @@
  * arguments. Styles are SWAN_* values; anything else is a compile error.
  * When a style is given twice, the last one wins.
  *
- * All positions and sizes are logical pixels (like CSS px, not Tailwind's
+ * Unless noted, positions and sizes are logical pixels (like CSS px, not Tailwind's
  * 4 px units); swan handles display scaling. Text uses the built-in font
  * (JetBrains Mono Nerd Font). */
 #ifndef SWAN_SWAN_H
@@ -31,6 +31,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
 struct swan_ui;
 
@@ -119,6 +120,11 @@ int swan_run(const struct swan_app *app);
 #define SWAN_PX(n) SWAN__STYLE(SWAN__PX, (n), 0) /* left and right */
 #define SWAN_PY(n) SWAN__STYLE(SWAN__PY, (n), 0) /* top and bottom */
 #define SWAN_GAP(n) SWAN__STYLE(SWAN__GAP, (n), 0)
+
+/* Reuse a row or column's pixels until its uint32_t version changes.
+ * Keep drawing inside its bounds. Nested versions invalidate independently.
+ * draw, layout and button handling still run every frame. */
+#define SWAN_CACHE(version) SWAN__STYLE(SWAN__CACHE, 0, (version))
 
 /* Flex. GROW shares a container's spare room in proportion to n. FLEX_1
  * starts from zero and grows by 1, so FLEX_1 siblings get equal sizes. A
@@ -225,6 +231,8 @@ void swan_spacer(struct swan_ui *ui);
 /* A bar filled to percent (0 to 100), SWAN_BG(colour) for the fill. */
 #define swan_progress(...) SWAN__CALL2(swan_progress_with, __VA_ARGS__, )
 
+/* Ready-made components. */
+
 /* A bar graph of count values (0 to 100), oldest first, SWAN_BG(colour) for
  * the bars. 160 x 48 unless sized. */
 #define swan_graph(...) SWAN__CALL3(swan_graph_with, __VA_ARGS__, )
@@ -233,11 +241,6 @@ void swan_spacer(struct swan_ui *ui);
  * column spanning its samples' min to max. SWAN_BG(colour) for the wave.
  * 160 x 48 unless sized. Any length works; it's reduced as it's called. */
 #define swan_waveform(...) SWAN__CALL3(swan_waveform_with, __VA_ARGS__, )
-
-/* A coloured square. argb is 0xAARRGGBB; use 0xff for opaque. */
-void swan_box(struct swan_ui *ui, uint32_t argb);
-
-/* Ready-made components. */
 
 /* A battery icon filled to percent (0 to 100): SUCCESS when charging,
  * WARNING below 30%, ERROR below 15%. */
@@ -249,6 +252,32 @@ void swan_battery(struct swan_ui *ui, int percent, bool charging);
  * space as { 0, 0, w, h }: drawing calls that follow are relative to its
  * top-left corner, until the next widget or container. */
 struct swan_rect swan_space(struct swan_ui *ui, int w, int h);
+
+/* For components that need their final size. Width and height on the
+ * drawing are natural logical sizes. The paint callback gets a temporary
+ * canvas in physical pixels, with the origin at the component's top left.
+ * color is SWAN_BG (default PRIMARY), content the parent's text colour. */
+struct swan_canvas {
+	int width, height;
+	uint32_t color, content;
+};
+
+struct swan_drawing {
+	int width, height;
+	void (*paint)(const struct swan_canvas *, const void *data,
+		      size_t bytes);
+	const void *data;
+	size_t bytes;
+};
+
+/* Pass a pointer to a drawing, then optional styles. Swan copies bytes of
+ * data immediately (not objects reached through pointers). Paint only with
+ * swan_canvas_fill. A cached frame may call paint zero or several times. */
+#define swan_custom(...) SWAN__CALL2(swan_custom_with, __VA_ARGS__, )
+
+/* Fill a local rectangle in physical pixels, clipped to the canvas. */
+void swan_canvas_fill(const struct swan_canvas *canvas, struct swan_rect r,
+		      uint32_t argb);
 
 /* A theme colour as 0xAARRGGBB, for swan_fill and swan_text. */
 uint32_t swan_color(struct swan_ui *ui, enum swan_color color);
@@ -314,6 +343,7 @@ enum swan__style_kind {
 	SWAN__SIZE,
 	SWAN__VARIANT,
 	SWAN__TEXT_ALIGN,
+	SWAN__CACHE,
 };
 
 struct swan_style {
@@ -332,6 +362,8 @@ bool swan_button_with(struct swan_ui *ui, const char *text,
 		      const struct swan_style *styles, int count);
 void swan_progress_with(struct swan_ui *ui, float percent,
 			const struct swan_style *styles, int count);
+void swan_custom_with(struct swan_ui *ui, const struct swan_drawing *drawing,
+		      const struct swan_style *styles, int count);
 void swan_graph_with(struct swan_ui *ui, const float *values, int count,
 		     const struct swan_style *styles, int style_count);
 void swan_waveform_with(struct swan_ui *ui, const float *samples, int count,

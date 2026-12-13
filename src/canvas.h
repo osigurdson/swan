@@ -15,6 +15,8 @@ struct rect {
 struct canvas {
 	uint32_t *pixels;
 	int width, height;
+	bool limited; /* restrict writes to the damaged rectangle */
+	struct rect limit;
 	/* While clipped, drawing only shows inside clip, a rectangle with
 	 * corners rounded to clip_radius, with antialiased edges. */
 	bool clipped;

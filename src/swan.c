@@ -38,6 +38,7 @@ struct buffer {
 	size_t size;
 	int width, height;
 	bool busy;
+	struct frame_cache cache;
 };
 
 struct window {
@@ -62,6 +63,7 @@ struct window {
 	struct xdg_surface *xdg_surface;
 	struct xdg_toplevel *toplevel;
 	struct buffer buffers[BUFFERS];
+	struct buffer *last_commit;
 
 	/* The window's logical size and scale are in win. */
 	int want_width, want_height; /* the size we ask for */
@@ -157,6 +159,7 @@ static void buffer_destroy(struct buffer *buffer)
 	if (buffer->pixels) {
 		munmap(buffer->pixels, buffer->size);
 	}
+	free(buffer->cache.nodes);
 	*buffer = (struct buffer){ 0 };
 }
 
@@ -283,6 +286,10 @@ static int64_t frame_wait(const struct window *win)
 	if (!win->configured || !win->needs_redraw || win->frame) {
 		return -1;
 	}
+	/* A release event will wake poll when drawing can resume. */
+	if (win->buffers[0].busy && win->buffers[1].busy) {
+		return -1;
+	}
 	int64_t left = win->last_frame + FRAME_MS - now_ms();
 	return left > 0 ? left : 0;
 }
@@ -302,7 +309,8 @@ static void redraw(struct window *win)
 	unsigned causes = win->causes;
 	win->causes = 0;
 
-	ui_render(&win->ui, buffer->pixels, buffer->width, buffer->height);
+	ui_render_cached(&win->ui, buffer->pixels, buffer->width,
+			 buffer->height, &buffer->cache);
 	if (win->debug) {
 		unsigned later = win->causes;
 		win->causes = causes;
@@ -326,8 +334,18 @@ static void redraw(struct window *win)
 					    (int32_t)(win->ui.scale120 / 120));
 	}
 	wl_surface_attach(win->surface, buffer->wl, 0, 0);
-	wl_surface_damage_buffer(win->surface, 0, 0, buffer->width,
-				 buffer->height);
+	/* Surface damage is relative to the last commit, not this buffer. */
+	if (buffer != win->last_commit) {
+		wl_surface_damage_buffer(win->surface, 0, 0, buffer->width,
+					 buffer->height);
+	} else {
+		for (int i = 0; i < buffer->cache.damage_count; i++) {
+			struct rect r = buffer->cache.damage[i];
+			wl_surface_damage_buffer(win->surface, r.x, r.y, r.w,
+						 r.h);
+		}
+	}
+	win->last_commit = buffer;
 	win->frame = wl_surface_frame(win->surface);
 	wl_callback_add_listener(win->frame, &frame_listener, win);
 	wl_surface_commit(win->surface);

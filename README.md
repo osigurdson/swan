@@ -1,7 +1,7 @@
 # swan
 
 Small Wayland panels in plain C. Early work (see `swan-plan.md`): a regular window with
-labels, boxes, buttons, rows, and a `poll` function the app uses to read the system. Text uses
+labels, buttons, rows, columns, and a `poll` function the app uses to read the system. Text uses
 a built-in subset of JetBrains Mono Nerd Font (`fonts/`, SIL OFL).
 
 `SWAN_DEBUG=1 swan run` logs each frame and what caused it.
@@ -44,10 +44,66 @@ windowrule = float, class:^(blink)$
 
 ## Components
 
-swan ships ready-made components (`swan_battery`), and the building blocks they are made from:
-`swan_space`, `swan_fill`, `swan_clip_begin`/`swan_clip_end` and `swan_text`. `examples/battery.c` builds a
-clock pill from them in app code. Shipped components live in `components/` and are compiled
-with only `include/` visible, so they use nothing an app couldn't.
+Swan ships `swan_battery`, `swan_graph` and `swan_waveform`. Each component lives
+in `components/` and builds against `swan.h` alone. The release linker drops unused
+components. `make check` verifies this with four small apps.
+
+For a fixed size, claim space with `swan_space` and draw relative to it with
+`swan_fill`, `swan_text` and `swan_clip_begin` / `swan_clip_end`. For example,
+Blink now draws its own light in place of the removed `swan_box` call.
+
+```c
+swan_fill(ui, swan_space(ui, 32, 32), 0, swan_color(ui, SWAN_PRIMARY));
+```
+
+For a drawing that grows with the layout, use `swan_custom`. Here a horizontal
+line spans the available width and stays one physical pixel thick at every scale.
+
+```c
+static void line(const struct swan_canvas *c, const void *data, size_t bytes)
+{
+    (void)data;
+    (void)bytes;
+    struct swan_rect r = { 0, c->height / 2, c->width, 1 };
+    swan_canvas_fill(c, r, c->color);
+}
+
+static void divider(struct swan_ui *ui)
+{
+    struct swan_drawing drawing = { .width = 80, .height = 8, .paint = line };
+    swan_custom(ui, &drawing, SWAN_W_FULL, SWAN_BG(SWAN_MUTED));
+}
+```
+
+The drawing's natural size is in logical pixels. Swan copies `drawing.bytes` from
+`drawing.data` during `draw`, so a local array is fine. After layout, the callback
+gets the copy and the final size in physical pixels. Keep it free of side effects
+because repainting can skip or repeat the callback. `components/graph.c` shows
+how to pass samples and forward the caller's styles.
+
+## Caching parts of a window
+
+For a panel that redraws often, give a row or column a `uint32_t` version.
+Increment it when the contents change. A nested region can update on its own.
+
+```c
+swan_col(ui, SWAN_CACHE(state->mixer_version), SWAN_BG(SWAN_BASE_200)) {
+    swan_label(ui, "Mixer");
+    swan_row(ui, SWAN_CACHE(state->meter_version)) {
+        swan_progress(ui, state->level, SWAN_FLEX_1);
+    }
+}
+```
+
+A new meter version repaints the meter row. A new mixer version repaints both.
+Use a version that describes the current content across frames, since each Wayland
+buffer can hold a different previous version. A one-frame dirty flag can miss updates.
+Keep the usual poll and input logic to request frames. Swan still runs `draw`, layout
+and hit testing, and handles hover, press, layout, scale and theme changes.
+
+Painting inside a cached container is clipped to its bounds. Leave room for text and
+custom drawings. Uncached backgrounds that cover a region can cause it to repaint too.
+Apps without `SWAN_CACHE` continue to repaint the whole window.
 
 ## Library and app
 

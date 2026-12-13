@@ -17,7 +17,6 @@ enum {
 	ROOT_PADDING = 8,
 	DEFAULT_GAP = 8,
 	TEXT_PX = 14, /* the default text size */
-	BOX_SIZE = 32,
 	NO_TEXT = -1,
 };
 
@@ -29,16 +28,13 @@ enum kind {
 	K_LABEL,
 	K_BUTTON,
 	K_PROGRESS,
-	K_GRAPH,
 	K_SPACE,
-	K_BOX,
-	K_WAVEFORM,
+	K_CUSTOM,
 };
 
-static const char *const kind_names[] = { "window",   "row",	 "col",
-					  "spacer",   "label",	 "button",
-					  "progress", "graph",	 "space",
-					  "box",      "waveform" };
+static const char *const kind_names[] = { "window",   "row",   "col",
+					  "spacer",   "label", "button",
+					  "progress", "space", "custom" };
 
 enum size { SIZE_SM, SIZE_MD, SIZE_LG };
 enum align { ALIGN_DEFAULT, ALIGN_LEFT, ALIGN_CENTER, ALIGN_RIGHT };
@@ -55,6 +51,10 @@ static const struct {
 };
 
 struct node {
+	bool cached;
+	uint32_t version;
+	int owner;
+	struct rect region;
 	unsigned char kind, size, variant, text_px;
 	unsigned char align; /* ALIGN_*, or ALIGN_DEFAULT for the kind's own */
 	bool bold, has_bg, text_px_set, has_text;
@@ -67,9 +67,9 @@ struct node {
 	float radius; /* -1: the default for the kind */
 	float value; /* progress */
 	long text_at; /* arena offset, or NO_TEXT */
-	long values_at; /* arena offset of graph values */
-	int value_count;
-	uint32_t argb; /* box */
+	long data_at;
+	size_t bytes;
+	void (*paint)(const struct swan_canvas *, const void *, size_t);
 };
 
 enum paint_type { P_NODE, P_FILL, P_TEXT, P_CLIP_BEGIN, P_CLIP_END };
@@ -128,7 +128,11 @@ static void reserve(void **array, int *capacity, int need, size_t size)
 
 static long arena_push(struct swan_ui *ui, const void *data, size_t size)
 {
-	size_t at = (ui->arena_used + 7) & ~(size_t)7;
+	const size_t align = _Alignof(max_align_t);
+	size_t at = (ui->arena_used + align - 1) & ~(align - 1);
+	if (at > SIZE_MAX / 2 || size > SIZE_MAX / 2 - at) {
+		misuse("swan", "frame data too large");
+	}
 
 	if (at + size > ui->arena_capacity) {
 		size_t next = ui->arena_capacity ? ui->arena_capacity * 2 :
@@ -332,6 +336,14 @@ static void apply_styles(struct swan_ui *ui, int id,
 		case SWAN__PY:
 			l->pad[LAYOUT_TOP] = l->pad[LAYOUT_BOTTOM] =
 				style_number(s, call, "SWAN_PY");
+			break;
+		case SWAN__CACHE:
+			if (!l->container) {
+				misuse(call,
+				       "SWAN_CACHE needs a row or column");
+			}
+			ui->has_cache = n->cached = true;
+			n->version = s.rgb;
 			break;
 		case SWAN__GAP:
 			l->gap = style_number(s, call, "SWAN_GAP");
@@ -577,65 +589,25 @@ void swan_progress_with(struct swan_ui *ui, float percent,
 	set_natural_fixed(ui, id, 120, (float)sizes[n->size].bar);
 }
 
-void swan_graph_with(struct swan_ui *ui, const float *values, int count,
-		     const struct swan_style *styles, int style_count)
+void swan_custom_with(struct swan_ui *ui, const struct swan_drawing *drawing,
+		      const struct swan_style *styles, int count)
 {
-	check_frame(ui, "swan_graph");
-	if (count < 0 || (count > 0 && !values)) {
-		misuse("swan_graph",
-		       "values are missing; pass an array and its length");
+	check_frame(ui, "swan_custom");
+	if (!drawing || !drawing->paint || drawing->width < 0 ||
+	    drawing->height < 0 || (drawing->bytes && !drawing->data)) {
+		misuse("swan_custom",
+		       "pass a paint callback, nonnegative sizes and data for nonzero bytes");
 	}
-	long at =
-		count ? arena_push(ui, values, sizeof *values * (size_t)count) :
-			0;
-	int id = add_node(ui, K_GRAPH, "swan_graph");
-	apply_styles(ui, id, styles, style_count, "swan_graph");
-	ui->nodes[id].values_at = at;
-	ui->nodes[id].value_count = count;
-	set_natural_fixed(ui, id, 160, 48);
-}
-
-/* Waveforms keep at most this many min/max pairs, however long the audio:
- * more than a column each at 2x on a wide window, and 16 KB to copy. */
-enum { WAVE_BUCKETS = 2048 };
-
-void swan_waveform_with(struct swan_ui *ui, const float *samples, int count,
-			const struct swan_style *styles, int style_count)
-{
-	check_frame(ui, "swan_waveform");
-	if (count < 0 || (count > 0 && !samples)) {
-		misuse("swan_waveform",
-		       "samples are missing; pass an array and its length");
+	int id = add_node(ui, K_CUSTOM, "swan_custom");
+	apply_styles(ui, id, styles, count, "swan_custom");
+	struct node *n = &ui->nodes[id];
+	n->paint = drawing->paint;
+	n->bytes = drawing->bytes;
+	if (n->bytes) {
+		n->data_at = arena_push(ui, drawing->data, n->bytes);
 	}
-	/* Reduce to min/max pairs now, so the copy stays small. */
-	int buckets = count < WAVE_BUCKETS ? count : WAVE_BUCKETS;
-	long at = 0;
-	for (int b = 0; b < buckets; b++) {
-		int from = (int)((long long)count * b / buckets);
-		int to = (int)((long long)count * (b + 1) / buckets);
-		float pair[2] = { 1, -1 };
-		for (int i = from; i < to; i++) {
-			float v = isfinite(samples[i]) ? samples[i] : 0;
-			v = v < -1 ? -1 : v > 1 ? 1 : v;
-			pair[0] = v < pair[0] ? v : pair[0];
-			pair[1] = v > pair[1] ? v : pair[1];
-		}
-		long here = arena_push(ui, pair, sizeof pair);
-		at = b == 0 ? here : at;
-	}
-	int id = add_node(ui, K_WAVEFORM, "swan_waveform");
-	apply_styles(ui, id, styles, style_count, "swan_waveform");
-	ui->nodes[id].values_at = at;
-	ui->nodes[id].value_count = buckets;
-	set_natural_fixed(ui, id, 160, 48);
-}
-
-void swan_box(struct swan_ui *ui, uint32_t argb)
-{
-	check_frame(ui, "swan_box");
-	int id = add_node(ui, K_BOX, "swan_box");
-	ui->nodes[id].argb = argb;
-	set_natural_fixed(ui, id, BOX_SIZE, BOX_SIZE);
+	set_natural_fixed(ui, id, (float)drawing->width,
+			  (float)drawing->height);
 }
 
 /* Building blocks. */
@@ -874,12 +846,6 @@ static void paint_button(struct swan_ui *ui, int id)
 		n->align == ALIGN_RIGHT ? r.x + r.w - pad - width :
 					  r.x + (r.w - width) / 2;
 	paint_text(ui, x, r, label, n->text_px, n->bold, text, true);
-
-	const struct layout_node *l = &ui->layout[id];
-	reserve((void **)&ui->hits, &ui->hit_capacity, ui->hit_count + 1,
-		sizeof *ui->hits);
-	ui->hits[ui->hit_count++] =
-		(struct hit){ id, l->x, l->y, l->width, l->height };
 }
 
 static void paint_progress(struct swan_ui *ui, int id)
@@ -904,76 +870,33 @@ static void paint_progress(struct swan_ui *ui, int id)
 	}
 }
 
-static void paint_graph(struct swan_ui *ui, int id)
-{
-	const struct node *n = &ui->nodes[id];
-	struct rect r = node_rect(ui, id);
-	uint32_t color = n->has_bg ? n->bg : ui->theme->colors[SWAN_PRIMARY];
-	const float *values = (const float *)(ui->arena + n->values_at);
+/* The public canvas is the first member so the callback can pass it
+ * back to swan_canvas_fill without exposing the window's pixels. */
+struct paint_target {
+	struct swan_canvas canvas;
+	struct canvas *dest;
+	int x, y;
+};
 
-	for (int i = 0; i < n->value_count; i++) {
-		int x0 = r.x + r.w * i / n->value_count;
-		int x1 = r.x + r.w * (i + 1) / n->value_count;
-		float v = isfinite(values[i]) ? values[i] : 0;
-		v = v < 0 ? 0 : v > 100 ? 100 : v;
-		int h = iround((float)r.h * v / 100);
-		if (x1 - x0 >= 3) {
-			x1--; /* a gap between bars when there's room */
-		}
-		h = h < 1 ? 1 : h;
-		canvas_fill(&ui->canvas,
-			    (struct rect){ x0, r.y + r.h - h, x1 - x0, h },
-			    color);
+void swan_canvas_fill(const struct swan_canvas *canvas, struct swan_rect r,
+		      uint32_t argb)
+{
+	const struct paint_target *target = (const struct paint_target *)canvas;
+	int x = r.x < 0 ? 0 : r.x, y = r.y < 0 ? 0 : r.y;
+	int64_t right = (int64_t)r.x + r.w, bottom = (int64_t)r.y + r.h;
+	if (right > canvas->width) {
+		right = canvas->width;
 	}
-}
-
-/* Each column spans the min to max of its samples, around a centre line. */
-static void paint_waveform(struct swan_ui *ui, int id)
-{
-	const struct node *n = &ui->nodes[id];
-	struct rect r = node_rect(ui, id);
-	uint32_t color = n->has_bg ? n->bg : ui->theme->colors[SWAN_PRIMARY];
-	const float *pairs = (const float *)(ui->arena + n->values_at);
-	int buckets = n->value_count;
-	float mid = (float)r.y + (float)r.h / 2, half = (float)r.h / 2;
-
-	canvas_fill(&ui->canvas,
-		    (struct rect){ r.x, r.y + r.h / 2, r.w, r.h > 0 ? 1 : 0 },
-		    with_alpha(n->parent_content, 0x33));
-	if (buckets == 0 || r.w <= 0) {
+	if (bottom > canvas->height) {
+		bottom = canvas->height;
+	}
+	if (right <= x || bottom <= y) {
 		return;
 	}
-	float prev_lo = 0, prev_hi = 0;
-	bool have_prev = false;
-	for (int x = 0; x < r.w; x++) {
-		int b0 = (int)((long long)buckets * x / r.w);
-		int b1 = (int)((long long)buckets * (x + 1) / r.w);
-		b1 = b1 > b0 ? b1 : b0 + 1;
-		float lo = 1, hi = -1;
-		for (int b = b0; b < b1 && b < buckets; b++) {
-			lo = pairs[b * 2] < lo ? pairs[b * 2] : lo;
-			hi = pairs[b * 2 + 1] > hi ? pairs[b * 2 + 1] : hi;
-		}
-		if (hi < lo) {
-			continue; /* no samples here */
-		}
-		/* Reach the previous column, so sparse samples draw a line. */
-		float column_lo = lo, column_hi = hi;
-		if (have_prev) {
-			lo = prev_hi < lo ? prev_hi : lo;
-			hi = prev_lo > hi ? prev_lo : hi;
-		}
-		prev_lo = column_lo;
-		prev_hi = column_hi;
-		have_prev = true;
-		int top = iround(mid - hi * half);
-		int bottom = iround(mid - lo * half);
-		canvas_fill(&ui->canvas,
-			    (struct rect){ r.x + x, top, 1,
-					   bottom - top > 1 ? bottom - top :
-							      1 },
-			    color);
-	}
+	canvas_fill(target->dest,
+		    (struct rect){ target->x + x, target->y + y, (int)right - x,
+				   (int)bottom - y },
+		    argb);
 }
 
 static void paint_node(struct swan_ui *ui, int id)
@@ -982,7 +905,7 @@ static void paint_node(struct swan_ui *ui, int id)
 	struct rect r = node_rect(ui, id);
 
 	if (n->has_bg && n->kind != K_BUTTON && n->kind != K_PROGRESS &&
-	    n->kind != K_GRAPH && n->kind != K_WAVEFORM) {
+	    n->kind != K_CUSTOM) {
 		canvas_fill_rounded(&ui->canvas, r,
 				    scaled(ui, n->radius > 0 ? n->radius : 0),
 				    n->bg);
@@ -1014,15 +937,23 @@ static void paint_node(struct swan_ui *ui, int id)
 	case K_PROGRESS:
 		paint_progress(ui, id);
 		break;
-	case K_GRAPH:
-		paint_graph(ui, id);
+	case K_CUSTOM: {
+		if (r.w <= 0 || r.h <= 0) {
+			break;
+		}
+		struct paint_target target = {
+			.canvas = { r.w, r.h,
+				    n->has_bg ? n->bg :
+						ui->theme->colors[SWAN_PRIMARY],
+				    n->parent_content },
+			.dest = &ui->canvas,
+			.x = r.x,
+			.y = r.y
+		};
+		n->paint(&target.canvas,
+			 n->bytes ? ui->arena + n->data_at : NULL, n->bytes);
 		break;
-	case K_WAVEFORM:
-		paint_waveform(ui, id);
-		break;
-	case K_BOX:
-		canvas_fill(&ui->canvas, r, n->argb);
-		break;
+	}
 	default:
 		break;
 	}
@@ -1036,10 +967,144 @@ static struct rect custom_rect(const struct swan_ui *ui, const struct paint *p)
 			 (float)p->r.w, (float)p->r.h);
 }
 
+/* Node order is the identity, as for button hits. No pixel copies. */
+struct snapshot {
+	struct rect bounds;
+	uint32_t version;
+	int parent;
+	unsigned char kind;
+	bool cached, hover, down, background;
+};
+
+static struct rect intersect(struct rect a, struct rect b)
+{
+	int x = a.x > b.x ? a.x : b.x, y = a.y > b.y ? a.y : b.y;
+	int right = a.x + a.w < b.x + b.w ? a.x + a.w : b.x + b.w;
+	int bottom = a.y + a.h < b.y + b.h ? a.y + a.h : b.y + b.h;
+	return (struct rect){ x, y, right > x ? right - x : 0,
+			      bottom > y ? bottom - y : 0 };
+}
+
+static bool empty(struct rect r)
+{
+	return r.w <= 0 || r.h <= 0;
+}
+
+static void damage(struct frame_cache *c, struct rect r)
+{
+	struct rect full = { 0, 0, c->width, c->height };
+	r = intersect(r, full);
+	if (empty(r)) {
+		return;
+	}
+	for (int i = 0; i < c->damage_count; i++) {
+		struct rect overlap = intersect(c->damage[i], r);
+		if (overlap.w == r.w && overlap.h == r.h) {
+			return;
+		}
+	}
+	if (c->damage_count == MAX_DAMAGE) {
+		c->damage[0] = full;
+		c->damage_count = 1;
+	} else {
+		c->damage[c->damage_count++] = r;
+	}
+}
+
+static void prepare_damage(struct swan_ui *ui, struct frame_cache *c)
+{
+	int width = ui->canvas.width, height = ui->canvas.height;
+	bool full = !ui->has_cache || c->count != ui->count ||
+		    c->width != width || c->height != height ||
+		    c->scale != ui->scale120 ||
+		    c->theme.radius != ui->theme->radius ||
+		    memcmp(c->theme.colors, ui->theme->colors,
+			   sizeof c->theme.colors);
+	c->width = width;
+	c->height = height;
+	c->scale = ui->scale120;
+	c->theme = *ui->theme;
+	c->damage_count = 0;
+	c->count = ui->has_cache ? ui->count : 0;
+	reserve((void **)&c->nodes, &c->capacity, c->count, sizeof *c->nodes);
+	for (int i = 0; i < c->count; i++) {
+		struct node *n = &ui->nodes[i];
+		int parent = ui->layout[i].parent;
+		struct rect r = node_rect(ui, i);
+		bool hover = n->kind == K_BUTTON && hovered(ui, i) &&
+			     (ui->pressed == UI_NO_WIDGET || ui->pressed == i);
+		struct snapshot next = { .bounds = r,
+					 .version = n->version,
+					 .parent = parent,
+					 .kind = n->kind,
+					 .cached = n->cached,
+					 .hover = hover,
+					 .down = hover && ui->pressed == i,
+					 .background = n->has_bg };
+		struct snapshot *old = &c->nodes[i];
+		if (!full) {
+			if (old->kind != n->kind || old->parent != parent ||
+			    old->cached != n->cached ||
+			    old->background != n->has_bg) {
+				full = true;
+			} else if (memcmp(&old->bounds, &r, sizeof r)) {
+				/* Moving a cache may expose the old background. */
+				if (n->cached || !n->owner) {
+					full = true;
+				} else {
+					damage(c, ui->nodes[n->owner].region);
+				}
+			} else if (n->owner) {
+				if (old->version != next.version ||
+				    old->hover != next.hover ||
+				    old->down != next.down) {
+					damage(c, ui->nodes[n->owner].region);
+				}
+			} else if (n->kind == K_SPACE ||
+				   ((n->kind == K_BUTTON ||
+				     n->kind == K_LABEL) &&
+				    (ui->layout[i].natural_w >
+					     ui->layout[i].width ||
+				     ui->layout[i].natural_h >
+					     ui->layout[i].height))) {
+				/* Uncached custom paint and overflowing text can extend outside their layout boxes. */
+				full = true;
+			} else if (i &&
+				   (n->has_bg || (!ui->layout[i].container &&
+						  n->kind != K_SPACER))) {
+				damage(c, r);
+			}
+		}
+		*old = next;
+	}
+	if (full) {
+		c->damage_count = 0;
+		damage(c, (struct rect){ 0, 0, width, height });
+	}
+}
+
 static void paint_all(struct swan_ui *ui)
 {
+	struct canvas saved = ui->canvas;
 	for (int i = 0; i < ui->paint_count; i++) {
 		const struct paint *p = &ui->paint[i];
+		if (ui->has_cache && p->type != P_CLIP_BEGIN &&
+		    p->type != P_CLIP_END) {
+			int owner = ui->nodes[p->node].owner;
+			ui->canvas.limit = saved.limit;
+			ui->canvas.limited = saved.limited;
+			if (owner) {
+				struct rect region = ui->nodes[owner].region;
+				if (saved.limited) {
+					region = intersect(region, saved.limit);
+				}
+				if (empty(region)) {
+					continue;
+				}
+				ui->canvas.limited = true;
+				ui->canvas.limit = region;
+			}
+		}
 		switch (p->type) {
 		case P_NODE:
 			paint_node(ui, p->node);
@@ -1067,7 +1132,7 @@ static void paint_all(struct swan_ui *ui)
 			break;
 		}
 	}
-	ui->canvas.clipped = false;
+	ui->canvas = saved;
 }
 
 static void dump_layout(const struct swan_ui *ui)
@@ -1093,6 +1158,13 @@ static void dump_layout(const struct swan_ui *ui)
 
 void ui_render(struct swan_ui *ui, uint32_t *pixels, int width, int height)
 {
+	ui_render_cached(ui, pixels, width, height, NULL);
+}
+
+void ui_render_cached(struct swan_ui *ui, uint32_t *pixels, int width,
+		      int height, struct frame_cache *cache)
+{
+	ui->has_cache = false;
 	ui->canvas = (struct canvas){ .pixels = pixels,
 				      .width = width,
 				      .height = height };
@@ -1146,8 +1218,45 @@ void ui_render(struct swan_ui *ui, uint32_t *pixels, int width, int height)
 		dump_layout(ui);
 	}
 
-	canvas_clear(&ui->canvas, ui->theme->colors[SWAN_BASE_100]);
-	paint_all(ui);
+	/* Hits must survive even a frame with no painting. */
+	for (int id = 1; id < ui->count; id++) {
+		if (ui->has_cache) {
+			struct node *n = &ui->nodes[id];
+			int parent = ui->nodes[ui->layout[id].parent].owner;
+			n->owner = n->cached ? id : parent;
+			if (n->cached) {
+				n->region = intersect(
+					node_rect(ui, id),
+					(struct rect){ 0, 0, width, height });
+				if (parent) {
+					n->region = intersect(
+						n->region,
+						ui->nodes[parent].region);
+				}
+			}
+		}
+		if (ui->nodes[id].kind != K_BUTTON) {
+			continue;
+		}
+		const struct layout_node *l = &ui->layout[id];
+		reserve((void **)&ui->hits, &ui->hit_capacity,
+			ui->hit_count + 1, sizeof *ui->hits);
+		ui->hits[ui->hit_count++] =
+			(struct hit){ id, l->x, l->y, l->width, l->height };
+	}
+	if (cache) {
+		prepare_damage(ui, cache);
+	}
+	for (int i = 0; i < (cache ? cache->damage_count : 1); i++) {
+		if (cache) {
+			struct rect r = cache->damage[i];
+			ui->canvas.limited = r.w != width || r.h != height;
+			ui->canvas.limit = r;
+		}
+		canvas_clear(&ui->canvas, ui->theme->colors[SWAN_BASE_100]);
+		paint_all(ui);
+	}
+	ui->canvas.limited = false;
 	tiny_font_end_frame(ui->font); /* free the glyph workspace */
 
 	/* A click on a widget that no longer exists is dropped. */

@@ -22,6 +22,11 @@ static bool poll(void *data)
 	return true;
 }
 
+static void light(struct swan_ui *ui, uint32_t color)
+{
+	swan_fill(ui, swan_space(ui, 32, 32), 0, color);
+}
+
 /* Draw the state. No clock reads here. */
 static void draw(struct swan_ui *ui, void *data)
 {
@@ -30,8 +35,8 @@ static void draw(struct swan_ui *ui, void *data)
 	swan_row(ui, SWAN_ITEMS_CENTER) {
 		swan_label(ui, blink->on ? "Blinking" : "Stopped");
 		for (int i = 0; i < LIGHTS; i++) {
-			swan_box(ui, blink->on && blink->lit == i ? 0xffffcc00 :
-								    0xff333338);
+			light(ui, blink->on && blink->lit == i ? 0xffffcc00 :
+								 0xff333338);
 		}
 		if (swan_button(ui, blink->on ? "Stop" : "Start")) {
 			blink->on = !blink->on;
@@ -39,7 +44,7 @@ static void draw(struct swan_ui *ui, void *data)
 	}
 
 	swan_row(ui, SWAN_ITEMS_CENTER) {
-		swan_box(ui, 0xffffcc00);
+		light(ui, 0xffffcc00);
 	}
 }
 

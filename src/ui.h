@@ -21,6 +21,18 @@ struct hit {
 	float x, y, w, h;
 };
 
+/* Each retained pixel buffer has its own history. */
+enum { MAX_DAMAGE = 32 };
+struct frame_cache {
+	struct snapshot *nodes;
+	int count, capacity;
+	unsigned scale;
+	int width, height;
+	struct swan_theme theme;
+	struct rect damage[MAX_DAMAGE];
+	int damage_count;
+};
+
 struct swan_ui {
 	const struct swan_app *app;
 	const struct swan_theme *theme;
@@ -37,6 +49,7 @@ struct swan_ui {
 
 	/* The frame being built. Arrays grow as needed and are reused. */
 	bool in_frame;
+	bool has_cache;
 	bool acted; /* a widget reported an action this frame */
 	struct canvas canvas;
 	struct layout_node *layout;
@@ -44,7 +57,7 @@ struct swan_ui {
 	int count, capacity;
 	struct paint *paint;
 	int paint_count, paint_capacity;
-	char *arena; /* text and graph values copied from the app */
+	char *arena; /* text and component data copied from the app */
 	size_t arena_used, arena_capacity;
 	int stack[UI_MAX_DEPTH];
 	int depth;
@@ -63,6 +76,9 @@ void ui_set_scale(struct swan_ui *ui, unsigned scale120);
 
 /* Run draw, lay out and paint into pixels (width x height buffer pixels). */
 void ui_render(struct swan_ui *ui, uint32_t *pixels, int width, int height);
+
+void ui_render_cached(struct swan_ui *ui, uint32_t *pixels, int width,
+		      int height, struct frame_cache *cache);
 
 /* The clickable widget at (x, y) in the last frame, or UI_NO_WIDGET. */
 int ui_widget_at(const struct swan_ui *ui, int x, int y);

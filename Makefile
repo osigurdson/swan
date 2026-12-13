@@ -62,6 +62,10 @@ $(GEN)/%-protocol.c: | $(GEN)
 $(OBJ)/%-protocol.o: $(GEN)/%-protocol.c | $(OBJ)
 	$(CC) $(CFLAGS) $(WAYLAND_CFLAGS) -c -o $@ $<
 
+# GCC's default -O2 skips the full-frame clear with a runtime pixel count.
+$(OBJ)/canvas.o: private CFLAGS += -ftree-vectorize
+$(OBJ)/canvas.o: Makefile
+
 $(OBJ)/%.o: src/%.c $(HEADERS) $(PROTOCOL_HEADERS) | $(OBJ)
 	$(CC) $(CFLAGS) -Iinclude -Isrc -I$(GEN) $(WAYLAND_CFLAGS) -c -o $@ $<
 
@@ -138,22 +142,27 @@ install-cli:
 	mkdir -p $(HOME)/.local/bin
 	ln -sf $(CURDIR)/cli/swan $(HOME)/.local/bin/swan
 
-# Apps built against the dist library with --gc-sections (which swan.pc adds)
-# must not carry components they don't call: blink doesn't use swan_battery, and
-# battery does, which shows the check can tell. The starter template must build.
+# Use the release link flags but keep symbols so nm can check the result.
 GC_PKG := PKG_CONFIG_PATH=$(DIST)/lib/pkgconfig $(PKG_CONFIG)
 check-gc: dist
-	@for e in blink battery; do \
-		$(CC) -std=c11 -O2 $$($(GC_PKG) --cflags swan) -o $(BUILD)/gc-$$e examples/$$e.c \
-			$$($(GC_PKG) --libs swan) || exit 1; \
+	@set -e; for e in blink battery monitor waveform; do \
+		source=examples/$$e.c; expected=; \
+		case $$e in \
+			battery) expected=swan_battery ;; \
+			monitor) expected=swan_graph_with ;; \
+			waveform) source=tests/gc-waveform.c; expected=swan_waveform_with ;; \
+		esac; \
+		$(CC) -std=c11 -O2 $$($(GC_PKG) --cflags swan) -o $(BUILD)/gc-$$e $$source \
+			$$($(GC_PKG) --libs swan); \
+		found=$$($(NM) --defined-only $(BUILD)/gc-$$e | \
+			awk '$$3 ~ /^swan_(battery|graph_with|waveform_with)$$/ {print $$3}'); \
+		if [ "$$found" != "$$expected" ]; then \
+			echo "check: $$e linked [$$found], expected [$$expected]"; exit 1; \
+		fi; \
 	done
 	@$(CC) -std=c11 -Wall -Wextra -Werror $$($(GC_PKG) --cflags swan) -o $(BUILD)/gc-template \
 		cli/templates/bar.c $$($(GC_PKG) --libs swan)
-	@if $(NM) $(BUILD)/gc-blink | grep -q ' swan_battery$$'; then \
-		echo "check: blink contains swan_battery, so unused components aren't removed"; exit 1; fi
-	@if ! $(NM) $(BUILD)/gc-battery | grep -q ' swan_battery$$'; then \
-		echo "check: battery lacks swan_battery, so the removal check can't tell"; exit 1; fi
-	@echo "check: apps leave out components they don't use (blink has no swan_battery)"
+	@echo "check: apps link only the battery, graph and waveform components they use"
 
 # Exported symbols must be exactly the functions swan.h declares.
 check: $(LIB) check-gc

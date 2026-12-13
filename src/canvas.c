@@ -36,6 +36,13 @@ static struct rect bounds(const struct canvas *canvas, struct rect r)
 	int x1 = r.x + r.w > canvas->width ? canvas->width : r.x + r.w;
 	int y1 = r.y + r.h > canvas->height ? canvas->height : r.y + r.h;
 
+	if (canvas->limited) {
+		struct rect c = canvas->limit;
+		x0 = x0 > c.x ? x0 : c.x;
+		y0 = y0 > c.y ? y0 : c.y;
+		x1 = x1 < c.x + c.w ? x1 : c.x + c.w;
+		y1 = y1 < c.y + c.h ? y1 : c.y + c.h;
+	}
 	if (canvas->clipped) {
 		struct rect c = canvas->clip;
 		x0 = x0 > c.x ? x0 : c.x;
@@ -116,10 +123,40 @@ struct rect scale_rect(struct rect r, unsigned scale120)
 void canvas_clear(struct canvas *canvas, uint32_t argb)
 {
 	uint32_t pixel = premultiply(argb, 255);
+	if (canvas->limited) {
+		struct rect r = canvas->limit;
+		for (int y = r.y; y < r.y + r.h; y++) {
+			uint32_t *row =
+				canvas->pixels + (size_t)y * canvas->width;
+			for (int x = r.x; x < r.x + r.w; x++)
+				row[x] = pixel;
+		}
+		return;
+	}
 	size_t count = (size_t)canvas->width * canvas->height;
 
 	for (size_t i = 0; i < count; i++) {
 		canvas->pixels[i] = pixel;
+	}
+}
+
+/* Keep solid runs simple enough for the compiler to vectorize. */
+static void fill_run(struct canvas *canvas, int y, int start, int end,
+		     uint32_t argb, uint32_t src)
+{
+	uint32_t *row = canvas->pixels + (size_t)y * canvas->width;
+	if (canvas->clipped) {
+		for (int x = start; x < end; x++) {
+			blend(canvas, x, y, argb, 1);
+		}
+	} else if ((src >> 24) == 255) {
+		for (int x = start; x < end; x++) {
+			row[x] = src;
+		}
+	} else {
+		for (int x = start; x < end; x++) {
+			row[x] = over(src, row[x]);
+		}
 	}
 }
 
@@ -129,14 +166,7 @@ void canvas_fill(struct canvas *canvas, struct rect r, uint32_t argb)
 
 	r = bounds(canvas, r);
 	for (int y = r.y; y < r.y + r.h; y++) {
-		uint32_t *row = canvas->pixels + (size_t)y * canvas->width;
-		for (int x = r.x; x < r.x + r.w; x++) {
-			if (canvas->clipped) {
-				blend(canvas, x, y, argb, 1);
-			} else {
-				row[x] = over(src, row[x]);
-			}
-		}
+		fill_run(canvas, y, r.x, r.x + r.w, argb, src);
 	}
 }
 
@@ -161,18 +191,23 @@ void canvas_fill_rounded(struct canvas *canvas, struct rect r, float radius,
 	uint32_t src = premultiply(argb, 255);
 	struct rect c = bounds(canvas, r);
 	for (int y = c.y; y < c.y + c.h; y++) {
-		uint32_t *row = canvas->pixels + (size_t)y * canvas->width;
 		bool band = y < r.y + corner || y >= r.y + r.h - corner;
-		for (int x = c.x; x < c.x + c.w; x++) {
-			if (band &&
-			    (x < r.x + corner || x >= r.x + r.w - corner)) {
-				blend(canvas, x, y, argb,
-				      rounded_coverage(r, radius, x, y));
-			} else if (canvas->clipped) {
-				blend(canvas, x, y, argb, 1);
-			} else {
-				row[x] = over(src, row[x]);
-			}
+		int x = c.x, end = c.x + c.w;
+		int right = band ? r.x + r.w - corner : end;
+		if (right > end) {
+			right = end;
+		}
+		for (; band && x < end && x < r.x + corner; x++) {
+			blend(canvas, x, y, argb,
+			      rounded_coverage(r, radius, x, y));
+		}
+		if (x < right) {
+			fill_run(canvas, y, x, right, argb, src);
+			x = right;
+		}
+		for (; x < end; x++) {
+			blend(canvas, x, y, argb,
+			      rounded_coverage(r, radius, x, y));
 		}
 	}
 }
@@ -258,6 +293,8 @@ void canvas_text(struct canvas *canvas, struct tiny_font *font, int x, int y,
 {
 	int advance = tiny_font_metrics(font).advance;
 	uint32_t cp;
+	struct rect area = bounds(canvas, (struct rect){ 0, 0, canvas->width,
+							 canvas->height });
 
 	while ((cp = utf8_next(&text))) {
 		const struct tiny_glyph *glyph = tiny_font_glyph(font, cp);
@@ -266,7 +303,7 @@ void canvas_text(struct canvas *canvas, struct tiny_font *font, int x, int y,
 			int top = y - glyph->top;
 			for (int gy = 0; gy < glyph->height; gy++) {
 				int py = top + gy;
-				if (py < 0 || py >= canvas->height) {
+				if (py < area.y || py >= area.y + area.h) {
 					continue;
 				}
 				const uint8_t *alpha =
@@ -274,7 +311,8 @@ void canvas_text(struct canvas *canvas, struct tiny_font *font, int x, int y,
 					(size_t)gy * glyph->width;
 				for (int gx = 0; gx < glyph->width; gx++) {
 					int px = left + gx;
-					if (px < 0 || px >= canvas->width ||
+					if (px < area.x ||
+					    px >= area.x + area.w ||
 					    !alpha[gx]) {
 						continue;
 					}

@@ -410,6 +410,161 @@ static void waveform_draw(struct swan_ui *ui, void *data)
 	}
 }
 
+/* A custom drawing sees the final physical size and its own copy of data. */
+static void paint_sample(const struct swan_canvas *canvas, const void *data,
+			 size_t bytes)
+{
+	CHECK(canvas->width == 96 && canvas->height == 15);
+	CHECK(bytes == sizeof(long double));
+	CHECK(*(const long double *)data == 42);
+	swan_canvas_fill(canvas, (struct swan_rect){ -1, -1, 100, 18 },
+			 canvas->color);
+}
+
+static void custom_draw(struct swan_ui *ui, void *data)
+{
+	long double *sample = data;
+	struct swan_drawing drawing = { 4, 10, paint_sample, sample,
+					sizeof *sample };
+	swan_custom(ui, &drawing, SWAN_W_FULL, SWAN_BG(SWAN_ACCENT));
+	*sample = 0;
+}
+
+static void test_custom(void)
+{
+	long double sample = 42;
+	struct swan_app app = { .draw = custom_draw, .state = &sample };
+	struct swan_ui ui;
+	CHECK(ui_init(&ui, &app));
+	ui.width = 80;
+	ui.height = 40;
+	ui_set_scale(&ui, 180);
+	uint32_t pixels[120 * 60];
+	ui_render(&ui, pixels, 120, 60);
+	CHECK(sample == 0);
+	for (int y = 0; y < 60; y++) {
+		for (int x = 0; x < 120; x++) {
+			bool inside = x >= 12 && x < 108 && y >= 12 && y < 27;
+			CHECK(pixels[y * 120 + x] ==
+			      ui.theme->colors[inside ? SWAN_ACCENT :
+							SWAN_BASE_100]);
+		}
+	}
+	ui_free(&ui);
+}
+
+struct cache_state {
+	uint32_t parent, child;
+	int gap;
+};
+
+static void cache_draw(struct swan_ui *ui, void *data)
+{
+	struct cache_state *s = data;
+	swan_col(ui, SWAN_CACHE(s->parent), SWAN_GAP(s->gap), SWAN_P(4),
+		 SWAN_ROUNDED(6),
+		 SWAN_BG(s->parent ? SWAN_BASE_300 : SWAN_BASE_200)) {
+		swan_row(ui, SWAN_CACHE(s->child), SWAN_BG(SWAN_PRIMARY),
+			 SWAN_ROUNDED(4)) {
+			swan_button(ui, s->child ? "New" : "Old", SWAN_W(72));
+		}
+		swan_row(ui, SWAN_CACHE(0)) {
+			swan_label(ui, "Still");
+		}
+	}
+}
+
+static void test_cache(void)
+{
+	struct cache_state state = { .gap = 4 };
+	struct swan_app app = { .draw = cache_draw, .state = &state };
+	struct swan_ui ui;
+	CHECK(ui_init(&ui, &app));
+	ui.width = 160;
+	ui.height = 120;
+	enum { W = 240, H = 180 };
+	uint32_t pixels[2][W * H], reference[W * H];
+	struct frame_cache buffers[2] = { 0 };
+	for (int i = 0; i < 12; i++) {
+		int b = i == 1 || i == 4;
+		struct frame_cache *c = &buffers[b];
+		if (i == 3)
+			state.child = 0x80000000u;
+		if (i == 5)
+			state.parent++;
+		if (i == 6) {
+			ui.pointer_inside = true;
+			ui.pointer_x = 16;
+			ui.pointer_y = 16;
+		}
+		if (i == 7)
+			ui.pressed = ui_widget_at(&ui, 16, 16);
+		if (i == 8)
+			state.gap += 4;
+		if (i == 9)
+			ui_set_scale(&ui, 180);
+		if (i == 10)
+			ui.next_theme = theme_find("light");
+		int w = ui.width * (int)ui.scale120 / 120,
+		    h = ui.height * (int)ui.scale120 / 120;
+		ui_render_cached(&ui, pixels[b], w, h, c);
+		CHECK(ui_widget_at(&ui, 16, 16) != UI_NO_WIDGET);
+		if (i == 2 || i == 11) {
+			CHECK(c->damage_count == 0);
+		} else {
+			CHECK(c->damage_count == 1);
+			struct rect r = c->damage[0];
+			if (i == 3 || i == 4 || i == 6 || i == 7) {
+				CHECK(r.y == 12 && r.h < 60);
+			} else if (i == 5) {
+				CHECK(r.y == 8 && r.h > 60 && r.h < h);
+			} else {
+				CHECK(r.w == w && r.h == h);
+			}
+		}
+		ui_render(&ui, reference, w, h);
+		CHECK(!memcmp(reference, pixels[b],
+			      (size_t)w * h * sizeof *reference));
+	}
+	free(buffers[0].nodes);
+	free(buffers[1].nodes);
+	ui_free(&ui);
+}
+
+static void mixed_draw(struct swan_ui *ui, void *data)
+{
+	bool *on = data;
+	swan_label(ui, *on ? "Live" : "Idle");
+	swan_row(ui, SWAN_CACHE(0), SWAN_W(96), SWAN_H(24)) {
+		struct swan_rect r = swan_space(ui, 96, 24);
+		swan_clip_begin(ui, r, 6);
+		swan_fill(ui, r, 0, swan_color(ui, SWAN_PRIMARY));
+		swan_text(ui, 4, 2, "Cached",
+			  swan_color(ui, SWAN_PRIMARY_CONTENT));
+		swan_clip_end(ui);
+	}
+}
+
+static void test_mixed_cache(void)
+{
+	bool on = false;
+	struct swan_app app = { .draw = mixed_draw, .state = &on };
+	struct swan_ui ui;
+	CHECK(ui_init(&ui, &app));
+	ui.width = 160;
+	ui.height = 120;
+	uint32_t pixels[160 * 120], reference[160 * 120];
+	struct frame_cache c = { 0 };
+	ui_render_cached(&ui, pixels, 160, 120, &c);
+	on = true;
+	ui_render_cached(&ui, pixels, 160, 120, &c);
+	CHECK(c.damage_count == 1 && c.damage[0].h < 40);
+	ui_render(&ui, reference, 160, 120);
+	CHECK(!memcmp(reference, pixels, sizeof reference));
+	free(c.nodes);
+	ui_free(&ui);
+}
+
 int main(int argc, char **argv)
 {
 	if (argc != 3) {
@@ -418,6 +573,9 @@ int main(int argc, char **argv)
 	}
 	unsetenv("SWAN_THEME");
 
+	test_custom();
+	test_cache();
+	test_mixed_cache();
 	test_fixed();
 	test_natural_size();
 	test_grow();
