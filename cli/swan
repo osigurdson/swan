@@ -366,7 +366,12 @@ write_compile_db() {
 	mkdir -p "$ROOT/.build"
 	db=$ROOT/.build/compile_commands.json
 	cflags=$(swan_pkg --cflags swan 2>/dev/null) || cflags="-I$LIB/include"
-	extra=$(source_pkgs)
+	# Every UI in the project, not just the one being built: SOURCES isn't
+	# set when building them all.
+	extra=$(
+		SOURCES=$(printf '%s\n' "$ROOT"/*.c)
+		source_pkgs
+	)
 	# shellcheck disable=SC2086
 	[ -z "$extra" ] || cflags="$cflags $(pkg-config --cflags $extra 2>/dev/null)"
 	{
