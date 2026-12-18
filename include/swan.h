@@ -83,12 +83,12 @@ struct swan_theme {
 
 /* What swan runs: the app's state and functions, and its window. */
 struct swan_app {
-	const char *name; /* window title and app id; "swan" if NULL */
+	const char *name; /* window title and app id; defaults to the executable name */
 	/* Optional, in logical pixels: 0 means 400 x 300. A compositor that
 	 * tiles windows, such as Hyprland, picks the size itself. */
 	int width, height;
 	void *state; /* passed to poll and draw; may be NULL */
-	void (*draw)(struct swan_ui *ui, void *state); /* required */
+	void (*draw)(struct swan_ui *ui, void *state); /* NULL shows the name in a box */
 
 	/* Optional. Called once before the first draw, then every poll_ms
 	 * milliseconds. Return true if the state changed and needs drawing. */
@@ -105,6 +105,10 @@ struct swan_app {
 /* Open the window and run until it is closed. Returns 0 on a clean exit, or
  * nonzero after printing why it could not start. */
 int swan_run(const struct swan_app *app);
+
+/* Current window bounds in logical pixels, including root padding.
+ * Call during draw to choose a layout for the configured size. */
+struct swan_rect swan_window_rect(struct swan_ui *ui);
 
 /* Styles. */
 
@@ -177,6 +181,8 @@ int swan_run(const struct swan_app *app);
 #define SWAN_LG SWAN__STYLE(SWAN__SIZE, 2, 0)
 #define SWAN_OUTLINE SWAN__STYLE(SWAN__VARIANT, 1, 0)
 #define SWAN_GHOST SWAN__STYLE(SWAN__VARIANT, 2, 0)
+/* A disabled button keeps its size, looks muted and ignores hover and clicks. */
+#define SWAN_DISABLED(condition) SWAN__STYLE(SWAN__DISABLED, !!(condition), 0)
 
 /* Layout: rows put children side by side, columns stack them. They nest.
  * The window itself is a column with 8 px padding.
@@ -370,6 +376,7 @@ enum swan__style_kind {
 	SWAN__CACHE,
 	SWAN__DOTTED,
 	SWAN__FILLED,
+	SWAN__DISABLED,
 };
 
 struct swan_style {

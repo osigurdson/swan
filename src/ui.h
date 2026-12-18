@@ -65,6 +65,7 @@ struct editor {
 
 struct swan_ui {
 	const struct swan_app *app;
+	const char *name;
 	const struct swan_theme *theme;
 	const struct swan_theme *next_theme; /* from swan_set_theme */
 	struct tiny_font *font;

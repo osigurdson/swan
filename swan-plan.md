@@ -1,7 +1,7 @@
 # swan: plan
 
-Status (2026-11-28): the `layout-themes` branch (16 commits on top of `main`, not merged or
-pushed) turns swan from a panel library into one that also makes small apps: nestable flex
+Status (2026-12-13): the `layout-themes` branch is merged into `main` (fast-forward, not
+pushed). It turns swan from a panel library into one that also makes small apps: nestable flex
 layout, Tailwind-flavoured styles, DaisyUI-flavoured themes, new widgets, frame pacing and a
 headless test harness. The sections below "Pick up here" still describe the API before this
 branch; updating them is the first job (see "Next steps").
@@ -15,6 +15,25 @@ protocol or in client-side mode, Swan draws a themed 32 px title bar above
 the app and handles window controls, move, resize and the window menu.
 Fullscreen hides the bar. Layout, pointer coordinates and watch sizes
 remain relative to the content.
+
+### Disabled buttons (17 December 2026)
+
+`SWAN_DISABLED(condition)` mutes a button without changing its layout or
+identity. Disabled buttons ignore hover, presses and pending clicks. Changes
+repaint cached buttons even when the cache version stays the same.
+
+### Window name (17 December 2026)
+
+When `.name` is NULL, Swan uses the basename of argv[0] for both the window
+title and app ID. If unavailable, it falls back to "swan".
+With no `.draw`, Swan displays that name in a centered box.
+
+### Responsive layout (17 December 2026)
+
+During draw, `swan_window_rect(ui)` returns the current window bounds in
+logical pixels before root padding. Apps choose when to collapse optional
+content. The monitor in ../swantest uses this to switch between history
+graphs and a compact CPU and memory summary.
 
 ### Single-line text input (17 December 2026)
 
@@ -104,9 +123,10 @@ hello) and covered by headless tests (layout numbers, golden images in every the
   custom drawing is relative to it.
 - **Audio stays out of swan.** Apps use a sound library on their own thread (the DAW uses
   PulseAudio's simple API); `swan-pkg:` makes that a one-file app.
-- **CPU drawing stays.** For mostly-idle panels and small apps it's cheaper than waking a
-  GPU, and the compositor already composites on the GPU. The lever is drawing less (see
-  "Next steps").
+- **Swan will always render on the CPU** into Wayland shared memory. GPU backends,
+  including optional ones, are out of scope. Keep memory use low and rendering fast
+  by reusing buffers and repainting only what changed. Measure both memory use and
+  frame time when evaluating rendering changes.
 
 ### Cached rows and columns
 
@@ -141,7 +161,7 @@ hello) and covered by headless tests (layout numbers, golden images in every the
 
 ### Next steps
 
-1. **Merge or keep iterating.** Decide whether `layout-themes` goes to `main`. Then update the
+1. **Update the docs.** `layout-themes` is merged into `main` (2026-12-13). Update the
    rest of this file (sections 4, 5, 7 and 8, and the v1 non-goals, which still say "no layout
    engine" and "no theming") and `native-c-ui-layout-plan.md` (still `ui_*` names; steps 2 to
    6 and milestone T are largely done; shrink, min/max, margins and text wrapping were deferred
@@ -266,7 +286,6 @@ Non-goals for v1:
   different, and is in scope (question 12).
 - No multiline editor or rich text.
 - No Windows, macOS, or X11. Wayland only.
-- No GPU rendering. Drawing is CPU, into shared memory.
 - No layout engine beyond rows and columns.
 - No theming system beyond a palette struct.
 
@@ -348,10 +367,10 @@ struct swan_rect { int x, y, w, h; };     /* logical pixels */
 #define SWAN_ROW_HEIGHT 32                 /* labels and buttons */
 
 struct swan_app {
-	const char *name;                    /* window title and app id; "swan" if NULL */
+	const char *name;                    /* window title and app id; defaults to the executable name */
 	int width, height;                   /* logical pixels; 0 means 400 x 300 */
 	void *state;                         /* may be NULL */
-	void (*draw)(struct swan_ui *ui, void *state);    /* required: shows the state */
+	void (*draw)(struct swan_ui *ui, void *state);    /* NULL shows the name in a box */
 	bool (*poll)(void *state);           /* optional: reads the system, true on change */
 	int poll_ms;
 };

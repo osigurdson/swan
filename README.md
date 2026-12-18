@@ -9,6 +9,9 @@ that leave them to apps, Swan draws a title bar with minimize, maximize and
 close buttons. Drag the title to move, double-click to maximize or restore,
 and drag an edge to resize. Window sizes in app code exclude the title bar.
 
+Swan renders entirely on the CPU into Wayland shared memory. It reuses buffers
+and supports partial repaints to keep memory use low and frames fast.
+
 `SWAN_DEBUG=1 swan run` logs each frame and what caused it.
 
 Read the [Swan book](docs/book.pdf) or the [short tutorial](docs/swan-tutorial.pdf).

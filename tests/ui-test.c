@@ -297,6 +297,27 @@ static void theme_switch_draw(struct swan_ui *ui, void *data)
 	swan_label(ui, "hello");
 }
 
+static void test_default_draw(const char *executable)
+{
+	struct swan_app app = { .name = "Hello" };
+	struct swan_ui ui;
+	uint32_t pixels[120 * 60];
+
+	CHECK(ui_init(&ui, &app));
+	ui.width = 120;
+	ui.height = 60;
+	ui_render(&ui, pixels, 120, 60);
+	CHECK(ui.arena && strcmp(ui.arena, "Hello") == 0);
+	CHECK(pixels[0] == ui.theme->colors[SWAN_BASE_100]);
+	CHECK(pixels[30 * 120 + 40] == ui.theme->colors[SWAN_BASE_200]);
+	ui_free(&ui);
+
+	app.name = NULL;
+	CHECK(ui_init(&ui, &app));
+	CHECK(ui.name && strcmp(ui.name, executable) == 0);
+	ui_free(&ui);
+}
+
 static void test_theme_switch(void)
 {
 	const char *want = "light";
@@ -428,6 +449,8 @@ static void paint_sample(const struct swan_canvas *canvas, const void *data,
 
 static void custom_draw(struct swan_ui *ui, void *data)
 {
+	struct swan_rect bounds = swan_window_rect(ui);
+	CHECK(bounds.x == 0 && bounds.y == 0 && bounds.w == 80 && bounds.h == 40);
 	long double *sample = data;
 	struct swan_drawing drawing = { 4, 10, paint_sample, sample,
 					sizeof *sample };
@@ -514,6 +537,62 @@ static void identity_draw(struct swan_ui *ui, void *data)
 		{
 		}
 	}
+}
+
+struct button_state {
+	bool disabled, clicked;
+};
+
+static void button_draw(struct swan_ui *ui, void *data)
+{
+	struct button_state *s = data;
+	swan_row(ui, SWAN_CACHE(0)) {
+		s->clicked = swan_button(ui, "Drink", SWAN_BG(SWAN_PRIMARY),
+					 SWAN_DISABLED(s->disabled));
+	}
+}
+
+static void test_disabled(void)
+{
+	struct button_state state = { 0 };
+	struct swan_app app = { .draw = button_draw, .state = &state };
+	struct swan_ui ui;
+	CHECK(ui_init(&ui, &app));
+	enum { W = 120, H = 60 };
+	ui.width = W;
+	ui.height = H;
+	uint32_t pixels[W * H], enabled[W * H], muted[W * H];
+	struct frame_cache cache = { 0 };
+	ui_render_cached(&ui, pixels, W, H, &cache);
+	uint64_t id = ui_widget_at(&ui, 16, 16);
+	CHECK(id != UI_NO_WIDGET);
+	struct layout_node before = ui.layout[2];
+	memcpy(enabled, pixels, sizeof pixels);
+
+	/* Disable between release and draw, without changing the cache version. */
+	ui.released = id;
+	state.disabled = true;
+	ui_render_cached(&ui, pixels, W, H, &cache);
+	CHECK(!state.clicked && !ui.acted && !ui.last_hit_count);
+	CHECK(ui.layout[2].width == before.width &&
+	      ui.layout[2].height == before.height);
+	CHECK(memcmp(enabled, pixels, sizeof pixels));
+	memcpy(muted, pixels, sizeof pixels);
+	ui.pointer_inside = true;
+	ui.pointer_x = ui.pointer_y = 16;
+	ui.pressed = id;
+	ui_render(&ui, pixels, W, H);
+	CHECK(ui.pressed == UI_NO_WIDGET && !state.clicked);
+	CHECK(!memcmp(muted, pixels, sizeof pixels));
+
+	state.disabled = false;
+	ui_render(&ui, pixels, W, H);
+	CHECK(!state.clicked && ui_widget_at(&ui, 16, 16) == id);
+	ui.released = id;
+	ui_render(&ui, pixels, W, H);
+	CHECK(state.clicked && ui.acted);
+	free(cache.nodes);
+	ui_free(&ui);
 }
 
 static void test_identity(void)
@@ -781,6 +860,7 @@ int main(int argc, char **argv)
 
 	test_titlebar();
 	test_custom();
+	test_disabled();
 	test_identity();
 	test_fields();
 	test_cache();
@@ -790,6 +870,8 @@ int main(int argc, char **argv)
 	test_grow();
 	test_justify();
 	test_centred_clock();
+	const char *slash = strrchr(argv[0], '/');
+	test_default_draw(slash ? slash + 1 : argv[0]);
 	test_theme_switch();
 	test_theme_contrast();
 

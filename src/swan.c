@@ -243,8 +243,7 @@ static void paint_title(struct window *win, struct buffer *buffer)
 		c.limit = scale_rect(
 			(struct rect){ 8, 0, space - 16, TITLE_HEIGHT }, scale);
 		canvas_text(&c, ui->font, c.limit.x, scale_length(21, scale),
-			    ui->app->name ? ui->app->name : "swan",
-			    colors[SWAN_BASE_CONTENT]);
+			    ui->name, colors[SWAN_BASE_CONTENT]);
 		c.limited = false;
 	}
 	for (int i = 1; i <= 3 && w >= 12; i++) {
@@ -1227,10 +1226,6 @@ static bool check_app(const struct swan_app *app)
 		fail("swan_run: app is NULL; pass a struct swan_app");
 		return false;
 	}
-	if (!app->draw) {
-		fail("swan_run: app.draw is NULL; set it to your draw function");
-		return false;
-	}
 	if (app->width < 0 || app->height < 0) {
 		fail("swan_run: app.width and app.height can't be negative (got %d x %d); "
 		     "leave them 0 for the default size",
@@ -1348,8 +1343,6 @@ static const struct wl_surface_listener surface_listener = {
 
 static void open_window(struct window *win)
 {
-	const char *name = win->app->name ? win->app->name : "swan";
-
 	win->surface = wl_compositor_create_surface(win->compositor);
 	wl_surface_add_listener(win->surface, &surface_listener, win);
 	/* Fractional scaling needs both protocols: one reports the scale, the
@@ -1379,8 +1372,8 @@ static void open_window(struct window *win)
 			win->decoration,
 			ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
 	}
-	xdg_toplevel_set_title(win->toplevel, name);
-	xdg_toplevel_set_app_id(win->toplevel, name);
+	xdg_toplevel_set_title(win->toplevel, win->ui.name);
+	xdg_toplevel_set_app_id(win->toplevel, win->ui.name);
 	wl_surface_commit(win->surface);
 }
 

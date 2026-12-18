@@ -5,7 +5,9 @@
  * Paint order is call order: a container's background, then its children,
  * then whatever comes next. Custom drawing (swan_fill, swan_text, clips) is
  * recorded relative to a node and painted in the same order. */
+#define _GNU_SOURCE
 #include "ui.h"
+#include <errno.h>
 #include "font-default.h"
 #include <math.h>
 #include <stdarg.h>
@@ -60,7 +62,7 @@ struct node {
 	struct rect region;
 	unsigned char kind, size, variant, text_px;
 	unsigned char align; /* ALIGN_*, or ALIGN_DEFAULT for the kind's own */
-	bool bold, has_bg, text_px_set, has_text;
+	bool bold, has_bg, text_px_set, has_text, disabled;
 	uint32_t bg, bg_content; /* bg_content: text colour on bg */
 	uint32_t text; /* from SWAN_TEXT */
 	uint32_t content; /* the text colour here, and for children */
@@ -410,6 +412,9 @@ static void apply_styles(struct swan_ui *ui, int id,
 		case SWAN__ROUNDED:
 			n->radius = style_number(s, call, "SWAN_ROUNDED");
 			break;
+		case SWAN__DISABLED:
+			n->disabled = n->kind == K_BUTTON && s.value != 0;
+			break;
 		case SWAN__BOLD:
 			n->bold = true;
 			break;
@@ -691,7 +696,7 @@ bool swan_button_at(const char *site, struct swan_ui *ui, const char *text,
 	set_natural(ui, id, width, (float)sizes[n->size].height);
 
 	n->identity = identity(ui, site, K_BUTTON);
-	if (ui->released == n->identity) {
+	if (!n->disabled && ui->released == n->identity) {
 		ui->released = UI_NO_WIDGET;
 		ui->acted = true;
 		return true;
@@ -883,6 +888,12 @@ void swan_text(struct swan_ui *ui, int x, int y, const char *text,
 				      .text_at = at });
 }
 
+struct swan_rect swan_window_rect(struct swan_ui *ui)
+{
+	check_frame(ui, "swan_window_rect");
+	return (struct swan_rect){ 0, 0, ui->width, ui->height };
+}
+
 int swan_text_width(struct swan_ui *ui, const char *text)
 {
 	check_frame(ui, "swan_text_width");
@@ -947,8 +958,8 @@ static bool hovered(const struct swan_ui *ui, int id)
 {
 	const struct layout_node *l = &ui->layout[id];
 	float px = (float)ui->pointer_x, py = (float)ui->pointer_y;
-	return ui->pointer_inside && px >= l->x && px < l->x + l->width &&
-	       py >= l->y && py < l->y + l->height;
+	return !ui->nodes[id].disabled && ui->pointer_inside && px >= l->x &&
+	       px < l->x + l->width && py >= l->y && py < l->y + l->height;
 }
 
 static void paint_button(struct swan_ui *ui, int id)
@@ -986,6 +997,16 @@ static void paint_button(struct swan_ui *ui, int id)
 		face = down ? mix(bg, on, 60) : hover ? mix(bg, on, 30) : bg;
 		text = n->has_text ? n->text : on;
 		line = n->has_bg ? 0 : mix(bg, on, 64);
+	}
+
+	if (n->disabled) {
+		/* Use the surrounding surface's contrast even for accent buttons. */
+		uint32_t bg = n->parent_surface, fg = n->parent_content;
+		if (n->variant == VARIANT_SOLID)
+			face = mix(bg, fg, 28);
+		if (line)
+			line = mix(bg, fg, 64);
+		text = mix(bg, fg, 156);
 	}
 
 	if (line) {
@@ -1231,7 +1252,7 @@ struct snapshot {
 	uint32_t version;
 	int parent;
 	unsigned char kind;
-	bool cached, hover, down, background;
+	bool cached, hover, down, background, disabled;
 };
 
 static struct rect intersect(struct rect a, struct rect b)
@@ -1297,6 +1318,7 @@ static void prepare_damage(struct swan_ui *ui, struct frame_cache *c)
 					 .parent = parent,
 					 .kind = n->kind,
 					 .cached = n->cached,
+					 .disabled = n->disabled,
 					 .hover = hover,
 					 .down = hover &&
 						 ui->pressed == n->identity,
@@ -1317,6 +1339,7 @@ static void prepare_damage(struct swan_ui *ui, struct frame_cache *c)
 			} else if (n->owner) {
 				if (n->kind == K_INPUT ||
 				    old->version != next.version ||
+				    old->disabled != next.disabled ||
 				    old->hover != next.hover ||
 				    old->down != next.down) {
 					damage(c, ui->nodes[n->owner].region);
@@ -1464,7 +1487,16 @@ void ui_render_cached(struct swan_ui *ui, uint32_t *pixels, int width,
 	ui->stack[ui->depth++] = root;
 
 	ui->in_frame = true;
-	ui->app->draw(ui, ui->app->state);
+	if (ui->app->draw) {
+		ui->app->draw(ui, ui->app->state);
+	} else {
+		swan_col(ui, SWAN_GROW(1), SWAN_ITEMS_CENTER,
+			 SWAN_JUSTIFY_CENTER) {
+			swan_row(ui, SWAN_P(8), SWAN_BG(SWAN_BASE_200)) {
+				swan_label(ui, ui->name);
+			}
+		}
+	}
 	ui->in_frame = false;
 
 	if (ui->clip_open) {
@@ -1511,8 +1543,9 @@ void ui_render_cached(struct swan_ui *ui, uint32_t *pixels, int width,
 				}
 			}
 		}
-		if (ui->nodes[id].kind != K_BUTTON &&
-		    ui->nodes[id].kind != K_INPUT) {
+		if (ui->nodes[id].disabled ||
+		    (ui->nodes[id].kind != K_BUTTON &&
+		     ui->nodes[id].kind != K_INPUT)) {
 			continue;
 		}
 		const struct layout_node *l = &ui->layout[id];
@@ -1586,6 +1619,12 @@ bool ui_init(struct swan_ui *ui, const struct swan_app *app)
 				.pressed = UI_NO_WIDGET,
 				.released = UI_NO_WIDGET,
 				.draw_node = -1 };
+	ui->name = app->name;
+	if (!ui->name) {
+		ui->name = program_invocation_short_name;
+		if (!ui->name || !*ui->name)
+			ui->name = "swan";
+	}
 	ui->debug_layout = debug && strstr(debug, "layout");
 	if (env && *env) {
 		ui->theme = theme_find(env);
