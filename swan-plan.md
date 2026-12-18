@@ -8,6 +8,14 @@ branch; updating them is the first job (see "Next steps").
 
 ## Pick up here: the layout-themes branch
 
+### Window decorations (18 December 2026)
+
+Swan requests server-side decorations via xdg-decoration. Without that
+protocol or in client-side mode, Swan draws a themed 32 px title bar above
+the app and handles window controls, move, resize and the window menu.
+Fullscreen hides the bar. Layout, pointer coordinates and watch sizes
+remain relative to the content.
+
 ### Single-line text input (17 December 2026)
 
 `swan_input(ui, buffer, capacity, ...)` edits the app's NUL-terminated UTF-8

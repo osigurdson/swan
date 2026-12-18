@@ -6,6 +6,8 @@
 #define _GNU_SOURCE
 #include "swan.h"
 #include "ui.h"
+#include "titlebar.h"
+#include "xdg-decoration-unstable-v1-client-protocol.h"
 #include "clipboard.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
@@ -71,6 +73,12 @@ struct window {
 	struct wp_fractional_scale_v1 *fractional_scale;
 	struct xdg_surface *xdg_surface;
 	struct xdg_toplevel *toplevel;
+	struct zxdg_decoration_manager_v1 *manager;
+	struct zxdg_toplevel_decoration_v1 *decoration;
+	bool client_side, fullscreen, maximized, sizing;
+	int bar, pending_width, pending_height, click_x;
+	uint32_t enter_serial, edge, last_click;
+	enum title_part title_hover, title_pressed;
 	struct buffer buffers[BUFFERS];
 	struct buffer *last_commit;
 
@@ -213,11 +221,95 @@ static bool buffer_create(struct window *win, struct buffer *buffer, int width,
 	return true;
 }
 
+static int bar_pixels(const struct window *win)
+{
+	return scale_length(win->bar, win->ui.scale120);
+}
+
+static void paint_title(struct window *win, struct buffer *buffer)
+{
+	struct swan_ui *ui = &win->ui;
+	unsigned scale = ui->scale120;
+	struct canvas c = { .pixels = buffer->pixels,
+			    .width = buffer->width,
+			    .height = bar_pixels(win) };
+	const uint32_t *colors = ui->theme->colors;
+	canvas_clear(&c, colors[SWAN_BASE_200]);
+	int w = title_button_width(ui->width);
+	int space = ui->width - 3 * w;
+	if (space > 16) {
+		tiny_font_set_size(ui->font, 13 * 64 * scale / 120);
+		c.limited = true;
+		c.limit = scale_rect(
+			(struct rect){ 8, 0, space - 16, TITLE_HEIGHT }, scale);
+		canvas_text(&c, ui->font, c.limit.x, scale_length(21, scale),
+			    ui->app->name ? ui->app->name : "swan",
+			    colors[SWAN_BASE_CONTENT]);
+		c.limited = false;
+	}
+	for (int i = 1; i <= 3 && w >= 12; i++) {
+		int left = ui->width - i * w;
+		enum title_part part = TITLE_CLOSE + i - 1;
+		bool hot = win->title_hover == part;
+		bool alert = hot && part == TITLE_CLOSE;
+		uint32_t ink =
+			colors[alert ? SWAN_ERROR_CONTENT : SWAN_BASE_CONTENT];
+		if (hot)
+			canvas_fill_rounded(
+				&c,
+				scale_rect((struct rect){ left + 1, 3, w - 2,
+							  26 },
+					   scale),
+				scale_length(6, scale),
+				colors[alert ? SWAN_ERROR : SWAN_BASE_300]);
+		int x = left + w / 2;
+		int stroke = scale_length(1, scale);
+		if (part == TITLE_MIN)
+			canvas_fill(
+				&c,
+				scale_rect((struct rect){ x - 5, 19, 10, 2 },
+					   scale),
+				ink);
+		else if (part == TITLE_MAX) {
+			if (win->maximized)
+				canvas_outline(&c,
+					       scale_rect((struct rect){ x - 3,
+									 10, 9,
+									 9 },
+							  scale),
+					       stroke, ink);
+			struct rect box = scale_rect(
+				win->maximized ?
+					(struct rect){ x - 6, 13, 9, 9 } :
+					(struct rect){ x - 5, 11, 10, 10 },
+				scale);
+			canvas_fill(
+				&c, box,
+				colors[hot ? SWAN_BASE_300 : SWAN_BASE_200]);
+			canvas_outline(&c, box, stroke, ink);
+		} else {
+			int r = scale_length(4, scale);
+			int cx = scale_length(x, scale) - stroke,
+			    cy = c.height / 2 - stroke;
+			for (int j = -r; j <= r; j++)
+				for (int sign = -1; sign <= 1; sign += 2)
+					canvas_fill(
+						&c,
+						(struct rect){ cx + j,
+							       cy + sign * j,
+							       2 * stroke,
+							       2 * stroke },
+						ink);
+		}
+	}
+}
+
 /* A free buffer of the current size, or NULL if both are with the compositor. */
 static struct buffer *next_buffer(struct window *win)
 {
 	int width = scale_length(win->ui.width, win->ui.scale120);
-	int height = scale_length(win->ui.height, win->ui.scale120);
+	int height = scale_length(win->ui.height, win->ui.scale120) +
+		     bar_pixels(win);
 
 	if (width < 1) {
 		width = 1;
@@ -321,8 +413,11 @@ static void redraw(struct window *win)
 	unsigned causes = win->causes;
 	win->causes = 0;
 
-	ui_render_cached(&win->ui, buffer->pixels, buffer->width,
-			 buffer->height, &buffer->cache);
+	int top = bar_pixels(win);
+	ui_render_cached(&win->ui, buffer->pixels + (size_t)top * buffer->width,
+			 buffer->width, buffer->height - top, &buffer->cache);
+	if (top)
+		paint_title(win, buffer);
 	update_keyboard(win);
 	if (win->debug) {
 		unsigned later = win->causes;
@@ -341,7 +436,7 @@ static void redraw(struct window *win)
 	 * again. Without a viewport, only whole-number scales are possible. */
 	if (win->viewport) {
 		wp_viewport_set_destination(win->viewport, win->ui.width,
-					    win->ui.height);
+					    win->ui.height + win->bar);
 	} else if (wl_surface_get_version(win->surface) >= 3) {
 		wl_surface_set_buffer_scale(win->surface,
 					    (int32_t)(win->ui.scale120 / 120));
@@ -352,10 +447,13 @@ static void redraw(struct window *win)
 		wl_surface_damage_buffer(win->surface, 0, 0, buffer->width,
 					 buffer->height);
 	} else {
+		if (top)
+			wl_surface_damage_buffer(win->surface, 0, 0,
+						 buffer->width, top);
 		for (int i = 0; i < buffer->cache.damage_count; i++) {
 			struct rect r = buffer->cache.damage[i];
-			wl_surface_damage_buffer(win->surface, r.x, r.y, r.w,
-						 r.h);
+			wl_surface_damage_buffer(win->surface, r.x, r.y + top,
+						 r.w, r.h);
 		}
 	}
 	win->last_commit = buffer;
@@ -379,12 +477,43 @@ static const struct xdg_wm_base_listener wm_base_listener = {
 	.ping = wm_base_ping
 };
 
+static void decoration_configure(void *data,
+				 struct zxdg_toplevel_decoration_v1 *decoration,
+				 uint32_t mode)
+{
+	(void)decoration;
+	((struct window *)data)->client_side =
+		mode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE;
+}
+static const struct zxdg_toplevel_decoration_v1_listener decoration_listener = {
+	.configure = decoration_configure
+};
+
+static void refresh_title_pointer(struct window *win);
+
 static void xdg_surface_configure(void *data, struct xdg_surface *xdg_surface,
 				  uint32_t serial)
 {
 	struct window *win = data;
 
 	xdg_surface_ack_configure(xdg_surface, serial);
+	/* Decoration and toplevel events belong to the same configure. */
+	int bar = win->client_side && !win->fullscreen ? TITLE_HEIGHT : 0;
+	if (win->sizing) {
+		int w = win->pending_width, h = win->pending_height;
+		win->ui.width = w > 0 ? w : win->want_width;
+		if (h > 0 && h <= bar)
+			bar = 0;
+		win->ui.height = h > 0 ? h - bar : win->want_height;
+		win->sizing = false;
+	}
+	if (bar != win->bar) {
+		win->ui.pointer_y += win->bar - bar;
+		win->bar = bar;
+		win->title_hover = win->title_pressed = TITLE_NONE;
+	}
+	if (win->ui.pointer_inside)
+		refresh_title_pointer(win);
 	win->configured = true;
 	request_redraw(win, CAUSE_CONFIGURE);
 }
@@ -400,10 +529,21 @@ static void toplevel_configure(void *data, struct xdg_toplevel *toplevel,
 	struct window *win = data;
 
 	(void)toplevel;
-	(void)states;
-	/* 0 means the compositor leaves the size to us. */
-	win->ui.width = width > 0 ? width : win->want_width;
-	win->ui.height = height > 0 ? height : win->want_height;
+	if (win->configured && !win->maximized && !win->fullscreen) {
+		win->want_width = win->ui.width;
+		win->want_height = win->ui.height;
+	}
+	win->maximized = win->fullscreen = false;
+	uint32_t *state;
+	wl_array_for_each(state, states) {
+		if (*state == XDG_TOPLEVEL_STATE_MAXIMIZED)
+			win->maximized = true;
+		if (*state == XDG_TOPLEVEL_STATE_FULLSCREEN)
+			win->fullscreen = true;
+	}
+	win->pending_width = width;
+	win->pending_height = height;
+	win->sizing = true;
 }
 
 static void toplevel_close(void *data, struct xdg_toplevel *toplevel)
@@ -438,6 +578,110 @@ static const struct xdg_toplevel_listener toplevel_listener = {
 
 /* Pointer. */
 
+static uint32_t resize_edge(struct window *win)
+{
+	if (!win->bar || win->maximized)
+		return 0;
+	int x = win->ui.pointer_x, y = win->ui.pointer_y;
+	return (x < 4		       ? XDG_TOPLEVEL_RESIZE_EDGE_LEFT :
+		x >= win->ui.width - 4 ? XDG_TOPLEVEL_RESIZE_EDGE_RIGHT :
+					 0) |
+	       (y < 4 - win->bar	? XDG_TOPLEVEL_RESIZE_EDGE_TOP :
+		y >= win->ui.height - 4 ? XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM :
+					  0);
+}
+
+static void update_pointer(struct window *win, wl_fixed_t x, wl_fixed_t y)
+{
+	win->ui.pointer_x = wl_fixed_to_int(x);
+	win->ui.pointer_y = wl_fixed_to_int(y) - win->bar;
+	refresh_title_pointer(win);
+}
+
+static void refresh_title_pointer(struct window *win)
+{
+	uint32_t edge = resize_edge(win);
+	enum title_part part =
+		win->bar && !edge ? title_hit(win->ui.width, win->ui.pointer_x,
+					      win->ui.pointer_y) :
+				    TITLE_NONE;
+	if (part != win->title_hover) {
+		win->title_hover = part;
+		request_redraw(win, CAUSE_POINTER);
+	}
+	if (win->cursor_device && edge != win->edge) {
+		static const uint32_t shapes[] = {
+			[0] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT,
+			[1] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_N_RESIZE,
+			[2] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_S_RESIZE,
+			[4] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_W_RESIZE,
+			[5] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NW_RESIZE,
+			[6] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SW_RESIZE,
+			[8] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_E_RESIZE,
+			[9] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NE_RESIZE,
+			[10] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SE_RESIZE
+		};
+		wp_cursor_shape_device_v1_set_shape(
+			win->cursor_device, win->enter_serial, shapes[edge]);
+	}
+	win->edge = edge;
+}
+
+static void toggle_maximized(struct window *win)
+{
+	if (win->maximized)
+		xdg_toplevel_unset_maximized(win->toplevel);
+	else
+		xdg_toplevel_set_maximized(win->toplevel);
+}
+
+static bool title_button(struct window *win, uint32_t serial, uint32_t time,
+			 uint32_t button, uint32_t state)
+{
+	enum title_part part = win->title_hover;
+	if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
+		if (button != BTN_LEFT || !win->title_pressed)
+			return false;
+		if (part == win->title_pressed) {
+			if (part == TITLE_CLOSE)
+				win->running = false;
+			if (part == TITLE_MAX)
+				toggle_maximized(win);
+			if (part == TITLE_MIN)
+				xdg_toplevel_set_minimized(win->toplevel);
+		}
+		win->title_pressed = TITLE_NONE;
+		return true;
+	}
+	if (button == BTN_RIGHT && part) {
+		xdg_toplevel_show_window_menu(win->toplevel, win->seat, serial,
+					      win->ui.pointer_x,
+					      win->ui.pointer_y + win->bar);
+		return true;
+	}
+	if (button != BTN_LEFT)
+		return false;
+	uint32_t last = win->last_click;
+	win->last_click = 0;
+	if (win->edge) {
+		xdg_toplevel_resize(win->toplevel, win->seat, serial,
+				    win->edge);
+		return true;
+	}
+	if (part == TITLE_DRAG) {
+		if (last && time - last < 400 &&
+		    abs(win->click_x - win->ui.pointer_x) < 5)
+			toggle_maximized(win);
+		else {
+			win->last_click = time;
+			win->click_x = win->ui.pointer_x;
+			xdg_toplevel_move(win->toplevel, win->seat, serial);
+		}
+	} else
+		win->title_pressed = part;
+	return part != TITLE_NONE;
+}
+
 static void pointer_enter(void *data, struct wl_pointer *pointer,
 			  uint32_t serial, struct wl_surface *surface,
 			  wl_fixed_t x, wl_fixed_t y)
@@ -446,14 +690,10 @@ static void pointer_enter(void *data, struct wl_pointer *pointer,
 
 	(void)pointer;
 	(void)surface;
-	if (win->cursor_device) {
-		wp_cursor_shape_device_v1_set_shape(
-			win->cursor_device, serial,
-			WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT);
-	}
+	win->enter_serial = serial;
+	win->edge = UINT32_MAX;
 	win->ui.pointer_inside = true;
-	win->ui.pointer_x = wl_fixed_to_int(x);
-	win->ui.pointer_y = wl_fixed_to_int(y);
+	update_pointer(win, x, y);
 	win->hover =
 		ui_widget_at(&win->ui, win->ui.pointer_x, win->ui.pointer_y);
 	request_redraw(win, CAUSE_POINTER);
@@ -467,6 +707,7 @@ static void pointer_leave(void *data, struct wl_pointer *pointer,
 	(void)pointer;
 	(void)serial;
 	(void)surface;
+	win->title_hover = win->title_pressed = TITLE_NONE;
 	win->ui.pointer_inside = false;
 	win->ui.pressed = UI_NO_WIDGET;
 	win->hover = UI_NO_WIDGET;
@@ -480,8 +721,7 @@ static void pointer_motion(void *data, struct wl_pointer *pointer,
 
 	(void)pointer;
 	(void)time;
-	win->ui.pointer_x = wl_fixed_to_int(x);
-	win->ui.pointer_y = wl_fixed_to_int(y);
+	update_pointer(win, x, y);
 	/* Only hover changes what's drawn, so moving within a button or
 	 * over empty space doesn't need a frame. */
 	uint64_t hover =
@@ -505,8 +745,8 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
 		ui_widget_at(&win->ui, win->ui.pointer_x, win->ui.pointer_y);
 
 	(void)pointer;
-	(void)serial;
-	(void)time;
+	if (title_button(win, serial, time, button, state))
+		return;
 	if (button != BTN_LEFT) {
 		return;
 	}
@@ -884,6 +1124,11 @@ static void registry_global(void *data, struct wl_registry *registry,
 		win->seat = wl_registry_bind(registry, name, &wl_seat_interface,
 					     version < 5 ? version : 5);
 		wl_seat_add_listener(win->seat, &seat_listener, win);
+	} else if (strcmp(interface,
+			  zxdg_decoration_manager_v1_interface.name) == 0) {
+		win->manager = wl_registry_bind(
+			registry, name, &zxdg_decoration_manager_v1_interface,
+			1);
 	} else if (strcmp(interface, xdg_wm_base_interface.name) == 0) {
 		win->wm_base = wl_registry_bind(registry, name,
 						&xdg_wm_base_interface, 1);
@@ -922,6 +1167,10 @@ static void cleanup(struct window *win)
 	for (int i = 0; i < BUFFERS; i++) {
 		buffer_destroy(&win->buffers[i]);
 	}
+	if (win->decoration)
+		zxdg_toplevel_decoration_v1_destroy(win->decoration);
+	if (win->manager)
+		zxdg_decoration_manager_v1_destroy(win->manager);
 	if (win->toplevel) {
 		xdg_toplevel_destroy(win->toplevel);
 	}
@@ -1119,6 +1368,17 @@ static void open_window(struct window *win)
 	xdg_surface_add_listener(win->xdg_surface, &xdg_surface_listener, win);
 	win->toplevel = xdg_surface_get_toplevel(win->xdg_surface);
 	xdg_toplevel_add_listener(win->toplevel, &toplevel_listener, win);
+	win->client_side = !win->manager;
+	if (win->manager) {
+		win->decoration =
+			zxdg_decoration_manager_v1_get_toplevel_decoration(
+				win->manager, win->toplevel);
+		zxdg_toplevel_decoration_v1_add_listener(
+			win->decoration, &decoration_listener, win);
+		zxdg_toplevel_decoration_v1_set_mode(
+			win->decoration,
+			ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+	}
 	xdg_toplevel_set_title(win->toplevel, name);
 	xdg_toplevel_set_app_id(win->toplevel, name);
 	wl_surface_commit(win->surface);

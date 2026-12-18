@@ -3,6 +3,7 @@
  * directly, and apps render into memory and are compared against
  * tests/golden like text-test. SWAN_UPDATE_GOLDEN=1 rewrites them. */
 #include "ui.h"
+#include "titlebar.h"
 #include "golden.h"
 #include <math.h>
 #include <stdio.h>
@@ -757,6 +758,19 @@ static void test_mixed_cache(void)
 	ui_free(&ui);
 }
 
+static void test_titlebar(void)
+{
+	CHECK(title_hit(200, 103, -16) == TITLE_DRAG);
+	CHECK(title_hit(200, 104, -16) == TITLE_MIN);
+	CHECK(title_hit(200, 136, -16) == TITLE_MAX);
+	CHECK(title_hit(200, 168, -16) == TITLE_CLOSE);
+	CHECK(title_hit(200, 199, 0) == TITLE_NONE);
+	CHECK(title_hit(200, 200, -1) == TITLE_NONE);
+	CHECK(title_hit(80, 59, -1) == TITLE_MAX);
+	CHECK(title_hit(80, 60, -1) == TITLE_CLOSE);
+	CHECK(title_hit(40, 35, -1) == TITLE_DRAG);
+}
+
 int main(int argc, char **argv)
 {
 	if (argc != 3) {
@@ -765,6 +779,7 @@ int main(int argc, char **argv)
 	}
 	unsetenv("SWAN_THEME");
 
+	test_titlebar();
 	test_custom();
 	test_identity();
 	test_fields();

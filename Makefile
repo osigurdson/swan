@@ -24,8 +24,9 @@ WAYLAND_LIBS := $(shell $(PKG_CONFIG) --libs wayland-client xkbcommon)
 PROTOCOLS_DIR := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols)
 
 # Cursor-shape refers to the tablet-tool interface, so its glue is needed too.
-PROTOCOLS := xdg-shell viewporter fractional-scale-v1 cursor-shape-v1 tablet-unstable-v2
+PROTOCOLS := xdg-shell xdg-decoration-unstable-v1 viewporter fractional-scale-v1 cursor-shape-v1 tablet-unstable-v2
 xdg-shell_XML := $(PROTOCOLS_DIR)/stable/xdg-shell/xdg-shell.xml
+xdg-decoration-unstable-v1_XML := $(PROTOCOLS_DIR)/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
 viewporter_XML := $(PROTOCOLS_DIR)/stable/viewporter/viewporter.xml
 fractional-scale-v1_XML := $(PROTOCOLS_DIR)/staging/fractional-scale/fractional-scale-v1.xml
 cursor-shape-v1_XML := $(PROTOCOLS_DIR)/staging/cursor-shape/cursor-shape-v1.xml
