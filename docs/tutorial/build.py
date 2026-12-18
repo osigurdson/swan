@@ -219,14 +219,14 @@ make install-cli
 swan init ~/myuis --link "$PWD"  # a new project with a starter bar.c
 cd ~/myuis
 swan doctor                      # reports anything that's missing
-swan run bar --watch
+swan run bar.c --watch
 """)
     p("A window with a clock and a button appears. Edit `bar.c`, save, and "
       "swan rebuilds and restarts it. If a build fails, the previous version "
       "keeps running.",
       "A project is a folder with one app per `.c` file. For each chapter, "
       "run `swan new NAME`, replace the generated file with the listing, and "
-      "run `swan run NAME --watch`. The sources are also in "
+      "run `swan run NAME.c --watch`. The sources are also in "
       "`docs/tutorial/src/` in the checkout.")
     h2("Tiling compositors")
     p("Hyprland tiles new windows, which ignores the size your app asks for. "
@@ -235,24 +235,55 @@ swan run bar --watch
     code("windowrule = float, class:^(hello)$")
 
     chapter("1. Your first window")
-    p("Start with the smallest app there is.")
+    p("Save this as `hello.c` in your Swan project.")
     program("hello", shots)
-    h2("How it works")
-    bullets("`swan.h` is the only header an app includes.",
-            "`struct swan_app` describes the app: its name (also the window "
-            "title and app id), its size and its functions. Only `draw` is "
-            "required.",
-            "`swan_run` opens the window and returns when it's closed: 0 for "
-            "a clean exit, nonzero after printing why it couldn't start.",
-            "`draw` describes the whole window every time it runs. There are "
-            "no widget objects to create, keep or destroy.")
-    p("Sizes are **logical pixels**, like CSS `px`. swan handles display "
-      "scaling. Leave `width` and `height` at 0 for 400 x 300.")
+    h2("Run your first window")
+    code("swan run hello.c")
+    p("Run this in your project directory. A window opens showing “Hello, Swan!” "
+      "Close the window to return to the terminal.")
+    story.append(PageBreak())
+    h2("See changes as you save")
+    code("swan run hello.c --watch")
+    p("Change the greeting to your name and save `hello.c`. Swan rebuilds "
+      "and restarts the app with your new greeting. If compilation fails, "
+      "the previous version keeps running. Fix the error and save again. "
+      "Press `Ctrl+C` in the terminal to stop watching.")
+    h2("Build a release")
+    code("""swan build hello
+ls -lh hello
+./hello""")
+    p("`swan build hello` creates an optimised, standalone program called "
+      "`hello` next to `hello.c`. Run it with `./hello`. You can copy it to "
+      "another compatible Linux system running Wayland and run it there "
+      "without installing Swan.")
     h2("Try it")
     p("Add a second label. Then give one of them `SWAN_TEXT_XL` and "
-      "`SWAN_BOLD` as extra arguments, and raise `height` to fit.")
+      "`SWAN_BOLD` as extra arguments.")
 
-    chapter("2. State and poll")
+    chapter("2. State, buttons and text")
+    p("Save this as `counter.c` and run `swan run counter.c`. Click Up twice, "
+      "then Down three times. What value do you see?")
+    program("counter", shots)
+    h2("How it works")
+    p("Whenever the window needs redrawing, Swan calls `draw` and passes "
+      "a pointer to the app's state as `data`.")
+    p("`snprintf` writes the label into `text`, replacing `%d` with the count. "
+      "`sizeof text` limits the output to 32 bytes including the terminating zero.")
+    p("`swan_row` places the widgets inside its braces side by side. Here, "
+      "`SWAN_ITEMS_CENTER` centres Up and Down vertically in the row. "
+      "See Chapter 4, Layout, for more on arranging widgets.")
+    p("On the frame after a click, "
+      "the corresponding `swan_button` returns true. The label still has the "
+      "old value, so Swan draws again to show the new count.")
+    h2("Try it")
+    p("The count ends at zero. Down still accepts clicks there, but the inner "
+      "`if` prevents subtraction. Replace the whole Down block to dim the "
+      "button and ignore clicks at zero.")
+    code("""if (swan_button(ui, "Down", SWAN_DISABLED(state->count == 0))) {
+  state->count--;
+}""")
+
+    chapter("3. Reading the clock with poll")
     p("Real panels show things that change. swan splits that into two jobs:")
     table([["Function", "Job"],
            ["poll", "Read the system (time, files, devices) into your state. "
@@ -279,38 +310,6 @@ swan run bar --watch
     p("Drop the seconds. How often does the window need to redraw now? Run "
       "it with `SWAN_DEBUG=1` and check: each frame is logged along with "
       "what caused it.")
-
-    chapter("3. Buttons")
-    p("`swan_button` draws a button and returns true on the frame after it "
-      "was clicked, so the code that reacts sits right next to the button. "
-      "There are no callbacks to register.")
-    program("counter", shots)
-    h2("How it works")
-    bullets("Changing state inside `draw` is normal. swan draws again after "
-            "an action, so a label built earlier in the frame catches up.",
-            "`swan_row` puts its children side by side. `swan_spacer` takes "
-            "the spare room, which pushes Reset to the right.",
-            "`SWAN_OUTLINE` and `SWAN_GHOST` are quieter variants; "
-            "`SWAN_SM` and `SWAN_LG` change the size.",
-            "`swan_progress` takes a percentage from 0 to 100 and clamps "
-            "anything outside it.",
-            "This app has no `poll`: nothing changes unless you click.")
-    h2("When to use a key")
-    p("You can show or hide Undo with an if. Swan recognises each button by "
-      "its source file and line within its enclosing rows, columns and keys.",
-      "Repeated calls at one site count in order. If a list can change, wrap "
-      "each item in `swan_key(ui, items[i].id) { ... }`. Use a stable integer "
-      "unique within the parent. The array index changes when items move.")
-    h2("Try it")
-    p("Add a button that drinks two glasses at once. Then show `Done!` once "
-      "the goal is met.")
-
-    h2("Text fields")
-    p("Put a zero-initialised `char query[80]` in your state. "
-      "`swan_input(ui, s->query, sizeof s->query)` returns true when you "
-      "edit it. Check `swan_input_submitted(ui)` immediately afterwards "
-      "for Enter. Click or Tab to focus, and press Escape to leave the field. "
-      "Try `swan run search` in the examples folder.")
 
     chapter("4. Layout")
     p("Layout is nested rows and columns. The window itself is a column with "
@@ -377,7 +376,7 @@ swan_row(ui) {
       "`swan_set_theme`, which applies from the next frame. The "
       "`SWAN_THEME` environment variable overrides the app's choice at "
       "startup:")
-    code("SWAN_THEME=gruvbox swan run themes")
+    code("SWAN_THEME=gruvbox swan run themes.c")
     p("Prev and Next start from the active theme. Look up "
       "`swan_theme_name(ui)` in the list returned by `swan_theme_at` so "
       "the buttons also work when you choose a different startup theme.")
@@ -407,6 +406,20 @@ swan_row(ui) {
     p("Put each graph in its own card: a column with `SWAN_P(8)`, "
       "`SWAN_BG(SWAN_BASE_200)` and `SWAN_ROUNDED(8)`, with a small muted "
       "title above the graph.")
+
+    h2("Text fields")
+    p("Put a zero-initialised `char query[80]` in your state. "
+      "`swan_input(ui, s->query, sizeof s->query)` returns true when you "
+      "edit it. Check `swan_input_submitted(ui)` immediately afterwards "
+      "for Enter. Click or Tab to focus, and press Escape to leave the field. "
+      "Try `swan run search.c` in the examples folder.")
+
+    h2("Button identity (optional)")
+    p("Swan recognises each button by "
+      "its source file and line within its enclosing rows, columns and keys.",
+      "Repeated calls at one site count in order. If a list can change, wrap "
+      "each item in `swan_key(ui, items[i].id) { ... }`. Use a stable integer "
+      "unique within the parent. The array index changes when items move.")
 
     chapter("7. Reading the system")
     p("On Linux much of what a panel shows is a text file under `/proc` or "
@@ -515,7 +528,7 @@ swan install panel       # into ~/.local/bin
            ["A compile error on a style", "Only SWAN_* values are styles."]],
           [190, 280], mono_first=False)
     h2("Debugging tools")
-    bullets("`SWAN_DEBUG=1 swan run NAME` logs each frame and its cause.",
+    bullets("`SWAN_DEBUG=1 swan run NAME.c` logs each frame and its cause.",
             "`SWAN_DEBUG=layout` prints the layout tree.",
             "`swan run` builds with AddressSanitizer and UBSan; "
             "`--no-sanitize` turns them off.",

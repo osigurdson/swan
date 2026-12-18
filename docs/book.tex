@@ -69,181 +69,110 @@ C struct and write a function that shows it.
 Install a C compiler and the development files for \code{wayland-client} and
 \code{xkbcommon}. You will also need \code{wayland-protocols} and
 \code{wayland-scanner}. Run your app under a Wayland compositor such as
-Hyprland or Sway. To check your setup, run
-
-\begin{lstlisting}[language=sh]
-$ swan doctor
-\end{lstlisting}
+Hyprland or Sway.
 
 \section{The swan command}
-The \code{swan} command is optional (swan is a plain library and a \code{swan.pc} file), but it is
-the quickest way in. A \emph{project} is just a folder of UIs, one \code{.c} file each.
+From the root of your Swan checkout, install the command and create a
+project. You need \code{make}, \code{pkg-config} and Python 3. Make sure
+\code{\textasciitilde/.local/bin} is on your \code{PATH}.
 
 \begin{lstlisting}[language=sh]
-$ swan init myuis --link ~/dev/swan    # a folder with a starter bar.c
-$ cd myuis
-$ swan run bar --watch                 # rebuild and restart on every save
+$ make install-cli
+$ swan init ~/myuis --link "$PWD"
+$ cd ~/myuis
+$ swan doctor
+$ swan run bar.c
 \end{lstlisting}
 
-With \code{--watch}, saving the file closes the window and opens the new build in its place. Keep
-your editor on one side of the screen and the app on the other, and every change you make is on
-screen in about a second.
-
-\begin{center}\small
-\begin{tabular}{ll}
-\code{swan new NAME}     & add \code{NAME.c} to the project \\
-\code{swan run NAME}     & build a debug copy (with sanitizers) and run it \\
-\code{swan build}        & optimised, stripped binaries for every UI \\
-\code{swan install NAME} & release build, copied into \code{\textasciitilde/.local/bin} \\
-\code{swan doctor}       & what is missing, and how to install it \\
-\end{tabular}
-\end{center}
-
-Set \code{SWAN\_DEBUG=1} to log every frame and what caused it.
-
-\paragraph{Floating windows.} Hyprland tiles new windows, so a small app will be stretched to fill
-a half of the screen. To see yours at the size it asked for, float it:
-
-\begin{lstlisting}
-windowrule = float, class:^(hello)$
-\end{lstlisting}
+Each C file in this directory is an app. The starter app, \code{bar.c},
+shows a clock and a button. Close it and keep the terminal in the project
+directory for the next chapter.
 
 %--------------------------------------------------------------------
-\chapter{Hello, swan}
+\chapter{Hello, Swan!}
 
-Here is the smallest Swan app that does anything.
+Save this as \code{hello.c} in your Swan project.
 
 \program{tutorial/src/hello.c}{hello}
-\shot{hello}{\code{hello.c}}
+\shot{hello}{\code{hello.c} at the default window size}
 
-There are three pieces, and every app has them.
+\clearpage
+\section*{Run your first window}
+From your project directory, run Swan with the source filename.
 
-\begin{itemize}
-  \item A \textbf{draw function}, which describes the window using widget calls. Here, one label.
-  \item A \textbf{\code{struct swan\_app}}, which names the window, gives its size, and points at
-    your functions. Fields you leave out are zero, which means \emph{use the default}.
-  \item A call to \textbf{\code{swan\_run}}, which opens the window and does not return until it is
-    closed.
-\end{itemize}
+\begin{lstlisting}[language=sh]
+$ swan run hello.c
+\end{lstlisting}
 
-Notice that nothing here creates a label object. \code{draw} is not called once; swan calls it
-every time the window needs to be drawn, and the label exists only for that frame. This is
-\emph{immediate mode}, and it means there is never any widget to keep in sync with your data. The
-data is the truth, and \code{draw} is a function of it.
+Swan opens a window showing ``Hello, Swan!'' Close the window to return
+to the terminal.
 
-Sizes are \emph{logical pixels}, like CSS pixels. Swan multiplies by the display scale for you, so
-a 240-pixel-wide window is the same physical size on a 4K laptop screen as on a 1080p monitor.
+\section*{See changes as you save}
+\begin{lstlisting}[language=sh]
+$ swan run hello.c --watch
+\end{lstlisting}
+
+Change the greeting to your name and save \code{hello.c}. Swan rebuilds the
+app and restarts it with the new greeting. If compilation fails, the previous
+version keeps running. Fix the error and save again. Press \code{Ctrl+C} in
+the terminal to stop watching.
+
+\section*{Build a release}
+\begin{lstlisting}[language=sh]
+$ swan build hello
+$ ls -lh hello
+$ ./hello
+\end{lstlisting}
+
+\code{swan build hello} creates an optimised, standalone program called
+\code{hello} next to \code{hello.c}. Run it with \code{./hello}. You can
+copy it to another compatible Linux system running Wayland and run it there
+without installing Swan.
 
 %--------------------------------------------------------------------
-\chapter{State, buttons and text input}
+\chapter{State, buttons and text}
 
-Real apps have state. In swan the state is a struct you own, and you hand swan a pointer to it.
-Swan passes that pointer back to \code{draw} every time.
+Save this as \code{counter.c} and run \code{swan run counter.c}. Click Up twice,
+then Down three times. What value do you see?
 
 \program{tutorial/src/counter.c}{counter}
-\shot{counter}{\code{counter.c}}
+\clearpage
+\shot{counter}{\code{counter.c} before the first click}
 
-Look at how the buttons work. \code{swan\_button} \emph{returns true on the frame after it was
-clicked}, so the click handler is an ordinary \code{if}:
+Whenever the window needs redrawing, Swan calls \code{draw} and passes
+a pointer to the app's state as \code{data}.
+
+\code{snprintf} writes the label into \code{text}, replacing \code{\%d}
+with the current count. The second argument, \code{sizeof text}, limits
+the output to 32 bytes including the terminating zero.
+
+\code{swan\_row} places the widgets inside its braces side by side.
+Here, \code{SWAN\_ITEMS\_CENTER} centres Up and Down vertically in the row.
+See Chapter~\ref{chap:layout}, \emph{Layout}, for more on arranging widgets.
+
+On the frame after a click,
+the corresponding \code{swan\_button} returns true. The label already
+contains the old value, so Swan draws again to show the new count.
+
+\paragraph{Try it.} The count ends at zero because Down only subtracts
+when the count is positive. To show when Down is unavailable, replace its
+whole \code{if} block with this one.
 
 \begin{lstlisting}
-if (swan_button(ui, "Drink", SWAN_BG(SWAN_PRIMARY))) {
-    c->count++;
+if (swan_button(ui, "Down", SWAN_DISABLED(state->count == 0))) {
+  state->count--;
 }
 \end{lstlisting}
 
-No callbacks or closures. You can put Undo inside an \code{if} and Reset will still
-receive its own clicks. Swan recognises each button by its source file and line
-within the surrounding rows, columns and keys.
-
-What if a loop draws several buttons from the same line? Swan counts them in order.
-If items can move, appear or disappear, give each item a stable key:
-
-\begin{lstlisting}
-for (int i = 0; i < count; i++) {
-    swan_key(ui, songs[i].id) {
-        if (swan_button(ui, songs[i].title)) {
-            play(songs[i].id);
-        }
-    }
-}
-\end{lstlisting}
-
-Use the song's ID, not its current index. Each key must be unique within its parent.
-The key covers the whole block without adding space. Use it around repeated calls
-to a helper, too, if their order can change. As with a row, close the block with
-\code{swan\_key\_end(ui)} before an early \code{return}, \code{break} or \code{goto}.
+At zero, Down stays in place, looks muted and ignores clicks.
 
 \paragraph{Styles.} Put styles after the required arguments. For example,
 \code{SWAN\_BOLD} changes the type and \code{SWAN\_W\_FULL} fills the available
 width. Styles are C values, so the compiler catches a misspelled name. When you
 give the same style twice, the last value wins.
 
-\section{Typing into a field}
-
-Add \code{char query[80]} to your state struct and initialise it to the empty
-string. The app owns the text. Swan looks after focus, the caret, selection
-and horizontal scrolling. Give Swan the capacity of the buffer in bytes,
-including space for the terminating zero. If you have a pointer, pass the
-capacity separately. \code{sizeof} on a pointer gives the size of the pointer.
-
-\begin{lstlisting}
-if (swan_input(ui, s->query, sizeof s->query, SWAN_W_FULL)) {
-    s->picked = NULL;
-}
-bool enter = swan_input_submitted(ui);
-\end{lstlisting}
-
-Editing the query clears the previous choice. Pressing Enter can confirm
-a choice even when the text has stayed the same. Check
-\code{swan\_input\_submitted} immediately after the field you mean. It reports
-Enter for the most recent field drawn in this frame.
-
-\subsection*{Try a search}
-From the checkout, run the example below. Press Tab, type \code{cal} and press
-Enter. Calgary stays in the results and appears below as your choice.
-
-\begin{lstlisting}[language=sh]
-$ cd examples
-$ ../cli/swan run search
-\end{lstlisting}
-
-\shot{search}{Typing \code{cal} and pressing Enter in \code{search.c}}
-
-\clearpage
-\subsection*{Which result gets the click?}
-Here is the loop from \code{examples/search.c}. Clear the field and type
-\code{ca}. Calgary and Canmore both match. Click Canmore, click after the \code{a} in
-the field and type \code{l}. The previous choice clears as the list narrows.
-
-\lstinputlisting[firstline=42,lastline=54]{../examples/search.c}
-
-Why does this example use \code{i} as a key? The array of towns is fixed.
-Filtering skips entries, so Canmore keeps its original index even as its
-position on screen changes. If you sort the array itself, use a permanent
-town identifier instead. Put the key around the whole row if the row moves.
-
-The button call comes first in the condition so it always draws. On Enter,
-\code{found} is still zero for the first match. Later matches draw normally.
-
-\subsection*{Editing shortcuts}
-\begin{description}
-  \item[Focus] Click a field or use Tab and Shift+Tab to cycle through fields.
-    Tabbing selects the text. Escape leaves the field.
-  \item[Selection] Drag across text, or hold Shift while using the arrow keys,
-    Home or End. Ctrl+A selects the whole line.
-  \item[Editing] Backspace removes the previous character and Delete removes
-    the next one. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste plain text.
-\end{description}
-
-Clipboard transfers handle up to 4096 bytes on Linux. Paste takes as much
-of the first line as fits, keeping UTF-8 code points intact. The editor moves
-by code point, so a letter and a combining accent can take two steps.
-The built-in font covers a subset of Unicode. Compose sequences and input
-methods are still future work.
-
 %--------------------------------------------------------------------
-\chapter{Layout}
+\chapter{Layout}\label{chap:layout}
 
 Layout is built from two containers: \code{swan\_row} puts children side by side, and
 \code{swan\_col} stacks them. They nest to any depth. The window itself is a column with 8\,px of
@@ -390,6 +319,94 @@ spacers. Three components ship with the library on top of that: \code{swan\_batt
 
 \program{tutorial/src/widgets.c}{widgets}
 \shot{widgets}{\code{widgets.c}}
+
+\clearpage
+\section{Typing into a field}
+
+Add \code{char query[80]} to your state struct and initialise it to the empty
+string. The app owns the text. Swan looks after focus, the caret, selection
+and horizontal scrolling. Give Swan the capacity of the buffer in bytes,
+including space for the terminating zero. If you have a pointer, pass the
+capacity separately. \code{sizeof} on a pointer gives the size of the pointer.
+
+\begin{lstlisting}
+if (swan_input(ui, s->query, sizeof s->query, SWAN_W_FULL)) {
+    s->picked = NULL;
+}
+bool enter = swan_input_submitted(ui);
+\end{lstlisting}
+
+Editing the query clears the previous choice. Pressing Enter can confirm
+a choice even when the text has stayed the same. Check
+\code{swan\_input\_submitted} immediately after the field you mean. It reports
+Enter for the most recent field drawn in this frame.
+
+\subsection*{Try a search}
+From the checkout, run the example below. Press Tab, type \code{cal} and press
+Enter. Calgary stays in the results and appears below as your choice.
+
+\begin{lstlisting}[language=sh]
+$ cd examples
+$ ../cli/swan run search.c
+\end{lstlisting}
+
+\shot[0.18]{search}{Typing \code{cal} and pressing Enter in \code{search.c}}
+
+\subsection*{Editing shortcuts}
+\begingroup\small
+\begin{description}
+  \item[Focus] Click a field or use Tab and Shift+Tab to cycle through fields.
+    Tabbing selects the text. Escape leaves the field.
+  \item[Selection] Drag across text, or hold Shift while using the arrow keys,
+    Home or End. Ctrl+A selects the whole line.
+  \item[Editing] Backspace removes the previous character and Delete removes
+    the next one. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste plain text.
+\end{description}
+
+Clipboard transfers handle up to 4096 bytes on Linux. Paste takes as much
+of the first line as fits, keeping UTF-8 code points intact. The editor moves
+by code point, so a letter and a combining accent can take two steps.
+The built-in font covers a subset of Unicode. Compose sequences and input
+methods are still future work.
+\endgroup
+
+\clearpage
+\section{Button identity (optional)}
+Swan recognises each button by its source file and line
+within the surrounding rows, columns and keys.
+
+What if a loop draws several buttons from the same line? Swan counts them in order.
+If items can move, appear or disappear, give each item a stable key:
+
+\begin{lstlisting}
+for (int i = 0; i < count; i++) {
+    swan_key(ui, songs[i].id) {
+        if (swan_button(ui, songs[i].title)) {
+            play(songs[i].id);
+        }
+    }
+}
+\end{lstlisting}
+
+Use the song's ID, not its current index. Each key must be unique within its parent.
+The key covers the whole block without adding space. Use it around repeated calls
+to a helper, too, if their order can change. As with a row, close the block with
+\code{swan\_key\_end(ui)} before an early \code{return}, \code{break} or \code{goto}.
+
+\subsection*{Which result gets the click?}
+Here is the loop from \code{examples/search.c}. Clear the field and type
+\code{ca}. Calgary and Canmore both match. Click Canmore, click after the \code{a} in
+the field and type \code{l}. The previous choice clears as the list narrows.
+
+\lstinputlisting[firstline=42,lastline=54]{../examples/search.c}
+
+Why does this example use \code{i} as a key? The array of towns is fixed.
+Filtering skips entries, so Canmore keeps its original index even as its
+position on screen changes. If you sort the array itself, use a permanent
+town identifier instead. Put the key around the whole row if the row moves.
+
+The button call comes first in the condition so it always draws. On Enter,
+\code{found} is still zero for the first match. Later matches draw normally.
 
 %--------------------------------------------------------------------
 \chapter{Drawing your own components}
