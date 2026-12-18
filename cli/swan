@@ -860,6 +860,7 @@ package_for() {
 		case $1 in
 		cc | make) echo base-devel ;;
 		pkg-config) echo pkgconf ;;
+		xkbcommon) echo libxkbcommon ;;
 		wayland-client | wayland-scanner) echo wayland ;;
 		wayland-protocols) echo wayland-protocols ;;
 		inotifywait) echo inotify-tools ;;
@@ -870,6 +871,7 @@ package_for() {
 		case $1 in
 		cc | make) echo build-essential ;;
 		pkg-config) echo pkg-config ;;
+		xkbcommon) echo libxkbcommon-dev ;;
 		wayland-client) echo libwayland-dev ;;
 		wayland-scanner) echo libwayland-bin ;;
 		wayland-protocols) echo wayland-protocols ;;
@@ -882,6 +884,7 @@ package_for() {
 		cc) echo gcc ;;
 		make) echo make ;;
 		pkg-config) echo pkgconf-pkg-config ;;
+		xkbcommon) echo libxkbcommon-devel ;;
 		wayland-client | wayland-scanner) echo wayland-devel ;;
 		wayland-protocols) echo wayland-protocols-devel ;;
 		inotifywait) echo inotify-tools ;;
@@ -923,6 +926,11 @@ check_basics() {
 	fi
 	if command -v pkg-config >/dev/null 2>&1; then
 		check_ok "pkg-config"
+		if v=$(pkg-config --modversion xkbcommon 2>/dev/null); then
+			check_ok "libxkbcommon $v"
+		else
+			check_missing xkbcommon "libxkbcommon: not found by pkg-config"
+		fi
 		if v=$(pkg-config --modversion wayland-client 2>/dev/null); then
 			check_ok "libwayland-client $v"
 		else

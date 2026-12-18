@@ -6,6 +6,6 @@ includedir=${prefix}/include
 Name: swan
 Description: Small Wayland panels in plain C
 Version: @VERSION@
-Requires: wayland-client
+Requires: wayland-client xkbcommon
 Cflags: -I${includedir}
 Libs: -L${libdir} -lswan -lm -Wl,--gc-sections

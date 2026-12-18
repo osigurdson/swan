@@ -8,6 +8,29 @@ branch; updating them is the first job (see "Next steps").
 
 ## Pick up here: the layout-themes branch
 
+### Single-line text input (17 December 2026)
+
+`swan_input(ui, buffer, capacity, ...)` edits the app's NUL-terminated UTF-8
+buffer during draw and returns true on edit. `swan_input_submitted(ui)` reports
+Enter for the last field. See `examples/search.c`. Swan owns focus, caret,
+selection and horizontal scrolling. Key events carry the field's scoped ID.
+The editor never keeps the app's pointer between frames.
+
+Wayland keyboard events use libxkbcommon. Swan subscribes when a field first
+appears. Clipboard transfers use the Wayland data device and are limited to
+one line and PIPE_BUF bytes. Code point editing, no IME or compose handling yet.
+The release blink example grew from 96 to 108 KiB on this machine. A future
+size pass could isolate keyboard support for apps without fields.
+
+### Button identity (17 December 2026)
+
+Buttons, rows and columns use their source file and line within the parent scope.
+Repeated calls at one site use occurrence order. Direct `_with` calls share a site
+per kind. Wrap dynamic items or repeated helpers in `swan_key(ui, item.id)` with
+a stable uint64_t unique among siblings. Keys add no layout node. A missing
+button cancels its press. Damage snapshots still compare nodes in layout order.
+Headless tests cover conditional siblings, reorder, removal and nested keys.
+
 ### What the branch did
 
 Written in one evening session, tried by hand in Hyprland (dashboard, DAW, focus timer,
@@ -233,7 +256,7 @@ Non-goals for v1:
   modules.
 - No popups or dropdowns (`xdg_popup`). A drawer that grows the panel's own surface is
   different, and is in scope (question 12).
-- No text input.
+- No multiline editor or rich text.
 - No Windows, macOS, or X11. Wayland only.
 - No GPU rendering. Drawing is CPU, into shared memory.
 - No layout engine beyond rows and columns.
@@ -419,7 +442,7 @@ Dependencies:
 - `wlr-layer-shell-unstable-v1` (phase 3) isn't in `wayland-protocols`. It comes from the
   wlr-protocols repo and has to be copied into `protocol/`. It refers to `xdg_popup`, so it
   also needs `xdg-shell.xml`. mib doesn't use it, so this part can't be copied from mib.
-- `xkbcommon` only if keyboard input stays in v1 (question 8).
+- `xkbcommon` for keyboard layouts (question 8).
 - No other runtime dependencies. PNG output for the headless backend can use
   `stb_image_write.h` from mib's `third_party/stb`, which is public domain.
 - Build time: mib's `tools/subset-font.py` needs Python with `fontTools`. Its list of code points
@@ -561,7 +584,7 @@ Phase 1 is done. Notes:
 
 ### Phase 2: more widgets and the headless backend
 
-- Widget identity across frames (question 4), then `swan_toggle`, `swan_slider` and `swan_close`.
+- Next widgets: `swan_toggle`, `swan_slider` and `swan_close`.
 - Slider dead zone, rate limit and final value (section 6).
 - Headless backend: takes a scripted list of events (press, move, release, key), fixes the
   clock so output is repeatable, and writes one PNG per frame. How an app is run headlessly is
@@ -580,7 +603,7 @@ Phase 1 is done. Notes:
 - If layer-shell is missing, print "compositor doesn't support wlr-layer-shell" and exit nonzero.
 - Two `wl_shm` buffers, reused on release. Frame callbacks instead of drawing straight away.
 - Fractional scale: done in phase 1. Check it again on the layer surface.
-- Keyboard (question 8) and outputs (question 9).
+- Outputs (question 9).
 - Changing the surface size at run time, for the drawer (question 12).
 - Done when: north star stage 1. The clock pill runs top-right under Hyprland next to Waybar,
   with the battery fill, and looks as crisp as the Waybar one. Also a plain clock bar that
@@ -625,18 +648,18 @@ Each question is listed with the phase that needs the answer.
 | 1 | **Name.** Committed as swan for now. "blink" was floated; it collides with Chromium's Blink engine and the blink(1) USB light, and the example would need renaming. Decide together with question 14. | Before sharing |
 | 2 | **`swan_box`.** Removed. Blink draws its lights with `swan_space` and `swan_fill`. | Done |
 | 3 | **App-chosen fonts.** Decided: build time, not a run-time path. Later: a tool that turns an app's TTF into C data (mib's `subset-font.py` plus `embed-font.py`), an opaque `struct swan_font` and a `font` config field. Needs per-character widths for proportional fonts, and a way for the app to add characters (such as the pill's battery icons). | Phase 4 |
-| 4 | **Widget identity.** How does a widget keep its identity across frames? Sliders need it while dragging, and two buttons with the same label would collide. | Phase 2 |
+| 4 | **Widget identity.** Scoped call sites and optional `swan_key` blocks. | Resolved |
 | 5 | **Headless runs.** Does an app's own binary render headlessly through an environment variable (such as `SWAN_HEADLESS=dir`), or through a separate test API? | Phase 2 |
 | 6 | **Hysteresis numbers.** Confirm or change the 4 px dead zone and 33 ms rate limit after the first slider test. | Phase 2 |
 | 7 | **Spacer.** Add a flexible spacer widget, so a bar can have left, centre and right groups? | Phase 3 |
-| 8 | **Keyboard.** Leave keyboard input out of v1? A layer surface with keyboard focus takes typing away from other windows. | Phase 3 |
+| 8 | **Keyboard.** Regular windows support single-line fields. Decide how future layer surfaces request focus. | Partial |
 | 9 | **Outputs.** One surface per monitor, one output picked by name, or the compositor's choice? One panel per process either way. | Phase 3 |
 | 10 | **Code shared with mib.** Decided: copy. `src/tiny-font.c` is mib's with two changes (font data passed in; `calloc`/`free`), and keeps mib's formatting so the two stay easy to compare. | Done |
 | 11 | **Custom looks.** Decided: both. swan ships ready-made components (`swan_battery`, `swan_graph`, `swan_waveform`) and exposes the building blocks they're made from: `swan_space`, `swan_fill` (with corner radius), `swan_clip_begin`/`swan_clip_end`, `swan_text`, `swan_text_width`, `swan_text_height`, `swan_custom`, `swan_canvas_fill`. Shipped components live in `components/` and are compiled with only `include/` visible, so they can't use anything an app couldn't. Apps never get raw pixels. Still open: clicks and hover for custom components (`swan_clicked(ui, rect)` or similar). | Done |
 | 12 | **Drawer.** Show the menu by growing the panel's surface on hover and shrinking it on leave, as Waybar does, so no `xdg_popup` is needed. That needs hover state for the whole panel and a call to change size, and the input region must match what is drawn. | Phase 3 |
 | 13 | **Slow work and commands.** `draw` runs on every hover and click, so reading status (for example `pgrep hyprsunset`) or running commands there would stall the panel. Status reading now belongs in `poll`, which runs on a schedule, not on every hover. Still open: running commands from a click without blocking (leave `fork`/`exec` to the app, or add a small `swan_spawn`?), separate intervals for cheap and expensive reads, and how a change made elsewhere (a keybinding toggles night light) reaches the panel sooner than the next poll. | Phase 4 |
 | 14 | **Prefix.** Done (2026-11-26): every public name is `swan_`, so `ui_label` is `swan_label` and `struct ui` is `struct swan_ui`. | Done |
-| 15 | **Linking.** Apps link `libswan.a` statically; `libwayland-client` and glibc stay dynamic. A fully static binary would need a self-built static libwayland and musl. Fine as is for panels on the same machine. | Later, if needed |
+| 15 | **Linking.** Apps link `libswan.a` statically; `libwayland-client`, `libxkbcommon` and glibc stay dynamic. A fully static binary would need a self-built static libwayland and musl. Fine as is for panels on the same machine. | Later, if needed |
 
 ## 11. Risks
 

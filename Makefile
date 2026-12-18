@@ -19,8 +19,8 @@ TEST_BIN := $(BUILD)/tests
 
 OPT ?= -O2 -g
 CFLAGS += $(OPT) -std=c11 -Wall -Wextra -Wpedantic -Werror
-WAYLAND_CFLAGS := $(shell $(PKG_CONFIG) --cflags wayland-client)
-WAYLAND_LIBS := $(shell $(PKG_CONFIG) --libs wayland-client)
+WAYLAND_CFLAGS := $(shell $(PKG_CONFIG) --cflags wayland-client xkbcommon)
+WAYLAND_LIBS := $(shell $(PKG_CONFIG) --libs wayland-client xkbcommon)
 PROTOCOLS_DIR := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols)
 
 # Cursor-shape refers to the tablet-tool interface, so its glue is needed too.
@@ -34,13 +34,13 @@ PROTOCOL_HEADERS := $(PROTOCOLS:%=$(GEN)/%-client-protocol.h)
 PROTOCOL_OBJECTS := $(PROTOCOLS:%=$(OBJ)/%-protocol.o)
 
 LIB := $(BUILD)/libswan.a
-SOURCES := src/swan.c src/ui.c src/layout.c src/themes.c src/canvas.c src/tiny-font.c
+SOURCES := src/swan.c src/clipboard.c src/ui.c src/edit.c src/layout.c src/themes.c src/canvas.c src/tiny-font.c
 COMPONENTS := $(wildcard components/*.c)
 HEADERS := include/swan.h $(wildcard src/*.h)
 FONT_SOURCE := $(GEN)/font-default.c
 LIB_OBJECTS := $(SOURCES:src/%.c=$(OBJ)/%.o) $(COMPONENTS:components/%.c=$(OBJ)/component-%.o) \
 	$(OBJ)/font-default.o $(PROTOCOL_OBJECTS)
-EXAMPLES := blink battery cpu monitor dashboard
+EXAMPLES := blink battery cpu monitor dashboard search
 SWAN_CLI := cli/swan
 
 # Tests run with AddressSanitizer and UBSan; TEST_SANITIZE= turns them off.
@@ -185,7 +185,7 @@ $(TEST_BIN)/stb.o: tests/stb.c | $(TEST_BIN)
 	$(CC) -O2 -w $(TEST_SANITIZE) -Ithird_party/stb -c -o $@ $<
 
 # ui-test renders whole apps into memory: layout, themes and widgets.
-UI_SOURCES := $(COMPONENTS) src/ui.c src/layout.c src/themes.c src/canvas.c src/tiny-font.c \
+UI_SOURCES := $(COMPONENTS) src/ui.c src/edit.c src/layout.c src/themes.c src/canvas.c src/tiny-font.c \
 	$(FONT_SOURCE) tests/golden.c
 UI_TEST_SOURCES := tests/ui-test.c $(UI_SOURCES)
 $(TEST_BIN)/ui-test: $(UI_TEST_SOURCES) $(HEADERS) tests/golden.h $(TEST_BIN)/stb.o | $(TEST_BIN)
@@ -233,7 +233,7 @@ compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(wildcard tests/*.c compone
 	@echo "wrote $@"
 
 # tiny-font.c keeps mib's formatting so it stays easy to compare with mib.
-FORMAT_FILES := src/swan.c src/ui.c src/layout.c src/canvas.c cli/templates/bar.c $(wildcard components/*.c) $(filter-out src/tiny-font.h,$(wildcard src/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
+FORMAT_FILES := src/swan.c src/clipboard.c src/ui.c src/edit.c src/layout.c src/canvas.c cli/templates/bar.c $(wildcard components/*.c) $(filter-out src/tiny-font.h,$(wildcard src/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
 format:
 	$(CLANG_FORMAT) -i $(FORMAT_FILES)
 format-check:

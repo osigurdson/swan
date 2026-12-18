@@ -199,16 +199,27 @@ int swan_run(const struct swan_app *app);
  *     }
  *
  * swan stops at the end of draw if a row or column is left open. */
-#define swan_row(...)                                                      \
-	for (int SWAN__ONCE =                                              \
-		     (SWAN__CALL1(swan_row_begin_with, __VA_ARGS__, ), 0); \
-	     SWAN__ONCE < 1;                                               \
+#define swan_row(...)                                                     \
+	for (int SWAN__ONCE = (SWAN__CALL2(swan_row_begin_at, SWAN__SITE, \
+					   __VA_ARGS__, ),                \
+			       0);                                        \
+	     SWAN__ONCE < 1;                                              \
 	     SWAN__ONCE = 1, swan_row_end(SWAN__FIRST(__VA_ARGS__, )))
-#define swan_col(...)                                                      \
-	for (int SWAN__ONCE =                                              \
-		     (SWAN__CALL1(swan_col_begin_with, __VA_ARGS__, ), 0); \
-	     SWAN__ONCE < 1;                                               \
+#define swan_col(...)                                                     \
+	for (int SWAN__ONCE = (SWAN__CALL2(swan_col_begin_at, SWAN__SITE, \
+					   __VA_ARGS__, ),                \
+			       0);                                        \
+	     SWAN__ONCE < 1;                                              \
 	     SWAN__ONCE = 1, swan_col_end(SWAN__FIRST(__VA_ARGS__, )))
+
+/* Give a repeated item a stable uint64_t key, unique within its parent.
+ * This groups its widgets without affecting layout. Like a row, close it
+ * with swan_key_end(ui) before leaving early via return, break or goto. */
+#define swan_key(ui, key)                                       \
+	for (int SWAN__ONCE = (swan_key_begin((ui), (key)), 0); \
+	     SWAN__ONCE < 1; SWAN__ONCE = 1, swan_key_end(ui))
+void swan_key_begin(struct swan_ui *ui, uint64_t key);
+void swan_key_end(struct swan_ui *ui);
 
 /* Close the open row or column: only to leave a block early (see above). */
 void swan_row_end(struct swan_ui *ui);
@@ -224,9 +235,17 @@ void swan_spacer(struct swan_ui *ui);
 #define swan_label(...) SWAN__CALL2(swan_label_with, __VA_ARGS__, )
 
 /* A button labelled with text. Returns true on the frame after it was clicked.
- * Buttons are told apart by call order, so keep the order of widgets stable
- * between frames. */
-#define swan_button(...) SWAN__CALL2(swan_button_with, __VA_ARGS__, )
+ * Identity follows the source file and line within the enclosing scopes.
+ * Repeated calls at one site use occurrence order. Wrap each item in
+ * swan_key(ui, item.id) if that order can change, including in helpers. */
+#define swan_button(...) SWAN__CALL3(swan_button_at, SWAN__SITE, __VA_ARGS__, )
+
+/* Single-line UTF-8 editor. Pass a writable, NUL-terminated string and
+ * its capacity in bytes including the terminator. Returns true on edit.
+ * The buffer is borrowed only for the duration of the call. */
+#define swan_input(...) SWAN__INPUT(SWAN__SITE, __VA_ARGS__, )
+/* Did Enter land in the most recent swan_input this frame? */
+bool swan_input_submitted(struct swan_ui *ui);
 
 /* A bar filled to percent (0 to 100), SWAN_BG(colour) for the fill. */
 #define swan_progress(...) SWAN__CALL2(swan_progress_with, __VA_ARGS__, )
@@ -359,6 +378,21 @@ struct swan_style {
 	uint32_t rgb;
 };
 
+#define SWAN__STRINGIFY2(x) #x
+#define SWAN__STRINGIFY(x) SWAN__STRINGIFY2(x)
+#define SWAN__SITE __FILE__ ":" SWAN__STRINGIFY(__LINE__)
+bool swan_input_at(const char *site, struct swan_ui *ui, char *text,
+		   size_t capacity, const struct swan_style *styles, int count);
+bool swan_input_with(struct swan_ui *ui, char *text, size_t capacity,
+		     const struct swan_style *styles, int count);
+void swan_row_begin_at(const char *site, struct swan_ui *ui,
+		       const struct swan_style *styles, int count);
+void swan_col_begin_at(const char *site, struct swan_ui *ui,
+		       const struct swan_style *styles, int count);
+bool swan_button_at(const char *site, struct swan_ui *ui, const char *text,
+		    const struct swan_style *styles, int count);
+
+/* Direct _with calls share one site per kind. Use key scopes for dynamic items. */
 void swan_row_begin_with(struct swan_ui *ui, const struct swan_style *styles,
 			 int count);
 void swan_col_begin_with(struct swan_ui *ui, const struct swan_style *styles,
@@ -387,6 +421,8 @@ void swan_waveform_with(struct swan_ui *ui, const float *samples, int count,
 			      { .kind = SWAN__END }, __VA_ARGS__ }) /          \
 		      sizeof(struct swan_style)) -                             \
 			1
+#define SWAN__INPUT(site, ui, text, cap, ...) \
+	swan_input_at((site), (ui), (text), (cap), SWAN__LIST(__VA_ARGS__))
 #define SWAN__CALL1(fn, ui, ...) fn((ui), SWAN__LIST(__VA_ARGS__))
 #define SWAN__FIRST(first, ...) first
 /* The once variable is named after the line, so nested blocks don't shadow

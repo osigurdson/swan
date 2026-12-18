@@ -30,11 +30,13 @@ enum kind {
 	K_PROGRESS,
 	K_SPACE,
 	K_CUSTOM,
+	K_INPUT,
 };
 
 static const char *const kind_names[] = { "window",   "row",   "col",
 					  "spacer",   "label", "button",
-					  "progress", "space", "custom" };
+					  "progress", "space", "custom",
+					  "input" };
 
 enum size { SIZE_SM, SIZE_MD, SIZE_LG };
 enum align { ALIGN_DEFAULT, ALIGN_LEFT, ALIGN_CENTER, ALIGN_RIGHT };
@@ -51,6 +53,7 @@ static const struct {
 };
 
 struct node {
+	uint64_t identity;
 	bool cached;
 	uint32_t version;
 	int owner;
@@ -124,6 +127,26 @@ static void reserve(void **array, int *capacity, int need, size_t size)
 	}
 	*array = grown;
 	*capacity = next;
+}
+
+static void clear_events(struct swan_ui *ui)
+{
+	for (int i = 0; i < ui->event_count; i++)
+		free(ui->events[i].paste);
+	ui->event_count = 0;
+}
+
+void ui_edit(struct swan_ui *ui, struct edit_event event)
+{
+	if (!ui->focus) {
+		free(event.paste);
+		return;
+	}
+	reserve((void **)&ui->events, &ui->event_capacity, ui->event_count + 1,
+		sizeof *ui->events);
+	event.target = ui->focus;
+	ui->events[ui->event_count++] = event;
+	ui->caret_hidden = false;
 }
 
 static long arena_push(struct swan_ui *ui, const void *data, size_t size)
@@ -421,9 +444,86 @@ static void apply_styles(struct swan_ui *ui, int id,
 
 /* Containers. */
 
-static void container_begin(struct swan_ui *ui, enum kind kind,
-			    const struct swan_style *styles, int count,
-			    const char *call)
+/* Count occurrences per parent and call site, so unrelated siblings never
+ * change a button's identity. The table is cleared and reused each frame. */
+struct occurrence {
+	uint64_t base;
+	unsigned count;
+};
+
+/* SplitMix64 finalizer. Zero is reserved for UI_NO_WIDGET. */
+static uint64_t mix_id(uint64_t x)
+{
+	x = (x ^ (x >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
+	x = (x ^ (x >> 27)) * UINT64_C(0x94d049bb133111eb);
+	x ^= x >> 31;
+	return x ? x : 1;
+}
+
+static struct occurrence *slot(struct swan_ui *ui, uint64_t base)
+{
+	unsigned mask = (unsigned)ui->site_capacity - 1;
+	unsigned i = (unsigned)base & mask;
+	while (ui->sites[i].base && ui->sites[i].base != base)
+		i = (i + 1) & mask;
+	return &ui->sites[i];
+}
+
+static uint64_t next_identity(struct swan_ui *ui, uint64_t base, bool keyed)
+{
+	if (ui->site_count >= ui->site_capacity / 2) {
+		int old_cap = ui->site_capacity;
+		struct occurrence *old = ui->sites;
+		ui->sites = NULL;
+		reserve((void **)&ui->sites, &ui->site_capacity, old_cap + 1,
+			sizeof *old);
+		memset(ui->sites, 0, (size_t)ui->site_capacity * sizeof *old);
+		for (int i = 0; i < old_cap; i++)
+			if (old[i].base)
+				*slot(ui, old[i].base) = old[i];
+		free(old);
+	}
+	struct occurrence *entry = slot(ui, base);
+	if (!entry->base) {
+		entry->base = base;
+		ui->site_count++;
+	} else if (keyed) {
+		misuse("swan_key", "duplicate key under the same parent");
+	}
+	return mix_id(base + entry->count++);
+}
+
+static uint64_t identity(struct swan_ui *ui, const char *site, enum kind kind)
+{
+	uint64_t hash = ui->scope[ui->depth - 1] ^ (uint64_t)kind;
+	for (; *site; site++)
+		hash = (hash ^ (unsigned char)*site) * UINT64_C(1099511628211);
+	return next_identity(ui, mix_id(hash), false);
+}
+
+void swan_key_begin(struct swan_ui *ui, uint64_t key)
+{
+	check_frame(ui, "swan_key");
+	if (ui->depth == UI_MAX_DEPTH)
+		misuse("swan_key", "too many nested scopes");
+	/* Keep appending children to the same layout parent. */
+	ui->stack[ui->depth] = ui->stack[ui->depth - 1];
+	ui->scope[ui->depth] = next_identity(
+		ui, mix_id(mix_id(ui->scope[ui->depth - 1]) ^ key), true);
+	ui->keyed[ui->depth++] = true;
+}
+
+void swan_key_end(struct swan_ui *ui)
+{
+	check_frame(ui, "swan_key_end");
+	if (ui->depth <= 1 || !ui->keyed[ui->depth - 1])
+		misuse("swan_key_end", "expected an open key scope");
+	ui->depth--;
+}
+
+static void container_begin(const char *site, struct swan_ui *ui,
+			    enum kind kind, const struct swan_style *styles,
+			    int count, const char *call)
 {
 	check_frame(ui, call);
 	if (ui->depth == UI_MAX_DEPTH) {
@@ -437,6 +537,8 @@ static void container_begin(struct swan_ui *ui, enum kind kind,
 	l->gap = DEFAULT_GAP;
 	l->items = LAYOUT_STRETCH; /* like Tailwind: items-stretch */
 	apply_styles(ui, id, styles, count, call);
+	ui->scope[ui->depth] = identity(ui, site, kind);
+	ui->keyed[ui->depth] = false;
 	ui->stack[ui->depth++] = id;
 }
 
@@ -448,6 +550,8 @@ static void container_end(struct swan_ui *ui, enum kind kind, const char *call)
 		       "no %s is open; call it only inside swan_%s(ui) { }",
 		       kind_names[kind], kind_names[kind]);
 	}
+	if (ui->keyed[ui->depth - 1])
+		misuse(call, "close swan_key first");
 	int open = ui->stack[ui->depth - 1];
 	if (ui->nodes[open].kind != kind) {
 		misuse(call, "the open container is a %s; call swan_%s_end",
@@ -461,13 +565,25 @@ static void container_end(struct swan_ui *ui, enum kind kind, const char *call)
 void swan_row_begin_with(struct swan_ui *ui, const struct swan_style *styles,
 			 int count)
 {
-	container_begin(ui, K_ROW, styles, count, "swan_row");
+	swan_row_begin_at("", ui, styles, count);
+}
+
+void swan_row_begin_at(const char *site, struct swan_ui *ui,
+		       const struct swan_style *styles, int count)
+{
+	container_begin(site, ui, K_ROW, styles, count, "swan_row");
 }
 
 void swan_col_begin_with(struct swan_ui *ui, const struct swan_style *styles,
 			 int count)
 {
-	container_begin(ui, K_COL, styles, count, "swan_col");
+	swan_col_begin_at("", ui, styles, count);
+}
+
+void swan_col_begin_at(const char *site, struct swan_ui *ui,
+		       const struct swan_style *styles, int count)
+{
+	container_begin(site, ui, K_COL, styles, count, "swan_col");
 }
 
 void swan_row_end(struct swan_ui *ui)
@@ -548,6 +664,12 @@ void swan_label_with(struct swan_ui *ui, const char *text,
 bool swan_button_with(struct swan_ui *ui, const char *text,
 		      const struct swan_style *styles, int count)
 {
+	return swan_button_at("", ui, text, styles, count);
+}
+
+bool swan_button_at(const char *site, struct swan_ui *ui, const char *text,
+		    const struct swan_style *styles, int count)
+{
 	check_frame(ui, "swan_button");
 	long at = copy_text(ui, text, "swan_button");
 	int id = add_node(ui, K_BUTTON, "swan_button");
@@ -568,12 +690,47 @@ bool swan_button_with(struct swan_ui *ui, const char *text,
 	}
 	set_natural(ui, id, width, (float)sizes[n->size].height);
 
-	if (ui->released == id) {
+	n->identity = identity(ui, site, K_BUTTON);
+	if (ui->released == n->identity) {
 		ui->released = UI_NO_WIDGET;
 		ui->acted = true;
 		return true;
 	}
 	return false;
+}
+
+bool swan_input_at(const char *site, struct swan_ui *ui, char *text,
+		   size_t capacity, const struct swan_style *styles, int count)
+{
+	check_frame(ui, "swan_input");
+	if (!text || !capacity || !memchr(text, 0, capacity))
+		misuse("swan_input",
+		       "pass a terminated string and its capacity in bytes");
+	int id = add_node(ui, K_INPUT, "swan_input");
+	apply_styles(ui, id, styles, count, "swan_input");
+	struct node *n = &ui->nodes[id];
+	if (n->size > SIZE_LG)
+		n->size = SIZE_MD;
+	if (!n->text_px_set)
+		n->text_px = (unsigned char)sizes[n->size].text_px;
+	set_natural(ui, id, 180, (float)sizes[n->size].height);
+	n->identity = identity(ui, site, K_INPUT);
+	ui->has_inputs = true;
+	bool changed = ui_edit_buffer(ui, n->identity, text, capacity);
+	n->text_at = copy_text(ui, text, "swan_input");
+	return changed;
+}
+
+bool swan_input_with(struct swan_ui *ui, char *text, size_t capacity,
+		     const struct swan_style *styles, int count)
+{
+	return swan_input_at("", ui, text, capacity, styles, count);
+}
+
+bool swan_input_submitted(struct swan_ui *ui)
+{
+	check_frame(ui, "swan_input_submitted");
+	return ui->submitted;
 }
 
 void swan_progress_with(struct swan_ui *ui, float percent,
@@ -801,9 +958,9 @@ static void paint_button(struct swan_ui *ui, int id)
 	struct rect r = node_rect(ui, id);
 	float radius = scaled(ui, n->radius >= 0 ? n->radius :
 						   (float)ui->theme->radius);
-	bool hover = hovered(ui, id) &&
-		     (ui->pressed == UI_NO_WIDGET || ui->pressed == id);
-	bool down = hover && ui->pressed == id;
+	bool hover = hovered(ui, id) && (ui->pressed == UI_NO_WIDGET ||
+					 ui->pressed == n->identity);
+	bool down = hover && ui->pressed == n->identity;
 	int border = iround(scaled(ui, 1));
 	uint32_t face = 0, line = 0, text;
 
@@ -849,6 +1006,101 @@ static void paint_button(struct swan_ui *ui, int id)
 		n->align == ALIGN_RIGHT ? r.x + r.w - pad - width :
 					  r.x + (r.w - width) / 2;
 	paint_text(ui, x, r, label, n->text_px, n->bold, text, true);
+}
+
+/* The built-in font is monospaced. Byte offsets stay in the editor,
+ * columns are only used for hit testing and painting. */
+static int column(const char *text, size_t offset)
+{
+	const char *p = text;
+	int col = 0;
+	while (p < text + offset && utf8_next(&p))
+		col++;
+	return col;
+}
+
+static int field_pad(struct swan_ui *ui, const struct node *n)
+{
+	return iround(scaled(ui, (float)sizes[n->size].padding));
+}
+
+static void input_hit(struct swan_ui *ui, int id, struct hit *h)
+{
+	const struct node *n = &ui->nodes[id];
+	use_text_size(ui, n->text_px);
+	int advance = tiny_font_metrics(ui->font).advance;
+	int pad = field_pad(ui, n), scroll = 0;
+	if (ui->focus == n->identity) {
+		const char *text = text_at(ui, n->text_at);
+		int visible = (node_rect(ui, id).w - 2 * pad - 2) / advance;
+		if (visible < 0)
+			visible = 0;
+		int caret = column(text, ui->editor.cursor);
+		scroll = ui->editor.scroll;
+		int end = canvas_text_width(ui->font, text) / advance;
+		if (scroll > end - visible)
+			scroll = end - visible;
+		if (scroll < caret - visible)
+			scroll = caret - visible;
+		if (scroll > caret)
+			scroll = caret;
+		if (scroll < 0)
+			scroll = 0;
+		ui->editor.scroll = scroll;
+	}
+	h->advance = to_logical(ui, advance);
+	h->inset = to_logical(ui, pad - scroll * advance);
+}
+
+static void paint_input(struct swan_ui *ui, int id)
+{
+	const struct node *n = &ui->nodes[id];
+	struct rect r = node_rect(ui, id);
+	const uint32_t *colors = ui->theme->colors;
+	bool active = ui->focus == n->identity;
+	float radius = scaled(ui, n->radius >= 0 ? n->radius :
+						   (float)ui->theme->radius);
+	int border = iround(scaled(ui, active ? 2 : 1));
+	uint32_t bg = n->has_bg ? n->bg : colors[SWAN_BASE_200];
+	uint32_t fg = n->has_text || n->has_bg ? n->content :
+						 colors[SWAN_BASE_CONTENT];
+	canvas_fill_rounded(&ui->canvas, r, radius,
+			    colors[active ? SWAN_PRIMARY : SWAN_BASE_300]);
+	struct rect inner = { r.x + border, r.y + border, r.w - 2 * border,
+			      r.h - 2 * border };
+	if (inner.w <= 0 || inner.h <= 0)
+		return;
+	canvas_fill_rounded(&ui->canvas, inner, fmaxf(0, radius - border), bg);
+	int pad = field_pad(ui, n);
+	if (r.w <= 2 * pad)
+		return;
+	struct canvas saved = ui->canvas;
+	ui->canvas.clipped = true;
+	ui->canvas.clip =
+		(struct rect){ r.x + pad, inner.y, r.w - 2 * pad, inner.h };
+	ui->canvas.clip_radius = 0;
+	use_text_size(ui, n->text_px);
+	const char *text = text_at(ui, n->text_at);
+	int advance = tiny_font_metrics(ui->font).advance;
+	int x = r.x + pad;
+	if (active) {
+		x -= ui->editor.scroll * advance;
+		int a = x + column(text, ui->editor.anchor) * advance;
+		int b = x + column(text, ui->editor.cursor) * advance;
+		if (a != b)
+			canvas_fill(&ui->canvas,
+				    (struct rect){ a < b ? a : b, inner.y + 2,
+						   abs(a - b), inner.h - 4 },
+				    mix(bg, colors[SWAN_PRIMARY], 110));
+		if (!ui->caret_hidden)
+			canvas_fill(&ui->canvas,
+				    (struct rect){ b, inner.y + 2,
+						   iround(scaled(ui, 1)),
+						   inner.h - 4 },
+				    fg);
+	}
+	paint_text(ui, x, r, text, n->text_px, n->bold, fg, true);
+	ui->canvas = saved;
 }
 
 static void paint_progress(struct swan_ui *ui, int id)
@@ -907,8 +1159,8 @@ static void paint_node(struct swan_ui *ui, int id)
 	const struct node *n = &ui->nodes[id];
 	struct rect r = node_rect(ui, id);
 
-	if (n->has_bg && n->kind != K_BUTTON && n->kind != K_PROGRESS &&
-	    n->kind != K_CUSTOM) {
+	if (n->has_bg && n->kind != K_BUTTON && n->kind != K_INPUT &&
+	    n->kind != K_PROGRESS && n->kind != K_CUSTOM) {
 		canvas_fill_rounded(&ui->canvas, r,
 				    scaled(ui, n->radius > 0 ? n->radius : 0),
 				    n->bg);
@@ -934,6 +1186,9 @@ static void paint_node(struct swan_ui *ui, int id)
 			   false);
 		break;
 	}
+	case K_INPUT:
+		paint_input(ui, id);
+		break;
 	case K_BUTTON:
 		paint_button(ui, id);
 		break;
@@ -970,7 +1225,7 @@ static struct rect custom_rect(const struct swan_ui *ui, const struct paint *p)
 			 (float)p->r.w, (float)p->r.h);
 }
 
-/* Node order is the identity, as for button hits. No pixel copies. */
+/* Damage snapshots use layout order independently of input identity. No pixel copies. */
 struct snapshot {
 	struct rect bounds;
 	uint32_t version;
@@ -1035,14 +1290,16 @@ static void prepare_damage(struct swan_ui *ui, struct frame_cache *c)
 		int parent = ui->layout[i].parent;
 		struct rect r = node_rect(ui, i);
 		bool hover = n->kind == K_BUTTON && hovered(ui, i) &&
-			     (ui->pressed == UI_NO_WIDGET || ui->pressed == i);
+			     (ui->pressed == UI_NO_WIDGET ||
+			      ui->pressed == n->identity);
 		struct snapshot next = { .bounds = r,
 					 .version = n->version,
 					 .parent = parent,
 					 .kind = n->kind,
 					 .cached = n->cached,
 					 .hover = hover,
-					 .down = hover && ui->pressed == i,
+					 .down = hover &&
+						 ui->pressed == n->identity,
 					 .background = n->has_bg };
 		struct snapshot *old = &c->nodes[i];
 		if (!full) {
@@ -1058,7 +1315,8 @@ static void prepare_damage(struct swan_ui *ui, struct frame_cache *c)
 					damage(c, ui->nodes[n->owner].region);
 				}
 			} else if (n->owner) {
-				if (old->version != next.version ||
+				if (n->kind == K_INPUT ||
+				    old->version != next.version ||
 				    old->hover != next.hover ||
 				    old->down != next.down) {
 					damage(c, ui->nodes[n->owner].region);
@@ -1179,6 +1437,14 @@ void ui_render_cached(struct swan_ui *ui, uint32_t *pixels, int width,
 	ui->paint_count = 0;
 	ui->arena_used = 0;
 	ui->hit_count = 0;
+	ui->has_inputs = ui->submitted = false;
+	ui->previous_editor = ui->editor;
+	ui->editor = (struct editor){ 0 };
+	ui->site_count = 0;
+	if (ui->sites)
+		memset(ui->sites, 0,
+		       (size_t)ui->site_capacity * sizeof *ui->sites);
+	ui->scope[0] = UINT64_C(14695981039346656037);
 	ui->depth = 0;
 	ui->clip_open = false;
 	ui->acted = false;
@@ -1206,6 +1472,9 @@ void ui_render_cached(struct swan_ui *ui, uint32_t *pixels, int width,
 		       "clip still active at the end of draw; call swan_clip_end");
 	}
 	if (ui->depth > 1) {
+		if (ui->keyed[1])
+			misuse("draw",
+			       "key still open at the end of draw; call swan_key_end");
 		const char *name = kind_names[ui->nodes[ui->stack[1]].kind];
 		misuse("draw",
 		       "a %s is still open at the end of draw; a return, break or "
@@ -1214,6 +1483,9 @@ void ui_render_cached(struct swan_ui *ui, uint32_t *pixels, int width,
 		       name, name, name);
 	}
 
+	clear_events(ui);
+	if (ui->focus != ui->editor.id)
+		ui->focus = UI_NO_WIDGET;
 	layout_measure(ui->layout, ui->count);
 	layout_arrange(ui->layout, ui->count, 0, 0, (float)ui->width,
 		       (float)ui->height);
@@ -1222,6 +1494,7 @@ void ui_render_cached(struct swan_ui *ui, uint32_t *pixels, int width,
 	}
 
 	/* Hits must survive even a frame with no painting. */
+	bool pressed_present = false;
 	for (int id = 1; id < ui->count; id++) {
 		if (ui->has_cache) {
 			struct node *n = &ui->nodes[id];
@@ -1238,15 +1511,26 @@ void ui_render_cached(struct swan_ui *ui, uint32_t *pixels, int width,
 				}
 			}
 		}
-		if (ui->nodes[id].kind != K_BUTTON) {
+		if (ui->nodes[id].kind != K_BUTTON &&
+		    ui->nodes[id].kind != K_INPUT) {
 			continue;
 		}
 		const struct layout_node *l = &ui->layout[id];
+		if (ui->nodes[id].identity == ui->pressed)
+			pressed_present = true;
 		reserve((void **)&ui->hits, &ui->hit_capacity,
 			ui->hit_count + 1, sizeof *ui->hits);
-		ui->hits[ui->hit_count++] =
-			(struct hit){ id, l->x, l->y, l->width, l->height };
+		struct hit *hit = &ui->hits[ui->hit_count++];
+		*hit = (struct hit){ .id = ui->nodes[id].identity,
+				     .x = l->x,
+				     .y = l->y,
+				     .w = l->width,
+				     .h = l->height };
+		if (ui->nodes[id].kind == K_INPUT)
+			input_hit(ui, id, hit);
 	}
+	if (!pressed_present)
+		ui->pressed = UI_NO_WIDGET;
 	if (cache) {
 		prepare_damage(ui, cache);
 	}
@@ -1273,7 +1557,7 @@ void ui_render_cached(struct swan_ui *ui, uint32_t *pixels, int width,
 	ui->last_hit_count = ui->hit_count;
 }
 
-int ui_widget_at(const struct swan_ui *ui, int x, int y)
+uint64_t ui_widget_at(const struct swan_ui *ui, int x, int y)
 {
 	float px = (float)x, py = (float)y;
 
@@ -1341,6 +1625,9 @@ void ui_free(struct swan_ui *ui)
 	free(ui->nodes);
 	free(ui->paint);
 	free(ui->arena);
+	clear_events(ui);
+	free(ui->events);
+	free(ui->sites);
 	free(ui->hits);
 	free(ui->last_hits);
 }

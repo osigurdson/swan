@@ -1,14 +1,14 @@
 # swan
 
 Small Wayland panels in plain C. Early work (see `swan-plan.md`): a regular window with
-labels, buttons, rows, columns, and a `poll` function the app uses to read the system. Text uses
+labels, buttons, text fields, rows, columns, and a `poll` function the app uses to read the system. Text uses
 a built-in subset of JetBrains Mono Nerd Font (`fonts/`, SIL OFL).
 
 `SWAN_DEBUG=1 swan run` logs each frame and what caused it.
 
 ## Build and run
 
-Needs `wayland-client`, `wayland-protocols` and `wayland-scanner`.
+Needs `wayland-client`, `xkbcommon`, `wayland-protocols` and `wayland-scanner`.
 
 ```sh
 make            # .build/libswan.a and compile_commands.json
@@ -29,6 +29,7 @@ run with the swan command (below). Its `.swan-local` holds `..`, so it uses this
 cd examples
 swan run blink --watch   # three lights that blink, and a button
 swan run battery         # the shipped battery component and a custom clock pill
+swan run search          # filter towns as you type, press Enter to pick one
 swan run cpu             # CPU usage at 10 Hz as a scrolling graph
 ```
 
@@ -41,6 +42,28 @@ Hyprland tiles new windows. To see the window at its requested size, float it:
 ```
 windowrule = float, class:^(blink)$
 ```
+
+## Text input
+
+Keep a writable UTF-8 string in your app state, such as `char query[80]`
+initialised to `""`. Pass the capacity in bytes, including space for the NUL.
+
+```c
+if (swan_input(ui, s->query, sizeof s->query, SWAN_W_FULL)) {
+    filter(s->query);
+}
+if (swan_input_submitted(ui)) {
+    choose_first_match();
+}
+```
+
+Click or Tab to focus a field. Shift+Tab goes back and Escape clears focus.
+Use the arrows, Home and End with Shift to select, or drag across text.
+Backspace and Delete remove text. Ctrl+A/C/X/V select all, copy, cut and paste.
+Clipboard transfers handle up to 4096 bytes of plain text on Linux. Paste
+takes as much of the first line as fits, stopping at a UTF-8 character boundary.
+Editing works by code point. The built-in font covers a subset of Unicode.
+There is no input method or compose-key support yet.
 
 ## Components
 

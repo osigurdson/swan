@@ -478,6 +478,194 @@ static void cache_draw(struct swan_ui *ui, void *data)
 	}
 }
 
+struct identity_state {
+	bool banner;
+	int items[2], clicked;
+};
+
+static void identity_draw(struct swan_ui *ui, void *data)
+{
+	struct identity_state *s = data;
+	if (s->banner) {
+		swan_label(ui, "New");
+		if (swan_button(ui, "Action"))
+			s->clicked = -1;
+	}
+	if (swan_button(ui, s->banner ? "Changed" : "Action"))
+		s->clicked = -2;
+	for (int i = 0; i < 2; i++) {
+		swan_key(ui, s->items[i])
+		{
+			swan_row(ui) {
+				swan_key(ui, 0)
+				{
+					if (swan_button(ui, "Action"))
+						s->clicked = s->items[i];
+				}
+			}
+		}
+	}
+	for (int i = 0; i < 2; i++)
+		swan_button_with(ui, "Repeated", NULL, 0);
+	/* Grow the occurrence table, then reuse it on the next frame. */
+	for (int i = 0; i < 80; i++) {
+		swan_key(ui, 100 + i)
+		{
+		}
+	}
+}
+
+static void test_identity(void)
+{
+	struct identity_state state = { .items = { 1, 2 } };
+	struct swan_app app = { .draw = identity_draw, .state = &state };
+	struct swan_ui ui;
+	CHECK(ui_init(&ui, &app));
+	enum { W = 160, H = 320 };
+	uint32_t pixels[W * H];
+	ui.width = W;
+	ui.height = H;
+	ui_render(&ui, pixels, W, H);
+	CHECK(ui.last_hit_count == 5 && ui.count == 8);
+	uint64_t action = ui_widget_at(&ui, 16, 16);
+	uint64_t first = ui.last_hits[1].id, second = ui.last_hits[2].id;
+	uint64_t repeated = ui.last_hits[4].id;
+	CHECK(action != UI_NO_WIDGET && first != second);
+	CHECK(repeated != ui.last_hits[3].id);
+	ui.released = action;
+	state.banner = true;
+	ui_render(&ui, pixels, W, H);
+	CHECK(state.clicked == -2 && ui.last_hits[1].id == action);
+	CHECK(ui.last_hits[5].id == repeated);
+	state.clicked = 0;
+	ui.pressed = first;
+	state.items[0] = 2;
+	state.items[1] = 1;
+	ui_render(&ui, pixels, W, H);
+	CHECK(ui.pressed == first && ui.last_hits[2].id == second &&
+	      ui.last_hits[3].id == first);
+	/* Reorder again after release but before draw consumes the click. */
+	ui.pressed = UI_NO_WIDGET;
+	ui.released = first;
+	state.items[0] = 1;
+	state.items[1] = 2;
+	ui_render(&ui, pixels, W, H);
+	CHECK(state.clicked == 1);
+	state.clicked = 0;
+	ui.released = first;
+	ui.pressed = second;
+	state.items[0] = 3;
+	state.items[1] = 4;
+	ui_render(&ui, pixels, W, H);
+	CHECK(!state.clicked && !ui.acted && ui.pressed == UI_NO_WIDGET);
+	ui_free(&ui);
+}
+
+struct fields {
+	char text[2][12];
+	bool changed[2], submitted[2], reverse, hide;
+};
+
+static void fields_draw(struct swan_ui *ui, void *data)
+{
+	struct fields *f = data;
+	for (int i = 0; i < 2; i++) {
+		int k = i ^ f->reverse;
+		if (f->hide && !k)
+			continue;
+		swan_key(ui, k)
+		{
+			f->changed[k] = swan_input(
+				ui, f->text[k], sizeof f->text[k], SWAN_W(72));
+			f->submitted[k] = swan_input_submitted(ui);
+		}
+	}
+}
+
+static bool copy_test(void *data, uint32_t serial, const char *text, size_t len)
+{
+	CHECK(serial == 7);
+	CHECK(len == 2 && !memcmp(text, "é", 2));
+	*(bool *)data = true;
+	return true;
+}
+
+static void test_fields(void)
+{
+	struct fields f = { .text = { "ab", "old" } };
+	struct swan_app app = { .draw = fields_draw, .state = &f };
+	struct swan_ui ui;
+	CHECK(ui_init(&ui, &app));
+	enum { W = 132, H = 144 };
+	ui.width = 88;
+	ui.height = 96;
+	ui_set_scale(&ui, 180);
+	uint32_t pixels[W * H];
+	ui_render(&ui, pixels, W, H);
+	uint64_t first = ui_widget_at(&ui, 24, 22);
+	CHECK(first && ui.has_inputs && !ui.focus);
+	struct hit h = ui.last_hits[0];
+	ui_point(&ui, first, (int)(h.x + h.inset + h.advance + 0.5f), false);
+	ui_edit(&ui, (struct edit_event){ .text = "é" });
+	f.reverse = true;
+	ui_render(&ui, pixels, W, H);
+	CHECK(!strcmp(f.text[0], "aéb") && ui.focus == first);
+	CHECK(f.changed[0] && !f.changed[1] && ui.acted);
+	ui_edit(&ui, (struct edit_event){ .op = EDIT_LEFT, .shift = true });
+	ui_render(&ui, pixels, W, H);
+	CHECK(ui.editor.anchor == 3 && ui.editor.cursor == 1 && !ui.acted);
+	bool copied = false;
+	ui.copy_selection = copy_test;
+	ui.clipboard = &copied;
+	ui_edit(&ui, (struct edit_event){ .op = EDIT_CUT, .serial = 7 });
+	ui_edit(&ui, (struct edit_event){ .op = EDIT_SUBMIT });
+	ui_tab(&ui, false);
+	ui_edit(&ui, (struct edit_event){ .text = "z" });
+	ui_render(&ui, pixels, W, H);
+	CHECK(copied && !strcmp(f.text[0], "ab") && !strcmp(f.text[1], "z"));
+	CHECK(f.changed[0] && f.submitted[0] && f.changed[1] &&
+	      !f.submitted[1]);
+	ui_tab(&ui, true);
+	ui_edit(&ui, (struct edit_event){ .text = "é" });
+	ui_edit(&ui, (struct edit_event){ .text = "水" });
+	ui_edit(&ui, (struct edit_event){ .op = EDIT_BACKSPACE });
+	ui_render(&ui, pixels, W, H);
+	CHECK(!strcmp(f.text[0], "é") && !f.submitted[0]);
+	ui_edit(&ui, (struct edit_event){ .op = EDIT_HOME });
+	ui_edit(&ui, (struct edit_event){ .op = EDIT_DELETE });
+	for (int i = 0; i < 10; i++)
+		ui_edit(&ui, (struct edit_event){ .text = "a" });
+	ui_edit(&ui, (struct edit_event){ .text = "é" });
+	ui_render(&ui, pixels, W, H);
+	CHECK(!strcmp(f.text[0], "aaaaaaaaaa") && ui.editor.scroll > 0);
+	ui_edit(&ui, (struct edit_event){ .text = "b" });
+	ui_render(&ui, pixels, W, H);
+	CHECK(!strcmp(f.text[0], "aaaaaaaaaab"));
+	ui_edit(&ui, (struct edit_event){ .text = "c" });
+	ui_render(&ui, pixels, W, H);
+	CHECK(!f.changed[0] && !ui.acted);
+	/* The app can clear the string between frames. */
+	f.text[0][0] = 0;
+	ui_edit(&ui, (struct edit_event){ .op = EDIT_BACKSPACE });
+	ui_render(&ui, pixels, W, H);
+	CHECK(!ui.editor.cursor && !ui.editor.scroll && !ui.acted);
+	ui_edit(&ui, (struct edit_event){ .paste = strdup("0123456789é") });
+	ui_render(&ui, pixels, W, H);
+	CHECK(!strcmp(f.text[0], "0123456789"));
+	ui_edit(&ui, (struct edit_event){ .op = EDIT_ALL });
+	ui_edit(&ui, (struct edit_event){ .op = EDIT_DELETE });
+	ui_render(&ui, pixels, W, H);
+	CHECK(!f.text[0][0]);
+	f.hide = true;
+	ui_edit(&ui, (struct edit_event){ .text = "x" });
+	ui_render(&ui, pixels, W, H);
+	CHECK(!ui.focus && !ui.acted && !strcmp(f.text[1], "z"));
+	f.hide = false;
+	ui_render(&ui, pixels, W, H);
+	CHECK(!f.text[0][0]);
+	ui_free(&ui);
+}
+
 static void test_cache(void)
 {
 	struct cache_state state = { .gap = 4 };
@@ -578,6 +766,8 @@ int main(int argc, char **argv)
 	unsetenv("SWAN_THEME");
 
 	test_custom();
+	test_identity();
+	test_fields();
 	test_cache();
 	test_mixed_cache();
 	test_fixed();

@@ -1,11 +1,12 @@
 /* swan: one regular xdg-shell window drawn into wl_shm, input, and the app's
- * poll schedule. The frame (widgets, layout, painting) lives in win.c.
+ * poll schedule. The frame (widgets, layout, painting) lives in ui.c.
  *
  * Only the functions declared in swan.h are exported; the Makefile hides the
  * rest of the library's symbols. */
 #define _GNU_SOURCE
 #include "swan.h"
 #include "ui.h"
+#include "clipboard.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
@@ -21,6 +22,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include <xkbcommon/xkbcommon.h>
 
 enum {
 	/* The size when the app sets none and the compositor leaves it to us. */
@@ -52,6 +54,13 @@ struct window {
 	struct wl_shm *shm;
 	struct wl_seat *seat;
 	struct wl_pointer *pointer;
+	struct wl_keyboard *keyboard;
+	struct clipboard clipboard;
+	struct xkb_state *keys;
+	bool keyboard_available, keyboard_active;
+	int repeat_rate, repeat_delay;
+	xkb_keycode_t repeat_key;
+	int64_t repeat_at, blink_at;
 	struct xdg_wm_base *wm_base;
 	struct wp_cursor_shape_manager_v1 *cursor_manager;
 	struct wp_cursor_shape_device_v1 *cursor_device;
@@ -79,7 +88,7 @@ struct window {
 	struct wl_callback *frame;
 	/* The button under the pointer, so motion only redraws when it
 	 * changes. */
-	int hover;
+	uint64_t hover;
 	int64_t last_frame; /* monotonic ms when the last frame was drawn */
 	int64_t next_poll; /* monotonic ms of the next poll call, or -1 for none */
 
@@ -113,6 +122,7 @@ enum {
 	CAUSE_BUTTON = 4,
 	CAUSE_POLL = 8,
 	CAUSE_ACTION = 16,
+	CAUSE_KEY = 32,
 };
 
 static void request_redraw(struct window *win, unsigned cause)
@@ -124,14 +134,14 @@ static void request_redraw(struct window *win, unsigned cause)
 static void log_frame(struct window *win, const struct buffer *buffer)
 {
 	static const char *const names[] = { "configure", "pointer", "button",
-					     "poll", "action" };
+					     "poll",	  "action",  "key" };
 	struct timespec wall;
 
 	timespec_get(&wall, TIME_UTC);
 	fprintf(stderr, "swan: frame at %lld.%03ld buffer %d because",
 		(long long)wall.tv_sec % 100, wall.tv_nsec / 1000000,
 		(int)(buffer - win->buffers));
-	for (int i = 0; i < 5; i++) {
+	for (int i = 0; i < 6; i++) {
 		if (win->causes & (1u << i)) {
 			fprintf(stderr, " %s", names[i]);
 		}
@@ -294,6 +304,8 @@ static int64_t frame_wait(const struct window *win)
 	return left > 0 ? left : 0;
 }
 
+static void update_keyboard(struct window *win);
+
 static void redraw(struct window *win)
 {
 	struct buffer *buffer = next_buffer(win);
@@ -311,6 +323,7 @@ static void redraw(struct window *win)
 
 	ui_render_cached(&win->ui, buffer->pixels, buffer->width,
 			 buffer->height, &buffer->cache);
+	update_keyboard(win);
 	if (win->debug) {
 		unsigned later = win->causes;
 		win->causes = causes;
@@ -471,8 +484,12 @@ static void pointer_motion(void *data, struct wl_pointer *pointer,
 	win->ui.pointer_y = wl_fixed_to_int(y);
 	/* Only hover changes what's drawn, so moving within a button or
 	 * over empty space doesn't need a frame. */
-	int hover =
+	uint64_t hover =
 		ui_widget_at(&win->ui, win->ui.pointer_x, win->ui.pointer_y);
+	if (win->ui.pressed && win->ui.pressed == win->ui.focus) {
+		ui_point(&win->ui, win->ui.focus, win->ui.pointer_x, true);
+		request_redraw(win, CAUSE_POINTER);
+	}
 	if (hover != win->hover) {
 		win->hover = hover;
 		request_redraw(win, CAUSE_POINTER);
@@ -484,7 +501,8 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
 			   uint32_t state)
 {
 	struct window *win = data;
-	int id = ui_widget_at(&win->ui, win->ui.pointer_x, win->ui.pointer_y);
+	uint64_t id =
+		ui_widget_at(&win->ui, win->ui.pointer_x, win->ui.pointer_y);
 
 	(void)pointer;
 	(void)serial;
@@ -494,6 +512,9 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
 	}
 	if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
 		win->ui.pressed = id;
+		win->repeat_at = 0;
+		win->blink_at = now_ms() + 550;
+		ui_point(&win->ui, id, win->ui.pointer_x, false);
 	} else {
 		if (id != UI_NO_WIDGET && id == win->ui.pressed) {
 			win->ui.released = id;
@@ -558,11 +579,245 @@ static const struct wl_pointer_listener pointer_listener = {
 	.axis_discrete = pointer_axis_discrete,
 };
 
+/* Wayland supplies the layout and modifier state. Only subscribe once
+ * the app has drawn an editable field. */
+static void keyboard_keymap(void *data, struct wl_keyboard *keyboard,
+			    uint32_t format, int fd, uint32_t size)
+{
+	struct window *win = data;
+	(void)keyboard;
+	win->repeat_at = 0;
+	xkb_state_unref(win->keys);
+	win->keys = NULL;
+	if (format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size) {
+		void *map = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+		if (map != MAP_FAILED) {
+			struct xkb_context *context =
+				xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+			struct xkb_keymap *layout =
+				context ? xkb_keymap_new_from_buffer(
+						  context, map, size - 1,
+						  XKB_KEYMAP_FORMAT_TEXT_V1,
+						  XKB_KEYMAP_COMPILE_NO_FLAGS) :
+					  NULL;
+			if (layout)
+				win->keys = xkb_state_new(layout);
+			xkb_keymap_unref(layout);
+			xkb_context_unref(context);
+			munmap(map, size);
+		}
+	}
+	close(fd);
+	if (!win->keys)
+		fail("could not load the Wayland keyboard layout");
+}
+
+static void keyboard_enter(void *data, struct wl_keyboard *keyboard,
+			   uint32_t serial, struct wl_surface *surface,
+			   struct wl_array *keys)
+{
+	(void)keyboard;
+	(void)serial;
+	(void)surface;
+	(void)keys;
+	struct window *win = data;
+	win->keyboard_active = true;
+	win->blink_at = now_ms() + 550;
+	win->ui.caret_hidden = false;
+	request_redraw(win, CAUSE_KEY);
+}
+
+static void keyboard_leave(void *data, struct wl_keyboard *keyboard,
+			   uint32_t serial, struct wl_surface *surface)
+{
+	(void)keyboard;
+	(void)serial;
+	(void)surface;
+	struct window *win = data;
+	win->keyboard_active = false;
+	win->repeat_at = 0;
+	win->ui.caret_hidden = true;
+	request_redraw(win, CAUSE_KEY);
+}
+
+static bool modifier(struct window *win, const char *name)
+{
+	return xkb_state_mod_name_is_active(win->keys, name,
+					    XKB_STATE_MODS_EFFECTIVE) > 0;
+}
+
+static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
+{
+	struct swan_ui *ui = &win->ui;
+	xkb_keysym_t sym = xkb_state_key_get_one_sym(win->keys, key);
+	struct edit_event ev = { .shift = modifier(win, XKB_MOD_NAME_SHIFT) };
+	if (modifier(win, XKB_MOD_NAME_LOGO) || modifier(win, XKB_MOD_NAME_ALT))
+		return false;
+	if (modifier(win, XKB_MOD_NAME_CTRL)) {
+		switch (xkb_keysym_to_lower(sym)) {
+		case XKB_KEY_a:
+			ev.op = EDIT_ALL;
+			break;
+		case XKB_KEY_c:
+			ev.op = EDIT_COPY;
+			break;
+		case XKB_KEY_x:
+			ev.op = EDIT_CUT;
+			break;
+		case XKB_KEY_v:
+			clipboard_paste(&win->clipboard, ui->focus);
+			return false;
+		default:
+			return false;
+		}
+		ev.serial = serial;
+		ui_edit(ui, ev);
+		return false;
+	}
+	switch (sym) {
+	case XKB_KEY_Tab:
+	case XKB_KEY_ISO_Left_Tab:
+		ui_tab(ui, ev.shift);
+		return false;
+	case XKB_KEY_Escape:
+		ui->focus = UI_NO_WIDGET;
+		return false;
+	case XKB_KEY_Return:
+	case XKB_KEY_KP_Enter:
+		ev.op = EDIT_SUBMIT;
+		break;
+	case XKB_KEY_Left:
+	case XKB_KEY_KP_Left:
+		ev.op = EDIT_LEFT;
+		break;
+	case XKB_KEY_Right:
+	case XKB_KEY_KP_Right:
+		ev.op = EDIT_RIGHT;
+		break;
+	case XKB_KEY_Home:
+	case XKB_KEY_KP_Home:
+		ev.op = EDIT_HOME;
+		break;
+	case XKB_KEY_End:
+	case XKB_KEY_KP_End:
+		ev.op = EDIT_END;
+		break;
+	case XKB_KEY_BackSpace:
+		ev.op = EDIT_BACKSPACE;
+		break;
+	case XKB_KEY_Delete:
+	case XKB_KEY_KP_Delete:
+		ev.op = EDIT_DELETE;
+		break;
+	default: {
+		int n = xkb_state_key_get_utf8(win->keys, key, ev.text,
+					       sizeof ev.text);
+		if (n <= 0 || n >= (int)sizeof ev.text ||
+		    (unsigned char)ev.text[0] < 32 || ev.text[0] == 127)
+			return false;
+		ev.op = EDIT_INSERT;
+	}
+	}
+	ui_edit(ui, ev);
+	return ev.op != EDIT_SUBMIT;
+}
+
+static void keyboard_key(void *data, struct wl_keyboard *keyboard,
+			 uint32_t serial, uint32_t time, uint32_t code,
+			 uint32_t state)
+{
+	(void)keyboard;
+	(void)time;
+	struct window *win = data;
+	xkb_keycode_t key = code + 8;
+	if (state == WL_KEYBOARD_KEY_STATE_RELEASED) {
+		if (key == win->repeat_key)
+			win->repeat_at = 0;
+		return;
+	}
+	if (!win->keys || !win->keyboard_active)
+		return;
+	win->repeat_at = 0;
+	bool repeat = type_key(win, key, serial);
+	if (repeat && win->ui.focus && win->repeat_rate > 0 &&
+	    xkb_keymap_key_repeats(xkb_state_get_keymap(win->keys), key)) {
+		win->repeat_key = key;
+		win->repeat_at = now_ms() + win->repeat_delay;
+	}
+	win->blink_at = now_ms() + 550;
+	request_redraw(win, CAUSE_KEY);
+}
+
+static void keyboard_modifiers(void *data, struct wl_keyboard *keyboard,
+			       uint32_t serial, uint32_t depressed,
+			       uint32_t latched, uint32_t locked,
+			       uint32_t group)
+{
+	(void)keyboard;
+	(void)serial;
+	struct window *win = data;
+	if (win->keys)
+		xkb_state_update_mask(win->keys, depressed, latched, locked, 0,
+				      0, group);
+}
+
+static void keyboard_repeat(void *data, struct wl_keyboard *keyboard,
+			    int32_t rate, int32_t delay)
+{
+	(void)keyboard;
+	struct window *win = data;
+	win->repeat_rate = rate > 1000 ? 1000 : rate;
+	win->repeat_delay = delay;
+	win->repeat_at = 0;
+}
+
+static const struct wl_keyboard_listener keyboard_listener = {
+	.keymap = keyboard_keymap,
+	.enter = keyboard_enter,
+	.leave = keyboard_leave,
+	.key = keyboard_key,
+	.modifiers = keyboard_modifiers,
+	.repeat_info = keyboard_repeat
+};
+
+static void release_keyboard(struct window *win)
+{
+	if (!win->keyboard)
+		return;
+	if (wl_keyboard_get_version(win->keyboard) >=
+	    WL_KEYBOARD_RELEASE_SINCE_VERSION)
+		wl_keyboard_release(win->keyboard);
+	else
+		wl_keyboard_destroy(win->keyboard);
+	win->keyboard = NULL;
+	xkb_state_unref(win->keys);
+	win->keys = NULL;
+	win->keyboard_active = false;
+	win->repeat_at = 0;
+}
+
+static void update_keyboard(struct window *win)
+{
+	if (!win->keyboard_available)
+		release_keyboard(win);
+	else if (win->ui.has_inputs && !win->keyboard) {
+		if (win->clipboard.manager && !win->clipboard.device)
+			clipboard_open(&win->clipboard, win->seat);
+		win->keyboard = wl_seat_get_keyboard(win->seat);
+		wl_keyboard_add_listener(win->keyboard, &keyboard_listener,
+					 win);
+	}
+	if (!win->ui.focus)
+		win->repeat_at = 0;
+}
+
 static void seat_capabilities(void *data, struct wl_seat *seat,
 			      uint32_t capabilities)
 {
 	struct window *win = data;
 	bool has_pointer = capabilities & WL_SEAT_CAPABILITY_POINTER;
+	win->keyboard_available = capabilities & WL_SEAT_CAPABILITY_KEYBOARD;
+	update_keyboard(win);
 
 	if (has_pointer && !win->pointer) {
 		win->pointer = wl_seat_get_pointer(seat);
@@ -580,6 +835,7 @@ static void seat_capabilities(void *data, struct wl_seat *seat,
 		wl_pointer_release(win->pointer);
 		win->pointer = NULL;
 		win->ui.pointer_inside = false;
+		win->ui.pressed = UI_NO_WIDGET;
 	}
 }
 
@@ -616,6 +872,10 @@ static void registry_global(void *data, struct wl_registry *registry,
 		win->scale_manager = wl_registry_bind(
 			registry, name,
 			&wp_fractional_scale_manager_v1_interface, 1);
+	} else if (!strcmp(interface, wl_data_device_manager_interface.name) &&
+		   !win->clipboard.manager) {
+		win->clipboard.manager = wl_registry_bind(
+			registry, name, &wl_data_device_manager_interface, 1);
 	} else if (strcmp(interface, wl_shm_interface.name) == 0) {
 		win->shm =
 			wl_registry_bind(registry, name, &wl_shm_interface, 1);
@@ -653,6 +913,8 @@ static const struct wl_registry_listener registry_listener = {
 
 static void cleanup(struct window *win)
 {
+	release_keyboard(win);
+	clipboard_close(&win->clipboard);
 	ui_free(&win->ui);
 	if (win->frame) {
 		wl_callback_destroy(win->frame);
@@ -902,12 +1164,24 @@ static bool wait_and_dispatch(struct window *win)
 	if (frame >= 0 && (wake < 0 || frame < wake)) {
 		wake = frame;
 	}
+	if (win->keyboard_active && win->ui.focus) {
+		int64_t deadline = win->repeat_at ? win->repeat_at :
+						    win->blink_at;
+		int64_t left = deadline - now_ms();
+		if (wake < 0 || left < wake)
+			wake = left < 0 ? 0 : left;
+	}
 	int timeout = (int)wake;
 
-	struct pollfd fd = { .fd = wl_display_get_fd(win->display),
-			     .events = POLLIN };
-	int ready = poll(&fd, 1, timeout);
-	if (ready > 0) {
+	struct pollfd fds[2] = {
+		{ .fd = wl_display_get_fd(win->display), .events = POLLIN },
+		{ .fd = win->clipboard.fd, .events = POLLIN }
+	};
+	int ready = poll(fds, 2, timeout);
+	if (ready > 0 && fds[1].revents &&
+	    clipboard_read(&win->clipboard, &win->ui))
+		request_redraw(win, CAUSE_KEY);
+	if (ready > 0 && fds[0].revents) {
 		if (wl_display_read_events(win->display) < 0) {
 			return false;
 		}
@@ -922,6 +1196,19 @@ static bool wait_and_dispatch(struct window *win)
 		return false;
 	}
 
+	if (win->keyboard_active && win->ui.focus) {
+		int64_t now = now_ms();
+		if (win->repeat_at && now >= win->repeat_at) {
+			type_key(win, win->repeat_key, 0);
+			win->repeat_at = now + 1000 / win->repeat_rate;
+			win->blink_at = now + 550;
+			request_redraw(win, CAUSE_KEY);
+		} else if (!win->repeat_at && now >= win->blink_at) {
+			win->ui.caret_hidden = !win->ui.caret_hidden;
+			win->blink_at = now + 550;
+			request_redraw(win, CAUSE_KEY);
+		}
+	}
 	run_poll(win);
 	return true;
 }
@@ -937,11 +1224,14 @@ int swan_run(const struct swan_app *app)
 		fail("out of memory");
 		return 1;
 	}
+	win->clipboard.fd = -1;
 	int status = 0;
 	if (!ui_init(&win->ui, app)) {
 		status = 1;
 		goto done;
 	}
+	win->ui.clipboard = &win->clipboard;
+	win->ui.copy_selection = clipboard_copy;
 	win->app = app;
 	win->want_width = app->width > 0 ? app->width : DEFAULT_WIDTH;
 	win->want_height = app->height > 0 ? app->height : DEFAULT_HEIGHT;
