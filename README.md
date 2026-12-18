@@ -6,6 +6,8 @@ a built-in subset of JetBrains Mono Nerd Font (`fonts/`, SIL OFL).
 
 `SWAN_DEBUG=1 swan run` logs each frame and what caused it.
 
+Read the [Swan book](docs/book.pdf) or the [short tutorial](docs/swan-tutorial.pdf).
+
 ## Build and run
 
 Needs `wayland-client`, `xkbcommon`, `wayland-protocols` and `wayland-scanner`.

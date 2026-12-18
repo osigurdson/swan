@@ -1,0 +1,519 @@
+\documentclass[11pt,a4paper]{book}
+\usepackage[T1]{fontenc}
+\usepackage[margin=2.6cm]{geometry}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{parskip}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\definecolor{kw}{HTML}{2F5FC4}
+\definecolor{cm}{HTML}{6B6B76}
+\definecolor{st}{HTML}{2E7D5B}
+\definecolor{paper}{HTML}{F6F6F8}
+
+\lstset{
+  language=C, basicstyle=\ttfamily\small, keywordstyle=\color{kw}\bfseries,
+  commentstyle=\color{cm}\itshape, stringstyle=\color{st},
+  backgroundcolor=\color{paper}, frame=single, rulecolor=\color{paper!80!black},
+  tabsize=4, showstringspaces=false, breaklines=true, columns=fullflexible,
+  aboveskip=1em, belowskip=0.5em, xleftmargin=0.5em, xrightmargin=0.5em,
+  morekeywords={bool,uint32_t,size_t},
+}
+
+% A screenshot, drawn by the program it sits beside. Rendered at 3x; one
+% logical pixel is 0.75pt, as in CSS.
+\newcommand{\shot}[3][0.25]{%
+  \begin{figure}[htbp]\centering
+  \fbox{\includegraphics[scale=#1]{figures/#2.png}}%
+  \caption{#3}\label{fig:#2}
+  \end{figure}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\program}[2]{\lstinputlisting[caption={\texttt{#1}},label={lst:#2}]{#1}}
+
+\title{\textbf{Swan}\\[0.4em]\large Small, fast Wayland apps in plain C}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+%--------------------------------------------------------------------
+\chapter{Introduction}
+Swan is a C11 library for small Wayland apps and desktop panels. A single C file
+is enough for a clock, a focus timer or a searchable list. The optional
+\code{swan} command builds and runs it.
+
+You will start with a label, add buttons and text input, and finish with a
+dashboard and a panel. Each example uses the same idea. Keep the data in a
+C struct and write a function that shows it.
+
+\section*{What makes Swan different}
+\begin{itemize}
+  \item \textbf{No toolkit runtime.} Swan draws on the CPU into Wayland shared memory. There is no
+    GPU context, no scripting engine and no event-loop framework to carry around.
+  \item \textbf{Layout like Tailwind, colour like DaisyUI.} Rows and columns with gaps, padding and
+    grow factors; colours that are theme \emph{roles} such as \code{SWAN\_PRIMARY}, never hex
+    codes. Change the theme and the whole app follows.
+  \item \textbf{Immediate mode.} You do not build widgets and wire up callbacks. You write a
+    function that draws the current state, and swan calls it again whenever something changes.
+  \item \textbf{Frugal.} Buffers are reused, only changed regions are repainted, and parts of a
+    window can be cached entirely.
+\end{itemize}
+
+%--------------------------------------------------------------------
+\chapter{Getting started}
+
+\section{What you need}
+Install a C compiler and the development files for \code{wayland-client} and
+\code{xkbcommon}. You will also need \code{wayland-protocols} and
+\code{wayland-scanner}. Run your app under a Wayland compositor such as
+Hyprland or Sway. To check your setup, run
+
+\begin{lstlisting}[language=sh]
+$ swan doctor
+\end{lstlisting}
+
+\section{The swan command}
+The \code{swan} command is optional (swan is a plain library and a \code{swan.pc} file), but it is
+the quickest way in. A \emph{project} is just a folder of UIs, one \code{.c} file each.
+
+\begin{lstlisting}[language=sh]
+$ swan init myuis --link ~/dev/swan    # a folder with a starter bar.c
+$ cd myuis
+$ swan run bar --watch                 # rebuild and restart on every save
+\end{lstlisting}
+
+With \code{--watch}, saving the file closes the window and opens the new build in its place. Keep
+your editor on one side of the screen and the app on the other, and every change you make is on
+screen in about a second.
+
+\begin{center}\small
+\begin{tabular}{ll}
+\code{swan new NAME}     & add \code{NAME.c} to the project \\
+\code{swan run NAME}     & build a debug copy (with sanitizers) and run it \\
+\code{swan build}        & optimised, stripped binaries for every UI \\
+\code{swan install NAME} & release build, copied into \code{\textasciitilde/.local/bin} \\
+\code{swan doctor}       & what is missing, and how to install it \\
+\end{tabular}
+\end{center}
+
+Set \code{SWAN\_DEBUG=1} to log every frame and what caused it.
+
+\paragraph{Floating windows.} Hyprland tiles new windows, so a small app will be stretched to fill
+a half of the screen. To see yours at the size it asked for, float it:
+
+\begin{lstlisting}
+windowrule = float, class:^(hello)$
+\end{lstlisting}
+
+%--------------------------------------------------------------------
+\chapter{Hello, swan}
+
+Here is the smallest Swan app that does anything.
+
+\program{tutorial/src/hello.c}{hello}
+\shot{hello}{\code{hello.c}}
+
+There are three pieces, and every app has them.
+
+\begin{itemize}
+  \item A \textbf{draw function}, which describes the window using widget calls. Here, one label.
+  \item A \textbf{\code{struct swan\_app}}, which names the window, gives its size, and points at
+    your functions. Fields you leave out are zero, which means \emph{use the default}.
+  \item A call to \textbf{\code{swan\_run}}, which opens the window and does not return until it is
+    closed.
+\end{itemize}
+
+Notice that nothing here creates a label object. \code{draw} is not called once; swan calls it
+every time the window needs to be drawn, and the label exists only for that frame. This is
+\emph{immediate mode}, and it means there is never any widget to keep in sync with your data. The
+data is the truth, and \code{draw} is a function of it.
+
+Sizes are \emph{logical pixels}, like CSS pixels. Swan multiplies by the display scale for you, so
+a 240-pixel-wide window is the same physical size on a 4K laptop screen as on a 1080p monitor.
+
+%--------------------------------------------------------------------
+\chapter{State, buttons and text input}
+
+Real apps have state. In swan the state is a struct you own, and you hand swan a pointer to it.
+Swan passes that pointer back to \code{draw} every time.
+
+\program{tutorial/src/counter.c}{counter}
+\shot{counter}{\code{counter.c}}
+
+Look at how the buttons work. \code{swan\_button} \emph{returns true on the frame after it was
+clicked}, so the click handler is an ordinary \code{if}:
+
+\begin{lstlisting}
+if (swan_button(ui, "Drink", SWAN_BG(SWAN_PRIMARY))) {
+    c->count++;
+}
+\end{lstlisting}
+
+No callbacks or closures. You can put Undo inside an \code{if} and Reset will still
+receive its own clicks. Swan recognises each button by its source file and line
+within the surrounding rows, columns and keys.
+
+What if a loop draws several buttons from the same line? Swan counts them in order.
+If items can move, appear or disappear, give each item a stable key:
+
+\begin{lstlisting}
+for (int i = 0; i < count; i++) {
+    swan_key(ui, songs[i].id) {
+        if (swan_button(ui, songs[i].title)) {
+            play(songs[i].id);
+        }
+    }
+}
+\end{lstlisting}
+
+Use the song's ID, not its current index. Each key must be unique within its parent.
+The key covers the whole block without adding space. Use it around repeated calls
+to a helper, too, if their order can change. As with a row, close the block with
+\code{swan\_key\_end(ui)} before an early \code{return}, \code{break} or \code{goto}.
+
+\paragraph{Styles.} Put styles after the required arguments. For example,
+\code{SWAN\_BOLD} changes the type and \code{SWAN\_W\_FULL} fills the available
+width. Styles are C values, so the compiler catches a misspelled name. When you
+give the same style twice, the last value wins.
+
+\section{Typing into a field}
+
+Add \code{char query[80]} to your state struct and initialise it to the empty
+string. The app owns the text. Swan looks after focus, the caret, selection
+and horizontal scrolling. Give Swan the capacity of the buffer in bytes,
+including space for the terminating zero. If you have a pointer, pass the
+capacity separately. \code{sizeof} on a pointer gives the size of the pointer.
+
+\begin{lstlisting}
+if (swan_input(ui, s->query, sizeof s->query, SWAN_W_FULL)) {
+    s->picked = NULL;
+}
+bool enter = swan_input_submitted(ui);
+\end{lstlisting}
+
+Editing the query clears the previous choice. Pressing Enter can confirm
+a choice even when the text has stayed the same. Check
+\code{swan\_input\_submitted} immediately after the field you mean. It reports
+Enter for the most recent field drawn in this frame.
+
+\subsection*{Try a search}
+From the checkout, run the example below. Press Tab, type \code{cal} and press
+Enter. Calgary stays in the results and appears below as your choice.
+
+\begin{lstlisting}[language=sh]
+$ cd examples
+$ ../cli/swan run search
+\end{lstlisting}
+
+\shot{search}{Typing \code{cal} and pressing Enter in \code{search.c}}
+
+\clearpage
+\subsection*{Which result gets the click?}
+Here is the loop from \code{examples/search.c}. Clear the field and type
+\code{ca}. Calgary and Canmore both match. Click Canmore, click after the \code{a} in
+the field and type \code{l}. The previous choice clears as the list narrows.
+
+\lstinputlisting[firstline=42,lastline=54]{../examples/search.c}
+
+Why does this example use \code{i} as a key? The array of towns is fixed.
+Filtering skips entries, so Canmore keeps its original index even as its
+position on screen changes. If you sort the array itself, use a permanent
+town identifier instead. Put the key around the whole row if the row moves.
+
+The button call comes first in the condition so it always draws. On Enter,
+\code{found} is still zero for the first match. Later matches draw normally.
+
+\subsection*{Editing shortcuts}
+\begin{description}
+  \item[Focus] Click a field or use Tab and Shift+Tab to cycle through fields.
+    Tabbing selects the text. Escape leaves the field.
+  \item[Selection] Drag across text, or hold Shift while using the arrow keys,
+    Home or End. Ctrl+A selects the whole line.
+  \item[Editing] Backspace removes the previous character and Delete removes
+    the next one. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste plain text.
+\end{description}
+
+Clipboard transfers handle up to 4096 bytes on Linux. Paste takes as much
+of the first line as fits, keeping UTF-8 code points intact. The editor moves
+by code point, so a letter and a combining accent can take two steps.
+The built-in font covers a subset of Unicode. Compose sequences and input
+methods are still future work.
+
+%--------------------------------------------------------------------
+\chapter{Layout}
+
+Layout is built from two containers: \code{swan\_row} puts children side by side, and
+\code{swan\_col} stacks them. They nest to any depth. The window itself is a column with 8\,px of
+padding, which is why your first labels already stack.
+
+Containers are written as blocks:
+
+\begin{lstlisting}
+swan_row(ui, SWAN_GAP(4)) {
+    swan_label(ui, "Hello");
+    swan_label(ui, "world");
+}
+\end{lstlisting}
+
+Under the hood the macro is a \code{for} loop that runs once, in the same spirit as
+\code{wl\_list\_for\_each} in Wayland code. That has one consequence worth remembering. If you leave
+the block early with \code{return}, \code{break} or \code{goto}, you must close the container first,
+or the close is skipped:
+
+\begin{lstlisting}
+swan_row(ui) {
+    if (!data) {
+        swan_row_end(ui);
+        return;
+    }
+    ...
+}
+\end{lstlisting}
+
+\section{The vocabulary}
+If you know Tailwind, you already know most of this. The difference is that sizes are logical pixels,
+not 4\,px units.
+
+\begin{center}\small
+\begin{tabular}{lp{8.5cm}}
+\textbf{Style} & \textbf{Meaning} \\\hline
+\code{SWAN\_W(n)}, \code{SWAN\_H(n)}       & fixed size \\
+\code{SWAN\_W\_FULL}, \code{SWAN\_H\_FULL} & as big as the parent allows \\
+\code{SWAN\_P(n)}, \code{SWAN\_PX}, \code{SWAN\_PY} & padding \\
+\code{SWAN\_GAP(n)}                         & space between children (8\,px by default) \\
+\code{SWAN\_GROW(n)}                        & take a share of the spare room \\
+\code{SWAN\_FLEX\_1}                        & grow from zero, so siblings get equal sizes \\
+\code{SWAN\_JUSTIFY\_*}                     & START, CENTER, END, BETWEEN: along the direction \\
+\code{SWAN\_ITEMS\_*}                       & START, CENTER, END, STRETCH: across it \\
+\code{SWAN\_CENTER}                         & centre both ways \\
+\end{tabular}
+\end{center}
+
+\code{swan\_spacer(ui)} is an empty child that takes all the spare room, which is the easy way to push
+things to opposite ends.
+
+\paragraph{A gotcha, borrowed from Tailwind.} Items \emph{stretch} across by default, like
+\code{items-stretch}. In a row, children are as tall as the row, with their text at the top. A row
+that mixes labels and buttons will look ragged until you add \code{SWAN\_ITEMS\_CENTER}. Most rows
+in this book do.
+
+\section{A truly centred middle}
+The classic panel problem: a left group, a clock exactly in the middle, and a right group. If the
+left group is wider than the right, a simple spacer layout pushes the clock off centre. The fix is to
+give both outer groups \code{SWAN\_FLEX\_1}, so they are always the same width.
+
+\program{tutorial/src/layout.c}{layout}
+\shot{layout}{\code{layout.c}: the clock stays centred}
+
+%--------------------------------------------------------------------
+\chapter{Colour and themes}
+
+Choose colours by their role. Use \code{SWAN\_PRIMARY} for the main action
+and \code{SWAN\_MUTED} for a hint. The three base layers run from
+\code{SWAN\_BASE\_100} for the window to \code{SWAN\_BASE\_300} for wells and
+borders. The program below shows the emphasis and status colours together.
+
+Every background has a matching \code{\_CONTENT} colour for text on it, and swan chooses it for you:
+anything inside \code{SWAN\_BG(SWAN\_PRIMARY)} automatically gets \code{SWAN\_PRIMARY\_CONTENT}.
+That is why you never need to think about whether text is readable. Every built-in theme is tested
+for contrast.
+
+There are twelve built-in themes: dark (the default), light, nord, dracula, catppuccin, latte,
+gruvbox, solarized, tokyo-night, rose-pine, everforest and synthwave. Pick one in
+\code{struct swan\_app}, with \code{.theme = "nord"}, or let the user decide without recompiling:
+
+\begin{lstlisting}[language=sh]
+$ SWAN_THEME=gruvbox ./hello
+\end{lstlisting}
+
+\section*{Switching themes while the app runs}
+Prev and Next cycle through the built-in themes. Start from
+\code{swan\_theme\_name(ui)} so the first click follows the theme the user
+sees, even after a startup override. \code{swan\_theme\_at} returns
+\code{NULL} at the end of the list. Use the count to wrap in either
+direction. \code{swan\_set\_theme} schedules a redraw with the chosen colours.
+The choice lasts for this run.
+
+\program{tutorial/src/themes.c}{themes}
+\shot{themes}{\code{themes.c} with the dark theme selected}
+
+%--------------------------------------------------------------------
+\chapter{Reading the system with poll}
+
+\code{draw} should only \emph{show} state. It must not read the clock, a file or a socket. That
+work belongs in a second function, \code{poll}, which swan calls once before the first draw and then
+every \code{poll\_ms} milliseconds. It reads the world into your state and returns \code{true} if
+anything changed.
+
+That return value is the whole trick. If \code{poll} returns \code{false}, swan does not draw, and
+an idle bar costs close to nothing.
+
+\program{tutorial/src/clock.c}{clock}
+\shot{clock}{\code{clock.c}}
+
+Look at how \code{poll} builds a \emph{candidate} state, compares it to the current one, and only
+copies it over if they differ. The clock polls four times a second, but it only redraws when the
+seconds change. This compare-then-return pattern is the one to use for everything.
+
+\section{A system monitor}
+Here is a bigger example that follows the same pattern. It reads \code{/proc/meminfo} every second,
+keeps a minute of history in a ring, and draws it with a progress bar and a graph.
+
+\program{tutorial/src/meter.c}{meter}
+\shot{meter}{\code{meter.c} after a minute of samples}
+
+\code{swan\_graph} takes a pointer to \code{count} values between 0 and 100, oldest first, and
+draws bars. It is a shipped \emph{component}, not part of the core, and it is linked in only if you
+use it. Component sources live in \code{components/} and use nothing but the public \code{swan.h}, so
+they are also the best examples of how to write your own.
+
+%--------------------------------------------------------------------
+\chapter{Built-in widgets and components}
+
+The core vocabulary is deliberately small: labels, buttons, text fields, progress bars, rows, columns and
+spacers. Three components ship with the library on top of that: \code{swan\_battery},
+\code{swan\_graph} and \code{swan\_waveform}.
+
+\begin{itemize}
+  \item \code{swan\_button} comes in sizes (\code{SWAN\_SM}, default, \code{SWAN\_LG}) and variants
+    (\code{SWAN\_OUTLINE}, \code{SWAN\_GHOST}), plus any \code{SWAN\_BG} colour.
+  \item \code{swan\_input} edits a single line in a writable UTF-8 buffer.
+  \item \code{swan\_progress} takes a percentage, 0 to 100.
+  \item \code{swan\_battery} fills to a percentage and turns green while charging, yellow below 30\%
+    and red below 15\%.
+  \item \code{swan\_waveform} draws audio samples from $-1$ to $1$. Add \code{SWAN\_DOTTED} for a grid
+    of dots and \code{SWAN\_FILLED} to mirror each column around zero.
+\end{itemize}
+
+\program{tutorial/src/widgets.c}{widgets}
+\shot{widgets}{\code{widgets.c}}
+
+%--------------------------------------------------------------------
+\chapter{Drawing your own components}
+
+When the vocabulary is not enough, you draw. There are two ways, depending on whether the component
+has a fixed size or should stretch with the layout.
+
+\section{Fixed size: swan\_space}
+Claim some logical pixels with \code{swan\_space}. It reserves a spot in the layout and returns a
+rectangle whose origin is its top-left corner. Everything you draw after that (\code{swan\_fill},
+\code{swan\_text}, \code{swan\_clip\_begin}) is relative to that rectangle, until the next widget or
+container.
+
+\section{Any size: swan\_custom}
+For something that grows with the layout, fill in a \code{struct swan\_drawing}: a natural size, a
+paint callback, and optionally some bytes of data that swan copies immediately (so a local variable
+is fine). After layout, swan calls your callback with the final size, in \emph{physical} pixels. The
+callback should have no side effects, because swan may skip or repeat it.
+
+The next program has one of each: a pill that fills like a gauge, drawn with \code{swan\_space}, and
+a marker bar that stretches the full width, drawn with \code{swan\_custom}.
+
+\program{tutorial/src/pill.c}{pill}
+\shot{pill}{\code{pill.c}}
+
+Notice the clip. \code{swan\_clip\_begin} makes everything drawn until \code{swan\_clip\_end} appear
+only inside a rounded rectangle, which is how the rectangular level fill gets its pill-shaped
+ends for free.
+
+%--------------------------------------------------------------------
+\chapter{Making it cheap: caching}
+
+Swan repaints only what changed, but a panel that updates ten times a second can still repaint a
+lot. For a part that rarely changes, give a row or column a version number.
+
+\program{tutorial/src/cache.c}{cache}
+\shot{cache}{\code{cache.c}}
+
+\code{SWAN\_CACHE(version)} reuses the container's pixels until the \code{uint32\_t} changes. Bump
+the version when the \emph{contents} change. In the example, the tick counter changes ten times a
+second, and the level panel is painted only when you press Raise. Nested versions are independent: a
+new inner version repaints just the inner region, a new outer version repaints both.
+
+Two rules keep it correct:
+\begin{itemize}
+  \item The version must describe the \emph{content} across frames, not just ``it changed this
+    frame''. Each Wayland buffer can hold something different from the previous one, so a
+    one-frame dirty flag can miss updates.
+  \item Painting inside a cached container is clipped to its bounds. Leave room for text and custom
+    drawings.
+\end{itemize}
+
+\code{draw} still runs every frame, as do layout and button handling. Caching saves the
+\emph{painting}, which is the expensive part.
+
+%--------------------------------------------------------------------
+\chapter{Putting it together}
+
+\section{A focus timer}
+Everything so far in one small app: a header row with a title and a muted counter, a rounded card in
+the middle with a large timer and progress bar, and buttons aligned to the end. The timer logic lives
+in \code{poll}; \code{draw} just shows it.
+
+\program{listings/focus.c}{focus}
+\shot{focus}{\code{focus.c}}
+
+\section{A dashboard}
+Larger apps are mostly functions that each draw one region. Here a header, a sidebar, a content area
+and a footer are separate helpers, and the page is chosen with a \code{switch}. The sidebar row uses
+\code{SWAN\_GROW(1)} so it fills whatever height is left between header and footer.
+
+\program{listings/dashboard.c}{dashboard}
+\shot[0.22]{dashboard}{\code{dashboard.c}}
+
+Helpers like \code{stat} and \code{setting} are your components. They are plain C functions that
+take \code{ui} and some data. A \code{setting} even returns \code{bool}, so it behaves like a
+widget. There is nothing more to learn: composition is just calling functions.
+
+\section{A real panel}
+Finally, a panel in the spirit of the Waybar clock pill that started this project: system load on the
+left, a clock in the middle, and the battery on the right, with each part read in \code{poll}.
+
+\program{tutorial/src/panel.c}{panel}
+\shot{panel}{\code{panel.c}}
+
+%--------------------------------------------------------------------
+\chapter{Next steps}
+
+\begin{itemize}
+  \item Read \code{include/swan.h}. It is the only public header, it is short, and every function is
+    documented where it is declared.
+  \item Run \code{blink}, \code{battery}, \code{cpu}, \code{dashboard},
+    \code{monitor} or \code{search} from the \code{examples/} directory.
+  \item Build release binaries with \code{swan build}. The linker drops
+    components you do not use.
+  \item Because each app is a single C file with a small, regular API, agents are good at writing them.
+    Give one \code{swan.h} and an example, and ask for the panel you want.
+\end{itemize}
+
+\section*{How much memory does a small app use?}
+A file size tells you how much space an executable takes on disk. On one
+Linux build the six release examples ranged from 104 to 112\,KiB.
+The running app also needs space for its data, libraries and pixels.
+
+In a headless Sway session, \code{blink} used about 390\,KiB of private memory.
+About 144\,KiB was heap and 12\,KiB was private to the keyboard library,
+\code{libxkbcommon}. Swan links that library at startup and requests keyboard
+events when the first text field appears.
+
+The window also uses shared pixel buffers. Each takes four bytes per pixel
+at the rendered size. A 400 by 80 window at normal scale needs 125\,KiB per
+buffer. Doubling the scale doubles both dimensions and quadruples that cost.
+Swan can have two buffers in use.
+
+To measure your own app on Linux, start a release build and inspect its
+memory while it runs.
+\begin{lstlisting}[language=sh]
+$ ./blink &
+$ pid=$!
+$ grep -E '^(Rss|Pss|Private_Clean|Private_Dirty):' /proc/$pid/smaps_rollup
+\end{lstlisting}
+Add the two private values for the pages currently unique to the process.
+RSS counts shared pages in full. PSS divides them among the processes using
+them. A buffer can move between private and shared accounting as the
+compositor maps or releases it, so compare apps at the same size and scale.
+
+\end{document}
