@@ -1,8 +1,13 @@
 # swan: Tailwind consistency plan
 
-Status (2026-12-19): not started. swan's styles are modelled on Tailwind and DaisyUI, but some of
-the numbers differ. This plan makes each style mean exactly what its Tailwind twin means, so a
-coding agent (or a person) who knows Tailwind writes correct swan without reading the rules.
+Status (2026-12-19) — implemented in 0.2.0. The proposal below records the 0.1 baseline.
+Spacing, text sizes and named radii follow Tailwind 4. Use `_PX` for exact dimensions
+and spacing. Custom `SWAN_ROUNDED(n)` still takes pixels. Existing labels moved from
+SM to XS and XL to 2XL to keep their rendered sizes.
+
+Keep the 8 px gap and window padding so small panels work without extra styles.
+Keep compact widget sizes, `SWAN_CENTER` and theme-specific `SWAN_MUTED`.
+The fresh-agent sysmon comparison remains open.
 
 ## 1. Why
 

@@ -257,8 +257,8 @@ ls -lh hello
       "another compatible Linux system running Wayland and run it there "
       "without installing Swan.")
     h2("Try it")
-    p("Add a second label. Then give one of them `SWAN_TEXT_XL` and "
-      "`SWAN_BOLD` as extra arguments.")
+    p("Add a second label. Then give one of them `SWAN_TEXT_2XL` and "
+      "`SWAN_FONT_BOLD` as extra arguments.")
 
     chapter("2. State, buttons and text")
     p("Save this as `counter.c` and run `swan run counter.c`. Click Up twice, "
@@ -314,7 +314,8 @@ ls -lh hello
     chapter("4. Layout")
     p("Layout is nested rows and columns. The window itself is a column with "
       "8 px of padding. `swan_row(ui, ...) { }` opens a row, runs the block "
-      "once and closes it.")
+      "once and closes it. Width, height, padding and gaps use Tailwind 4 units "
+      "of 4 px each. Use `SWAN_W_PX(70)` for a width of 70 px.")
     program("layout", shots)
     h2("Sharing space")
     table([["Style", "Effect"],
@@ -326,7 +327,7 @@ ls -lh hello
            ["SWAN_W_FULL, SWAN_H_FULL", "The parent's full width or height."],
            ["SWAN_P(n), SWAN_PX, SWAN_PY", "Padding: all sides, left and "
             "right, top and bottom."],
-           ["SWAN_GAP(n)", "Space between children. The default is 8."]],
+           ["SWAN_GAP(n)", "Space between children. The default is 2 (8 px)."]],
           [160, 310])
     p("A container only has spare room to hand out if it is bigger than its "
       "contents, so give it a size, `SWAN_W_FULL` or `SWAN_GROW`.")
@@ -403,8 +404,8 @@ swan_row(ui) {
     p("Graphs and waveforms are 160 x 48 unless you size them. swan copies "
       "the data while `draw` runs, so the array may be a local.")
     h2("Try it")
-    p("Put each graph in its own card: a column with `SWAN_P(8)`, "
-      "`SWAN_BG(SWAN_BASE_200)` and `SWAN_ROUNDED(8)`, with a small muted "
+    p("Put each graph in its own card: a column with `SWAN_P(2)`, "
+      "`SWAN_BG(SWAN_BASE_200)` and `SWAN_ROUNDED_LG`, with a small muted "
       "title above the graph.")
 
     h2("Text fields")
@@ -562,7 +563,7 @@ swan install panel       # into ~/.local/bin
            ["JUSTIFY_* ITEMS_* CENTER", "Alignment"],
            ["BG TEXT BG_RGB TEXT_RGB", "Colour"],
            ["ROUNDED ROUNDED_FULL", "Shape"],
-           ["BOLD TEXT_SM TEXT_LG TEXT_XL", "Text"],
+           ["FONT_BOLD TEXT_XS through TEXT_2XL", "Text"],
            ["TEXT_LEFT TEXT_CENTER TEXT_RIGHT", "Text position"],
            ["SM LG OUTLINE GHOST", "Buttons and bars"],
            ["DOTTED FILLED", "Waveforms"],

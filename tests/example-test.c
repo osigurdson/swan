@@ -25,8 +25,7 @@ int swan_run(const struct swan_app *app)
 	if (!ui_init(&ui, app)) {
 		return 1;
 	}
-	ui.width = app->width > 0 ? app->width : 400;
-	ui.height = app->height > 0 ? app->height : 300;
+	swan__fit(&ui);
 	uint32_t *pixels =
 		malloc(sizeof *pixels * (size_t)ui.width * (size_t)ui.height);
 	if (!pixels) {

@@ -54,6 +54,41 @@ Hyprland tiles new windows. To see the window at its requested size, float it:
 windowrule = float, class:^(blink)$
 ```
 
+## Screenshots and window size
+
+Run these in a Swan folder to check layout without a Wayland display.
+
+```sh
+swan shot monitor                         # writes monitor.png
+SWAN_THEME=light SWAN_SHOT_SCALE=2 swan shot monitor -o light.png
+SWAN_SHOT_POLLS=60 swan shot monitor      # collect more samples
+```
+
+For an executable built with Make or another build system, run
+`SWAN_SHOT=shot.png ./myapp`. Swan runs the app's startup poll, renders the
+content without a title bar, writes a PNG and exits. Polls run back to back,
+so time-based data may barely change. Scale (1–8) and poll count (1–10000)
+both default to 1. The output can be up to 16384 pixels per side.
+
+Omit either `width` or `height` in `struct swan_app` to fit that dimension
+to the initial content. For example, `.width = 320` gives a 320 px wide
+panel as tall as its contents. During measurement, `swan_window_rect` reports
+zero for each automatic dimension. Swan calls `draw` again with the final
+size. It keeps that size when content changes, so give lists that start
+empty enough room to grow. A tiling compositor can still choose the size.
+
+## Layout units in 0.2
+
+Width, height, padding and gaps use Tailwind 4 spacing. Each unit is 4 logical pixels.
+`SWAN_P(2)` adds 8 px on all sides and `SWAN_PX(1.5)` adds 6 px left and right.
+For exact pixels append `_PX`, as in `SWAN_W_PX(70)`. Rows and columns default to
+an 8 px gap. The window adds 8 px of padding. Drawing and window sizes stay in pixels.
+
+When upgrading from 0.1, divide values for `W`, `H`, `P`, `PX`, `PY` and `GAP` by four
+or use the pixel forms. Use `SWAN_TEXT_XS` for the old 12 px SM and `SWAN_TEXT_2XL`
+for the old 24 px XL. Labels still default to 14 px. Bold is now `SWAN_FONT_BOLD`.
+Named radii such as `SWAN_ROUNDED_LG` (8 px) work alongside `SWAN_ROUNDED(n)` in pixels.
+
 ## Text input
 
 Keep a writable UTF-8 string in your app state, such as `char query[80]`
@@ -88,7 +123,7 @@ mirror each column's largest absolute sample around zero. The DAW combines both.
 
 ```c
 swan_waveform(ui, samples, count, SWAN_DOTTED, SWAN_FILLED,
-              SWAN_BG(SWAN_PRIMARY), SWAN_W_FULL, SWAN_H(70));
+              SWAN_BG(SWAN_PRIMARY), SWAN_W_FULL, SWAN_H(17.5));
 ```
 
 For a fixed size, claim space with `swan_space` and draw relative to it with

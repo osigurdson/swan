@@ -120,6 +120,8 @@ bool ui_edit_buffer(struct swan_ui *ui, uint64_t id, char *text,
 /* Pick the theme (SWAN_THEME, then the app's) and open the font. Prints why
  * and returns false if it can't. */
 bool ui_init(struct swan_ui *ui, const struct swan_app *app);
+void swan__fit(struct swan_ui *ui);
+bool swan__shot(struct swan_ui *ui, const char *path);
 void ui_free(struct swan_ui *ui);
 void ui_set_scale(struct swan_ui *ui, unsigned scale120);
 

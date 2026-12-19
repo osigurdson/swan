@@ -27,9 +27,6 @@
 #include <xkbcommon/xkbcommon.h>
 
 enum {
-	/* The size when the app sets none and the compositor leaves it to us. */
-	DEFAULT_WIDTH = 400,
-	DEFAULT_HEIGHT = 300,
 	BUFFERS = 2,
 	/* At most 30 frames a second: plenty for panels and small apps, and
 	 * half the work of following a 60 Hz display. */
@@ -1228,7 +1225,7 @@ static bool check_app(const struct swan_app *app)
 	}
 	if (app->width < 0 || app->height < 0) {
 		fail("swan_run: app.width and app.height can't be negative (got %d x %d); "
-		     "leave them 0 for the default size",
+		     "leave them 0 to fit the content",
 		     app->width, app->height);
 		return false;
 	}
@@ -1483,11 +1480,16 @@ int swan_run(const struct swan_app *app)
 		status = 1;
 		goto done;
 	}
+	const char *shot = getenv("SWAN_SHOT");
+	if (shot && *shot) {
+		status = swan__shot(&win->ui, shot) ? 0 : 1;
+		goto done;
+	}
 	win->ui.clipboard = &win->clipboard;
 	win->ui.copy_selection = clipboard_copy;
 	win->app = app;
-	win->want_width = app->width > 0 ? app->width : DEFAULT_WIDTH;
-	win->want_height = app->height > 0 ? app->height : DEFAULT_HEIGHT;
+	win->want_width = app->width;
+	win->want_height = app->height;
 	const char *size_file = getenv("SWAN_SIZE_FILE");
 	win->size_file = size_file && *size_file ? size_file : NULL;
 	load_size(win);
@@ -1503,13 +1505,17 @@ int swan_run(const struct swan_app *app)
 		status = 1;
 		goto done;
 	}
-	open_window(win);
 
 	/* Poll once before the first frame, so draw starts from real state. */
 	if (app->poll) {
 		app->poll(app->state);
 		win->next_poll = now_ms() + app->poll_ms;
 	}
+
+	swan__fit(&win->ui);
+	win->want_width = win->ui.width;
+	win->want_height = win->ui.height;
+	open_window(win);
 
 	while (win->running) {
 		if (frame_wait(win) == 0) {

@@ -27,10 +27,10 @@ struct app {
 /* A small card with a name and a big number. */
 static void stat(struct swan_ui *ui, const char *name, const char *value)
 {
-	swan_col(ui, SWAN_FLEX_1, SWAN_P(12), SWAN_GAP(4),
-		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(8)) {
-		swan_label(ui, name, SWAN_TEXT(SWAN_MUTED), SWAN_TEXT_SM);
-		swan_label(ui, value, SWAN_TEXT_LG, SWAN_BOLD);
+	swan_col(ui, SWAN_FLEX_1, SWAN_P(3), SWAN_GAP(1),
+		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
+		swan_label(ui, name, SWAN_TEXT(SWAN_MUTED), SWAN_TEXT_XS);
+		swan_label(ui, value, SWAN_TEXT_LG, SWAN_FONT_BOLD);
 	}
 }
 
@@ -39,8 +39,8 @@ static bool setting(struct swan_ui *ui, const char *name, bool on)
 {
 	bool clicked = false;
 
-	swan_row(ui, SWAN_P(12), SWAN_ITEMS_CENTER, SWAN_JUSTIFY_BETWEEN,
-		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(8)) {
+	swan_row(ui, SWAN_P(3), SWAN_ITEMS_CENTER, SWAN_JUSTIFY_BETWEEN,
+		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
 		swan_label(ui, name);
 		clicked = swan_button(ui, on ? "On" : "Off", SWAN_SM,
 				      SWAN_BG(on ? SWAN_SUCCESS : SWAN_NEUTRAL));
@@ -50,9 +50,9 @@ static bool setting(struct swan_ui *ui, const char *name, bool on)
 
 static void header(struct swan_ui *ui, struct app *app)
 {
-	swan_row(ui, SWAN_PX(12), SWAN_PY(8), SWAN_ITEMS_CENTER,
-		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(8)) {
-		swan_label(ui, "Dashboard", SWAN_TEXT_LG, SWAN_BOLD);
+	swan_row(ui, SWAN_PX(3), SWAN_PY(2), SWAN_ITEMS_CENTER,
+		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
+		swan_label(ui, "Dashboard", SWAN_TEXT_LG, SWAN_FONT_BOLD);
 		swan_spacer(ui);
 		if (swan_button(ui, "Save", SWAN_BG(SWAN_PRIMARY), SWAN_SM)) {
 			app->saves++;
@@ -62,8 +62,8 @@ static void header(struct swan_ui *ui, struct app *app)
 
 static void sidebar(struct swan_ui *ui, struct app *app)
 {
-	swan_col(ui, SWAN_W(140), SWAN_P(8), SWAN_GAP(4),
-		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(8)) {
+	swan_col(ui, SWAN_W(35), SWAN_P(2), SWAN_GAP(1),
+		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
 		for (int i = 0; i < PAGES; i++) {
 			bool active = app->page == (enum page)i;
 			if (swan_button(ui, page_names[i],
@@ -77,8 +77,8 @@ static void sidebar(struct swan_ui *ui, struct app *app)
 
 static void content(struct swan_ui *ui, struct app *app)
 {
-	swan_col(ui, SWAN_FLEX_1, SWAN_P(8), SWAN_GAP(12)) {
-		swan_label(ui, page_names[app->page], SWAN_TEXT_XL, SWAN_BOLD);
+	swan_col(ui, SWAN_FLEX_1, SWAN_P(2), SWAN_GAP(3)) {
+		swan_label(ui, page_names[app->page], SWAN_TEXT_2XL, SWAN_FONT_BOLD);
 
 		switch (app->page) {
 		case OVERVIEW: {
@@ -120,10 +120,10 @@ static void footer(struct swan_ui *ui, struct app *app)
 	char status[32];
 
 	snprintf(status, sizeof status, "%d saved", app->saves);
-	swan_row(ui, SWAN_PX(12), SWAN_ITEMS_CENTER) {
-		swan_label(ui, status, SWAN_TEXT(SWAN_MUTED), SWAN_TEXT_SM);
+	swan_row(ui, SWAN_PX(3), SWAN_ITEMS_CENTER) {
+		swan_label(ui, status, SWAN_TEXT(SWAN_MUTED), SWAN_TEXT_XS);
 		swan_spacer(ui);
-		swan_label(ui, "v0.1", SWAN_TEXT(SWAN_MUTED), SWAN_TEXT_SM);
+		swan_label(ui, "v0.1", SWAN_TEXT(SWAN_MUTED), SWAN_TEXT_XS);
 	}
 }
 

@@ -32,12 +32,12 @@ static void draw(struct swan_ui *ui, void *data)
 		swan_battery(ui, 50, true);
 	}
 	swan_row(ui) {
-		swan_graph(ui, w->history, BARS, SWAN_FLEX_1, SWAN_H(48));
-		swan_waveform(ui, w->wave, SAMPLES, SWAN_FLEX_1, SWAN_H(48),
+		swan_graph(ui, w->history, BARS, SWAN_FLEX_1, SWAN_H(12));
+		swan_waveform(ui, w->wave, SAMPLES, SWAN_FLEX_1, SWAN_H(12),
 			      SWAN_BG(SWAN_ACCENT));
 	}
 	swan_waveform(ui, w->wave, SAMPLES, SWAN_DOTTED, SWAN_FILLED,
-		      SWAN_W_FULL, SWAN_H(48));
+		      SWAN_W_FULL, SWAN_H(12));
 }
 
 int main(void)

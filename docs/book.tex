@@ -94,7 +94,7 @@ directory for the next chapter.
 Save this as \code{hello.c} in your Swan project.
 
 \program{tutorial/src/hello.c}{hello}
-\shot{hello}{\code{hello.c} at the default window size}
+\shot{hello}{\code{hello.c} fitted to its content}
 
 \clearpage
 \section*{Run your first window}
@@ -167,7 +167,7 @@ if (swan_button(ui, "Down", SWAN_DISABLED(state->count == 0))) {
 At zero, Down stays in place, looks muted and ignores clicks.
 
 \paragraph{Styles.} Put styles after the required arguments. For example,
-\code{SWAN\_BOLD} changes the type and \code{SWAN\_W\_FULL} fills the available
+\code{SWAN\_FONT\_BOLD} changes the type and \code{SWAN\_W\_FULL} fills the available
 width. Styles are C values, so the compiler catches a misspelled name. When you
 give the same style twice, the last value wins.
 
@@ -181,7 +181,7 @@ padding, which is why your first labels already stack.
 Containers are written as blocks:
 
 \begin{lstlisting}
-swan_row(ui, SWAN_GAP(4)) {
+swan_row(ui, SWAN_GAP(1)) {
     swan_label(ui, "Hello");
     swan_label(ui, "world");
 }
@@ -203,8 +203,8 @@ swan_row(ui) {
 \end{lstlisting}
 
 \section{The vocabulary}
-If you know Tailwind, you already know most of this. The difference is that sizes are logical pixels,
-not 4\,px units.
+Width, height, padding and gaps use Tailwind 4 units of 4\,px each.
+For example, \code{SWAN\_P(2)} adds 8\,px. Use \code{SWAN\_W\_PX(70)} for a width of 70\,px.
 
 \begin{center}\small
 \begin{tabular}{lp{8.5cm}}

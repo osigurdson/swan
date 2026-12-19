@@ -395,9 +395,9 @@ if (swan_button_styled(ui, "Delete", SWAN_ERROR, SWAN_OUTLINE, SWAN_SM)) ...
 swan_badge(ui, "3", SWAN_ACCENT);
 swan_progress(ui, bar->cpu, SWAN_WARNING);
 
-swan_card_begin(ui, SWAN_P(12), SWAN_GAP(8));
+swan_card_begin(ui, SWAN_P(3), SWAN_GAP(2));
   swan_label_styled(ui, "Battery", SWAN_MUTED);
-  swan_label_styled(ui, "87%", SWAN_TEXT_LG, SWAN_BOLD);
+  swan_label_styled(ui, "87%", SWAN_TEXT_LG, SWAN_FONT_BOLD);
   swan_progress(ui, 87, SWAN_SUCCESS);
 swan_card_end(ui);
 ```

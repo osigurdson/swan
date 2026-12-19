@@ -23,6 +23,27 @@ static int failures;
 
 #define NEAR(a, b) (fabsf((float)(a) - (float)(b)) < 0.01f)
 
+static void test_styles(void)
+{
+	CHECK(SWAN_W(40).value == 160);
+	CHECK(SWAN_H(2 + 1).value == 12);
+	CHECK(SWAN_P(2).value == 8);
+	CHECK(SWAN_PX(1.5).value == 6);
+	CHECK(SWAN_PY(0.5).value == 2);
+	CHECK(SWAN_GAP(0).value == 0);
+	CHECK(SWAN_W_PX(70).value == 70);
+	CHECK(SWAN_GAP_PX(3).value == 3);
+	CHECK(SWAN_GROW(2).value == 2);
+	CHECK(SWAN_ROUNDED_SM.value == 4);
+	CHECK(SWAN_ROUNDED_LG.value == 8);
+	CHECK(SWAN_TEXT_XS.value == 12);
+	CHECK(SWAN_TEXT_SM.value == 14);
+	CHECK(SWAN_TEXT_BASE.value == 16);
+	CHECK(SWAN_TEXT_LG.value == 18);
+	CHECK(SWAN_TEXT_XL.value == 20);
+	CHECK(SWAN_TEXT_2XL.value == 24);
+}
+
 /* Layout, straight from the numbers in native-c-ui-layout-plan.md. */
 
 static int add(struct layout_node *nodes, int *count, int parent, float w,
@@ -208,10 +229,10 @@ struct monitor {
 static void meter(struct swan_ui *ui, const char *name, float pct,
 		  const char *value)
 {
-	swan_col(ui, SWAN_FLEX_1, SWAN_P(12), SWAN_BG(SWAN_BASE_200),
-		 SWAN_ROUNDED(8)) {
+	swan_col(ui, SWAN_FLEX_1, SWAN_P(3), SWAN_BG(SWAN_BASE_200),
+		 SWAN_ROUNDED_LG) {
 		swan_row(ui, SWAN_W_FULL, SWAN_JUSTIFY_BETWEEN) {
-			swan_label(ui, name, SWAN_BOLD);
+			swan_label(ui, name, SWAN_FONT_BOLD);
 			swan_label(ui, value, SWAN_TEXT(SWAN_MUTED));
 		}
 		swan_progress(ui, pct, SWAN_W_FULL,
@@ -224,7 +245,7 @@ static void monitor_draw(struct swan_ui *ui, void *data)
 	struct monitor *m = data;
 
 	swan_row(ui, SWAN_ITEMS_CENTER, SWAN_W_FULL) {
-		swan_label(ui, "System", SWAN_TEXT_LG, SWAN_BOLD);
+		swan_label(ui, "System", SWAN_TEXT_LG, SWAN_FONT_BOLD);
 		swan_spacer(ui);
 		swan_button(ui, "Pause", SWAN_GHOST, SWAN_SM);
 	}
@@ -234,10 +255,10 @@ static void monitor_draw(struct swan_ui *ui, void *data)
 		meter(ui, "Memory", m->mem, m->mem_text);
 	}
 
-	swan_col(ui, SWAN_W_FULL, SWAN_GROW(1), SWAN_P(12),
-		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(8)) {
+	swan_col(ui, SWAN_W_FULL, SWAN_GROW(1), SWAN_P(3),
+		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
 		swan_label(ui, "CPU, last minute", SWAN_TEXT(SWAN_MUTED),
-			   SWAN_TEXT_SM);
+			   SWAN_TEXT_XS);
 		swan_graph(ui, m->history, 60, SWAN_W_FULL, SWAN_GROW(1),
 			   SWAN_BG(SWAN_PRIMARY));
 	}
@@ -247,14 +268,14 @@ static void monitor_draw(struct swan_ui *ui, void *data)
 static void widgets_draw(struct swan_ui *ui, void *data)
 {
 	(void)data;
-	swan_row(ui, SWAN_ITEMS_CENTER, SWAN_W_FULL, SWAN_PX(8), SWAN_PY(4),
-		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(8)) {
+	swan_row(ui, SWAN_ITEMS_CENTER, SWAN_W_FULL, SWAN_PX(2), SWAN_PY(1),
+		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
 		swan_row(ui, SWAN_FLEX_1) {
-			swan_label(ui, "1 2 3", SWAN_BOLD);
+			swan_label(ui, "1 2 3", SWAN_FONT_BOLD);
 		}
-		swan_row(ui, SWAN_PX(12), SWAN_PY(2), SWAN_BG(SWAN_PRIMARY),
+		swan_row(ui, SWAN_PX(3), SWAN_PY(0.5), SWAN_BG(SWAN_PRIMARY),
 			 SWAN_ROUNDED_FULL) {
-			swan_label(ui, "12:34", SWAN_BOLD);
+			swan_label(ui, "12:34", SWAN_FONT_BOLD);
 		}
 		swan_row(ui, SWAN_ITEMS_CENTER, SWAN_FLEX_1, SWAN_JUSTIFY_END) {
 			swan_battery(ui, 87, false);
@@ -271,9 +292,9 @@ static void widgets_draw(struct swan_ui *ui, void *data)
 		swan_button(ui, "Delete", SWAN_BG(SWAN_ERROR), SWAN_SM);
 	}
 
-	swan_row(ui, SWAN_W_FULL, SWAN_P(8), SWAN_BG(SWAN_WARNING),
-		 SWAN_ROUNDED(6)) {
-		swan_label(ui, "Battery low", SWAN_BOLD);
+	swan_row(ui, SWAN_W_FULL, SWAN_P(2), SWAN_BG(SWAN_WARNING),
+		 SWAN_ROUNDED_MD) {
+		swan_label(ui, "Battery low", SWAN_FONT_BOLD);
 		swan_label(ui, "Plug in soon.");
 	}
 
@@ -443,7 +464,7 @@ static void test_theme_contrast(void)
 static void align_draw(struct swan_ui *ui, void *data)
 {
 	(void)data;
-	swan_col(ui, SWAN_GAP(4)) {
+	swan_col(ui, SWAN_GAP(1)) {
 		swan_button(ui, "Left", SWAN_TEXT_LEFT, SWAN_GHOST);
 		swan_button(ui, "Centre", SWAN_GHOST);
 		swan_button(ui, "Right", SWAN_TEXT_RIGHT, SWAN_GHOST);
@@ -465,8 +486,8 @@ static void waveform_draw(struct swan_ui *ui, void *data)
 	for (int i = 0; i < 40; i++) {
 		few[i] = (float)((i % 8) - 4) / 4;
 	}
-	swan_col(ui, SWAN_P(8), SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(8)) {
-		swan_waveform(ui, tone, 20000, SWAN_W_FULL, SWAN_H(60));
+	swan_col(ui, SWAN_P(2), SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
+		swan_waveform(ui, tone, 20000, SWAN_W_FULL, SWAN_H(15));
 		swan_waveform(ui, few, 40, SWAN_BG(SWAN_ACCENT));
 		swan_waveform(ui, few, 40, SWAN_DOTTED, SWAN_BG(SWAN_ACCENT));
 		swan_waveform(ui, few, 40, SWAN_FILLED, SWAN_BG(SWAN_ACCENT));
@@ -528,12 +549,12 @@ struct cache_state {
 static void cache_draw(struct swan_ui *ui, void *data)
 {
 	struct cache_state *s = data;
-	swan_col(ui, SWAN_CACHE(s->parent), SWAN_GAP(s->gap), SWAN_P(4),
-		 SWAN_ROUNDED(6),
+	swan_col(ui, SWAN_CACHE(s->parent), SWAN_GAP_PX(s->gap), SWAN_P(1),
+		 SWAN_ROUNDED_MD,
 		 SWAN_BG(s->parent ? SWAN_BASE_300 : SWAN_BASE_200)) {
 		swan_row(ui, SWAN_CACHE(s->child), SWAN_BG(SWAN_PRIMARY),
-			 SWAN_ROUNDED(4)) {
-			swan_button(ui, s->child ? "New" : "Old", SWAN_W(72));
+			 SWAN_ROUNDED_SM) {
+			swan_button(ui, s->child ? "New" : "Old", SWAN_W(18));
 		}
 		swan_row(ui, SWAN_CACHE(0)) {
 			swan_label(ui, "Still");
@@ -695,7 +716,7 @@ static void fields_draw(struct swan_ui *ui, void *data)
 		swan_key(ui, k)
 		{
 			f->changed[k] = swan_input(
-				ui, f->text[k], sizeof f->text[k], SWAN_W(72));
+				ui, f->text[k], sizeof f->text[k], SWAN_W(18));
 			f->submitted[k] = swan_input_submitted(ui);
 		}
 	}
@@ -846,7 +867,7 @@ static void mixed_draw(struct swan_ui *ui, void *data)
 {
 	bool *on = data;
 	swan_label(ui, *on ? "Live" : "Idle");
-	swan_row(ui, SWAN_CACHE(0), SWAN_W(96), SWAN_H(24)) {
+	swan_row(ui, SWAN_CACHE(0), SWAN_W(24), SWAN_H(6)) {
 		struct swan_rect r = swan_space(ui, 96, 24);
 		swan_clip_begin(ui, r, 6);
 		swan_fill(ui, r, 0, swan_color(ui, SWAN_PRIMARY));
@@ -897,6 +918,7 @@ int main(int argc, char **argv)
 	}
 	unsetenv("SWAN_THEME");
 
+	test_styles();
 	test_titlebar();
 	test_custom();
 	test_disabled();

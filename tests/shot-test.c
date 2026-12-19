@@ -1,0 +1,78 @@
+#define _POSIX_C_SOURCE 200809L
+#include "ui.h"
+#include "stb_image.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+static bool tick(void *state)
+{
+	++*(int *)state;
+	return false;
+}
+
+static void draw(struct swan_ui *ui, void *state)
+{
+	int polls = *(int *)state;
+	swan_row(ui, SWAN_P(1), SWAN_BG(SWAN_PRIMARY), SWAN_ROUNDED_MD) {
+		swan_space(ui, 30 + polls, 17);
+	}
+	swan_space(ui, 10, 5);
+}
+
+static void check_shot(const char *path, int width, int height, int scale,
+		       int polls)
+{
+	int state = 0;
+	struct swan_app app = { .width = width,
+				.height = height,
+				.draw = draw,
+				.state = &state,
+				.poll = tick,
+				.poll_ms = 1000 };
+	assert(swan_run(&app) == 0);
+	assert(state == polls);
+	int w, h, channels;
+	unsigned char *rgb = stbi_load(path, &w, &h, &channels, 3);
+	assert(rgb);
+	/* Root padding (16), row padding (8), root gap (8) and two spaces. */
+	int logical_w = width ? width : 54 + polls;
+	int logical_h = height ? height : 54;
+	assert(w == logical_w * scale && h == logical_h * scale);
+
+	struct swan_ui ui;
+	assert(ui_init(&ui, &app));
+	ui.width = logical_w;
+	ui.height = logical_h;
+	ui_set_scale(&ui, scale * 120);
+	uint32_t *pixels = malloc((size_t)w * h * sizeof *pixels);
+	assert(pixels);
+	ui_render(&ui, pixels, w, h);
+	for (int i = 0; i < w * h; i++) {
+		assert(rgb[3 * i] == (unsigned char)(pixels[i] >> 16));
+		assert(rgb[3 * i + 1] == (unsigned char)(pixels[i] >> 8));
+		assert(rgb[3 * i + 2] == (unsigned char)pixels[i]);
+	}
+	free(pixels);
+	ui_free(&ui);
+	stbi_image_free(rgb);
+}
+
+int main(int argc, char **argv)
+{
+	assert(argc == 2);
+	setenv("WAYLAND_DISPLAY", "/nonexistent/swan-test", 1);
+	setenv("SWAN_SHOT", argv[1], 1);
+	unsetenv("SWAN_SHOT_SCALE");
+	unsetenv("SWAN_SHOT_POLLS");
+	unsetenv("SWAN_THEME");
+	check_shot(argv[1], 0, 0, 1, 1);
+	check_shot(argv[1], 100, 0, 1, 1);
+	setenv("SWAN_THEME", "light", 1);
+	setenv("SWAN_SHOT_SCALE", "2", 1);
+	setenv("SWAN_SHOT_POLLS", "3", 1);
+	check_shot(argv[1], 0, 70, 2, 3);
+	check_shot(argv[1], 120, 80, 2, 3);
+	puts("shot-test: ok");
+	return 0;
+}

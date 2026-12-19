@@ -19,8 +19,7 @@ int swan_run(const struct swan_app *app)
 	if (!ui_init(&ui, app)) {
 		return 1;
 	}
-	ui.width = app->width ? app->width : 400;
-	ui.height = app->height ? app->height : 300;
+	swan__fit(&ui);
 	ui_set_scale(&ui, 360);
 	int w = ui.width * 3, h = ui.height * 3;
 	uint32_t *px = malloc(sizeof *px * (size_t)w * (size_t)h);

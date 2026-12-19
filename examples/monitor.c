@@ -91,10 +91,10 @@ static bool poll(void *data)
 static void meter(struct swan_ui *ui, const char *name, float percent,
 		  const char *value)
 {
-	swan_col(ui, SWAN_FLEX_1, SWAN_P(12), SWAN_BG(SWAN_BASE_200),
-		 SWAN_ROUNDED(8)) {
+	swan_col(ui, SWAN_FLEX_1, SWAN_P(3), SWAN_BG(SWAN_BASE_200),
+		 SWAN_ROUNDED_LG) {
 		swan_row(ui, SWAN_W_FULL, SWAN_JUSTIFY_BETWEEN) {
-			swan_label(ui, name, SWAN_BOLD);
+			swan_label(ui, name, SWAN_FONT_BOLD);
 			swan_label(ui, value, SWAN_TEXT(SWAN_MUTED));
 		}
 		swan_progress(ui, percent, SWAN_W_FULL,
@@ -108,7 +108,7 @@ static void draw(struct swan_ui *ui, void *data)
 	struct monitor *m = data;
 
 	swan_row(ui, SWAN_ITEMS_CENTER, SWAN_W_FULL) {
-		swan_label(ui, "System", SWAN_TEXT_LG, SWAN_BOLD);
+		swan_label(ui, "System", SWAN_TEXT_LG, SWAN_FONT_BOLD);
 		swan_spacer(ui);
 		if (swan_button(ui, m->paused ? "Resume" : "Pause", SWAN_GHOST,
 				SWAN_SM)) {
@@ -121,10 +121,10 @@ static void draw(struct swan_ui *ui, void *data)
 		meter(ui, "Memory", m->mem, m->mem_text);
 	}
 
-	swan_col(ui, SWAN_W_FULL, SWAN_GROW(1), SWAN_P(12),
-		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(8)) {
+	swan_col(ui, SWAN_W_FULL, SWAN_GROW(1), SWAN_P(3),
+		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
 		swan_label(ui, "CPU, last minute", SWAN_TEXT(SWAN_MUTED),
-			   SWAN_TEXT_SM);
+			   SWAN_TEXT_XS);
 		swan_graph(ui, m->history, HISTORY, SWAN_W_FULL, SWAN_GROW(1),
 			   SWAN_BG(SWAN_PRIMARY));
 	}

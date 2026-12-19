@@ -5,8 +5,8 @@
 
 static void swatch(struct swan_ui *ui, const char *name, enum swan_color color)
 {
-	swan_label(ui, name, SWAN_FLEX_1, SWAN_PY(8), SWAN_BG(color),
-		   SWAN_ROUNDED(6), SWAN_TEXT_CENTER, SWAN_TEXT_SM);
+	swan_label(ui, name, SWAN_FLEX_1, SWAN_PY(2), SWAN_BG(color),
+		   SWAN_ROUNDED_MD, SWAN_TEXT_CENTER, SWAN_TEXT_XS);
 }
 
 static void draw(struct swan_ui *ui, void *data)
@@ -33,7 +33,7 @@ static void draw(struct swan_ui *ui, void *data)
 		swatch(ui, "error", SWAN_ERROR);
 	}
 	swan_row(ui, SWAN_ITEMS_CENTER) {
-		swan_label(ui, name, SWAN_BOLD);
+		swan_label(ui, name, SWAN_FONT_BOLD);
 		swan_spacer(ui);
 		if (swan_button(ui, "Prev", SWAN_SM, SWAN_OUTLINE))
 			swan_set_theme(ui, swan_theme_at((current + count - 1) %

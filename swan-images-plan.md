@@ -61,7 +61,7 @@ Decisions:
   used last frame, like widget identity does.
 - **Scaling.** Images are scaled to their box in buffer pixels: bilinear when shrinking by up to
   2x, box filter beyond that. An app that cares about sharpness at 2x passes a 96 px source for
-  a 48 px box. A `SWAN_W(48)` image at scale 1.5 draws into 72 buffer pixels.
+  a 48 px box. A `SWAN_W(12)` image at scale 1.5 draws into 72 buffer pixels.
 - **Clips work as they do for fills.** `SWAN_ROUNDED(n)` gives rounded icon corners using the
   existing antialiased clip. `swan_clip_begin` applies to images too.
 - **Caching.** `SWAN_CACHE` rows hold images like any other paint. A changed version or pointer

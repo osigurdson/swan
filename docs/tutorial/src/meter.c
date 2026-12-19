@@ -55,7 +55,7 @@ static void draw(struct swan_ui *ui, void *data)
 	struct meter *m = data;
 
 	swan_row(ui, SWAN_ITEMS_CENTER) {
-		swan_label(ui, "Memory", SWAN_BOLD);
+		swan_label(ui, "Memory", SWAN_FONT_BOLD);
 		swan_label(ui, m->text, SWAN_TEXT(SWAN_MUTED));
 		swan_spacer(ui);
 		if (swan_button(ui, m->paused ? "Resume" : "Pause", SWAN_SM,

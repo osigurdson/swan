@@ -35,7 +35,7 @@ PROTOCOL_HEADERS := $(PROTOCOLS:%=$(GEN)/%-client-protocol.h)
 PROTOCOL_OBJECTS := $(PROTOCOLS:%=$(OBJ)/%-protocol.o)
 
 LIB := $(BUILD)/libswan.a
-SOURCES := src/swan.c src/clipboard.c src/ui.c src/edit.c src/layout.c src/themes.c src/canvas.c src/tiny-font.c
+SOURCES := src/swan.c src/shot.c src/clipboard.c src/ui.c src/edit.c src/layout.c src/themes.c src/canvas.c src/tiny-font.c
 COMPONENTS := $(wildcard components/*.c)
 HEADERS := include/swan.h $(wildcard src/*.h)
 FONT_SOURCE := $(GEN)/font-default.c
@@ -83,11 +83,11 @@ $(FONT_SOURCE): fonts/default.tvf tools/embed-font.py | $(GEN)
 $(OBJ)/font-default.o: $(FONT_SOURCE) | $(OBJ)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-# The library is one relocatable object with every symbol except swan_* and
-# swan_* made local, so apps can only reach what swan.h declares.
+# The library is one relocatable object with every symbol except public swan_*
+# (excluding internal swan__*) made local, so apps can only reach what swan.h declares.
 $(LIB): $(LIB_OBJECTS)
 	$(LD) -r -o $(OBJ)/libswan.o $(LIB_OBJECTS)
-	$(OBJCOPY) -w --keep-global-symbol='swan_*'  $(OBJ)/libswan.o
+	$(OBJCOPY) -w --keep-global-symbol='swan_[!_]*' $(OBJ)/libswan.o
 	rm -f $@
 	$(AR) rcs $@ $(OBJ)/libswan.o
 
@@ -110,7 +110,7 @@ examples-release:
 # which rebuilds faster while working on swan. lib/ isn't installed.
 # Function and data sections let apps drop the parts they don't use; -fPIC lets
 # it link into the PIE executables most compilers make by default.
-SWAN_VERSION := 0.1.0
+SWAN_VERSION := 0.2.0
 DIST_OPT := -O2 -g -fPIC -ffunction-sections -fdata-sections
 DIST ?= $(BUILD)/dist
 AGENTS_GUIDES := $(DIST)/templates/agents-folder.md $(DIST)/templates/agents-project.md
@@ -297,7 +297,14 @@ $(TEST_BIN)/example-%: examples/%.c tests/example-test.c $(UI_SOURCES) $(HEADERS
 EXAMPLE_TEST_BINS := $(EXAMPLE_TESTS:%=$(TEST_BIN)/example-%)
 EXAMPLE_ENV := SWAN_GOLDEN_DIR=tests/golden SWAN_OUT_DIR=$(TEST_BIN)
 
-test: $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(EXAMPLE_TEST_BINS)
+# Exercise swan_run itself without connecting to a compositor.
+SHOT_SOURCES := tests/shot-test.c $(SOURCES) $(FONT_SOURCE)
+$(TEST_BIN)/shot-test: $(SHOT_SOURCES) $(HEADERS) $(PROTOCOL_HEADERS) $(PROTOCOL_OBJECTS) $(TEST_BIN)/stb.o | $(TEST_BIN)
+	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -Isrc -I$(GEN) -Ithird_party/stb $(WAYLAND_CFLAGS) \
+		-o $@ $(SHOT_SOURCES) $(PROTOCOL_OBJECTS) $(TEST_BIN)/stb.o $(WAYLAND_LIBS) -lm
+
+test: $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/shot-test $(EXAMPLE_TEST_BINS)
+	$(TEST_BIN)/shot-test $(TEST_BIN)/shot.png
 	$(TEST_BIN)/text-test tests/golden $(TEST_BIN)
 	$(TEST_BIN)/ui-test tests/golden $(TEST_BIN)
 	@for t in $(EXAMPLE_TEST_BINS); do $(EXAMPLE_ENV) $$t || exit 1; done

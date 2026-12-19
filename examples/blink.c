@@ -53,8 +53,6 @@ int main(void)
 	struct blink blink = { .on = true };
 	struct swan_app app = {
 		.name = "blink",
-		.width = 400,
-		.height = 80,
 		.state = &blink,
 		.draw = draw,
 		.poll = poll,

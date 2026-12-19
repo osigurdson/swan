@@ -20,7 +20,7 @@ from `pointer_button` in `src/swan.c`. The window is a header row above three bu
 a longer list:
 
 ```c
-swan_row(ui, SWAN_H(20)) {
+swan_row(ui, SWAN_H(5)) {
     swan_label(ui, "items");
     if (banner) {
         swan_label(ui, "syncing");

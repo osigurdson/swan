@@ -34,7 +34,9 @@ for obj in take("--hide"):
     for line in subprocess.run(["nm", "-g", "--defined-only", obj], check=True,
                                capture_output=True, text=True).stdout.splitlines():
         parts = line.split()
-        if len(parts) == 3 and not parts[2].startswith("swan_"):
+        if len(parts) == 3 and (
+            not parts[2].startswith("swan_") or parts[2].startswith("swan__")
+        ):
             hidden.add(parts[2])
 
 # Some internals are only there for swan's tests (ui_render) or for protocols

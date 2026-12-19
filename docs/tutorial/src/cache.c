@@ -25,7 +25,7 @@ static void draw(struct swan_ui *ui, void *data)
 	snprintf(ticks, sizeof ticks, "tick %u", c->ticks);
 	snprintf(level, sizeof level, "level %d%%", c->level);
 
-	swan_col(ui, SWAN_CACHE(c->level_version), SWAN_P(8),
+	swan_col(ui, SWAN_CACHE(c->level_version), SWAN_P(2),
 		 SWAN_BG(SWAN_BASE_200)) {
 		swan_label(ui, level);
 		swan_progress(ui, c->level, SWAN_W_FULL);
@@ -34,7 +34,7 @@ static void draw(struct swan_ui *ui, void *data)
 			c->level_version++;
 		}
 	}
-	swan_row(ui, SWAN_CACHE(c->ticks_version), SWAN_P(8),
+	swan_row(ui, SWAN_CACHE(c->ticks_version), SWAN_P(2),
 		 SWAN_BG(SWAN_BASE_200)) {
 		swan_label(ui, ticks);
 	}

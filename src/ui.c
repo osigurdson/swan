@@ -1460,13 +1460,9 @@ void ui_render(struct swan_ui *ui, uint32_t *pixels, int width, int height)
 	ui_render_cached(ui, pixels, width, height, NULL);
 }
 
-void ui_render_cached(struct swan_ui *ui, uint32_t *pixels, int width,
-		      int height, struct frame_cache *cache)
+static void build_frame(struct swan_ui *ui)
 {
 	ui->has_cache = false;
-	ui->canvas = (struct canvas){ .pixels = pixels,
-				      .width = width,
-				      .height = height };
 	if (ui->next_theme) {
 		ui->theme = ui->next_theme;
 		ui->next_theme = NULL;
@@ -1493,7 +1489,8 @@ void ui_render_cached(struct swan_ui *ui, uint32_t *pixels, int width,
 	l->container = true;
 	l->items = LAYOUT_STRETCH;
 	l->gap = DEFAULT_GAP;
-	l->w_mode = l->h_mode = LAYOUT_FIXED;
+	l->w_mode = ui->width ? LAYOUT_FIXED : LAYOUT_AUTO;
+	l->h_mode = ui->height ? LAYOUT_FIXED : LAYOUT_AUTO;
 	l->w = (float)ui->width;
 	l->h = (float)ui->height;
 	for (int side = 0; side < 4; side++) {
@@ -1507,7 +1504,7 @@ void ui_render_cached(struct swan_ui *ui, uint32_t *pixels, int width,
 	} else {
 		swan_col(ui, SWAN_GROW(1), SWAN_ITEMS_CENTER,
 			 SWAN_JUSTIFY_CENTER) {
-			swan_row(ui, SWAN_P(8), SWAN_BG(SWAN_BASE_200)) {
+			swan_row(ui, SWAN_P(2), SWAN_BG(SWAN_BASE_200)) {
 				swan_label(ui, ui->name);
 			}
 		}
@@ -1534,6 +1531,29 @@ void ui_render_cached(struct swan_ui *ui, uint32_t *pixels, int width,
 	if (ui->focus != ui->editor.id)
 		ui->focus = UI_NO_WIDGET;
 	layout_measure(ui->layout, ui->count);
+}
+
+/* Only the first frame determines the requested size. A real configure
+ * can still change it, so draw again with the actual bounds for painting. */
+void swan__fit(struct swan_ui *ui)
+{
+	if (ui->width && ui->height)
+		return;
+	build_frame(ui);
+	const struct layout_node *root = &ui->layout[0];
+	if (!ui->width)
+		ui->width = (int)ceilf(fminf(root->natural_w, 16384));
+	if (!ui->height)
+		ui->height = (int)ceilf(fminf(root->natural_h, 16384));
+}
+
+void ui_render_cached(struct swan_ui *ui, uint32_t *pixels, int width,
+		      int height, struct frame_cache *cache)
+{
+	build_frame(ui);
+	ui->canvas = (struct canvas){ .pixels = pixels,
+				      .width = width,
+				      .height = height };
 	layout_arrange(ui->layout, ui->count, 0, 0, (float)ui->width,
 		       (float)ui->height);
 	if (ui->debug_layout) {
@@ -1630,6 +1650,7 @@ bool ui_init(struct swan_ui *ui, const struct swan_app *app)
 	const char *debug = getenv("SWAN_DEBUG");
 
 	*ui = (struct swan_ui){ .app = app,
+				.width = app->width, .height = app->height,
 				.scale120 = 120,
 				.pressed = UI_NO_WIDGET,
 				.released = UI_NO_WIDGET,

@@ -28,8 +28,8 @@ static void draw(struct swan_ui *ui, void *data)
 {
 	struct clock_state *c = data;
 
-	swan_col(ui, SWAN_H_FULL, SWAN_CENTER, SWAN_GAP(2)) {
-		swan_label(ui, c->time, SWAN_TEXT_XL, SWAN_BOLD);
+	swan_col(ui, SWAN_H_FULL, SWAN_CENTER, SWAN_GAP(0.5)) {
+		swan_label(ui, c->time, SWAN_TEXT_2XL, SWAN_FONT_BOLD);
 		swan_label(ui, c->date, SWAN_TEXT(SWAN_MUTED));
 	}
 }

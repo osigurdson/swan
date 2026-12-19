@@ -9,6 +9,7 @@ the next steps, so start with its "Pick up here" section.
 - `include/swan.h`: the only public header. `struct swan_ui` is opaque.
 - `src/`: the library. Builds into `.build/libswan.a`.
   - `swan.c`: the Wayland window, input and the poll loop.
+  - `shot.c`: headless PNG screenshots.
   - `ui.c`: the frame. `draw` builds a tree of nodes, then it is laid out and painted.
   - `layout.c`: flex-style layout over a flat node array (no drawing, tested directly).
   - `themes.c`: the built-in themes. `canvas.c`, `tiny-font.c`: pixels and glyphs.
@@ -35,6 +36,7 @@ make check         # only swan_* leave libswan.a and swan.c; swan.c builds with 
 make format        # clang-format
 make golden        # only after a deliberate visual change
 make examples      # builds each example with cli/swan
+cd examples && ../cli/swan shot blink  # writes blink.png without Wayland
 cd examples && ../cli/swan run blink   # SWAN_DEBUG=1 logs each frame
 ```
 
@@ -45,8 +47,8 @@ Run `make test && make check && make examples` before you call a change done. Th
 - **Layout is Tailwind-flavoured, colour is DaisyUI-flavoured.** Containers are
   blocks, `swan_row(ui, ...) { }` and `swan_col(ui, ...) { }`, with optional `SWAN_*` styles.
   To leave a block early with `return`, `break` or `goto`, call `swan_row_end`/`swan_col_end`
-  first; otherwise the close is skipped. Sizes are logical pixels,
-  not Tailwind's 4 px units. Containers have an 8 px gap by default, and items stretch across like Tailwind's
+  first; otherwise the close is skipped. W, H, P, PX, PY and GAP use Tailwind 4 units
+  (4 logical px each). Append `_PX` for pixels. Containers have an 8 px gap by default, and items stretch across like Tailwind's
   `items-stretch`: add `SWAN_ITEMS_CENTER` to rows that mix labels, buttons and icons.
   Colours are theme roles (`SWAN_BG(SWAN_PRIMARY)`), not hex. Text picks the `_CONTENT`
   colour of the background it's on.

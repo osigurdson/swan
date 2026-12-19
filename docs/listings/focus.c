@@ -40,15 +40,15 @@ static void draw(struct swan_ui *ui, void *data)
 	snprintf(done, sizeof done, "%d done today", f->sessions);
 
 	swan_row(ui, SWAN_ITEMS_CENTER, SWAN_W_FULL) {
-		swan_label(ui, "Focus", SWAN_TEXT_LG, SWAN_BOLD);
+		swan_label(ui, "Focus", SWAN_TEXT_LG, SWAN_FONT_BOLD);
 		swan_spacer(ui);
 		swan_label(ui, done, SWAN_TEXT(SWAN_MUTED));
 	}
 
-	swan_col(ui, SWAN_W_FULL, SWAN_GROW(1), SWAN_P(16), SWAN_CENTER,
-		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(12)) {
-		swan_label(ui, clock, SWAN_TEXT_XL, SWAN_BOLD);
-		swan_progress(ui, 100.0f * (WORK - f->left) / WORK, SWAN_W(220),
+	swan_col(ui, SWAN_W_FULL, SWAN_GROW(1), SWAN_P(4), SWAN_CENTER,
+		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_XL) {
+		swan_label(ui, clock, SWAN_TEXT_2XL, SWAN_FONT_BOLD);
+		swan_progress(ui, 100.0f * (WORK - f->left) / WORK, SWAN_W(55),
 			      SWAN_BG(SWAN_ACCENT));
 	}
 

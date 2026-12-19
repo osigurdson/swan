@@ -13,7 +13,7 @@
  * Layout works like Tailwind's flexbox utilities, and colours like DaisyUI's
  * theme colours:
  *
- *     swan_row(ui, SWAN_P(8), SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED(8)) {
+ *     swan_row(ui, SWAN_P(2), SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
  *       swan_label(ui, "Hello");
  *       swan_spacer(ui);
  *       if (swan_button(ui, "OK", SWAN_BG(SWAN_PRIMARY))) ...
@@ -23,8 +23,10 @@
  * arguments. Styles are SWAN_* values; anything else is a compile error.
  * When a style is given twice, the last one wins.
  *
- * Unless noted, positions and sizes are logical pixels (like CSS px, not Tailwind's
- * 4 px units); swan handles display scaling. Text uses the built-in font
+ * W, H, P, PX, PY and GAP use Tailwind 4 units (4 logical pixels each).
+ * SWAN_PX(1.5) pads both sides by 6 px. Append _PX for logical pixels,
+ * e.g. SWAN_W_PX(70). Window and drawing coordinates stay in logical pixels.
+ * Text uses the built-in font
  * (JetBrains Mono Nerd Font). */
 #ifndef SWAN_SWAN_H
 #define SWAN_SWAN_H
@@ -67,7 +69,7 @@ enum swan_color {
 	SWAN_WARNING_CONTENT,
 	SWAN_ERROR,
 	SWAN_ERROR_CONTENT,
-	SWAN_MUTED, /* secondary text */
+	SWAN_MUTED, /* theme colour for secondary text, akin to text-base-content/60 */
 	SWAN_COLOR_COUNT
 };
 
@@ -84,8 +86,9 @@ struct swan_theme {
 /* What swan runs: the app's state and functions, and its window. */
 struct swan_app {
 	const char *name; /* window title and app id; defaults to the executable name */
-	/* Optional, in logical pixels: 0 means 400 x 300. A compositor that
-	 * tiles windows, such as Hyprland, picks the size itself. */
+	/* Logical pixels. Each zero dimension fits the initial content after
+	 * poll. Set a size for content that grows later. Tiling compositors
+	 * may choose another size. */
 	int width, height;
 	void *state; /* passed to poll and draw; may be NULL */
 	void (*draw)(struct swan_ui *ui, void *state); /* NULL shows the name in a box */
@@ -103,27 +106,35 @@ struct swan_app {
 };
 
 /* Open the window and run until it is closed. Returns 0 on a clean exit, or
- * nonzero after printing why it could not start. */
+ * nonzero on error. SWAN_SHOT=out.png renders the initial content without
+ * Wayland and exits. SWAN_SHOT_SCALE and SWAN_SHOT_POLLS default to 1. */
 int swan_run(const struct swan_app *app);
 
 /* Current window bounds in logical pixels, including root padding.
- * Call during draw to choose a layout for the configured size. */
+ * During initial measurement, dimensions that fit the content are zero.
+ * draw runs again with the actual size before painting. */
 struct swan_rect swan_window_rect(struct swan_ui *ui);
 
 /* Styles. */
 
 /* Size. Without these, things take their natural size. */
-#define SWAN_W(n) SWAN__STYLE(SWAN__W, (n), 0)
-#define SWAN_H(n) SWAN__STYLE(SWAN__H, (n), 0)
+#define SWAN_W_PX(n) SWAN__STYLE(SWAN__W, (n), 0)
+#define SWAN_W(n) SWAN_W_PX(4.0f * (float)(n))
+#define SWAN_H_PX(n) SWAN__STYLE(SWAN__H, (n), 0)
+#define SWAN_H(n) SWAN_H_PX(4.0f * (float)(n))
 #define SWAN_W_FULL SWAN__STYLE(SWAN__W_FULL, 0, 0) /* parent's full width */
 #define SWAN_H_FULL SWAN__STYLE(SWAN__H_FULL, 0, 0)
 
 /* Space. Rows and columns have an 8 px gap between children by default and
  * no padding; SWAN_GAP(0) removes the gap. */
-#define SWAN_P(n) SWAN__STYLE(SWAN__P, (n), 0)
-#define SWAN_PX(n) SWAN__STYLE(SWAN__PX, (n), 0) /* left and right */
-#define SWAN_PY(n) SWAN__STYLE(SWAN__PY, (n), 0) /* top and bottom */
-#define SWAN_GAP(n) SWAN__STYLE(SWAN__GAP, (n), 0)
+#define SWAN_P_PX(n) SWAN__STYLE(SWAN__P, (n), 0)
+#define SWAN_P(n) SWAN_P_PX(4.0f * (float)(n))
+#define SWAN_PX_PX(n) SWAN__STYLE(SWAN__PX, (n), 0)
+#define SWAN_PX(n) SWAN_PX_PX(4.0f * (float)(n)) /* left and right */
+#define SWAN_PY_PX(n) SWAN__STYLE(SWAN__PY, (n), 0)
+#define SWAN_PY(n) SWAN_PY_PX(4.0f * (float)(n)) /* top and bottom */
+#define SWAN_GAP_PX(n) SWAN__STYLE(SWAN__GAP, (n), 0)
+#define SWAN_GAP(n) SWAN_GAP_PX(4.0f * (float)(n))
 
 /* Reuse a row or column's pixels until its uint32_t version changes.
  * Keep drawing inside its bounds. Nested versions invalidate independently.
@@ -161,22 +172,35 @@ struct swan_rect swan_window_rect(struct swan_ui *ui);
 #define SWAN_BG_RGB(rgb) SWAN__STYLE(SWAN__BG_RGB, 0, (rgb))
 #define SWAN_TEXT_RGB(rgb) SWAN__STYLE(SWAN__TEXT_RGB, 0, (rgb))
 
-/* Shape and text. */
+/* Tailwind 4 radii, or SWAN_ROUNDED(n) in logical pixels. */
 #define SWAN_ROUNDED(n) SWAN__STYLE(SWAN__ROUNDED, (n), 0)
+#define SWAN_ROUNDED_XS SWAN_ROUNDED(2)
+#define SWAN_ROUNDED_SM SWAN_ROUNDED(4)
+#define SWAN_ROUNDED_MD SWAN_ROUNDED(6)
+#define SWAN_ROUNDED_LG SWAN_ROUNDED(8)
+#define SWAN_ROUNDED_XL SWAN_ROUNDED(12)
+#define SWAN_ROUNDED_2XL SWAN_ROUNDED(16)
+#define SWAN_ROUNDED_3XL SWAN_ROUNDED(24)
+#define SWAN_ROUNDED_4XL SWAN_ROUNDED(32)
 #define SWAN_ROUNDED_FULL SWAN__STYLE(SWAN__ROUNDED, 9999, 0) /* a pill */
-#define SWAN_BOLD SWAN__STYLE(SWAN__BOLD, 1, 0)
+#define SWAN_FONT_BOLD SWAN__STYLE(SWAN__BOLD, 1, 0)
 /* Where text sits in its box: labels default to the left, buttons to the
  * centre. Labels only show a difference when they're wider than their
  * text (W_FULL, a fixed W, or stretched in a column). */
 #define SWAN_TEXT_LEFT SWAN__STYLE(SWAN__TEXT_ALIGN, 1, 0)
 #define SWAN_TEXT_CENTER SWAN__STYLE(SWAN__TEXT_ALIGN, 2, 0)
 #define SWAN_TEXT_RIGHT SWAN__STYLE(SWAN__TEXT_ALIGN, 3, 0)
-#define SWAN_TEXT_SM SWAN__STYLE(SWAN__TEXT_SIZE, 12, 0)
+/* Labels default to SM (14 px). */
+#define SWAN_TEXT_XS SWAN__STYLE(SWAN__TEXT_SIZE, 12, 0)
+#define SWAN_TEXT_SM SWAN__STYLE(SWAN__TEXT_SIZE, 14, 0)
+#define SWAN_TEXT_BASE SWAN__STYLE(SWAN__TEXT_SIZE, 16, 0)
 #define SWAN_TEXT_LG SWAN__STYLE(SWAN__TEXT_SIZE, 18, 0)
-#define SWAN_TEXT_XL SWAN__STYLE(SWAN__TEXT_SIZE, 24, 0)
+#define SWAN_TEXT_XL SWAN__STYLE(SWAN__TEXT_SIZE, 20, 0)
+#define SWAN_TEXT_2XL SWAN__STYLE(SWAN__TEXT_SIZE, 24, 0)
 
 /* Widget sizes and variants: buttons and progress bars. A size sets height,
- * padding and text size together. */
+ * padding and text size together. Swan uses compact heights in px
+ * (small/default/large): buttons and inputs 24/32/40, progress 6/8/12. */
 #define SWAN_SM SWAN__STYLE(SWAN__SIZE, 0, 0)
 #define SWAN_LG SWAN__STYLE(SWAN__SIZE, 2, 0)
 #define SWAN_OUTLINE SWAN__STYLE(SWAN__VARIANT, 1, 0)
@@ -187,7 +211,7 @@ struct swan_rect swan_window_rect(struct swan_ui *ui);
 /* Layout: rows put children side by side, columns stack them. They nest.
  * The window itself is a column with 8 px padding.
  *
- *     swan_row(ui, SWAN_GAP(4)) {
+ *     swan_row(ui, SWAN_GAP(1)) {
  *       swan_label(ui, "Hello");
  *     }
  *

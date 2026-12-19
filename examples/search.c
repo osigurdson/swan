@@ -28,7 +28,7 @@ static void draw(struct swan_ui *ui, void *data)
 	};
 	struct search *s = data;
 	swan_row(ui, SWAN_ITEMS_CENTER) {
-		swan_label(ui, "Find a town", SWAN_TEXT_LG, SWAN_BOLD);
+		swan_label(ui, "Find a town", SWAN_TEXT_LG, SWAN_FONT_BOLD);
 		swan_spacer(ui);
 		if (s->query[0] &&
 		    swan_button(ui, "Clear", SWAN_SM, SWAN_GHOST)) {

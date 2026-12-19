@@ -65,15 +65,15 @@ static void draw(struct swan_ui *ui, void *data)
 		snprintf(percent, sizeof percent, "%d%%", p->battery);
 	}
 
-	swan_row(ui, SWAN_ITEMS_CENTER, SWAN_PX(8), SWAN_BG(SWAN_BASE_200),
-		 SWAN_ROUNDED(8), SWAN_H_FULL) {
+	swan_row(ui, SWAN_ITEMS_CENTER, SWAN_PX(2), SWAN_BG(SWAN_BASE_200),
+		 SWAN_ROUNDED_LG, SWAN_H_FULL) {
 		swan_row(ui, SWAN_FLEX_1, SWAN_ITEMS_CENTER) {
-			swan_graph(ui, p->load, HISTORY, SWAN_W(90),
-				   SWAN_H(20));
+			swan_graph(ui, p->load, HISTORY, SWAN_W(22.5),
+				   SWAN_H(5));
 			swan_label(ui, p->load_text, SWAN_TEXT(SWAN_MUTED),
-				   SWAN_TEXT_SM);
+				   SWAN_TEXT_XS);
 		}
-		swan_label(ui, p->clock, SWAN_BOLD);
+		swan_label(ui, p->clock, SWAN_FONT_BOLD);
 		swan_row(ui, SWAN_FLEX_1, SWAN_JUSTIFY_END, SWAN_ITEMS_CENTER) {
 			if (p->battery >= 0) {
 				swan_battery(ui, p->battery, p->charging);

@@ -35,6 +35,10 @@ A project is a folder of UIs, one .c file each: swan run bar, swan run battery.
   swan run [NAME] [more.c...] [--watch] [--no-sanitize] [-o NAME] [-- app args]
         Build a debug copy of the UI and run it. --watch rebuilds and restarts
         when its files change. Other .c files given are linked in with it.
+  swan shot [NAME] [more.c...] [-o FILE.png] [-- app args]
+        Build and render NAME.png in the current directory without Wayland.
+        Set SWAN_SHOT_SCALE=2 for double resolution or SWAN_SHOT_POLLS=10
+        to poll ten times before drawing.
   swan build [NAME [more.c...]] [--debug] [-o NAME]
         Build NAME next to NAME.c, optimised and stripped. --debug gives a
         debug build with sanitizers instead. With no name, builds every UI.
@@ -45,7 +49,7 @@ A project is a folder of UIs, one .c file each: swan run bar, swan run battery.
   swan version      Print the versions in use and installed.
 
 NAME is a file name with or without .c. With only one UI in the folder,
-run and install don't need it.
+run, shot and install don't need it.
 
 For working on swan itself, a project can use a swan checkout instead:
   swan init --link PATH, or swan link PATH in a project
@@ -701,14 +705,18 @@ watch_loop() {
 # --- Commands ---------------------------------------------------------------
 
 cmd_run() {
-	watch='' mode=debug NAME='' files=''
+	watch='' mode=debug NAME='' files='' shot_path=''
 	while [ $# -gt 0 ]; do
 		case $1 in
 		-w | --watch) watch=1 ;;
 		--no-sanitize) mode=debug-nosan ;;
 		-o)
 			[ $# -ge 2 ] || die "-o needs a name"
-			NAME=$2
+			if [ "$CMD" = shot ]; then
+				shot_path=$2
+			else
+				NAME=$2
+			fi
 			shift
 			;;
 		--)
@@ -727,9 +735,21 @@ cmd_run() {
 	ROOT=$(find_root)
 	collect_sources "$files"
 	resolve_lib "$ROOT"
+	if [ "$CMD" = shot ]; then
+		[ -z "$watch" ] || die "shot doesn't support --watch"
+		grep -q SWAN_SHOT "$INC/swan.h" || die "shot requires swan 0.2.0 or later"
+		mode=release
+		shot_path=${shot_path:-$(app_name).png}
+	fi
 	OUT=$ROOT/.build/$(app_name)
 	write_compile_db
 	compile "$mode" "$OUT" || exit 1
+	if [ "$CMD" = shot ]; then
+		SWAN_SHOT="$shot_path" "$OUT" "$@" || exit $?
+		[ -s "$shot_path" ] || die "the app didn't write $shot_path"
+		say "wrote $shot_path"
+		return
+	fi
 	if [ -z "$watch" ]; then
 		exec "$OUT" "$@"
 	fi
@@ -1435,7 +1455,7 @@ CMD=$cmd
 case $cmd in
 init) cmd_init "$@" ;;
 new) cmd_new "$@" ;;
-run) cmd_run "$@" ;;
+run | shot) cmd_run "$@" ;;
 build) cmd_build "$@" ;;
 install) cmd_install "$@" ;;
 link) cmd_link "$@" ;;

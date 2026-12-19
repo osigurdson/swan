@@ -8,6 +8,20 @@ branch; updating them is the first job (see "Next steps").
 
 ## Pick up here: the layout-themes branch
 
+### Fitted windows and screenshots (19 December 2026)
+
+Zero dimensions fit the first layout after polling. Later updates keep the
+configured size. Watch restarts still honour saved sizes. `swan shot NAME`
+or `SWAN_SHOT=out.png ./NAME` renders the content without a compositor.
+The built-in PNG writer uses stored deflate blocks. Scale and poll count
+are optional. Both generated agent guides include the screenshot check.
+
+### Tailwind 4 styles (19 December 2026)
+
+0.2.0 uses 4 px units for width, height, padding and gaps. Append `_PX` for
+pixel values. Text and named corner radii follow Tailwind 4. Keep 8 px gaps
+and window padding, 14 px labels and compact widgets for panels.
+
 ### Window decorations (18 December 2026)
 
 Swan requests server-side decorations via xdg-decoration. Without that
@@ -72,7 +86,7 @@ hello) and covered by headless tests (layout numbers, golden images in every the
   extra comma from the macro makes an empty list legal). Size `W`, `H`, `W_FULL`, `H_FULL`;
   space `P`, `PX`, `PY`, `GAP`; flex `GROW`, `FLEX_1` (grows from zero, so siblings share
   equally); alignment `JUSTIFY_*`, `ITEMS_*`, `CENTER`; look `BG`, `TEXT`, `BG_RGB`, `TEXT_RGB`,
-  `ROUNDED`, `ROUNDED_FULL`, `BOLD`, `TEXT_SM`/`LG`/`XL`; widgets `SM`, `LG`, `OUTLINE`, `GHOST`.
+  `ROUNDED`, `ROUNDED_FULL`, `FONT_BOLD`, `TEXT_XS` through `TEXT_2XL`; widgets `SM`, `LG`, `OUTLINE`, `GHOST`.
 - **Themes** (`src/themes.c`): `enum swan_color` with DaisyUI roles (`PRIMARY`, `BASE_200`,
   `SUCCESS`, ... each with a `_CONTENT` text colour, plus `MUTED`). Twelve built in: dark
   (default), light, nord, dracula, catppuccin, latte, gruvbox, solarized, tokyo-night,
@@ -114,8 +128,7 @@ hello) and covered by headless tests (layout numbers, golden images in every the
   (close it, then `return`); `swan_row_begin_with` and the other `_with` functions stay for
   other languages.
 - **Defaults like Tailwind**: items stretch (text sits at the top of its box); rows that mix
-  labels, buttons and icons say `SWAN_ITEMS_CENTER`. Swan differs in two places, both
-  documented in AGENTS.md: sizes are logical pixels, not 4 px units, and containers have an
+  labels, buttons and icons say `SWAN_ITEMS_CENTER`. Containers have an
   8 px gap by default. Text takes the `_CONTENT` colour of the nearest background.
 - **Sizes**: progress bars, graphs, waveforms and `swan_space` keep their own size
   under stretch, as CSS does for `<progress>` and `<img>`.
@@ -150,7 +163,7 @@ hello) and covered by headless tests (layout numbers, golden images in every the
   The redraw timer also sleeps while both buffers are busy. A Wayland release
   wakes the loop, and app polling keeps its own schedule.
 
-- Release binaries: 88 to 96 KB (were about 75 KB). Private memory about 300 KiB; the pixel
+- Release examples: 120 to 124 KB with screenshots (previously 120 KB). Private memory about 300 KiB; the pixel
   buffers are shared memory (width x height x 4 bytes each, one or two of them).
 - A dashboard frame: 0.9 ms at 1x, 2.9 ms at 2x (after rounded fills stopped computing a
   square root for every pixel; was 2.0 and 7.9 ms).
@@ -200,7 +213,7 @@ The smallest app:
 static void draw(struct swan_ui *ui, void *state)
 {
 	(void)state;
-	swan_row(ui, SWAN_P(8), SWAN_ITEMS_CENTER, SWAN_BG(SWAN_BASE_200)) {
+	swan_row(ui, SWAN_P(2), SWAN_ITEMS_CENTER, SWAN_BG(SWAN_BASE_200)) {
 		swan_label(ui, "Hello");
 		swan_spacer(ui);
 		if (swan_button(ui, "OK", SWAN_BG(SWAN_PRIMARY))) {
@@ -368,7 +381,7 @@ struct swan_rect { int x, y, w, h; };     /* logical pixels */
 
 struct swan_app {
 	const char *name;                    /* window title and app id; defaults to the executable name */
-	int width, height;                   /* logical pixels; 0 means 400 x 300 */
+	int width, height;                   /* logical pixels; 0 fits the initial content */
 	void *state;                         /* may be NULL */
 	void (*draw)(struct swan_ui *ui, void *state);    /* NULL shows the name in a box */
 	bool (*poll)(void *state);           /* optional: reads the system, true on change */
@@ -536,7 +549,7 @@ static void draw(struct swan_ui *ui, void *data)    /* shows the state; no clock
 	swan_row_end(ui);
 }
 
-/* main: .width = 400, .height = 80, .draw = draw, .poll = poll, .poll_ms = 100 */
+/* main: .draw = draw, .poll = poll, .poll_ms = 100 */
 ```
 
 Lessons from building it:
