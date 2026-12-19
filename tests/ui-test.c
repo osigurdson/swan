@@ -730,6 +730,39 @@ static bool copy_test(void *data, uint32_t serial, const char *text, size_t len)
 	return true;
 }
 
+static void autofocus_draw(struct swan_ui *ui, void *data)
+{
+	char (*text)[16] = data;
+	swan_input(ui, text[0], 16);
+	swan_input(ui, text[1], 16, SWAN_AUTOFOCUS);
+	swan_input(ui, text[2], 16, SWAN_AUTOFOCUS);
+}
+
+static void test_autofocus(void)
+{
+	char text[3][16] = { "", "ca", "" };
+	struct swan_app app = { .draw = autofocus_draw, .state = text };
+	struct swan_ui ui;
+	CHECK(ui_init(&ui, &app));
+	swan__fit(&ui);
+	CHECK(!ui.focus);
+	uint32_t *pixels = calloc((size_t)ui.width * ui.height, sizeof *pixels);
+	CHECK(pixels);
+	ui_render(&ui, pixels, ui.width, ui.height);
+	CHECK(ui.focus && ui.focus == ui.last_hits[1].id);
+	ui_edit(&ui, (struct edit_event){ .text = "l" });
+	ui_render(&ui, pixels, ui.width, ui.height);
+	CHECK(!strcmp(text[1], "cal"));
+	ui_tab(&ui, false);
+	ui_render(&ui, pixels, ui.width, ui.height);
+	CHECK(ui.focus == ui.last_hits[2].id);
+	ui.focus = UI_NO_WIDGET; /* Escape */
+	ui_render(&ui, pixels, ui.width, ui.height);
+	CHECK(!ui.focus);
+	free(pixels);
+	ui_free(&ui);
+}
+
 static void test_fields(void)
 {
 	struct fields f = { .text = { "ab", "old" } };
@@ -1069,6 +1102,7 @@ int main(int argc, char **argv)
 	test_disabled();
 	test_identity();
 	test_fields();
+	test_autofocus();
 	test_cache();
 	test_mixed_cache();
 	test_fixed();

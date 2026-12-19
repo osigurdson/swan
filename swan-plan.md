@@ -8,6 +8,12 @@ branch; updating them is the first job (see "Next steps").
 
 ## Pick up here: the layout-themes branch
 
+### Initial input focus (19 December 2026)
+
+The search example uses `SWAN_AUTOFOCUS`. The first marked field in the
+first rendered frame gets focus once. Subsequent draws respect clicks,
+Tab and Escape. Other fields retain the default of no initial focus.
+
 ### Café dashboard (19 December 2026)
 
 `examples/dashboard.c` demonstrates a header, sidebar, scrolling queue and

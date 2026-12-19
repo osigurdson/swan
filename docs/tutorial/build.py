@@ -414,7 +414,7 @@ swan_row(ui) {
       "`swan_input(ui, s->query, sizeof s->query)` returns true when you "
       "edit it. Check `swan_input_submitted(ui)` immediately afterwards "
       "for Enter. Click or Tab to focus, and press Escape to leave the field. "
-      "Try `swan run search.c` in the examples folder.")
+      "The search example uses `SWAN_AUTOFOCUS` so you can type immediately.")
 
     h2("Button identity (optional)")
     p("Swan recognises each button by "

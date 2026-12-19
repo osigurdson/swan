@@ -1,5 +1,5 @@
-/* Filter a short list. Press Tab to focus the field and Enter to pick
- * the first match, or click a result. */
+/* Type immediately to filter the towns. Press Enter to pick the first
+ * match, or click a result. */
 #include "swan.h"
 #include <ctype.h>
 
@@ -36,7 +36,8 @@ static void draw(struct swan_ui *ui, void *data)
 			s->picked = NULL;
 		}
 	}
-	if (swan_input(ui, s->query, sizeof s->query, SWAN_W_FULL))
+	if (swan_input(ui, s->query, sizeof s->query, SWAN_W_FULL,
+		       SWAN_AUTOFOCUS))
 		s->picked = NULL;
 	bool enter = swan_input_submitted(ui);
 	int found = 0;

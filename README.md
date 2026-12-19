@@ -139,6 +139,8 @@ if (swan_input_submitted(ui)) {
 }
 ```
 
+Use `SWAN_AUTOFOCUS` on a `swan_input` to start typing as soon as the window
+opens. The first marked field gets focus once, as in [search](examples/search.c).
 Click or Tab to focus a field. Shift+Tab goes back and Escape clears focus.
 Use the arrows, Home and End with Shift to select, or drag across text.
 Backspace and Delete remove text. Ctrl+A/C/X/V select all, copy, cut and paste.

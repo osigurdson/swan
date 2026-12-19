@@ -85,6 +85,7 @@ struct swan_ui {
 	float drag_inset;
 
 	uint64_t focus;
+	int autofocus; /* 0 waiting, positive node index, -1 after first paint */
 	struct editor editor, previous_editor;
 	struct edit_event *events;
 	int event_count, event_capacity;

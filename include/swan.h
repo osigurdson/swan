@@ -280,6 +280,9 @@ void swan_spacer(struct swan_ui *ui);
  * its capacity in bytes including the terminator. Returns true on edit.
  * The buffer is borrowed only for the duration of the call. */
 #define swan_input(...) SWAN__INPUT(SWAN__SITE, __VA_ARGS__, )
+/* Focus the first marked input on the initial frame. Later frames leave
+ * focus to the user, even after Escape clears it. */
+#define SWAN_AUTOFOCUS SWAN__STYLE(SWAN__AUTOFOCUS, 1, 0)
 /* Did Enter land in the most recent swan_input this frame? */
 bool swan_input_submitted(struct swan_ui *ui);
 
@@ -414,6 +417,7 @@ enum swan__style_kind {
 	SWAN__FILLED,
 	SWAN__DISABLED,
 	SWAN__OVERFLOW_Y_AUTO,
+	SWAN__AUTOFOCUS,
 };
 
 struct swan_style {

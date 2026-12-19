@@ -433,6 +433,12 @@ static void apply_styles(struct swan_ui *ui, int id,
 		case SWAN__ROUNDED:
 			n->radius = style_number(s, call, "SWAN_ROUNDED");
 			break;
+		case SWAN__AUTOFOCUS:
+			if (n->kind != K_INPUT)
+				misuse(call, "SWAN_AUTOFOCUS needs a text input");
+			if (ui->autofocus == 0)
+				ui->autofocus = id;
+			break;
 		case SWAN__DISABLED:
 			n->disabled = n->kind == K_BUTTON && s.value != 0;
 			break;
@@ -1754,6 +1760,8 @@ void swan__fit(struct swan_ui *ui)
 	if (ui->width && ui->height)
 		return;
 	build_frame(ui);
+	/* The measured tree may differ from the first visible frame. */
+	ui->autofocus = 0;
 	const struct layout_node *root = &ui->layout[0];
 	if (!ui->width)
 		ui->width = (int)ceilf(fminf(root->natural_w, 16384));
@@ -1770,6 +1778,21 @@ void ui_render_cached(struct swan_ui *ui, uint32_t *pixels, int width,
 				      .height = height };
 	layout_arrange(ui->layout, ui->count, 0, 0, (float)ui->width,
 		       (float)ui->height);
+	if (ui->autofocus > 0) {
+		int id = ui->autofocus;
+		const struct node *n = &ui->nodes[id];
+		size_t end = strlen(text_at(ui, n->text_at));
+		ui->focus = n->identity;
+		ui->editor = (struct editor){
+			.id = ui->focus, .cursor = end, .anchor = end
+		};
+		if (n->viewport) {
+			swan__reveal(ui, id);
+			layout_arrange(ui->layout, ui->count, 0, 0,
+				       (float)ui->width, (float)ui->height);
+		}
+	}
+	ui->autofocus = -1;
 	if (ui->debug_layout) {
 		dump_layout(ui);
 	}

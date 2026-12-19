@@ -27,7 +27,6 @@ int swan_run(const struct swan_app *app)
 	/* Replay the book's search exercise using the real edit queue. */
 	const char *search = getenv("SHOT_SEARCH");
 	if (search && *search) {
-		ui_tab(&ui, false);
 		for (const char *p = "cal"; *p; p++)
 			ui_edit(&ui, (struct edit_event){ .op = EDIT_INSERT,
 							  .text = { *p } });
