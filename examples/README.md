@@ -1,0 +1,24 @@
+# Learn Swan
+
+Start with [counter.c](counter.c). Each file contains one complete app and uses
+only the public Swan header and system headers. From this directory run
+`../cli/swan run counter --watch` to see edits as you save them, or
+`../cli/swan shot counter` to write a PNG without opening a window.
+
+| Example | What to try |
+| --- | --- |
+| [counter](counter.c) | Increment the value and see how the Down button disables at zero. |
+| [blink](blink.c) | Stop and start three lights driven by a clock in `poll`. |
+| [cards](cards.c) | Reveal a capital, grade your answer and restart the quiz. |
+| [departures](departures.c) | Watch a route. Its key keeps the selection with the route as rows move. |
+| [swatches](swatches.c) | Switch themes and compare six colour roles. |
+| [search](search.c) | Type in a field, filter towns and press Enter to select a result. |
+| [cpu](cpu.c) | Plot a rolling history from Linux CPU counters. |
+| [monitor](monitor.c) | Pause a live CPU and memory panel. |
+| [battery](battery.c) | Combine a battery component and a hand-drawn clock pill. |
+| [dashboard](dashboard.c) | Arrange a sidebar, header, content area and footer. |
+
+[![Rotating departure board](../docs/gallery/departures.png)](departures.c)
+[![Theme picker](../docs/gallery/swatches.png)](swatches.c)
+
+For larger apps, see the [showcase](../showcase/).

@@ -35,16 +35,13 @@ static void draw(struct swan_ui *ui, void *data)
 	swan_row(ui, SWAN_ITEMS_CENTER) {
 		swan_label(ui, blink->on ? "Blinking" : "Stopped");
 		for (int i = 0; i < LIGHTS; i++) {
-			light(ui, blink->on && blink->lit == i ? 0xffffcc00 :
-								 0xff333338);
+			light(ui, blink->on && blink->lit == i ?
+					  swan_color(ui, SWAN_WARNING) :
+					  swan_color(ui, SWAN_BASE_300));
 		}
 		if (swan_button(ui, blink->on ? "Stop" : "Start")) {
 			blink->on = !blink->on;
 		}
-	}
-
-	swan_row(ui, SWAN_ITEMS_CENTER) {
-		light(ui, 0xffffcc00);
 	}
 }
 

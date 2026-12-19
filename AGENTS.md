@@ -15,7 +15,9 @@ the next steps, so start with its "Pick up here" section.
   - `themes.c`: the built-in themes. `canvas.c`, `tiny-font.c`: pixels and glyphs.
 - `components/`: shipped components such as `swan_battery`. Compiled with only `include/` visible.
 - `examples/`: a swan project of example UIs, one `.c` file each, built by the CLI against this
-  checkout (`.swan-local` holds `..`). To add one, list it in `EXAMPLES` in the Makefile.
+  checkout (`.swan-local` holds `..`). List teaching apps in `EXAMPLES` in the Makefile.
+- `showcase/`: larger standalone apps. List them in `SHOWCASE`. Both folders have a README
+  and ignore their binaries. Only `CLI_EXAMPLES` ship with the CLI.
 - `cli/`: the optional `swan` command (`init`, `run`, `build`, `link`). See `swan-cli-plan.md`.
 - `tests/`: canvas and text tests, and `ui-test.c`, which checks layout numbers and renders
   whole apps headless. Golden images are in `tests/golden/`.
@@ -36,6 +38,8 @@ make check         # only swan_* leave libswan.a and swan.c; swan.c builds with 
 make format        # clang-format
 make golden        # only after a deliberate visual change
 make examples      # builds each example with cli/swan
+make showcase      # build larger apps, skipping daw without libpulse-simple
+make gallery       # regenerate README screenshots with ImageMagick and swan shot
 cd examples && ../cli/swan shot blink  # writes blink.png without Wayland
 cd examples && ../cli/swan run blink   # SWAN_DEBUG=1 logs each frame
 ```

@@ -28,30 +28,40 @@ make install    # the swan command and this version: ~/.local, or /usr/local as 
 make test       # canvas and text tests, with sanitisers and golden images
 make golden     # rewrite golden images after a deliberate visual change
 make format     # clang-format, using mib's .clang-format
-make examples   # debug builds of every example (examples-release: optimised)
+make examples   # learning examples with sanitizers (examples-release for optimised builds)
+make showcase   # larger apps, skipping daw when libpulse-simple is unavailable
+make gallery    # refresh the screenshots with swan shot and ImageMagick (needs libpulse-simple)
 ```
 
-## Examples
+## Examples for learning
 
-`examples/` is a swan project like any other: a folder of UIs, one `.c` file each, built and
-run with the swan command (below). Its `.swan-local` holds `..`, so it uses this checkout.
+[Examples](examples/) are short, self-contained programs. Start with
+[counter](examples/counter.c) for buttons and state, [departures](examples/departures.c)
+for moving rows, or [swatches](examples/swatches.c) for themes.
+
+[![Departure board with a watched route](docs/gallery/departures.png)](examples/departures.c)
+[![Theme picker](docs/gallery/swatches.png)](examples/swatches.c)
+
+## Showcase
+
+[Showcase apps](showcase/) combine features in larger projects. Try the
+[packing list](showcase/packing.c), [Linux process monitor](showcase/processes.c),
+or [four-track sequencer](showcase/daw.c).
+
+[![Four-track sequencer and master waveform](docs/gallery/daw.png)](showcase/daw.c)
+
+Both directories use this checkout through `.swan-local`. From the repository root:
 
 ```sh
-cd examples
-swan run blink --watch   # three lights that blink, and a button
-swan run battery         # the shipped battery component and a custom clock pill
-swan run search          # filter towns as you type, press Enter to pick one
-swan run cpu             # CPU usage at 10 Hz as a scrolling graph
+(cd examples && ../cli/swan run counter --watch)
+(cd showcase && ../cli/swan run packing)
+(cd showcase && ../cli/swan shot packing)
 ```
-
-A new example: `swan new NAME` in `examples/`, then add `NAME` to `EXAMPLES` in the Makefile so
-`make format` and the release layout include it. `swan new NAME --example cpu` copies one into a
-project of your own.
 
 Hyprland tiles new windows. To see the window at its requested size, float it:
 
 ```
-windowrule = float, class:^(blink)$
+windowrule = float, class:^(counter)$
 ```
 
 ## Screenshots and window size

@@ -8,6 +8,14 @@ branch; updating them is the first job (see "Next steps").
 
 ## Pick up here: the layout-themes branch
 
+### Learning examples and showcase (19 December 2026)
+
+`examples/` teaches individual features. `showcase/` holds complete apps
+(packing, processes and daw). Both use the local checkout. The new
+apps stay in the repository. The six existing CLI examples are unchanged
+as a set. `make gallery` captures deterministic screenshots for the READMEs.
+`../swantest` remains a scratch area. Quill stays there as a text editing experiment.
+
 ### Vertical scrolling (19 December 2026)
 
 `SWAN_OVERFLOW_Y_AUTO` on a bounded column clips its children and reserves
@@ -58,7 +66,7 @@ With no `.draw`, Swan displays that name in a centered box.
 
 During draw, `swan_window_rect(ui)` returns the current window bounds in
 logical pixels before root padding. Apps choose when to collapse optional
-content. The monitor in ../swantest uses this to switch between history
+content. The monitor in `showcase/processes.c` uses this to switch between history
 graphs and a compact CPU and memory summary.
 
 ### Single-line text input (17 December 2026)
@@ -114,7 +122,7 @@ hello) and covered by headless tests (layout numbers, golden images in every the
   in physical pixels. Waveform reduction (at most 2048 min/max pairs) stays in
   the component. Waveforms default to a continuous trace. `SWAN_DOTTED` draws
   2×2 dots on a 3 px grid without adding font glyphs. `SWAN_FILLED` mirrors
-  peaks around zero. The swantest DAW uses both for its Master display.
+  peaks around zero. The showcase DAW uses both for its Master display.
 - **Frames**: pointer motion redraws only when the button under it changes; frames wait for
   the compositor's frame callback and are capped at 30 a second.
 - **CLI**: `swan build` is optimised by default (`--debug` for sanitizers); `--watch` keeps
@@ -163,7 +171,7 @@ hello) and covered by headless tests (layout numbers, golden images in every the
   structural changes, moving cache boundaries, new buffers or too many rectangles.
   Switching buffers reports full surface damage because Wayland compares against
   the most recent commit. See README.md for the app contract.
-- The sibling swantest DAW caches each track with nested meters and groups of
+- The showcase DAW caches each track with nested meters and groups of
   four steps. In a 96-frame headless run at 1.5x with a step every other frame,
   CPU time fell from about 2 ms to 0.8 ms per frame. This excludes sound and
   the compositor. No change to polling or the frame cap.
@@ -203,9 +211,6 @@ hello) and covered by headless tests (layout numbers, golden images in every the
    library stays compositor-neutral), or use a window rule.
 5. **Phase 3 is still the north star**: a layer-shell surface so the clock pill sits on the
    screen edge and replaces Waybar.
-6. **More examples.** `~/dev/scratch/swantest` (not in git) has `daw.c` (4 tracks, 3 song
-   sections, PulseAudio, waveform, theme button) and `focus.c` (a focus timer). The DAW would
-   make a good showcase in `examples/`; its example test would have to skip audio.
 
 ### Getting going
 
@@ -216,7 +221,7 @@ cd examples && swan run dashboard --watch          # or monitor, battery, blink,
 SWAN_THEME=nord swan run monitor                   # any theme, no rebuild
 SWAN_DEBUG=1 swan run dashboard                    # log each frame and what caused it
 SWAN_DEBUG=layout swan run dashboard               # print the laid-out tree each frame
-cd ~/dev/scratch/swantest && swan run daw          # the DAW (needs a sound server)
+cd ../showcase && ../cli/swan run daw              # needs libpulse-simple
 ```
 
 The smallest app:
