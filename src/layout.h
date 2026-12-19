@@ -31,7 +31,14 @@ enum layout_align {
 
 enum { LAYOUT_LEFT, LAYOUT_TOP, LAYOUT_RIGHT, LAYOUT_BOTTOM };
 
+enum { SCROLL_GUTTER = 12 };
+
+struct layout_scroll {
+	float offset, max;
+};
+
 struct layout_node {
+	struct layout_scroll *scroll; /* optional vertical viewport */
 	int parent, first_child, last_child, next_sibling;
 	bool container;
 	unsigned char dir, w_mode, h_mode, justify, items;

@@ -136,6 +136,12 @@ struct swan_rect swan_window_rect(struct swan_ui *ui);
 #define SWAN_GAP_PX(n) SWAN__STYLE(SWAN__GAP, (n), 0)
 #define SWAN_GAP(n) SWAN_GAP_PX(4.0f * (float)(n))
 
+/* Scroll a column vertically when its children overflow. Give the column
+ * a height or SWAN_FLEX_1 in a bounded column. Wheel and touchpad input
+ * follow the pointer. Drag the thumb or click its track to page. The offset
+ * follows the column's identity. Change its swan_key to start at the top. */
+#define SWAN_OVERFLOW_Y_AUTO SWAN__STYLE(SWAN__OVERFLOW_Y_AUTO, 1, 0)
+
 /* Reuse a row or column's pixels until its uint32_t version changes.
  * Keep drawing inside its bounds. Nested versions invalidate independently.
  * draw, layout and button handling still run every frame. */
@@ -407,6 +413,7 @@ enum swan__style_kind {
 	SWAN__DOTTED,
 	SWAN__FILLED,
 	SWAN__DISABLED,
+	SWAN__OVERFLOW_Y_AUTO,
 };
 
 struct swan_style {

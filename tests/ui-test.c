@@ -897,6 +897,149 @@ static void test_mixed_cache(void)
 	ui_free(&ui);
 }
 
+struct list_state {
+	int count, key, clicked;
+};
+
+static void list_draw(struct swan_ui *ui, void *data)
+{
+	struct list_state *list = data;
+	swan_col(ui, SWAN_H(2)) { }
+	swan_key(ui, list->key)
+	{
+		swan_col(ui, SWAN_OVERFLOW_Y_AUTO, SWAN_FLEX_1, SWAN_GAP(0),
+			 SWAN_CACHE(1)) {
+			for (int i = 0; i < list->count; i++) {
+				swan_key(ui, i)
+				{
+					if (swan_button(ui, "item", SWAN_H(6)))
+						list->clicked = i;
+				}
+			}
+		}
+	}
+	swan_col(ui, SWAN_H(2)) { }
+}
+
+static void test_scroll(void)
+{
+	struct list_state list = { .count = 8, .clicked = -1 };
+	struct swan_app app = {
+		.draw = list_draw, .state = &list, .width = 120, .height = 112
+	};
+	struct swan_ui ui;
+	CHECK(ui_init(&ui, &app));
+	ui_set_scale(&ui, 180);
+	enum { W = 180, H = 168 };
+	uint32_t pixels[W * H], reference[W * H];
+	struct frame_cache cache = { 0 };
+	ui_render_cached(&ui, pixels, W, H, &cache);
+	/* Visible rows are clipped to [24,88), even at fractional scale. */
+	CHECK(ui_widget_at(&ui, 16, 87) == ui.last_hits[2].id);
+	CHECK(!ui_widget_at(&ui, 16, 88));
+	CHECK(!ui_widget_at(&ui, 104, 40));
+	ui.pointer_inside = true;
+	ui.pointer_x = 16;
+	ui.pointer_y = 12;
+	CHECK(!swan__scroll(&ui, 12));
+	ui.pointer_y = 40;
+	ui.pressed = ui_widget_at(&ui, 16, 40);
+	CHECK(swan__scroll(&ui, 12.5f));
+	CHECK(!ui.pressed);
+	CHECK(swan__scroll(&ui, 0.5f));
+	ui_render_cached(&ui, pixels, W, H, &cache);
+	CHECK(cache.damage_count == 1 && cache.damage[0].h == 96);
+	ui_render_cached(&ui, pixels, W, H, &cache);
+	CHECK(cache.damage_count == 0);
+	CHECK(NEAR(ui.last_hits[0].y, 11));
+	CHECK(!ui_widget_at(&ui, 16, 23));
+	CHECK(ui_widget_at(&ui, 16, 24) == ui.last_hits[0].id);
+	ui_render(&ui, reference, W, H);
+	CHECK(!memcmp(reference, pixels, sizeof pixels));
+	CHECK(pixels[32 * W + 24] == ui.theme->colors[SWAN_BASE_100]);
+	CHECK(pixels[133 * W + 24] == ui.theme->colors[SWAN_BASE_100]);
+	ui.released = ui_widget_at(&ui, 16, 40);
+	ui_render(&ui, pixels, W, H);
+	CHECK(list.clicked == 1);
+
+	/* Grab the thumb, drag beyond the bottom, then page up. */
+	ui.pointer_x = 106;
+	ui.pointer_y = 32;
+	CHECK(swan__scroll_press(&ui) && ui.drag_view);
+	ui.pointer_y = 120;
+	CHECK(swan__scroll_drag(&ui));
+	ui.drag_view = 0;
+	ui_render(&ui, pixels, W, H);
+	CHECK(NEAR(ui.last_hits[7].y + ui.last_hits[7].h, 88));
+	ui.pointer_y = 80;
+	CHECK(!swan__scroll(&ui, 10));
+	ui.pointer_y = 28;
+	CHECK(swan__scroll_press(&ui) && !ui.drag_view);
+	ui_render(&ui, pixels, W, H);
+	CHECK(NEAR(ui.last_hits[0].y, 24 - 64));
+
+	ui.pointer_y = 46;
+	CHECK(swan__scroll_press(&ui) && ui.drag_view);
+	list.key++;
+	ui_render(&ui, pixels, W, H);
+	CHECK(NEAR(ui.last_hits[0].y, 24));
+	CHECK(!ui.drag_view);
+	CHECK(swan__scroll(&ui, 300));
+	list.count = 1;
+	ui_render(&ui, pixels, W, H);
+	CHECK(NEAR(ui.last_hits[0].y, 24));
+	CHECK(ui_widget_at(&ui, 106, 28) == ui.last_hits[0].id);
+	CHECK(!swan__scroll(&ui, 10) && !swan__scroll_press(&ui));
+	list.count = 0;
+	ui_render(&ui, pixels, W, H);
+	CHECK(!ui.last_hit_count && !swan__scroll(&ui, -1));
+	free(cache.nodes);
+	ui_free(&ui);
+}
+
+static void nested_draw(struct swan_ui *ui, void *data)
+{
+	char (*fields)[8] = data;
+	swan_col(ui, SWAN_OVERFLOW_Y_AUTO, SWAN_H(20)) {
+		swan_col(ui, SWAN_OVERFLOW_Y_AUTO, SWAN_H(12)) {
+			for (int i = 0; i < 3; i++)
+				swan_input(ui, fields[i], 8);
+		}
+		swan_space(ui, 10, 64);
+	}
+}
+
+static void test_nested_scroll(void)
+{
+	char fields[3][8] = { "a", "b", "c" };
+	struct swan_app app = {
+		.draw = nested_draw, .state = fields, .width = 144, .height = 96
+	};
+	struct swan_ui ui;
+	CHECK(ui_init(&ui, &app));
+	uint32_t pixels[144 * 96];
+	ui_render(&ui, pixels, 144, 96);
+	ui.pointer_inside = true;
+	ui.pointer_x = ui.pointer_y = 16;
+	CHECK(swan__scroll(&ui, 200));
+	ui_render(&ui, pixels, 144, 96);
+	CHECK(NEAR(ui.last_hits[2].y, 24));
+	CHECK(NEAR(ui.layout[2].y, 8));
+	CHECK(swan__scroll(&ui, 16));
+	ui_render(&ui, pixels, 144, 96);
+	CHECK(NEAR(ui.layout[2].y, -8));
+	CHECK(!ui_widget_at(&ui, 16, 7));
+	ui_tab(&ui, false);
+	ui_render(&ui, pixels, 144, 96);
+	CHECK(ui.focus == ui.last_hits[0].id);
+	CHECK(NEAR(ui.last_hits[0].y, 8));
+	ui_tab(&ui, true);
+	ui_render(&ui, pixels, 144, 96);
+	CHECK(ui.focus == ui.last_hits[2].id);
+	CHECK(NEAR(ui.last_hits[2].y, 24));
+	ui_free(&ui);
+}
+
 static void test_titlebar(void)
 {
 	CHECK(title_hit(200, 103, -16) == TITLE_DRAG);
@@ -920,6 +1063,8 @@ int main(int argc, char **argv)
 
 	test_styles();
 	test_titlebar();
+	test_scroll();
+	test_nested_scroll();
 	test_custom();
 	test_disabled();
 	test_identity();

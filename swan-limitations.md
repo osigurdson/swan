@@ -62,11 +62,10 @@ a test in `tests/ui-test.c`.
 
 ## Scrolling and long lists
 
-- Scroll events arrive and are ignored (`pointer_axis` in `src/swan.c` is empty).
-- There's no scroll container, stored offset or scrollbar.
-- A long list should only build its visible rows, which needs stable IDs first.
-- Scrolling changes every pixel in the list, so `SWAN_CACHE` won't help. Measure CPU on a large,
-  high-resolution window.
+- Bounded columns now support vertical scrolling with `SWAN_OVERFLOW_Y_AUTO`.
+- The renderer skips offscreen widgets, but draw and layout still visit each row.
+  Very large collections could use a virtual list with stable row keys.
+- Horizontal scroll containers and programmatic navigation remain open.
 
 ## Keyboard and text
 
@@ -83,7 +82,7 @@ a test in `tests/ui-test.c`.
 ## Order to tackle
 
 1. Stable widget IDs (done).
-2. A scroll container.
+2. A vertical scroll container (done).
 3. Keyboard focus and a one-line text field (done).
 
 A launcher (a filter box over a scrolling list) would exercise all three. Re-check binary size,

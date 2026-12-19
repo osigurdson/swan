@@ -412,6 +412,9 @@ static void redraw(struct window *win)
 	int top = bar_pixels(win);
 	ui_render_cached(&win->ui, buffer->pixels + (size_t)top * buffer->width,
 			 buffer->width, buffer->height - top, &buffer->cache);
+	if (win->ui.views)
+		win->hover = ui_widget_at(&win->ui, win->ui.pointer_x,
+					  win->ui.pointer_y);
 	if (top)
 		paint_title(win, buffer);
 	update_keyboard(win);
@@ -705,6 +708,7 @@ static void pointer_leave(void *data, struct wl_pointer *pointer,
 	(void)surface;
 	win->title_hover = win->title_pressed = TITLE_NONE;
 	win->ui.pointer_inside = false;
+	win->ui.drag_view = 0;
 	win->ui.pressed = UI_NO_WIDGET;
 	win->hover = UI_NO_WIDGET;
 	request_redraw(win, CAUSE_POINTER);
@@ -718,6 +722,8 @@ static void pointer_motion(void *data, struct wl_pointer *pointer,
 	(void)pointer;
 	(void)time;
 	update_pointer(win, x, y);
+	if (win->ui.drag_view && swan__scroll_drag(&win->ui))
+		request_redraw(win, CAUSE_POINTER);
 	/* Only hover changes what's drawn, so moving within a button or
 	 * over empty space doesn't need a frame. */
 	uint64_t hover =
@@ -747,11 +753,16 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
 		return;
 	}
 	if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
+		if (swan__scroll_press(&win->ui)) {
+			request_redraw(win, CAUSE_BUTTON);
+			return;
+		}
 		win->ui.pressed = id;
 		win->repeat_at = 0;
 		win->blink_at = now_ms() + 550;
 		ui_point(&win->ui, id, win->ui.pointer_x, false);
 	} else {
+		win->ui.drag_view = 0;
 		if (id != UI_NO_WIDGET && id == win->ui.pressed) {
 			win->ui.released = id;
 		}
@@ -763,11 +774,12 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
 static void pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time,
 			 uint32_t axis, wl_fixed_t value)
 {
-	(void)data;
+	struct window *win = data;
 	(void)pointer;
 	(void)time;
-	(void)axis;
-	(void)value;
+	if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL &&
+	    swan__scroll(&win->ui, (float)wl_fixed_to_double(value)))
+		request_redraw(win, CAUSE_POINTER);
 }
 
 /* Seat version 5 sends these too; libwayland aborts if a listener is NULL. */
@@ -1070,6 +1082,7 @@ static void seat_capabilities(void *data, struct wl_seat *seat,
 		}
 		wl_pointer_release(win->pointer);
 		win->pointer = NULL;
+		win->ui.drag_view = 0;
 		win->ui.pointer_inside = false;
 		win->ui.pressed = UI_NO_WIDGET;
 	}

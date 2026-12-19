@@ -39,11 +39,13 @@ with comments. Nothing else exists. `swan.c` is generated: don't edit it.
 - Rows and columns start with an 8 px gap. The window has 8 px padding. Labels default to
   `SWAN_TEXT_SM` (14 px).
 - Use theme colours (`SWAN_BG(SWAN_BASE_200)`), not RGB.
+- For a scrolling list, use `swan_col(ui, SWAN_OVERFLOW_Y_AUTO, SWAN_FLEX_1)` inside a
+  height-limited column or window. Keep headers and footers outside the list.
 - Quit with `exit(0)`.
 - The font has only ASCII and @GLYPHS@. Anything else, emoji and icons included, shows as a box.
 
 ## Not available
 
-Images, other fonts, scrolling, keyboard shortcuts outside `swan_input`, docking to a screen
+Images, other fonts, keyboard shortcuts outside `swan_input`, docking to a screen
 edge, more than one window, and widgets not in `swan.h`. Tell the user rather than working
 around them.

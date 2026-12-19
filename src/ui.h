@@ -17,6 +17,7 @@ struct paint; /* one step of painting: a node, or a custom drawing call */
 
 /* A clickable area from the last frame, for hit testing. */
 struct hit {
+	int node;
 	uint64_t id;
 	float x, y, w, h;
 	float advance, inset; /* advance > 0 for editable text */
@@ -78,6 +79,11 @@ struct swan_ui {
 	uint64_t pressed; /* widget the left button went down on, or UI_NO_WIDGET */
 	uint64_t released; /* widget clicked since the last frame, or UI_NO_WIDGET */
 
+	/* Scroll positions survive rebuilding the node array by identity. */
+	struct viewport *views, *old_views;
+	uint64_t drag_view;
+	float drag_inset;
+
 	uint64_t focus;
 	struct editor editor, previous_editor;
 	struct edit_event *events;
@@ -110,6 +116,11 @@ struct swan_ui {
 	struct hit *hits, *last_hits;
 	int hit_count, last_hit_count, hit_capacity, last_hit_capacity;
 };
+
+bool swan__scroll(struct swan_ui *ui, float delta);
+bool swan__scroll_press(struct swan_ui *ui);
+bool swan__scroll_drag(struct swan_ui *ui);
+void swan__reveal(struct swan_ui *ui, int node);
 
 void ui_edit(struct swan_ui *ui, struct edit_event event);
 void ui_point(struct swan_ui *ui, uint64_t id, int x, bool drag);

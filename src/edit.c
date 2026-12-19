@@ -32,6 +32,7 @@ void ui_tab(struct swan_ui *ui, bool backwards)
 		i = (i + (backwards ? count - 1 : 1)) % count;
 		if (ui->last_hits[i].advance) {
 			ui->focus = ui->last_hits[i].id;
+			swan__reveal(ui, ui->last_hits[i].node);
 			ui_edit(ui, (struct edit_event){ .op = EDIT_ALL });
 			break;
 		}

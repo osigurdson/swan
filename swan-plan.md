@@ -8,6 +8,18 @@ branch; updating them is the first job (see "Next steps").
 
 ## Pick up here: the layout-themes branch
 
+### Vertical scrolling (19 December 2026)
+
+`SWAN_OVERFLOW_Y_AUTO` on a bounded column clips its children and reserves
+a 12 px gutter only when needed. Wheel and touchpad events go to the innermost
+column under the pointer that can move. The thumb supports dragging and the
+track supports paging. Tab reveals focused fields. A column's scoped ID keeps
+its position while present. Changing its key resets it.
+
+A 1,000-row headless test (4,002 nodes, 960 × 540 at 2x, 100 scrolling frames)
+averaged about 3 ms CPU per frame on this machine. Layout still visits every
+row. Virtual lists and horizontal scrolling remain future work.
+
 ### Fitted windows and screenshots (19 December 2026)
 
 Zero dimensions fit the first layout after polling. Later updates keep the
@@ -163,7 +175,7 @@ hello) and covered by headless tests (layout numbers, golden images in every the
   The redraw timer also sleeps while both buffers are busy. A Wayland release
   wakes the loop, and app polling keeps its own schedule.
 
-- Release examples: 120 to 124 KB with screenshots (previously 120 KB). Private memory about 300 KiB; the pixel
+- Release examples: 124 to 128 KB with scrolling (previously 120 to 124 KB). Private memory about 300 KiB; the pixel
   buffers are shared memory (width x height x 4 bytes each, one or two of them).
 - A dashboard frame: 0.9 ms at 1x, 2.9 ms at 2x (after rounded fills stopped computing a
   square root for every pixel; was 2.0 and 7.9 ms).

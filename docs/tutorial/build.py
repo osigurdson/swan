@@ -198,9 +198,7 @@ def write(shots):
     chapter("Before you start")
     p("swan is a small C11 library for Wayland panels. You write a state "
       "struct and two functions, and swan opens a window, lays out your "
-      "widgets and paints them on the CPU. It is early work: there is no "
-      "scroll container yet, and windows are ordinary windows "
-      "rather than layer-shell bars.",
+      "widgets and paints them on the CPU. Swan opens ordinary Wayland windows.",
       "You should be comfortable with C structs, pointers and `snprintf`. "
       "You don't need to know Wayland. If you have used Tailwind CSS, the "
       "layout names will look familiar; the colour names follow DaisyUI.")
@@ -331,6 +329,9 @@ ls -lh hello
           [160, 310])
     p("A container only has spare room to hand out if it is bigger than its "
       "contents, so give it a size, `SWAN_W_FULL` or `SWAN_GROW`.")
+    p("For a scrolling list, give a column `SWAN_OVERFLOW_Y_AUTO` and "
+      "a height, or use `SWAN_FLEX_1` to take the space left in a window "
+      "with a set height. Keep fixed controls outside that column.")
     h2("Alignment")
     p("`SWAN_JUSTIFY_START`, `_CENTER`, `_END` and `_BETWEEN` work **along** "
       "the direction: left to right in a row. `SWAN_ITEMS_START`, `_CENTER`, "
@@ -535,7 +536,7 @@ swan install panel       # into ~/.local/bin
             "`--no-sanitize` turns them off.",
             "`swan doctor` checks your setup.")
     h2("Not there yet")
-    p("No multiline editor or scroll container. No layer-shell, so no "
+    p("No multiline editor. No layer-shell, so no "
       "anchoring to a screen edge. Wayland only. No accessibility support. "
       "See `swan-plan.md` for the project roadmap.")
 

@@ -89,6 +89,32 @@ or use the pixel forms. Use `SWAN_TEXT_XS` for the old 12 px SM and `SWAN_TEXT_2
 for the old 24 px XL. Labels still default to 14 px. Bold is now `SWAN_FONT_BOLD`.
 Named radii such as `SWAN_ROUNDED_LG` (8 px) work alongside `SWAN_ROUNDED(n)` in pixels.
 
+## Scrolling lists
+
+Keep a header and footer fixed by making only the middle column scroll.
+Give the window a height so the list has a limit, or give the column a
+height such as `SWAN_H(60)` for a 240 px viewport.
+
+```c
+swan_label(ui, "Packing list", SWAN_FONT_BOLD);
+swan_col(ui, SWAN_FLEX_1, SWAN_OVERFLOW_Y_AUTO) {
+    for (int i = 0; i < count; i++) {
+        swan_key(ui, items[i].id) {
+            if (swan_button(ui, items[i].name))
+                items[i].packed = !items[i].packed;
+        }
+    }
+}
+swan_label(ui, "Weekend hike", SWAN_TEXT(SWAN_MUTED));
+```
+
+Scroll with the wheel or touchpad over the column. Drag the thumb, or click
+above or below it to move by a page. The scrollbar appears only when needed.
+Tab brings a focused input into view. The offset stays with the column and
+clamps when the list shrinks. To start at the top after a filter changes,
+wrap the column in `swan_key(ui, filter_version)` and increment the version
+when changing the filter.
+
 ## Text input
 
 Keep a writable UTF-8 string in your app state, such as `char query[80]`

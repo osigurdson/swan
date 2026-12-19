@@ -54,7 +54,16 @@ static const struct {
 	[SIZE_LG] = { 40, 16, 16, 80, 12 },
 };
 
+struct viewport {
+	struct viewport *next;
+	uint64_t identity;
+	int node;
+	struct layout_scroll scroll;
+};
+
 struct node {
+	int viewport; /* nearest scrolling ancestor, or root (0) */
+	bool overflow_y;
 	uint64_t identity;
 	bool cached;
 	uint32_t version;
@@ -276,15 +285,17 @@ static float text_height(struct swan_ui *ui, int px)
 
 static int add_node(struct swan_ui *ui, enum kind kind, const char *call)
 {
-	reserve((void **)&ui->layout, &ui->capacity, ui->count + 1,
-		sizeof *ui->layout);
-	/* Both arrays share one capacity; grow nodes to match. */
-	struct node *nodes =
-		realloc(ui->nodes, (size_t)ui->capacity * sizeof *ui->nodes);
-	if (!nodes) {
-		misuse(call, "out of memory");
+	if (ui->count == ui->capacity) {
+		reserve((void **)&ui->layout, &ui->capacity, ui->count + 1,
+			sizeof *ui->layout);
+		/* Both arrays share one capacity; grow nodes to match. */
+		struct node *nodes = realloc(
+			ui->nodes, (size_t)ui->capacity * sizeof *ui->nodes);
+		if (!nodes) {
+			misuse(call, "out of memory");
+		}
+		ui->nodes = nodes;
 	}
-	ui->nodes = nodes;
 
 	int id = ui->count++;
 	ui->layout[id] = layout_default();
@@ -305,7 +316,11 @@ static int add_node(struct swan_ui *ui, enum kind kind, const char *call)
 	};
 	ui->nodes[id].parent_surface = ui->nodes[id].surface;
 	if (id > 0) {
-		layout_append(ui->layout, ui->stack[ui->depth - 1], id);
+		int parent = ui->stack[ui->depth - 1];
+		layout_append(ui->layout, parent, id);
+		ui->nodes[id].viewport = ui->layout[parent].scroll ?
+						 parent :
+						 ui->nodes[parent].viewport;
 	}
 	add_paint(ui, (struct paint){ .type = P_NODE, .node = id });
 	ui->draw_node = -1;
@@ -361,6 +376,12 @@ static void apply_styles(struct swan_ui *ui, int id,
 		case SWAN__PY:
 			l->pad[LAYOUT_TOP] = l->pad[LAYOUT_BOTTOM] =
 				style_number(s, call, "SWAN_PY");
+			break;
+		case SWAN__OVERFLOW_Y_AUTO:
+			if (n->kind != K_COL)
+				misuse(call,
+				       "SWAN_OVERFLOW_Y_AUTO needs a column");
+			n->overflow_y = true;
 			break;
 		case SWAN__CACHE:
 			if (!l->container) {
@@ -526,6 +547,37 @@ void swan_key_end(struct swan_ui *ui)
 	ui->depth--;
 }
 
+/* Reuse only positions present in the previous frame. New views start at
+ * zero. Prepending puts nested views first when routing pointer events. */
+static void begin_view(struct swan_ui *ui, int id, uint64_t key)
+{
+	struct viewport **link = &ui->old_views;
+	while (*link && (*link)->identity != key)
+		link = &(*link)->next;
+	struct viewport *view = *link;
+	if (view) {
+		*link = view->next;
+	} else {
+		view = calloc(1, sizeof *view);
+		if (!view)
+			misuse("swan_col", "out of memory");
+		view->identity = key;
+	}
+	view->node = id;
+	view->next = ui->views;
+	ui->views = view;
+	ui->layout[id].scroll = &view->scroll;
+}
+
+static void free_views(struct viewport *view)
+{
+	while (view) {
+		struct viewport *next = view->next;
+		free(view);
+		view = next;
+	}
+}
+
 static void container_begin(const char *site, struct swan_ui *ui,
 			    enum kind kind, const struct swan_style *styles,
 			    int count, const char *call)
@@ -543,6 +595,8 @@ static void container_begin(const char *site, struct swan_ui *ui,
 	l->items = LAYOUT_STRETCH; /* like Tailwind: items-stretch */
 	apply_styles(ui, id, styles, count, call);
 	ui->scope[ui->depth] = identity(ui, site, kind);
+	if (ui->nodes[id].overflow_y)
+		begin_view(ui, id, ui->scope[ui->depth]);
 	ui->keyed[ui->depth] = false;
 	ui->stack[ui->depth++] = id;
 }
@@ -969,12 +1023,117 @@ static void paint_text(struct swan_ui *ui, int x, struct rect r,
 	}
 }
 
-static bool hovered(const struct swan_ui *ui, int id)
+static float view_width(const struct layout_node *l)
+{
+	return l->scroll->max > 0 ? fmaxf(0, l->width - SCROLL_GUTTER) :
+				    l->width;
+}
+
+/* The same viewport edges constrain pointer hits and painting. */
+static bool in_views(const struct swan_ui *ui, int id, float x, float y)
+{
+	for (int v = ui->nodes[id].viewport; v; v = ui->nodes[v].viewport) {
+		const struct layout_node *l = &ui->layout[v];
+		if (x < l->x || x >= l->x + view_width(l) || y < l->y ||
+		    y >= l->y + l->height)
+			return false;
+	}
+	return true;
+}
+
+static bool move_view(struct layout_scroll *scroll, float delta)
+{
+	float old = scroll->offset;
+	scroll->offset = fminf(scroll->max, fmaxf(0, old + delta));
+	return old != scroll->offset;
+}
+
+static bool points_at(const struct swan_ui *ui, int id)
 {
 	const struct layout_node *l = &ui->layout[id];
-	float px = (float)ui->pointer_x, py = (float)ui->pointer_y;
-	return !ui->nodes[id].disabled && ui->pointer_inside && px >= l->x &&
-	       px < l->x + l->width && py >= l->y && py < l->y + l->height;
+	float x = ui->pointer_x, y = ui->pointer_y;
+	return ui->pointer_inside && x >= l->x && x < l->x + l->width &&
+	       y >= l->y && y < l->y + l->height && in_views(ui, id, x, y);
+}
+
+bool swan__scroll(struct swan_ui *ui, float delta)
+{
+	for (struct viewport *v = ui->views; v; v = v->next) {
+		if (points_at(ui, v->node) && move_view(&v->scroll, delta)) {
+			ui->pressed = UI_NO_WIDGET;
+			return true;
+		}
+	}
+	return false;
+}
+
+/* Tab may focus an input outside a viewport. Reveal it from the inside
+ * out, accounting for each inner movement before checking its parent. */
+void swan__reveal(struct swan_ui *ui, int id)
+{
+	float y = ui->layout[id].y, h = ui->layout[id].height;
+	for (int v = ui->nodes[id].viewport; v; v = ui->nodes[v].viewport) {
+		struct layout_node *l = &ui->layout[v];
+		float old = l->scroll->offset;
+		if (y < l->y)
+			move_view(l->scroll, y - l->y);
+		else if (y + h > l->y + l->height)
+			move_view(l->scroll, y + h - l->y - l->height);
+		y -= l->scroll->offset - old;
+	}
+}
+
+static float thumb_height(const struct layout_node *l)
+{
+	float h = l->height;
+	return fminf(h * 0.8f, fmaxf(16, h * h / (h + l->scroll->max)));
+}
+
+static float thumb_top(const struct layout_node *l)
+{
+	return l->y + (l->height - thumb_height(l)) * l->scroll->offset /
+			      l->scroll->max;
+}
+
+bool swan__scroll_press(struct swan_ui *ui)
+{
+	for (struct viewport *v = ui->views; v; v = v->next) {
+		const struct layout_node *l = &ui->layout[v->node];
+		if (v->scroll.max <= 0 || !points_at(ui, v->node) ||
+		    ui->pointer_x < l->x + view_width(l))
+			continue;
+		float inset = ui->pointer_y - thumb_top(l);
+		if (inset < 0 || inset >= thumb_height(l)) {
+			move_view(&v->scroll,
+				  inset < 0 ? -l->height : l->height);
+		} else {
+			ui->drag_view = v->identity;
+			ui->drag_inset = inset;
+		}
+		return true;
+	}
+	return false;
+}
+
+bool swan__scroll_drag(struct swan_ui *ui)
+{
+	for (struct viewport *v = ui->views; v; v = v->next) {
+		if (v->identity != ui->drag_view)
+			continue;
+		const struct layout_node *l = &ui->layout[v->node];
+		float travel = l->height - thumb_height(l);
+		if (travel <= 0)
+			break;
+		float pos = ui->pointer_y - ui->drag_inset - l->y;
+		return move_view(&v->scroll, pos * v->scroll.max / travel -
+						     v->scroll.offset);
+	}
+	return false;
+}
+
+static bool hovered(const struct swan_ui *ui, int id)
+{
+	return !ui->nodes[id].disabled && points_at(ui, id);
 }
 
 static void paint_button(struct swan_ui *ui, int id)
@@ -1201,6 +1360,15 @@ static void paint_node(struct swan_ui *ui, int id)
 				    scaled(ui, n->radius > 0 ? n->radius : 0),
 				    n->bg);
 	}
+	const struct layout_node *box = &ui->layout[id];
+	if (box->scroll && box->scroll->max > 0 &&
+	    box->width >= SCROLL_GUTTER) {
+		struct rect thumb = to_buffer(ui, box->x + box->width - 8,
+					      thumb_top(box), 4,
+					      thumb_height(box));
+		canvas_fill_rounded(&ui->canvas, thumb, scaled(ui, 2),
+				    ui->theme->colors[SWAN_MUTED]);
+	}
 	switch (n->kind) {
 	case K_LABEL: {
 		const struct layout_node *l = &ui->layout[id];
@@ -1267,7 +1435,8 @@ struct snapshot {
 	uint32_t version;
 	int parent;
 	unsigned char kind;
-	bool cached, hover, down, background, disabled;
+	bool cached, hover, down, background, disabled, overflow_y;
+	struct layout_scroll scroll;
 };
 
 static struct rect intersect(struct rect a, struct rect b)
@@ -1338,11 +1507,15 @@ static void prepare_damage(struct swan_ui *ui, struct frame_cache *c)
 					 .down = hover &&
 						 ui->pressed == n->identity,
 					 .background = n->has_bg };
+		next.overflow_y = n->overflow_y;
+		if (n->overflow_y)
+			next.scroll = *ui->layout[i].scroll;
 		struct snapshot *old = &c->nodes[i];
 		if (!full) {
 			if (old->kind != n->kind || old->parent != parent ||
 			    old->cached != n->cached ||
-			    old->background != n->has_bg) {
+			    old->background != n->has_bg ||
+			    old->overflow_y != n->overflow_y) {
 				full = true;
 			} else if (memcmp(&old->bounds, &r, sizeof r)) {
 				/* Moving a cache may expose the old background. */
@@ -1351,6 +1524,11 @@ static void prepare_damage(struct swan_ui *ui, struct frame_cache *c)
 				} else {
 					damage(c, ui->nodes[n->owner].region);
 				}
+			} else if (n->overflow_y &&
+				   (old->scroll.offset != next.scroll.offset ||
+				    old->scroll.max != next.scroll.max)) {
+				/* The thumb also moves when only descendants change. */
+				damage(c, r);
 			} else if (n->owner) {
 				if (n->kind == K_INPUT ||
 				    old->version != next.version ||
@@ -1382,20 +1560,49 @@ static void prepare_damage(struct swan_ui *ui, struct frame_cache *c)
 	}
 }
 
+/* Intersect the damage region with each viewport. Keep the separate
+ * rounded clip used by custom drawings intact. */
+static bool clip_to_views(struct swan_ui *ui, const struct paint *p)
+{
+	int v = ui->nodes[p->node].viewport;
+	if (!v)
+		return true;
+	struct canvas *c = &ui->canvas;
+	struct rect clip = c->limited ?
+				   c->limit :
+				   (struct rect){ 0, 0, c->width, c->height };
+	for (; v; v = ui->nodes[v].viewport) {
+		const struct layout_node *l = &ui->layout[v];
+		clip = intersect(clip, to_buffer(ui, l->x, l->y, view_width(l),
+						 l->height));
+	}
+	if (empty(clip))
+		return false;
+	c->limited = true;
+	c->limit = clip;
+	if (p->type != P_NODE)
+		return true;
+	struct rect r = node_rect(ui, p->node);
+	return r.y < clip.y + clip.h && r.y + r.h > clip.y;
+}
+
 static void paint_all(struct swan_ui *ui)
 {
 	struct canvas saved = ui->canvas;
 	for (int i = 0; i < ui->paint_count; i++) {
 		const struct paint *p = &ui->paint[i];
-		if (ui->has_cache && p->type != P_CLIP_BEGIN &&
+		if ((ui->has_cache || ui->views) && p->type != P_CLIP_BEGIN &&
 		    p->type != P_CLIP_END) {
 			int owner = ui->nodes[p->node].owner;
 			ui->canvas.limit = saved.limit;
 			ui->canvas.limited = saved.limited;
+			if (!clip_to_views(ui, p))
+				continue;
 			if (owner) {
 				struct rect region = ui->nodes[owner].region;
-				if (saved.limited) {
-					region = intersect(region, saved.limit);
+				if (ui->canvas.limited) {
+					region = intersect(region,
+							   ui->canvas.limit);
 				}
 				if (empty(region)) {
 					continue;
@@ -1462,6 +1669,8 @@ void ui_render(struct swan_ui *ui, uint32_t *pixels, int width, int height)
 
 static void build_frame(struct swan_ui *ui)
 {
+	ui->old_views = ui->views;
+	ui->views = NULL;
 	ui->has_cache = false;
 	if (ui->next_theme) {
 		ui->theme = ui->next_theme;
@@ -1510,6 +1719,11 @@ static void build_frame(struct swan_ui *ui)
 		}
 	}
 	ui->in_frame = false;
+	for (struct viewport *v = ui->old_views; v; v = v->next)
+		if (v->identity == ui->drag_view)
+			ui->drag_view = 0;
+	free_views(ui->old_views);
+	ui->old_views = NULL;
 
 	if (ui->clip_open) {
 		misuse("swan_clip_begin",
@@ -1578,9 +1792,8 @@ void ui_render_cached(struct swan_ui *ui, uint32_t *pixels, int width,
 				}
 			}
 		}
-		if (ui->nodes[id].disabled ||
-		    (ui->nodes[id].kind != K_BUTTON &&
-		     ui->nodes[id].kind != K_INPUT)) {
+		if (ui->nodes[id].disabled || (ui->nodes[id].kind != K_BUTTON &&
+					       ui->nodes[id].kind != K_INPUT)) {
 			continue;
 		}
 		const struct layout_node *l = &ui->layout[id];
@@ -1589,7 +1802,8 @@ void ui_render_cached(struct swan_ui *ui, uint32_t *pixels, int width,
 		reserve((void **)&ui->hits, &ui->hit_capacity,
 			ui->hit_count + 1, sizeof *ui->hits);
 		struct hit *hit = &ui->hits[ui->hit_count++];
-		*hit = (struct hit){ .id = ui->nodes[id].identity,
+		*hit = (struct hit){ .node = id,
+				     .id = ui->nodes[id].identity,
 				     .x = l->x,
 				     .y = l->y,
 				     .w = l->width,
@@ -1632,7 +1846,7 @@ uint64_t ui_widget_at(const struct swan_ui *ui, int x, int y)
 	for (int i = 0; i < ui->last_hit_count; i++) {
 		const struct hit *h = &ui->last_hits[i];
 		if (px >= h->x && px < h->x + h->w && py >= h->y &&
-		    py < h->y + h->h) {
+		    py < h->y + h->h && in_views(ui, h->node, px, py)) {
 			return h->id;
 		}
 	}
@@ -1696,6 +1910,7 @@ bool ui_init(struct swan_ui *ui, const struct swan_app *app)
 void ui_free(struct swan_ui *ui)
 {
 	tiny_font_close(ui->font);
+	free_views(ui->views);
 	free(ui->layout);
 	free(ui->nodes);
 	free(ui->paint);
