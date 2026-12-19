@@ -150,8 +150,19 @@ Apps without `SWAN_CACHE` continue to repaint the whole window.
 
 ## Library and app
 
-An app includes only `include/swan.h` and links `libswan.a`, through the swan command or
-the Makefile `swan init --project` writes. See `examples/blink.c`.
+An app includes only `swan.h` and links the library, through the swan command or the
+Makefile `swan init --project` writes. See `examples/blink.c`.
+
+Outside this repo the library is two files, `swan.h` and `swan.c`, the way SQLite ships
+`sqlite3.c`. `make dist` generates `swan.c` from the sources with `tools/amalgamate.py`: the
+whole library, the Wayland protocol code and the embedded font in one file, with the licences
+at the top and every internal name `static`, so only `swan_*` is exported. Compile it next to
+your app:
+
+```sh
+cc -std=c11 -O2 $(pkg-config --cflags wayland-client xkbcommon) -c swan.c
+cc -std=c11 -O2 -o app main.c swan.o $(pkg-config --libs wayland-client xkbcommon) -lm
+```
 
 ## The swan command
 
@@ -159,9 +170,9 @@ the Makefile `swan init --project` writes. See `examples/blink.c`.
 installs it with this version of swan: as a normal user into `~/.local` (no sudo), as root
 into `/usr/local`; packagers set `PREFIX` and `DESTDIR`. `make uninstall` removes them.
 
-The library is installed as source, in `~/.local/share/swan/<version>/`. The swan command
-builds it the first time a project uses it, in a second or two, into `~/.cache/swan/`, so one
-install works on any architecture. Versions follow semver: `make install` replaces the
+The library is installed as `swan.h` and `swan.c`, in `~/.local/share/swan/<version>/`. The
+swan command compiles `swan.c` the first time a project uses it, in about two seconds, into
+`~/.cache/swan/`, so one install works on any architecture. Versions follow semver: `make install` replaces the
 installed version in the same series (`0.1.x`) and clears its cache, and a new series
 (`0.2.0`) is added next to the old one. A project's `.swan-version` accepts later versions in
 its series; if none is installed, it builds with the newest installed version and a warning.
@@ -176,7 +187,7 @@ swan run battery
 swan build                               # every UI, optimised, as ./myapp, ./battery (about 100 KB each)
 swan install myapp -o mybar              # into ~/.local/bin
 swan doctor                              # what's missing, and the command to install it
-swan init myapp --project                # a plain C project: swan/, a Makefile and git
+swan init myapp --project                # a plain C project: main.c, swan.h, swan.c, a Makefile and git
 ```
 
 Working on swan itself: `make install-cli` links `~/.local/bin/swan` to `cli/swan`, so edits to

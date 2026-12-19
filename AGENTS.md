@@ -19,13 +19,16 @@ the next steps, so start with its "Pick up here" section.
 - `tests/`: canvas and text tests, and `ui-test.c`, which checks layout numbers and renders
   whole apps headless. Golden images are in `tests/golden/`.
 - `fonts/`, `tools/embed-font.py`: the built-in font, compiled in as C data.
+- `tools/amalgamate.py`: joins the library into one `swan.c` for `make dist`, as SQLite does,
+  making every global that isn't `swan_*` static. It relies on clang-format's layout: file-scope
+  declarations start in column 0.
 
 ## Commands
 
 ```sh
 make               # library and compile_commands.json
 make test          # tests with ASan/UBSan and golden images
-make check         # export check: only swan_* leave libswan.a
+make check         # only swan_* leave libswan.a and swan.c; swan.c builds with -Werror
 make format        # clang-format
 make golden        # only after a deliberate visual change
 make examples      # builds each example with cli/swan
