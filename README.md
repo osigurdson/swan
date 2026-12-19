@@ -179,7 +179,7 @@ its series; if none is installed, it builds with the newest installed version an
 
 ```sh
 make install                             # in this repo: ~/.local/bin/swan and the library
-swan init myapp                          # myapp/ with myapp.c, editor setup and a pinned version
+swan init myapp                          # myapp/ with myapp.c, editor setup, an agent guide and a pinned version
 cd myapp
 swan run myapp --watch                   # rebuilds and restarts when myapp.c is saved
 swan new battery --example battery       # another UI in the same folder
@@ -189,6 +189,12 @@ swan install myapp -o mybar              # into ~/.local/bin
 swan doctor                              # what's missing, and the command to install it
 swan init myapp --project                # a plain C project: main.c, swan.h, swan.c, a Makefile and git
 ```
+
+`swan init` also writes `AGENTS.md`, a short guide for coding agents, unless the folder has
+one already or `--no-agents` is given. It says how to build, the rules `swan.h` doesn't spell
+out, the built-in font's characters and what swan can't do yet, and leaves the API to
+`swan.h`. A `--project` gets a version that builds with make. Both come from
+`cli/templates/AGENTS.md`; `make check` fails if they name anything `swan.h` lacks.
 
 Working on swan itself: `make install-cli` links `~/.local/bin/swan` to `cli/swan`, so edits to
 the script take effect at once, and `swan init --link ~/dev/scratch/swan` (or `swan link` in a

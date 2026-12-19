@@ -113,8 +113,10 @@ examples-release:
 SWAN_VERSION := 0.1.0
 DIST_OPT := -O2 -g -fPIC -ffunction-sections -fdata-sections
 DIST ?= $(BUILD)/dist
+AGENTS_GUIDES := $(DIST)/templates/agents-folder.md $(DIST)/templates/agents-project.md
 DIST_FILES := $(DIST)/lib/libswan.a $(DIST)/swan.h $(DIST)/swan.c \
-	$(DIST)/templates/bar.c $(DIST)/templates/main.c $(EXAMPLES:%=$(DIST)/examples/%.c) \
+	$(DIST)/templates/bar.c $(DIST)/templates/main.c $(AGENTS_GUIDES) \
+	$(EXAMPLES:%=$(DIST)/examples/%.c) \
 	$(DIST)/licenses/LICENSE $(DIST)/licenses/OFL.txt $(DIST)/licenses/NERD-FONTS-LICENSE.txt \
 	$(DIST)/VERSION
 dist:
@@ -143,6 +145,11 @@ $(DIST)/swan.c: tools/amalgamate.py $(AMALGAMATION_SOURCES) $(HEADERS) $(PROTOCO
 		--sources $(AMALGAMATION_SOURCES)
 	mv $@.tmp $@
 
+# The AGENTS.md swan init gives app folders: one for a swan folder, one for
+# a --project, from one template, with the font's characters filled in.
+$(DIST)/templates/agents-%.md: cli/templates/AGENTS.md fonts/default.json tools/agents-guide.py
+	@mkdir -p $(@D)
+	$(PYTHON) tools/agents-guide.py $* cli/templates/AGENTS.md fonts/default.json $@
 $(DIST)/templates/%: cli/templates/%
 	install -Dm644 $< $@
 $(DIST)/examples/%: examples/%
@@ -227,6 +234,11 @@ check-gc: dist
 		exit 1; \
 	fi
 	@echo "check: swan.c compiles with -Werror and exports only what swan.h declares"
+	@# The app guides may only name what swan.h has.
+	@missing=$$(cat $(AGENTS_GUIDES) | grep -oE '\b(swan|SWAN)_[A-Za-z0-9_]+' | sort -u | \
+		while read -r n; do grep -qw "$$n" include/swan.h || echo "$$n"; done); \
+	if [ -n "$$missing" ]; then echo "check: AGENTS.md names what swan.h lacks:" $$missing; exit 1; fi
+	@echo "check: the AGENTS.md guides name only what swan.h has"
 	@set -e; for e in blink battery monitor waveform; do \
 		source=examples/$$e.c; expected=; \
 		case $$e in \

@@ -22,13 +22,14 @@ swan: build and run swan apps
 
 A project is a folder of UIs, one .c file each: swan run bar, swan run battery.
 
-  swan init [dir] [--example NAME] [--project [--no-git]]
+  swan init [dir] [--example NAME] [--no-agents] [--project [--no-git]]
         Set up a folder for UIs: pin the newest installed swan in
-        .swan-version, set up your editor, and add DIR.c if it has no UIs
-        yet. --project makes a plain C project that builds with make alone:
-        main.c, the library as swan.h and swan.c, a Makefile and a git
-        repository (unless --no-git, or it's already in one). Both also work on an
-        existing folder of UIs, and keep files already there.
+        .swan-version, set up your editor, write AGENTS.md (a guide to swan
+        for coding agents; not with --no-agents), and add DIR.c if it has no
+        UIs yet. --project makes a plain C project that builds with make
+        alone: main.c, the library as swan.h and swan.c, a Makefile and a
+        git repository (unless --no-git, or it's already in one). Both also
+        work on an existing folder of UIs, and keep files already there.
   swan new NAME [--example EXAMPLE]
         Add NAME.c, from the starter or from one of swan's examples.
   swan run [NAME] [more.c...] [--watch] [--no-sanitize] [-o NAME] [-- app args]
@@ -881,6 +882,18 @@ add_main() {
 	ADDED=main.c
 }
 
+# AGENTS.md, a guide to swan's API for coding agents. An existing one is
+# kept. Adds to $created.
+add_agents_guide() {
+	src=$LIB/templates/agents-${1:-folder}.md
+	[ -f "$src" ] || return 0 # a version from before the guide
+	if [ ! -e "$ROOT/AGENTS.md" ]; then
+		cp "$src" "$ROOT/AGENTS.md.new"
+		mv "$ROOT/AGENTS.md.new" "$ROOT/AGENTS.md"
+		created="$created AGENTS.md"
+	fi
+}
+
 # add_ui NAME [EXAMPLE]: write $ROOT/NAME.c from the starter template or from
 # a shipped example, with its window named NAME. Sets ADDED to its file name,
 # or leaves it empty if the file was already there. Needs LIB.
@@ -908,11 +921,12 @@ add_ui() {
 }
 
 cmd_init() {
-	dir='' example='' link='' project='' no_git=''
+	dir='' example='' link='' project='' no_git='' no_agents=''
 	while [ $# -gt 0 ]; do
 		case $1 in
 		--project) project=1 ;;
 		--no-git) no_git=1 ;;
+		--no-agents) no_agents=1 ;;
 		--link)
 			[ $# -ge 2 ] || die "--link needs the path to a swan checkout"
 			link=$2
@@ -976,6 +990,7 @@ cmd_init() {
 		add_ui "$(starter_name)"
 	fi
 	[ -z "$ADDED" ] || created="$created $ADDED"
+	[ -n "$no_agents" ] || add_agents_guide "${project:+project}"
 
 	[ -f "$ROOT/.gitignore" ] || created="$created .gitignore"
 	ignore "$ROOT" .build/

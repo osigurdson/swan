@@ -19,6 +19,9 @@ the next steps, so start with its "Pick up here" section.
 - `tests/`: canvas and text tests, and `ui-test.c`, which checks layout numbers and renders
   whole apps headless. Golden images are in `tests/golden/`.
 - `fonts/`, `tools/embed-font.py`: the built-in font, compiled in as C data.
+- `cli/templates/AGENTS.md`: the guide `swan init` gives app folders, for agents writing swan
+  apps. Keep it short: only what `swan.h` doesn't say. `tools/agents-guide.py` makes the folder
+  and `--project` versions and fills in the font's characters.
 - `tools/amalgamate.py`: joins the library into one `swan.c` for `make dist`, as SQLite does,
   making every global that isn't `swan_*` static. It relies on clang-format's layout: file-scope
   declarations start in column 0.

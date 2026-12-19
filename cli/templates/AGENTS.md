@@ -1,0 +1,43 @@
+# swan apps
+
+<!-- folder -->
+Each `NAME.c` here is a Wayland app built with swan, a small C11 library. Read `swan.h` first
+(`swan path` prints its folder): it's the whole API, with comments. Nothing else exists.
+
+## Build
+
+- `swan build` builds every app with warnings shown. Fix them all.
+- `swan run NAME` runs a debug build with sanitizers. It opens a window and blocks, so leave
+  running to the user.
+- More files in one app: `swan run NAME more.c`. A library: `/* swan-pkg: libname */` in the
+  source.
+<!-- project -->
+A Wayland app built with swan, a small C11 library. Read `swan.h` first: it's the whole API,
+with comments. Nothing else exists. `swan.c` is generated: don't edit it.
+
+## Build
+
+- `make` builds every app in `APPS`, with warnings shown. Fix them all.
+- `make DEBUG=1` builds with sanitizers. Running `./NAME` opens a window and blocks, so leave
+  running to the user.
+- More files in one app: `NAME_SOURCES` in the Makefile. Libraries: `NAME_PKGS`.
+<!-- end -->
+- To use POSIX functions (`clock_gettime`, `opendir`), put `#define _POSIX_C_SOURCE 200809L`
+  before the includes.
+
+## Rules
+
+- `draw` only reads the state. Reading files, clocks and devices goes in `poll`. Both run on the
+  UI thread, so neither may block.
+- Leaving a `swan_row`, `swan_col` or `swan_key` block with `return`, `break` or `goto` skips its
+  close: call `swan_row_end`, `swan_col_end` or `swan_key_end` first.
+- In loops over items that can change, wrap each item in `swan_key(ui, item->id) { ... }`.
+- Use theme colours (`SWAN_BG(SWAN_BASE_200)`), not RGB.
+- Quit with `exit(0)`.
+- The font has only ASCII and @GLYPHS@. Anything else, emoji and icons included, shows as a box.
+
+## Not available
+
+Images, other fonts, scrolling, keyboard shortcuts outside `swan_input`, docking to a screen
+edge, more than one window, and widgets not in `swan.h`. Tell the user rather than working
+around them.
