@@ -1,6 +1,24 @@
 # swan: CLI plan
 
-Status (2026-11-25): steps 1–3 of section 7 are built: `make dist`, the removal check
+Status (2026-12-19): `make install` is built. As a normal user it installs the swan command
+into `~/.local/bin` and this version into `~/.local/share/swan/<version>/` (root: `/usr/local`;
+packagers: `PREFIX`, `DESTDIR`). A version is installed as source: header, library sources with
+their generated files, licences, starter and examples, the same layout as `make dist`. The CLI
+builds the library on first use into `~/.cache/swan/<version>/`, and resolves `.swan-version` as
+semver (a pin accepts later versions in its series). `make install` replaces the version in
+its series and that version's cache, and adds a new series alongside; a pin nothing installed
+accepts falls back to the newest installed version with a warning. `make uninstall` removes
+every version and the cache. The
+CLI's version is written in by `make install` from the Makefile's `SWAN_VERSION` (a copy run
+from the repo says `dev`); git tags as the source of the version are planned. `swan init` works without `--link`: it pins the newest installed version and names the
+starter after the folder. `swan run` and `swan build` outside a project point to `swan init`,
+and `--link` is for working on swan itself. Tested with an empty `HOME`: install, init, a clean
+`clangd --check`, build, `--project` and `make`, uninstall. Still to do, and where this document
+is out of date: the CLI becomes a C program, releases are a tarball of `make install` built on
+an old glibc (ubuntu:22.04) and unpacked by `install.sh`, and `swan.pc` and prebuilt release
+libraries go away. Sections 2–4 and 7 below predate this.
+
+Earlier status (2026-11-25): steps 1–3 of section 7 are built: `make dist`, the removal check
 (`make check`), and `cli/swan` with `init`, `run` (and `--watch`), `build`, `install`, `link`,
 `unlink`, `doctor`, `path` and `version`, using a local checkout only. Since 2026-11-26 a project is a
 folder of UIs, one `.c` file each (`swan run bar`, `swan run battery`), with `swan new NAME` to add
@@ -137,6 +155,33 @@ outside the project. `-o NAME` names the app for both.
   needs, and prints the distro's install command for what's missing.
 - `swan path` prints where the library is (the linked checkout's `.build/dist`, or the pinned
   version), for Makefiles and scripts you write yourself.
+
+### `swan init --project`
+
+Built 2026-12-19. Makes a plain C project that builds with `make` alone, for an app that has
+outgrown one file per UI or should ship as an ordinary source tree. It works on a new folder,
+and also on an existing folder of UIs, which is how a project outgrows the CLI.
+
+- Copies the library's sources into `swan/`: `include/`, `src/`, `components/`, the licences,
+  and the files the checkout generates (Wayland protocol glue and the embedded font). The
+  generated files are copied, so the project doesn't need `wayland-scanner`,
+  `wayland-protocols` or Python. Like the small C libraries people vendor (SQLite's
+  amalgamation, Dear ImGui), it's source, not a prebuilt archive: it builds on any architecture
+  and can be read and changed.
+- Writes a `Makefile` with every UI in `APPS`, using the flags `swan build` uses. `make DEBUG=1`
+  gives the sanitizer build. `NAME_SOURCES` adds .c files to an app, and `NAME_PKGS` comes from
+  its `swan-pkg:` lines. The library still keeps only `swan_*` global (`ld -r` plus `objcopy`).
+- Writes `compile_flags.txt` for clangd, and removes swan's `.clangd` if it's unchanged.
+- Runs `git init`, as `cargo new` does, only if git is installed and the folder isn't already
+  inside a repository (a dotfiles repo, say). No commit. `--no-git` skips it.
+- Keeps what's there, like the rest of `init`: an existing `swan/` or `Makefile` is left alone.
+  To update the library, delete `swan/` and run it again.
+- `.swan-version` stays, recording the version in `swan/`, and `swan run` still works.
+- Needs a linked checkout for now, because a release holds only `libswan.a`.
+
+Later: `swan run --watch` in a project folder could build with its Makefile instead of the
+library in `~/.local/share/swan`, so the two never differ. Releases need the library's sources
+(ideally a generated single `swan.c`) so `--project` works without a checkout.
 
 ### `swan link <path>` / `swan unlink`
 

@@ -2,12 +2,16 @@
 # swan: build and run swan apps without writing a Makefile.
 #
 # Plain POSIX sh, plus GNU find and date, which every Linux with Wayland has.
-# The plan is swan-cli-plan.md in the swan repo. For now swan comes only from a
-# local checkout (swan link); downloading releases comes later.
+# The plan is swan-cli-plan.md in the swan repo. swan comes from `make install` in
+# a swan checkout, or from a linked checkout (swan link) while working on swan.
 set -eu
 
-SWAN_CLI_VERSION=0.1.0
-DATA_DIR=${XDG_DATA_HOME:-$HOME/.local/share}/swan
+# make install writes the version here; a copy run from the repo says dev.
+SWAN_CLI_VERSION=dev
+# Installed versions, one folder each (share/swan/0.1.0): the user's first, then
+# the system's. Built libraries are cached per version, and safe to delete.
+DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
+CACHE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/swan
 BIN_DIR=$HOME/.local/bin
 NL='
 '
@@ -18,9 +22,13 @@ swan: build and run swan apps
 
 A project is a folder of UIs, one .c file each: swan run bar, swan run battery.
 
-  swan init [dir] [--link PATH] [--example NAME]
-        Set up a folder for UIs: .swan-version, editor setup, and bar.c if
-        it has no UIs yet.
+  swan init [dir] [--example NAME] [--project [--no-git]]
+        Set up a folder for UIs: pin the newest installed swan in
+        .swan-version, set up your editor, and add DIR.c if it has no UIs
+        yet. --project makes a plain C project that builds with make alone:
+        the library's sources in swan/, a Makefile and a git repository
+        (unless --no-git, or it's already in one). Both also work on an
+        existing folder of UIs, and keep files already there.
   swan new NAME [--example EXAMPLE]
         Add NAME.c, from the starter or from one of swan's examples.
   swan run [NAME] [more.c...] [--watch] [--no-sanitize] [-o NAME] [-- app args]
@@ -31,14 +39,18 @@ A project is a folder of UIs, one .c file each: swan run bar, swan run battery.
         debug build with sanitizers instead. With no name, builds every UI.
   swan install [NAME] [-o NAME]
         Release build, copied into ~/.local/bin.
-  swan link PATH    Use a local swan checkout instead of a release.
-  swan unlink       Go back to the project's pinned release.
   swan doctor       Check that everything swan needs is installed.
-  swan path         Print where the swan library is, e.g. for a Makefile.
-  swan version      Print the versions in use.
+  swan path         Print the folder of the swan version in use.
+  swan version      Print the versions in use and installed.
 
 NAME is a file name with or without .c. With only one UI in the folder,
 run and install don't need it.
+
+For working on swan itself, a project can use a swan checkout instead:
+  swan init --link PATH, or swan link PATH in a project
+        Build against the checkout at PATH (written to .swan-local, which
+        isn't committed), rebuilding it when it changes.
+  swan unlink       Go back to the installed version the project pins.
 EOF
 }
 
@@ -126,9 +138,131 @@ checkout_desc() {
 	fi
 }
 
-# Sets LIB (the library: lib/, include/, share/) and LINKED (the linked
-# checkout, or empty) for the project at $1, building a linked checkout first.
-# With $2 = quiet, doesn't say which library it uses.
+# --- Versions ----------------------------------------------------------------
+#
+# Versions are semver. A pin in .swan-version means that version or a later one
+# in the same series: 0.1.0 accepts 0.1.3 but not 0.2.0, and after 1.0, 1.2.0
+# accepts 1.9.0 but not 2.0.0. `make install` keeps one version per series. A
+# project whose pin nothing installed accepts uses the newest, with a warning.
+
+# The folders that hold installed versions, one per line, the user's first.
+data_dirs() {
+	printf '%s\n' "$DATA_HOME/swan"
+	old_ifs=$IFS
+	IFS=:
+	for d in ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do
+		[ -n "$d" ] && printf '%s\n' "$d/swan"
+	done
+	IFS=$old_ifs
+}
+
+# Installed versions as "version path" lines, newest first. When two folders
+# hold the same version, the first (the user's) wins.
+installed_versions() {
+	data_dirs | while IFS= read -r d; do
+		for v in "$d"/*/VERSION; do
+			[ -f "$v" ] || continue
+			printf '%s %s\n' "$(lib_info "${v%/VERSION}" version)" "${v%/VERSION}"
+		done
+	done | awk '!seen[$1]++' | sort -t' ' -k1,1 -rV
+}
+
+# A version's series: 0.MINOR before 1.0, MAJOR after.
+series() {
+	case $1 in
+	0.*) printf '0.%s' "$(printf '%s' "$1" | cut -d. -f2)" ;;
+	*) printf '%s' "${1%%.*}" ;;
+	esac
+}
+
+# Is version $1 at least $2?
+version_ge() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n1)" = "$2" ]; }
+
+# The folder of the newest installed version that a pin of $1 accepts, or nothing.
+compatible_version() {
+	installed_versions | while read -r v path; do
+		if [ "$(series "$v")" = "$(series "$1")" ] && version_ge "$v" "$1"; then
+			printf '%s' "$path"
+			break
+		fi
+	done
+}
+
+# The newest installed version's folder, or nothing.
+newest_version() { installed_versions | head -n1 | cut -d' ' -f2-; }
+
+not_installed() {
+	die "swan isn't installed. In a clone of the swan repo, run: make install"
+}
+
+# Build the library in version folder $1 into the cache, unless it's there
+# already from the same sources. Sets ARCHIVE. Every file compiles at once.
+build_library() {
+	v=$(lib_info "$1" version)
+	out=$CACHE_DIR/$v
+	ARCHIVE=$out/libswan.a
+	if [ -f "$ARCHIVE" ] && cmp -s "$1/VERSION" "$out/VERSION"; then
+		return 0
+	fi
+	note "building swan $v (once per version) ..."
+	if ! wl_cflags=$(pkg-config --cflags wayland-client xkbcommon 2>&1); then
+		say "$wl_cflags"
+		error "pkg-config can't find libwayland-client or libxkbcommon. Run: swan doctor"
+		return 1
+	fi
+	tmp=$out.tmp.$$
+	rm -rf "$tmp"
+	mkdir -p "$tmp/obj"
+	flags='-std=c11 -O2 -g -fPIC -ffunction-sections -fdata-sections -Wall -Wextra'
+	pids=''
+	for f in "$1"/src/*.c "$1"/generated/*.c "$1"/components/*.c; do
+		[ -f "$f" ] || continue
+		o=$tmp/obj/$(basename "$(dirname "$f")")-$(basename "$f" .c).o
+		extra=''
+		# GCC's default -O2 skips the full-frame clear with a runtime pixel count.
+		case $f in */src/canvas.c) extra=-ftree-vectorize ;; esac
+		# shellcheck disable=SC2086 # flag lists split on spaces on purpose
+		${CC:-cc} $flags $extra -I"$1/include" -I"$1/src" -I"$1/generated" $wl_cflags \
+			-c -o "$o" "$f" >"$o.log" 2>&1 &
+		pids="$pids $!"
+	done
+	failed=''
+	for pid in $pids; do
+		wait "$pid" || failed=1
+	done
+	if [ -n "$failed" ]; then
+		cat "$tmp"/obj/*.log >&2
+		rm -rf "$tmp"
+		error "swan $v didn't build with ${CC:-cc}. Check: swan doctor"
+		return 1
+	fi
+	# One object with only swan_* global, so the library's internal names
+	# can't clash with an app's.
+	# shellcheck disable=SC2086
+	if ! { ${CC:-cc} -r -nostdlib -o "$tmp/libswan.o" "$tmp"/obj/*.o &&
+		${OBJCOPY:-objcopy} -w --keep-global-symbol='swan_*' "$tmp/libswan.o" &&
+		${AR:-ar} rcs "$tmp/libswan.a" "$tmp/libswan.o"; } >"$tmp/link.log" 2>&1; then
+		cat "$tmp/link.log" >&2
+		rm -rf "$tmp"
+		error "couldn't put swan $v's library together (it needs objcopy and ar, from binutils)"
+		return 1
+	fi
+	mkdir -p "$out"
+	mv "$tmp/libswan.a" "$out/libswan.a"
+	cp "$1/VERSION" "$out/VERSION"
+	rm -rf "$tmp"
+	# Drop cached builds of versions that are no longer installed.
+	keep=$(installed_versions | cut -d' ' -f1)
+	for c in "$CACHE_DIR"/*/; do
+		[ -d "$c" ] || continue
+		c=${c%/}
+		printf '%s\n' "$keep" | grep -qxF "${c##*/}" || rm -rf "$c"
+	done
+}
+
+# Sets LIB (a version folder: include/, src/, templates/, ...), ARCHIVE (its
+# built library) and LINKED (the linked checkout, or empty) for the project at
+# $1. A linked checkout is built first. With $2 = quiet, doesn't say which.
 resolve_lib() {
 	LINKED=''
 	if [ -f "$1/.swan-local" ]; then
@@ -139,20 +273,21 @@ resolve_lib() {
 			die "make isn't installed, and building the linked checkout needs it. Run: swan doctor"
 		build_dist "$LINKED" || exit 1
 		LIB=$LINKED/.build/dist
+		ARCHIVE=$LIB/lib/libswan.a
 		[ "${2:-}" = quiet ] || note "using local swan at $(pretty "$LINKED") ($(checkout_desc "$LINKED"))"
 		return
 	fi
 	[ -f "$1/.swan-version" ] ||
-		die "$(pretty "$1") isn't a swan project. Start one with: swan init --link <path to swan>"
-	version=$(tr -d ' \t\r\n' <"$1/.swan-version")
-	LIB=$DATA_DIR/$version
-	[ -f "$LIB/VERSION" ] ||
-		die "swan $version isn't on this machine, and downloading releases isn't available yet. Use a local checkout: swan link <path to swan>"
-}
-
-# pkg-config, finding swan.pc in $LIB.
-swan_pkg() {
-	PKG_CONFIG_PATH="$LIB/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" pkg-config "$@"
+		die "$(pretty "$1") isn't a swan project yet. Run swan init here: it sets up your editor and pins a version"
+	pin=$(tr -d ' \t\r\n' <"$1/.swan-version")
+	LIB=$(compatible_version "$pin")
+	if [ -z "$LIB" ]; then
+		LIB=$(newest_version)
+		[ -n "$LIB" ] || not_installed
+		[ "${2:-}" = quiet ] ||
+			warn "this project pins swan $pin; using swan $(lib_info "$LIB" version), the newest installed"
+	fi
+	build_library "$LIB" || exit 1
 }
 
 # Add a line to a project's .gitignore unless it's already there.
@@ -168,6 +303,11 @@ ignore() {
 }
 
 # --- Building ---------------------------------------------------------------
+
+# What swan init writes to .clangd.
+DEFAULT_CLANGD='# swan run and swan build keep .build/compile_commands.json up to date.
+CompileFlags:
+  CompilationDatabase: .build'
 
 DEBUG_CFLAGS='-std=c11 -O0 -g -Wall -Wextra'
 SANITIZE='-fsanitize=address,undefined -fno-omit-frame-pointer'
@@ -307,11 +447,13 @@ compile() {
 	debug-nosan) flags=$DEBUG_CFLAGS ;;
 	release) flags=$RELEASE_CFLAGS ;;
 	esac
-	if ! pc_cflags=$(swan_pkg --cflags swan 2>&1) || ! pc_libs=$(swan_pkg --libs swan 2>&1); then
-		say "$pc_cflags"
-		error "pkg-config can't find what swan needs. Run: swan doctor"
+	pc_cflags="-I$LIB/include"
+	if ! wl_libs=$(pkg-config --libs wayland-client xkbcommon 2>&1); then
+		say "$wl_libs"
+		error "pkg-config can't find libwayland-client or libxkbcommon. Run: swan doctor"
 		return 1
 	fi
+	pc_libs="$ARCHIVE $wl_libs -lm -Wl,--gc-sections"
 	# Libraries a UI asks for in a comment: swan-pkg: libpulse-simple
 	extra=$(source_pkgs)
 	if [ -n "$extra" ]; then
@@ -365,7 +507,7 @@ compile() {
 write_compile_db() {
 	mkdir -p "$ROOT/.build"
 	db=$ROOT/.build/compile_commands.json
-	cflags=$(swan_pkg --cflags swan 2>/dev/null) || cflags="-I$LIB/include"
+	cflags="-I$LIB/include"
 	# Every UI in the project, not just the one being built: SOURCES isn't
 	# set when building them all.
 	extra=$(
@@ -672,16 +814,27 @@ cmd_unlink() {
 	fi
 	version=$(tr -d ' \t\r\n' <"$ROOT/.swan-version")
 	say "unlinked. $(pretty "$ROOT") now uses its pinned swan $version."
-	LIB=$DATA_DIR/$version
-	if [ -f "$LIB/VERSION" ]; then
+	LIB=$(compatible_version "$version")
+	[ -n "$LIB" ] || LIB=$(newest_version)
+	if [ -n "$LIB" ]; then
 		write_compile_db
 	else
-		warn "swan $version isn't on this machine, and downloading releases isn't available yet."
+		warn "swan isn't installed. In a clone of the swan repo, run: make install"
 	fi
 }
 
 # The names of the examples the library ships, space separated.
-example_names() { (cd "$LIB/share/swan/examples" 2>/dev/null && ls -- *.c) | sed 's/\.c$//' | tr '\n' ' ' | sed 's/ $//'; }
+example_names() { (cd "$LIB/examples" 2>/dev/null && ls -- *.c) | sed 's/\.c$//' | tr '\n' ' ' | sed 's/ $//'; }
+
+# The starter UI's name: the folder's, as cargo new does, if it makes a good
+# file and app name, else bar.
+starter_name() {
+	name=${ROOT##*/}
+	case $name in
+	*[!A-Za-z0-9_-]* | '' | -*) printf bar ;;
+	*) printf '%s' "$name" ;;
+	esac
+}
 
 # add_ui NAME [EXAMPLE]: write $ROOT/NAME.c from the starter template or from
 # a shipped example, with its window named NAME. Sets ADDED to its file name,
@@ -691,11 +844,11 @@ add_ui() {
 	*[!A-Za-z0-9_-]* | '' | -*) die "$1 can't be a UI name: use letters, digits, - and _" ;;
 	esac
 	if [ -n "${2:-}" ]; then
-		src=$LIB/share/swan/examples/$2.c
+		src=$LIB/examples/$2.c
 		[ -f "$src" ] || die "there's no example called $2. There are: $(example_names)"
 		old=$2
 	else
-		src=$LIB/share/swan/templates/bar.c
+		src=$LIB/templates/bar.c
 		old=bar
 	fi
 	ADDED=''
@@ -710,9 +863,11 @@ add_ui() {
 }
 
 cmd_init() {
-	dir='' example='' link=''
+	dir='' example='' link='' project='' no_git=''
 	while [ $# -gt 0 ]; do
 		case $1 in
+		--project) project=1 ;;
+		--no-git) no_git=1 ;;
 		--link)
 			[ $# -ge 2 ] || die "--link needs the path to a swan checkout"
 			link=$2
@@ -736,6 +891,7 @@ cmd_init() {
 		shift
 	done
 	dir=${dir:-.}
+	[ -z "$no_git" ] || [ -n "$project" ] || die "--no-git goes with --project"
 
 	if [ -n "$link" ]; then
 		[ -d "$link" ] || die "$link isn't a directory"
@@ -745,14 +901,17 @@ cmd_init() {
 	mkdir -p "$dir"
 	ROOT=$(cd "$dir" && pwd -P)
 	basics_check
-	created=''
+	created='' removed=''
 
 	if [ -n "$link" ]; then
 		[ -f "$ROOT/.gitignore" ] || created="$created .gitignore"
 		printf '%s\n' "$link" >"$ROOT/.swan-local"
 		ignore "$ROOT" .swan-local
 	elif [ ! -f "$ROOT/.swan-local" ] && [ ! -f "$ROOT/.swan-version" ]; then
-		die "swan init needs a swan library, and downloading releases isn't available yet. Use a local checkout: swan init --link <path to swan>"
+		newest=$(newest_version)
+		[ -n "$newest" ] || not_installed
+		printf '%s\n' "$(lib_info "$newest" version)" >"$ROOT/.swan-version"
+		created="$created .swan-version"
 	fi
 	resolve_lib "$ROOT" quiet
 	version=$(lib_info "$LIB" version)
@@ -767,33 +926,47 @@ cmd_init() {
 	if [ -n "$example" ]; then
 		add_ui "$example" "$example"
 	elif [ -z "$ROOT_UIS" ]; then
-		add_ui bar
+		add_ui "$(starter_name)"
 	fi
 	[ -z "$ADDED" ] || created="$created $ADDED"
 
 	[ -f "$ROOT/.gitignore" ] || created="$created .gitignore"
 	ignore "$ROOT" .build/
-	if [ ! -f "$ROOT/.clangd" ]; then
-		printf '%s\n' '# swan run and swan build keep .build/compile_commands.json up to date.' \
-			'CompileFlags:' '  CompilationDatabase: .build' >"$ROOT/.clangd"
-		created="$created .clangd"
+	if [ -n "$project" ]; then
+		init_project
+		[ -n "$no_git" ] || init_git
+	else
+		if [ ! -f "$ROOT/.clangd" ]; then
+			printf '%s\n' "$DEFAULT_CLANGD" >"$ROOT/.clangd"
+			created="$created .clangd"
+		fi
+		write_compile_db
 	fi
-	write_compile_db
 
 	if [ -n "$created" ]; then
 		say "created in $(pretty "$ROOT"):$created"
 	else
 		say "$(pretty "$ROOT") already has everything; nothing created"
 	fi
+	[ -z "$removed" ] || say "removed:$removed"
 	if [ -n "$LINKED" ]; then
 		say "using local swan at $(pretty "$LINKED") ($(checkout_desc "$LINKED"))"
+	else
+		say "using swan $(lib_info "$LIB" version)"
 	fi
 	root_uis
+	first=$(printf '%s' "$ROOT_UIS" | head -n1 | sed 's#.*/##; s/\.c$//')
 	say ""
 	say "Next:"
 	[ "$ROOT" = "$(pwd -P)" ] || say "  cd $(pretty "$ROOT")"
-	say "  swan run $(printf '%s' "$ROOT_UIS" | head -n1 | sed 's#.*/##; s/\.c$//') --watch"
-	say "  swan new NAME              # another UI in this folder"
+	if [ -n "$project" ]; then
+		say "  make $first && ./$first"
+		say "  make DEBUG=1              # debug builds with sanitizers"
+		say "  Add new apps to APPS in the Makefile."
+	else
+		say "  swan run $first --watch"
+		say "  swan new NAME              # another UI in this folder"
+	fi
 }
 
 cmd_new() {
@@ -841,8 +1014,18 @@ cmd_version() {
 		linked=$(linked_path "$ROOT")
 		echo "library: local swan at $(pretty "$linked") ($(checkout_desc "$linked"))"
 	elif [ -f "$ROOT/.swan-version" ]; then
-		echo "library: swan $(tr -d ' \t\r\n' <"$ROOT/.swan-version") (pinned)"
+		pin=$(tr -d ' \t\r\n' <"$ROOT/.swan-version")
+		found=$(compatible_version "$pin")
+		[ -n "$found" ] || found=$(newest_version)
+		if [ -n "$found" ]; then
+			echo "library: pins swan $pin, uses $(lib_info "$found" version)"
+		else
+			echo "library: pins swan $pin, and swan isn't installed"
+		fi
 	fi
+	installed_versions | while read -r v path; do
+		echo "installed: swan $v ($(lib_info "$path" commit)) in $(pretty "$path")"
+	done
 }
 
 # --- Doctor -----------------------------------------------------------------
@@ -858,7 +1041,7 @@ package_for() {
 	case $(distro) in
 	*" arch "*)
 		case $1 in
-		cc | make) echo base-devel ;;
+		cc | make | objcopy) echo base-devel ;;
 		pkg-config) echo pkgconf ;;
 		xkbcommon) echo libxkbcommon ;;
 		wayland-client | wayland-scanner) echo wayland ;;
@@ -869,7 +1052,7 @@ package_for() {
 		;;
 	*" debian "* | *" ubuntu "*)
 		case $1 in
-		cc | make) echo build-essential ;;
+		cc | make | objcopy) echo build-essential ;;
 		pkg-config) echo pkg-config ;;
 		xkbcommon) echo libxkbcommon-dev ;;
 		wayland-client) echo libwayland-dev ;;
@@ -883,6 +1066,7 @@ package_for() {
 		case $1 in
 		cc) echo gcc ;;
 		make) echo make ;;
+		objcopy) echo binutils ;;
 		pkg-config) echo pkgconf-pkg-config ;;
 		xkbcommon) echo libxkbcommon-devel ;;
 		wayland-client | wayland-scanner) echo wayland-devel ;;
@@ -924,6 +1108,12 @@ check_basics() {
 	else
 		check_missing cc "C compiler: ${CC:-cc} not found"
 	fi
+	# Putting the library together: one object with only swan_* left global.
+	if command -v "${OBJCOPY:-objcopy}" >/dev/null 2>&1 && command -v "${AR:-ar}" >/dev/null 2>&1; then
+		check_ok "objcopy and ar (binutils)"
+	else
+		check_missing objcopy "objcopy or ar: not found (they come with binutils)"
+	fi
 	if command -v pkg-config >/dev/null 2>&1; then
 		check_ok "pkg-config"
 		if v=$(pkg-config --modversion xkbcommon 2>/dev/null); then
@@ -958,6 +1148,13 @@ cmd_doctor() {
 	say "Building apps:"
 	check_basics >&2
 
+	say "Installed versions:"
+	if [ -n "$(installed_versions)" ]; then
+		installed_versions | while read -r v path; do check_ok "swan $v in $(pretty "$path")"; done >&2
+	else
+		check_missing none "none. In a clone of the swan repo, run: make install" >&2
+	fi
+
 	say "Project $(pretty "$ROOT"):"
 	if [ -f "$ROOT/.swan-local" ]; then
 		linked=$(linked_path "$ROOT")
@@ -981,13 +1178,19 @@ cmd_doctor() {
 		fi
 	elif [ -f "$ROOT/.swan-version" ]; then
 		version=$(tr -d ' \t\r\n' <"$ROOT/.swan-version")
-		if [ -f "$DATA_DIR/$version/VERSION" ]; then
-			check_ok "swan $version" >&2
+		found=$(compatible_version "$version")
+		if [ -n "$found" ]; then
+			check_ok "pins swan $version; uses $(lib_info "$found" version) from $(pretty "$found")" >&2
 		else
-			check_missing none "swan $version isn't on this machine. Run: swan link <path to swan>" >&2
+			newest=$(newest_version)
+			if [ -n "$newest" ]; then
+				check_optional none "pins swan $version; uses $(lib_info "$newest" version), the newest installed" >&2
+			else
+				check_missing none "pins swan $version, and swan isn't installed. In a clone of the swan repo, run: make install" >&2
+			fi
 		fi
 	else
-		note "  not a swan project; start one with: swan init --link <path to swan>"
+		note "  not a swan project; start one with: swan init"
 	fi
 
 	say "Nice to have:"
@@ -1019,6 +1222,174 @@ cmd_doctor() {
 		say "Install what's missing with: $cmd $PACKAGES"
 	fi
 	return 1
+}
+
+# --- Plain C projects (swan init --project) ---------------------------------
+
+# The Makefile's rules, after its APPS and per-app lines. @TAB@ becomes a tab.
+project_makefile_rules() {
+	cat <<'EOF'
+
+# The swan library, built from its sources in swan/.
+BUILD := .build/swan
+SWAN_CFLAGS := -std=c11 -O2 -g -fPIC -ffunction-sections -fdata-sections -Wall -Wextra
+DEPS_CFLAGS := $(shell $(PKG_CONFIG) --cflags wayland-client xkbcommon)
+DEPS_LIBS := $(shell $(PKG_CONFIG) --libs wayland-client xkbcommon) -lm -Wl,--gc-sections
+SWAN_SOURCES := $(wildcard swan/src/*.c swan/generated/*.c swan/components/*.c)
+SWAN_HEADERS := $(wildcard swan/include/*.h swan/src/*.h swan/generated/*.h)
+SWAN_OBJECTS := $(SWAN_SOURCES:swan/%.c=$(BUILD)/%.o)
+LIB := $(BUILD)/libswan.a
+
+# The apps: optimised and stripped, or with sanitizers when DEBUG is set.
+ifdef DEBUG
+APP_CFLAGS := -std=c11 -O0 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer
+else
+APP_CFLAGS := -std=c11 -O2 -Wall -Wextra -ffunction-sections -fdata-sections -s
+endif
+# Changes when APP_CFLAGS do, so switching DEBUG rebuilds the apps.
+APP_FLAGS_FILE := .build/app-flags
+
+all: $(APPS)
+
+# GCC's default -O2 skips the full-frame clear with a runtime pixel count.
+$(BUILD)/src/canvas.o: SWAN_CFLAGS += -ftree-vectorize
+
+$(BUILD)/%.o: swan/%.c $(SWAN_HEADERS)
+@TAB@@mkdir -p $(@D)
+@TAB@$(CC) $(SWAN_CFLAGS) -Iswan/include -Iswan/src -Iswan/generated $(DEPS_CFLAGS) -c -o $@ $<
+
+# One object with only the swan_* symbols global, so the library's internal
+# names can't clash with an app's.
+$(LIB): $(SWAN_OBJECTS)
+@TAB@$(LD) -r -o $(BUILD)/libswan.o $^
+@TAB@$(OBJCOPY) -w --keep-global-symbol='swan_*' $(BUILD)/libswan.o
+@TAB@rm -f $@
+@TAB@$(AR) rcs $@ $(BUILD)/libswan.o
+
+$(APP_FLAGS_FILE): FORCE
+@TAB@@mkdir -p $(@D)
+@TAB@@echo '$(APP_CFLAGS)' | cmp -s - $@ || echo '$(APP_CFLAGS)' > $@
+
+pkg_cflags = $(if $($(1)_PKGS),$(shell $(PKG_CONFIG) --cflags $($(1)_PKGS)))
+pkg_libs = $(if $($(1)_PKGS),$(shell $(PKG_CONFIG) --libs $($(1)_PKGS)))
+
+.SECONDEXPANSION:
+$(APPS): %: %.c $$($$*_SOURCES) $(wildcard *.h) $(LIB) $(APP_FLAGS_FILE)
+@TAB@$(CC) $(APP_CFLAGS) $(CFLAGS) -Iswan/include $(call pkg_cflags,$*) -o $@ $< $($*_SOURCES) \
+@TAB@@TAB@$(LIB) $(DEPS_LIBS) $(call pkg_libs,$*) $(LDFLAGS)
+
+install: $(APPS)
+@TAB@install -d $(BINDIR)
+@TAB@install -m755 $(APPS) $(BINDIR)
+
+clean:
+@TAB@rm -rf $(BUILD) $(APP_FLAGS_FILE) $(APPS)
+
+.PHONY: all install clean FORCE
+EOF
+}
+
+# Write $ROOT/Makefile for the UIs in ROOT_UIS.
+write_project_makefile() {
+	apps=$(swan_names)
+	{
+		cat <<'EOF'
+# Builds the apps in this folder, one per .c file listed in APPS. Made by
+# `swan init --project`: the swan library's sources are in swan/, so this needs
+# only a C compiler, make, pkg-config, libwayland-client and libxkbcommon.
+#
+#   make             every app, optimised and stripped
+#   make NAME        one app
+#   make DEBUG=1     debug builds with AddressSanitizer and UBSan
+#   make install     copy the apps to BINDIR (~/.local/bin)
+#
+# Add a new app's name to APPS.
+
+OBJCOPY ?= objcopy
+PKG_CONFIG ?= pkg-config
+BINDIR ?= $(HOME)/.local/bin
+
+EOF
+		printf 'APPS := %s\n\n' "$apps"
+		printf '%s\n' '# Extra .c files and pkg-config packages for an app. Keep extra files out of' \
+			'# APPS, for example in a subfolder:' \
+			'#   NAME_SOURCES := lib/icons.c' \
+			'#   NAME_PKGS := libpulse-simple'
+		printf '%s' "$ROOT_UIS" | while IFS= read -r ui; do
+			pkgs=$(SOURCES=$ui source_pkgs)
+			[ -z "$pkgs" ] || printf '%s_PKGS := %s\n' "$(basename "$ui" .c)" "$pkgs"
+		done
+		project_makefile_rules | sed 's/@TAB@/	/g'
+	} >"$ROOT/Makefile.new"
+	mv "$ROOT/Makefile.new" "$ROOT/Makefile"
+}
+
+# Copy the library's sources from the version folder into $ROOT/swan. They
+# include the generated files (Wayland protocol glue, the embedded font), so
+# the project needs no wayland-scanner, wayland-protocols or Python.
+copy_library_sources() {
+	for d in include src components generated licenses; do
+		[ -d "$LIB/$d" ] || die "$(pretty "$LIB") has no $d/; reinstall swan with make install"
+	done
+	tmp=$ROOT/.swan-project.tmp
+	rm -rf "$tmp"
+	mkdir -p "$tmp"
+	cp -R "$LIB/include" "$LIB/src" "$LIB/components" "$LIB/generated" "$LIB/licenses" \
+		"$LIB/VERSION" "$tmp/"
+	mv "$tmp" "$ROOT/swan"
+}
+
+# The project part of swan init --project. Keeps anything already there, so
+# running it again only fills in what's missing; to update the library,
+# delete swan/ and run it again. Adds to $created.
+init_project() {
+	root_uis
+	if [ -e "$ROOT/swan" ]; then
+		note "kept your existing swan/ (delete it and run this again to update it)"
+	else
+		copy_library_sources
+		created="$created swan/"
+	fi
+	if [ -e "$ROOT/Makefile" ] || [ -e "$ROOT/makefile" ] || [ -e "$ROOT/GNUmakefile" ]; then
+		note "kept your existing Makefile"
+	else
+		write_project_makefile
+		created="$created Makefile"
+	fi
+	# clangd reads compile_flags.txt when it finds no compile_commands.json.
+	if [ ! -e "$ROOT/compile_flags.txt" ]; then
+		{
+			printf '%s\n' -std=c11 -Wall -Wextra -Iswan/include
+			all_pkgs=$(SOURCES=$(printf '%s\n' "$ROOT"/*.c) source_pkgs)
+			# shellcheck disable=SC2086
+			[ -z "$all_pkgs" ] || pkg-config --cflags $all_pkgs 2>/dev/null | tr ' ' '\n' | grep . || true
+		} >"$ROOT/compile_flags.txt"
+		created="$created compile_flags.txt"
+	fi
+	# swan's own .clangd would point clangd at swan run's build, not swan/.
+	if [ -f "$ROOT/.clangd" ] && [ "$(cat "$ROOT/.clangd")" = "$DEFAULT_CLANGD" ]; then
+		rm -f "$ROOT/.clangd" "$ROOT/.build/compile_commands.json"
+		removed="$removed .clangd"
+	fi
+	printf '%s' "$ROOT_UIS" | while IFS= read -r ui; do
+		ignore "$ROOT" "/$(basename "$ui" .c)"
+	done
+}
+
+# A git repository for the project, as cargo new makes one: only when git is
+# installed and the folder isn't already inside a repository (a dotfiles
+# repo, say), and with no commit.
+init_git() {
+	command -v git >/dev/null 2>&1 || {
+		note "git isn't installed, so no repository was made"
+		return 0
+	}
+	if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+		note "already in a git repository: $(pretty "$(git -C "$ROOT" rev-parse --show-toplevel)")"
+		return 0
+	fi
+	git init -q "$ROOT"
+	created="$created .git/"
 }
 
 # --- Main -------------------------------------------------------------------

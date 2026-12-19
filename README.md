@@ -23,7 +23,8 @@ Needs `wayland-client`, `xkbcommon`, `wayland-protocols` and `wayland-scanner`.
 ```sh
 make            # .build/libswan.a and compile_commands.json
 make check      # exports match swan.h, and apps leave out unused components
-make dist       # the library in the release layout, in .build/dist/
+make dist       # this version as it's installed (sources, header, starter), in .build/dist/
+make install    # the swan command and this version: ~/.local, or /usr/local as root
 make test       # canvas and text tests, with sanitisers and golden images
 make golden     # rewrite golden images after a deliberate visual change
 make format     # clang-format, using mib's .clang-format
@@ -149,26 +150,38 @@ Apps without `SWAN_CACHE` continue to repaint the whole window.
 
 ## Library and app
 
-An app includes only `include/swan.h` and links `libswan.a`, through `swan.pc` or the swan
-command. See `examples/blink.c`.
+An app includes only `include/swan.h` and links `libswan.a`, through the swan command or
+the Makefile `swan init --project` writes. See `examples/blink.c`.
 
 ## The swan command
 
-`cli/swan` builds and runs apps outside this repo without a Makefile. It's optional: the
-library is still plain C, and `swan.pc` works from any Makefile. For now it uses a local
-checkout of swan; downloading releases comes later (see `swan-cli-plan.md`).
+`cli/swan` builds and runs apps outside this repo without a Makefile. `make install`
+installs it with this version of swan: as a normal user into `~/.local` (no sudo), as root
+into `/usr/local`; packagers set `PREFIX` and `DESTDIR`. `make uninstall` removes them.
+
+The library is installed as source, in `~/.local/share/swan/<version>/`. The swan command
+builds it the first time a project uses it, in a second or two, into `~/.cache/swan/`, so one
+install works on any architecture. Versions follow semver: `make install` replaces the
+installed version in the same series (`0.1.x`) and clears its cache, and a new series
+(`0.2.0`) is added next to the old one. A project's `.swan-version` accepts later versions in
+its series; if none is installed, it builds with the newest installed version and a warning.
 
 ```sh
-make install-cli                         # links ~/.local/bin/swan to cli/swan
-swan init myuis --link ~/dev/scratch/swan   # a folder for UIs, with a starter bar.c
-cd myuis
-swan run bar --watch                     # rebuilds and restarts when bar.c is saved
+make install                             # in this repo: ~/.local/bin/swan and the library
+swan init myapp                          # myapp/ with myapp.c, editor setup and a pinned version
+cd myapp
+swan run myapp --watch                   # rebuilds and restarts when myapp.c is saved
 swan new battery --example battery       # another UI in the same folder
 swan run battery
-swan build                               # every UI, optimised, as ./bar, ./battery (about 70 KB each)
-swan install bar -o mybar                # into ~/.local/bin
+swan build                               # every UI, optimised, as ./myapp, ./battery (about 100 KB each)
+swan install myapp -o mybar              # into ~/.local/bin
 swan doctor                              # what's missing, and the command to install it
+swan init myapp --project                # a plain C project: swan/, a Makefile and git
 ```
+
+Working on swan itself: `make install-cli` links `~/.local/bin/swan` to `cli/swan`, so edits to
+the script take effect at once, and `swan init --link ~/dev/scratch/swan` (or `swan link` in a
+project) builds against this checkout instead of an installed version.
 
 `swan link` builds this checkout's `make dist` (the library in the release layout, in
 `.build/dist/`) and builds apps against it, so edits to swan show up in linked apps. With

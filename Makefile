@@ -47,7 +47,7 @@ SWAN_CLI := cli/swan
 # Tests run with AddressSanitizer and UBSan; TEST_SANITIZE= turns them off.
 TEST_SANITIZE ?= -fsanitize=address,undefined -fno-omit-frame-pointer
 
-.PHONY: all examples examples-release check check-gc dist dist-files install-cli FORCE \
+.PHONY: all examples examples-release check check-gc dist dist-files install uninstall install-cli FORCE \
 	test golden compile-commands format format-check clean
 .SECONDARY:
 all: $(LIB) compile-commands
@@ -100,19 +100,31 @@ examples:
 examples-release:
 	@cd examples && $(CURDIR)/$(SWAN_CLI) build
 
-# The library as a release ships it, unpacked into .build/dist/ in the release
-# tarball's layout (see swan-cli-plan.md). `swan link` builds apps against it.
+# One version of swan as it's installed, in .build/dist/: the header, the
+# library's sources with the files they're generated from already generated
+# (Wayland protocol glue, the embedded font), the licences, the starter and the
+# examples. The swan command builds the library from these sources the first time
+# a project uses it, and swan init --project copies them into the project. A
+# linked checkout (swan link) uses this directory too, plus lib/: the library
+# already built, and swan.pc for check-gc. lib/ isn't installed.
 # Function and data sections let apps drop the parts they don't use; -fPIC lets
 # it link into the PIE executables most compilers make by default.
 SWAN_VERSION := 0.1.0
 DIST_OPT := -O2 -g -fPIC -ffunction-sections -fdata-sections
 DIST ?= $(BUILD)/dist
+GENERATED := $(PROTOCOLS:%=%-client-protocol.h) $(PROTOCOLS:%=%-protocol.c) font-default.c
 DIST_FILES := $(DIST)/lib/libswan.a $(DIST)/lib/pkgconfig/swan.pc $(DIST)/include/swan.h \
-	$(DIST)/share/swan/templates/bar.c $(EXAMPLES:%=$(DIST)/share/swan/examples/%.c) \
+	$(SOURCES:%=$(DIST)/%) $(patsubst %,$(DIST)/%,$(wildcard src/*.h)) $(COMPONENTS:%=$(DIST)/%) \
+	$(GENERATED:%=$(DIST)/generated/%) \
+	$(DIST)/templates/bar.c $(EXAMPLES:%=$(DIST)/examples/%.c) \
 	$(DIST)/licenses/LICENSE $(DIST)/licenses/OFL.txt $(DIST)/licenses/NERD-FONTS-LICENSE.txt \
 	$(DIST)/VERSION
 dist:
 	@$(MAKE) --no-print-directory BUILD=$(BUILD)/dist-build DIST=$(DIST) OPT="$(DIST_OPT)" dist-files
+	@# Drop files that are no longer part of it, so install never ships them.
+	@find $(DIST) -type f | while read -r f; do \
+		case " $(DIST_FILES) " in *" $$f "*) ;; *) rm -f "$$f" ;; esac; \
+	done; find $(DIST) -type d -empty -delete
 dist-files: $(DIST_FILES)
 
 $(DIST)/lib/libswan.a: $(LIB)
@@ -122,23 +134,76 @@ $(DIST)/lib/pkgconfig/swan.pc: cli/swan.pc.in Makefile
 	sed 's/@VERSION@/$(SWAN_VERSION)/' $< > $@
 $(DIST)/include/%: include/%
 	install -Dm644 $< $@
-$(DIST)/share/swan/templates/%: cli/templates/%
+$(DIST)/src/%: src/%
 	install -Dm644 $< $@
-$(DIST)/share/swan/examples/%: examples/%
+$(DIST)/components/%: components/%
+	install -Dm644 $< $@
+$(DIST)/generated/%: $(GEN)/%
+	install -Dm644 $< $@
+$(DIST)/templates/%: cli/templates/%
+	install -Dm644 $< $@
+$(DIST)/examples/%: examples/%
 	install -Dm644 $< $@
 $(DIST)/licenses/LICENSE: LICENSE
 	install -Dm644 $< $@
 $(DIST)/licenses/%: fonts/%
 	install -Dm644 $< $@
 # Rewritten only when its contents change, so an unchanged dist stays a no-op.
+# source= changes with any edit, so the swan command knows to rebuild its
+# cached library even when the version and commit are the same.
 $(DIST)/VERSION: FORCE
 	@mkdir -p $(@D)
-	@printf 'version=%s\ntarget=%s\ncommit=%s\n' '$(SWAN_VERSION)' "$$($(CC) -dumpmachine)" \
-		"$$(git describe --always --dirty 2>/dev/null || echo unknown)" > $@.tmp
+	@printf 'version=%s\ncommit=%s\nsource=%s\n' '$(SWAN_VERSION)' \
+		"$$(git describe --always --dirty 2>/dev/null || echo unknown)" \
+		"$$(cat $(SOURCES) $(HEADERS) $(COMPONENTS) fonts/default.tvf | cksum | cut -d' ' -f1)" > $@.tmp
 	@if cmp -s $@.tmp $@; then rm $@.tmp; else mv $@.tmp $@; fi
 FORCE:
 
-# The swan command, linked rather than copied so edits to cli/swan take effect.
+# make install: the swan command and this version of swan. Run as a normal
+# user it installs into ~/.local (no sudo), and as root into /usr/local.
+# Packagers set PREFIX and DESTDIR, e.g. make install PREFIX=/usr DESTDIR="$pkgdir".
+# Like semver, installing replaces the version in the same series (0.1.x before
+# 1.0, then 1.x) and clears its cached library build; a new series (0.2.0) is
+# added next to the others, so projects pinned to an older one keep building.
+DEFAULT_PREFIX := $(if $(filter 0,$(shell id -u)),/usr/local,$(HOME)/.local)
+PREFIX ?= $(DEFAULT_PREFIX)
+BINDIR ?= $(PREFIX)/bin
+# ~/.local/share, or $XDG_DATA_HOME if it's set, where the swan command looks first.
+DATADIR ?= $(if $(and $(XDG_DATA_HOME),$(filter $(HOME)/.local,$(PREFIX))),$(XDG_DATA_HOME),$(PREFIX)/share)
+SWAN_DATA = $(DESTDIR)$(DATADIR)/swan
+SWAN_CACHE = $${XDG_CACHE_HOME:-$$HOME/.cache}/swan
+SWAN_MAJOR := $(word 1,$(subst ., ,$(SWAN_VERSION)))
+SWAN_SERIES := $(if $(filter 0,$(SWAN_MAJOR)),0.$(word 2,$(subst ., ,$(SWAN_VERSION))),$(SWAN_MAJOR))
+
+install: dist
+	@set -e; dest='$(SWAN_DATA)/$(SWAN_VERSION)'; \
+	rm -rf "$$dest.new"; mkdir -p "$$dest.new"; \
+	cp -R $(DIST)/. "$$dest.new"; rm -rf "$$dest.new/lib"; \
+	for old in '$(SWAN_DATA)'/$(SWAN_SERIES).*; do \
+		case $$old in *.new) continue ;; esac; \
+		[ -d "$$old" ] || continue; \
+		[ "$$old" = "$$dest" ] || echo "replacing swan $${old##*/}"; \
+		rm -rf "$$old"; \
+		if [ -z '$(DESTDIR)' ]; then rm -rf "$(SWAN_CACHE)/$${old##*/}"; fi; \
+	done; \
+	mv "$$dest.new" "$$dest"; \
+	sed 's/^SWAN_CLI_VERSION=.*/SWAN_CLI_VERSION=$(SWAN_VERSION)/' cli/swan > '$(BUILD)/swan-cli'; \
+	install -Dm755 '$(BUILD)/swan-cli' '$(DESTDIR)$(BINDIR)/swan'; \
+	echo "installed swan $(SWAN_VERSION): $(DESTDIR)$(BINDIR)/swan and $$dest"; \
+	others=$$(cd '$(SWAN_DATA)' && ls -d */ 2>/dev/null | tr -d / | grep -vxF '$(SWAN_VERSION)' | tr '\n' ' '); \
+	[ -z "$$others" ] || echo "also installed: $$others(make uninstall removes every version)"
+	@if [ -z '$(DESTDIR)' ]; then case ":$$PATH:" in *':$(BINDIR):'*) ;; *) \
+		echo "warning: $(BINDIR) isn't on your PATH. Add it in your shell's config, e.g.:"; \
+		echo '  export PATH="$(BINDIR):$$PATH"' ;; esac; fi
+
+# Removes the swan command, every installed version and the cached library builds.
+uninstall:
+	rm -f '$(DESTDIR)$(BINDIR)/swan'
+	rm -rf '$(SWAN_DATA)'
+	@if [ -z '$(DESTDIR)' ]; then rm -rf "$(SWAN_CACHE)"; fi
+
+# For working on the swan command: links it rather than copying it, so edits to
+# cli/swan take effect at once. make install still provides the library.
 install-cli:
 	mkdir -p $(HOME)/.local/bin
 	ln -sf $(CURDIR)/cli/swan $(HOME)/.local/bin/swan
