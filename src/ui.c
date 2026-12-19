@@ -827,6 +827,21 @@ const char *swan_theme_at(int index)
 	return theme ? theme->name : NULL;
 }
 
+const char *swan_next_theme(struct swan_ui *ui)
+{
+	check_frame(ui, "swan_next_theme");
+	const char *current = swan_theme_name(ui);
+	int next = 0; /* from a custom theme, the first built-in one */
+	for (int i = 0; theme_at(i); i++) {
+		if (strcmp(theme_at(i)->name, current) == 0) {
+			next = theme_at(i + 1) ? i + 1 : 0;
+			break;
+		}
+	}
+	swan_set_theme(ui, theme_at(next)->name);
+	return theme_at(next)->name;
+}
+
 static int draw_node(const struct swan_ui *ui)
 {
 	return ui->draw_node >= 0 ? ui->draw_node : ui->stack[ui->depth - 1];

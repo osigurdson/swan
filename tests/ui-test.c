@@ -340,6 +340,45 @@ static void test_theme_switch(void)
 	CHECK(swan_theme_at(11) && !swan_theme_at(12) && !swan_theme_at(-1));
 }
 
+/* swan_next_theme steps through the built-in themes and wraps, and a custom
+ * theme goes to the first. Each frame records the name it switched to. */
+static void next_theme_draw(struct swan_ui *ui, void *data)
+{
+	const char **got = data;
+	*got = swan_next_theme(ui);
+	CHECK(strcmp(swan_theme_name(ui), *got) == 0);
+}
+
+static void test_next_theme(void)
+{
+	const char *got = NULL;
+	struct swan_app app = { .draw = next_theme_draw, .state = &got };
+	struct swan_ui ui;
+	uint32_t pixels[8 * 8];
+	int count = 0;
+
+	while (swan_theme_at(count)) {
+		count++;
+	}
+	CHECK(ui_init(&ui, &app));
+	ui.width = 8;
+	ui.height = 8;
+	for (int i = 1; i <= count; i++) { /* starts on dark, theme 0 */
+		ui_render(&ui, pixels, 8, 8);
+		CHECK(strcmp(got, swan_theme_at(i % count)) == 0);
+	}
+	ui_free(&ui);
+
+	static const struct swan_theme custom = { .name = NULL, .radius = 4 };
+	app.custom_theme = &custom;
+	CHECK(ui_init(&ui, &app));
+	ui.width = 8;
+	ui.height = 8;
+	ui_render(&ui, pixels, 8, 8);
+	CHECK(strcmp(got, swan_theme_at(0)) == 0);
+	ui_free(&ui);
+}
+
 /* WCAG contrast between two opaque colours: 1 (none) to 21. */
 static float luminance(uint32_t c)
 {
@@ -873,6 +912,7 @@ int main(int argc, char **argv)
 	const char *slash = strrchr(argv[0], '/');
 	test_default_draw(slash ? slash + 1 : argv[0]);
 	test_theme_switch();
+	test_next_theme();
 	test_theme_contrast();
 
 	struct monitor m = { .cpu = 37,

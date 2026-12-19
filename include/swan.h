@@ -325,6 +325,12 @@ const char *swan_theme_name(struct swan_ui *ui);
 /* The built-in themes' names, from 0, then NULL: for a theme picker. */
 const char *swan_theme_at(int index);
 
+/* Switch to the next built-in theme, after the last one back to the first,
+ * and from a custom theme to the first. Returns its name. For a button:
+ *
+ *     if (swan_button(ui, swan_theme_name(ui))) swan_next_theme(ui); */
+const char *swan_next_theme(struct swan_ui *ui);
+
 /* Fill r with argb (0xAARRGGBB, straight alpha). radius rounds the corners;
  * a radius of half the height or more makes a pill. 0 gives square corners. */
 void swan_fill(struct swan_ui *ui, struct swan_rect r, int radius,
