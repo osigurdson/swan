@@ -8,6 +8,13 @@ branch; updating them is the first job (see "Next steps").
 
 ## Pick up here: the layout-themes branch
 
+### Café dashboard (19 December 2026)
+
+`examples/dashboard.c` demonstrates a header, sidebar, scrolling queue and
+footer with a single source of state. Orders move from New to Brewing to
+Ready. Serving a drink removes the ticket and updates the totals. The
+example uses in-memory sample orders and the footer cycles themes.
+
 ### Learning examples and showcase (19 December 2026)
 
 `examples/` teaches individual features. `showcase/` holds complete apps
@@ -251,8 +258,8 @@ workaround. This list decides what comes next.
   fixed by making items stretch the default, like Tailwind.
 - Two spacers don't centre a clock in a bar unless both sides are the same width; use two
   `SWAN_FLEX_1` groups around it (the bar in `tests/ui-test.c`).
-- Twelve theme buttons in one row overflow the window: no wrapping, so the dashboard's picker
-  is a grid of four to a row.
+- Twelve theme buttons in one row overflow the window: no wrapping, so the dashboard cycles
+  themes and the swatches example shows a grid of three per row.
 - The DAW's volume and tempo need - and + buttons: no slider.
 
 ## 1. What swan is

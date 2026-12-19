@@ -16,7 +16,9 @@ only the public Swan header and system headers. From this directory run
 | [cpu](cpu.c) | Plot a rolling history from Linux CPU counters. |
 | [monitor](monitor.c) | Pause a live CPU and memory panel. |
 | [battery](battery.c) | Combine a battery component and a hand-drawn clock pill. |
-| [dashboard](dashboard.c) | Arrange a sidebar, header, content area and footer. |
+| [dashboard](dashboard.c) | Run a café queue. Filter orders, start brewing and serve drinks. |
+
+[![Café order dashboard](../tests/golden/example-dashboard.png)](dashboard.c)
 
 [![Rotating departure board](../docs/gallery/departures.png)](departures.c)
 [![Theme picker](../docs/gallery/swatches.png)](swatches.c)
