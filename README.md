@@ -86,7 +86,7 @@ later versions in its series.
 for text input, [packing](examples/packing.c) for scrolling and [swatches](examples/swatches.c)
 for themes.
 
-[![Theme picker](docs/gallery/swatches.png)](examples/swatches.c)
+[![Theme studio cycling through the built-in themes](docs/gallery/swatches.gif)](examples/swatches.c)
 
 [Showcase apps](showcase/) combine features in larger projects: a
 [system dashboard](showcase/dashboard.c), a [Linux process monitor](showcase/processes.c)
