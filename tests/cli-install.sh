@@ -1,5 +1,5 @@
 #!/bin/sh
-# swan install: the icon and app menu entry, reinstalling, and uninstall, with an
+# swan install add|rm|ls: the icon and app menu entry, reinstalling, and removal, with an
 # empty HOME. Builds small apps against this checkout, so it needs make and cc.
 set -eu
 repo=$PWD
@@ -43,7 +43,7 @@ cat >clock.svg <<'SVG'
 SVG
 
 # Install with the app's own icon and an app menu entry.
-"$swan" install clock >out 2>&1 || { cat out; exit 1; }
+"$swan" install add clock >out 2>&1 || { cat out; exit 1; }
 [ -x "$bin/clock" ]
 cmp -s clock.svg "$icons/swan-clock.svg"
 desk=$apps/swan-clock.desktop
@@ -57,33 +57,44 @@ if command -v desktop-file-validate >/dev/null 2>&1; then
 fi
 
 # Reinstalling replaces the files rather than adding more.
-"$swan" install clock >/dev/null 2>&1
+"$swan" install add clock >/dev/null 2>&1
 [ "$(ls -A "$icons" | wc -l)" -eq 1 ]
 [ "$(ls "$apps" | grep -c '^swan-')" -eq 1 ]
 
 # An app without an SVG gets the swan logo, and an entry titled by its name.
 rm clock.svg
-"$swan" install clock >/dev/null 2>&1
+"$swan" install add clock >/dev/null 2>&1
 grep -q '<path' "$icons/swan-clock.svg"
 grep -q '<svg' "$icons/swan-clock.svg"
 grep -qx 'Name=Clock Test' "$desk"
-"$swan" install plain >/dev/null 2>&1
+"$swan" install add plain >/dev/null 2>&1
 [ -x "$bin/plain" ]
 grep -qx 'Name=plain' "$apps/swan-plain.desktop"
 grep -qx 'Icon=swan-plain' "$apps/swan-plain.desktop"
 [ "$(ls -A "$icons" | wc -l)" -eq 2 ]
 
-# Uninstall removes only swan's files for the app.
+# ls lists what is installed, from the app menu entries.
+"$swan" install ls >ls.out
+grep -q '^clock  *Clock Test ' ls.out
+grep -q '^plain  *plain ' ls.out
+
+# rm removes only swan's files for the app.
 echo keep >"$apps/other.desktop"
-"$swan" uninstall clock >out 2>&1
+"$swan" install rm clock >out 2>&1
 [ ! -e "$bin/clock" ] && [ ! -e "$desk" ] && [ ! -e "$icons/swan-clock.svg" ]
 [ -x "$bin/plain" ]
 [ -f "$apps/other.desktop" ]
-if "$swan" uninstall clock >/dev/null 2>&1; then exit 1; fi
-if "$swan" uninstall ../plain >/dev/null 2>&1; then exit 1; fi
-if "$swan" uninstall >/dev/null 2>&1; then exit 1; fi
+if "$swan" install rm clock >/dev/null 2>&1; then exit 1; fi
+if "$swan" install rm ../plain >/dev/null 2>&1; then exit 1; fi
+if "$swan" install rm >/dev/null 2>&1; then exit 1; fi
+"$swan" install ls | grep -q '^plain '
+! "$swan" install ls | grep -q '^clock '
+
+# A bare name, the old form, and the old uninstall command are refused.
+if "$swan" install plain >/dev/null 2>&1; then exit 1; fi
+if "$swan" uninstall plain >/dev/null 2>&1; then exit 1; fi
 
 # The old flag is gone.
-if "$swan" install plain --desktop >/dev/null 2>&1; then exit 1; fi
+if "$swan" install add plain --desktop >/dev/null 2>&1; then exit 1; fi
 
 echo 'cli-install: ok'

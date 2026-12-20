@@ -313,7 +313,8 @@ swan run myapp --watch                   # rebuilds and restarts when myapp.c is
 cp ../examples/battery.c .               # add another app by saving its .c file here
 swan run battery
 swan build                               # every UI, optimised, as ./myapp, ./battery (about 100 KB each)
-swan install myapp -o mybar              # into ~/.local/bin
+swan install add myapp -o mybar          # into ~/.local/bin, with an app menu entry
+swan install ls                          # the apps swan installed
 swan doctor                              # what's missing, and the command to install it
 swan init myapp --project                # a plain C project: main.c, headers, swan.c, a Makefile and git
 ```

@@ -31,11 +31,10 @@ Available Commands:
   doctor      Check build tools and dependencies
   help        Show help for a command
   init        Set up a new or existing project
-  install     Build and install an app in ~/.local/bin
+  install     Add, remove and list apps in ~/.local/bin
   path        Print the directory containing the active headers
   run         Build and run an app
   shot        Save a PNG without opening a window
-  uninstall   Remove an app installed with swan install
   version     Show CLI and library versions
 
 Flags:
@@ -96,19 +95,16 @@ every app in the project. Additional .c files link into the named app.'
       --release        Optimise and strip the executable (default)'
 		;;
 	install)
-		description='Build a release executable and install it in ~/.local/bin, with an
-entry in the app menu. The icon is NAME.svg next to the source, or a swan logo.
-Omit NAME for a single app.'
-		args=' [NAME] [more.c...]'
-		examples='  swan install clock
-  swan install bar -o panel'
-		flags='  -o NAME              Set the installed executable name'
-		;;
-	uninstall)
-		description='Remove NAME from ~/.local/bin, with its icon and app menu entry.
-Only files that swan install wrote are removed.'
-		args=' NAME'
-		examples='  swan uninstall clock'
+		description='Add, remove and list apps in ~/.local/bin. add builds a release
+executable, installs the app icon and adds an app menu entry. The icon is
+NAME.svg next to the source, or a swan logo. rm removes an app with its icon
+and entry, and only the files swan wrote. ls lists the installed apps.'
+		args=' <add|rm|ls>'
+		examples='  swan install add clock
+  swan install add bar -o panel
+  swan install rm clock
+  swan install ls'
+		flags='  -o NAME              With add, set the installed executable name'
 		;;
 	doctor) description='Check the tools and dependencies needed to build Swan apps.' ;;
 	path) description='Print the directory containing the Swan headers used by this project.' ;;
@@ -974,7 +970,8 @@ refresh_caches() {
 	fi
 }
 
-cmd_install() {
+# swan install add NAME: builds, installs and adds the app to the app menu.
+install_add() {
 	parse_build_args "$@"
 	ROOT=$(find_root)
 	collect_sources "$files"
@@ -998,13 +995,13 @@ cmd_install() {
 	say "  exec-once = $name"
 }
 
-# Removes NAME's binary, icon and app menu entry. Fails if there was nothing to remove.
-cmd_uninstall() {
+# swan install rm NAME: removes the binary, icon and app menu entry. Fails if there was nothing to remove.
+install_rm() {
 	case ${1:-} in
-	'') die "name the app to remove, e.g.: swan uninstall clock" ;;
+	'') die "name the app to remove, e.g.: swan install rm clock" ;;
 	-*) die "unknown option $1 (see: swan help)" ;;
 	esac
-	[ $# -eq 1 ] || die "uninstall takes one app name"
+	[ $# -eq 1 ] || die "rm takes one app name"
 	case $1 in
 	*/* | . | ..) die "$1 isn't an app name" ;;
 	esac
@@ -1018,6 +1015,35 @@ cmd_uninstall() {
 	done
 	[ -n "$removed" ] || die "$1 isn't installed in $(pretty "$BIN_DIR")"
 	refresh_caches
+}
+
+# swan install ls: the apps swan installed, from their app menu entries.
+install_ls() {
+	[ $# -eq 0 ] || die "ls takes no arguments"
+	found=''
+	for f in "$APPS_DIR"/swan-*.desktop; do
+		[ -f "$f" ] || continue
+		name=${f##*/swan-}
+		name=${name%.desktop}
+		title=$(sed -n 's/^Name=//p' "$f" | head -n1)
+		exe=$(sed -n 's/^Exec=//p' "$f" | head -n1 | tr -d '"')
+		printf '%-16s %-20s %s\n' "$name" "$title" "$(pretty "$exe")"
+		found=1
+	done
+	[ -n "$found" ] || say "no apps installed with swan install"
+}
+
+# swan install add|rm|ls, or help.
+cmd_install() {
+	case ${1:-} in
+	add) shift; install_add "$@" ;;
+	rm) shift; install_rm "$@" ;;
+	ls) shift; install_ls "$@" ;;
+	'') command_help install ;;
+	-h | --help) command_help install ;;
+	-*) die "unknown option $1 (see: swan help install)" ;;
+	*) die "swan install takes add, rm or ls. To install $1, run: swan install add $1" ;;
+	esac
 }
 
 # The names of the examples the library ships, space separated.
@@ -1553,7 +1579,7 @@ cmd=${1:-help}
 CMD=$cmd
 # Commands without an option parser must also honour help before doing work.
 case $cmd in
-doctor | path | version | uninstall)
+doctor | path | version)
 	case ${1:-} in -h | --help) command_help "$cmd"; exit 0 ;; esac
 	;;
 esac
@@ -1562,7 +1588,6 @@ init) cmd_init "$@" ;;
 run | shot) cmd_run "$@" ;;
 build) cmd_build "$@" ;;
 install) cmd_install "$@" ;;
-uninstall) cmd_uninstall "$@" ;;
 doctor) cmd_doctor "$@" ;;
 path) cmd_path "$@" ;;
 version | --version | -V) cmd_version ;;
