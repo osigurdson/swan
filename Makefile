@@ -349,6 +349,7 @@ $(TEST_BIN)/system-test: tests/system-test.c $(SYSTEM_SOURCES) $(SYSTEM_HEADERS)
 
 test: $(TEST_BIN)/system-test $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/shot-test $(EXAMPLE_TEST_BINS)
 	@sh tests/cli-help.sh
+	@sh tests/cli-install.sh
 	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; cd "$$dir" && $(abspath $(TEST_BIN))/system-test
 	$(TEST_BIN)/shot-test $(TEST_BIN)/shot.png
 	$(TEST_BIN)/text-test tests/golden $(TEST_BIN)

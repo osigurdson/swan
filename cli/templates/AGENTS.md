@@ -12,6 +12,9 @@ Each `NAME.c` here is a Wayland app built with swan, a small C11 library. Read `
   running to the user.
 - More files in one app: `swan run NAME more.c`. A library: `/* swan-pkg: libname */` in the
   source.
+- For a desktop icon, make `NAME.svg` next to `NAME.c` to suit the app: a square viewBox, simple
+  filled shapes, no text, images or filters. `swan install NAME` uses it in the app menu, else
+  swan's origami swan. The app doesn't draw it.
 <!-- project -->
 A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c` is generated: don't edit it.
 

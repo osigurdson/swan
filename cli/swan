@@ -13,6 +13,9 @@ SWAN_CLI_VERSION=dev
 DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
 CACHE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/swan
 BIN_DIR=$HOME/.local/bin
+# Where swan install puts an app's icon and app menu entry.
+ICON_DIR=$DATA_HOME/icons/hicolor/scalable/apps
+APPS_DIR=$DATA_HOME/applications
 NL='
 '
 
@@ -32,6 +35,7 @@ Available Commands:
   path        Print the directory containing the active headers
   run         Build and run an app
   shot        Save a PNG without opening a window
+  uninstall   Remove an app installed with swan install
   version     Show CLI and library versions
 
 Flags:
@@ -92,12 +96,19 @@ every app in the project. Additional .c files link into the named app.'
       --release        Optimise and strip the executable (default)'
 		;;
 	install)
-		description='Build a release executable and install it in ~/.local/bin.
+		description='Build a release executable and install it in ~/.local/bin, with an
+entry in the app menu. The icon is NAME.svg next to the source, or a swan logo.
 Omit NAME for a single app.'
 		args=' [NAME] [more.c...]'
 		examples='  swan install clock
   swan install bar -o panel'
 		flags='  -o NAME              Set the installed executable name'
+		;;
+	uninstall)
+		description='Remove NAME from ~/.local/bin, with its icon and app menu entry.
+Only files that swan install wrote are removed.'
+		args=' NAME'
+		examples='  swan uninstall clock'
 		;;
 	doctor) description='Check the tools and dependencies needed to build Swan apps.' ;;
 	path) description='Print the directory containing the Swan headers used by this project.' ;;
@@ -888,6 +899,81 @@ cmd_build() {
 	done
 }
 
+# The app's title: the name its swan_app sets, or $2 if it doesn't set one.
+app_title() {
+	title=$(sed -n 's/^[[:space:]]*\.name[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$1" | head -n1)
+	printf '%s' "${title:-$2}"
+}
+
+# The shaded origami swan, the icon for an app with no NAME.svg of its own.
+swan_logo() {
+	cat <<'SVG'
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 560">
+<g transform="translate(0,60) scale(0.1,-0.1) translate(0,-4400)">
+<path fill="#88c0d0" d="M4120 4236 l0 -4 29 -138 30 -139 26 -120 26 -120 11 -42 10 -43 12
+0 11 0 425 -114 425 -114 108 -30 107 -29 0 6 0 6 -78 91 -77 90 -196 230
+-196 229 -44 48 -44 48 -290 74 -290 75 -2 0 -3 0 0 -4z"/>
+<path fill="#8fbcbb" d="M3858 4043 l-156 -158 -141 -159 -141 -159 2 -2 3 -2 323 -216 323
+-216 4 12 3 12 16 110 17 110 19 130 19 130 -62 283 -61 282 -5 0 -6 0 -157
+-157z"/>
+<path fill="#81a1c1" d="M3403 3448 l4 -13 91 -290 91 -290 70 -225 70 -225 104 -340 105
+-340 25 -80 26 -80 71 -225 71 -225 125 -384 125 -384 9 9 8 9 155 270 155
+270 147 255 147 255 30 52 30 53 -128 197 -128 198 -311 470 -311 470 -55 82
+-55 82 -330 221 -329 220 -8 0 -9 0 5 -12z"/>
+<path fill="#5e81ac" d="M1049 2828 l29 -53 249 -460 250 -460 93 -180 92 -180 201 -385 200
+-385 27 -47 26 -48 728 722 727 721 -13 7 -13 8 -145 42 -145 42 -545 163
+-545 163 -585 180 -585 180 -28 11 -28 11 -10 0 -9 0 29 -52z"/>
+<path fill="#4c566a" d="M3229 1449 l-504 -512 -405 -395 -405 -396 -3 -5 -2 -6 182 7 183 7
+540 15 540 16 205 10 205 10 259 10 259 9 4 5 4 4 -81 253 -81 254 -84 260
+-83 260 -62 195 -62 195 -50 155 -50 155 -3 3 -2 3 -504 -512z"/>
+<path fill="#434c5e" d="M1205 1579 l-260 -39 -260 -34 -260 -34 -100 -13 -99 -12 44 -36 44
+-36 426 -354 425 -355 289 -248 288 -249 8 3 7 3 184 177 184 178 -49 92 -49
+93 -105 190 -104 190 -53 95 -53 95 -94 165 -93 165 -30 2 -30 2 -260 -40z"/>
+</g>
+</svg>
+SVG
+}
+
+# Installs the app's icon, replacing an earlier one: NAME.svg from next to the
+# source, else the swan logo.
+install_icon() {
+	src=$(dirname "$(first_source)")/$1.svg
+	mkdir -p "$ICON_DIR"
+	if [ -f "$src" ]; then
+		cp "$src" "$ICON_DIR/.swan-$1.svg.new"
+	else
+		swan_logo >"$ICON_DIR/.swan-$1.svg.new"
+	fi
+	mv "$ICON_DIR/.swan-$1.svg.new" "$ICON_DIR/swan-$1.svg"
+}
+
+# Writes the app menu entry for NAME with title $2.
+install_desktop() {
+	exe=$BIN_DIR/$1
+	case $exe in
+	*'"'* | *'\'* | *'`'* | *'$'*) die "can't write an app menu entry for $(pretty "$exe"): the path has quotes, backslashes, backquotes or dollar signs" ;;
+	*' '*) exe="\"$exe\"" ;;
+	esac
+	mkdir -p "$APPS_DIR"
+	{
+		printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s\n' "$2" "$exe"
+		printf 'Icon=swan-%s\n' "$1"
+		printf 'Terminal=false\nCategories=Utility;\n'
+	} >"$APPS_DIR/.swan-$1.desktop.new"
+	mv "$APPS_DIR/.swan-$1.desktop.new" "$APPS_DIR/swan-$1.desktop"
+}
+
+# Tells the desktop about changed icons and entries. Skipped silently when the
+# tools are missing or the folders don't exist yet.
+refresh_caches() {
+	if command -v gtk-update-icon-cache >/dev/null 2>&1 && [ -f "$DATA_HOME/icons/hicolor/index.theme" ]; then
+		gtk-update-icon-cache -q "$DATA_HOME/icons/hicolor" 2>/dev/null || true
+	fi
+	if command -v update-desktop-database >/dev/null 2>&1 && [ -d "$APPS_DIR" ]; then
+		update-desktop-database -q "$APPS_DIR" 2>/dev/null || true
+	fi
+}
+
 cmd_install() {
 	parse_build_args "$@"
 	ROOT=$(find_root)
@@ -900,12 +986,38 @@ cmd_install() {
 	cp "$OUT" "$BIN_DIR/.$name.new"
 	mv "$BIN_DIR/.$name.new" "$BIN_DIR/$name"
 	say "installed $(pretty "$BIN_DIR/$name") ($(size_kb "$OUT") KB)"
+	install_icon "$name"
+	install_desktop "$name" "$(app_title "$(first_source)" "$name")"
+	say "added $(pretty "$APPS_DIR/swan-$name.desktop") to the app menu"
+	refresh_caches
 	case ":$PATH:" in
 	*":$BIN_DIR:"*) ;;
 	*) warn "$(pretty "$BIN_DIR") isn't on your PATH. Add it in your shell's config, e.g.: export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
 	esac
 	say "To start it with your session, add it to your compositor's config. For Hyprland:"
 	say "  exec-once = $name"
+}
+
+# Removes NAME's binary, icon and app menu entry. Fails if there was nothing to remove.
+cmd_uninstall() {
+	case ${1:-} in
+	'') die "name the app to remove, e.g.: swan uninstall clock" ;;
+	-*) die "unknown option $1 (see: swan help)" ;;
+	esac
+	[ $# -eq 1 ] || die "uninstall takes one app name"
+	case $1 in
+	*/* | . | ..) die "$1 isn't an app name" ;;
+	esac
+	removed=''
+	for f in "$BIN_DIR/$1" "$ICON_DIR/swan-$1.svg" "$APPS_DIR/swan-$1.desktop"; do
+		if [ -e "$f" ]; then
+			rm -f "$f"
+			say "removed $(pretty "$f")"
+			removed=1
+		fi
+	done
+	[ -n "$removed" ] || die "$1 isn't installed in $(pretty "$BIN_DIR")"
+	refresh_caches
 }
 
 # The names of the examples the library ships, space separated.
@@ -1441,7 +1553,7 @@ cmd=${1:-help}
 CMD=$cmd
 # Commands without an option parser must also honour help before doing work.
 case $cmd in
-doctor | path | version)
+doctor | path | version | uninstall)
 	case ${1:-} in -h | --help) command_help "$cmd"; exit 0 ;; esac
 	;;
 esac
@@ -1450,6 +1562,7 @@ init) cmd_init "$@" ;;
 run | shot) cmd_run "$@" ;;
 build) cmd_build "$@" ;;
 install) cmd_install "$@" ;;
+uninstall) cmd_uninstall "$@" ;;
 doctor) cmd_doctor "$@" ;;
 path) cmd_path "$@" ;;
 version | --version | -V) cmd_version ;;
