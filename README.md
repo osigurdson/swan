@@ -1,6 +1,6 @@
 # swan
 
-Small Wayland panels in plain C. Early work (see `swan-plan.md`): a regular window with
+Small Wayland panels in plain C. Early work: a regular window with
 labels, buttons, text fields, rows, columns, and a `poll` function the app uses to read the system. Text uses
 a built-in subset of JetBrains Mono Nerd Font (`fonts/`, SIL OFL).
 
@@ -14,7 +14,7 @@ and supports partial repaints to keep memory use low and frames fast.
 
 `SWAN_DEBUG=1 swan run` logs each frame and what caused it.
 
-Read the [Swan book](docs/book.pdf) or the [short tutorial](docs/swan-tutorial.pdf).
+Read the [Swan book](docs/book.pdf) for a walkthrough with working C examples.
 
 ## Build and run
 
@@ -37,7 +37,7 @@ make gallery    # refresh the screenshots with swan shot and ImageMagick (needs 
 
 [Examples](examples/) are short, self-contained programs. Start with
 [counter](examples/counter.c) for buttons and state, [departures](examples/departures.c)
-for moving rows, or [swatches](examples/swatches.c) for themes.
+for moving rows, or [swatches](examples/swatches.c) for themes, or [packing](examples/packing.c) for scrolling.
 
 [![Departure board with a watched route](docs/gallery/departures.png)](examples/departures.c)
 [![Theme picker](docs/gallery/swatches.png)](examples/swatches.c)
@@ -45,7 +45,7 @@ for moving rows, or [swatches](examples/swatches.c) for themes.
 ## Showcase
 
 [Showcase apps](showcase/) combine features in larger projects. Try the
-[packing list](showcase/packing.c), [Linux process monitor](showcase/processes.c),
+[Linux process monitor](showcase/processes.c),
 or [four-track sequencer](showcase/daw.c).
 
 [![Four-track sequencer and master waveform](docs/gallery/daw.png)](showcase/daw.c)
@@ -54,8 +54,8 @@ Both directories use this checkout through `.swan-local`. From the repository ro
 
 ```sh
 (cd examples && ../cli/swan run counter --watch)
-(cd showcase && ../cli/swan run packing)
-(cd showcase && ../cli/swan shot packing)
+(cd examples && ../cli/swan run packing --watch)
+(cd examples && ../cli/swan shot packing)
 ```
 
 Hyprland tiles new windows. To see the window at its requested size, float it:
@@ -87,16 +87,15 @@ zero for each automatic dimension. Swan calls `draw` again with the final
 size. It keeps that size when content changes, so give lists that start
 empty enough room to grow. A tiling compositor can still choose the size.
 
-## Layout units in 0.2
+## Layout units
 
 Width, height, padding and gaps use Tailwind 4 spacing. Each unit is 4 logical pixels.
 `SWAN_P(2)` adds 8 px on all sides and `SWAN_PX(1.5)` adds 6 px left and right.
 For exact pixels append `_PX`, as in `SWAN_W_PX(70)`. Rows and columns default to
 an 8 px gap. The window adds 8 px of padding. Drawing and window sizes stay in pixels.
 
-When upgrading from 0.1, divide values for `W`, `H`, `P`, `PX`, `PY` and `GAP` by four
-or use the pixel forms. Use `SWAN_TEXT_XS` for the old 12 px SM and `SWAN_TEXT_2XL`
-for the old 24 px XL. Labels still default to 14 px. Bold is now `SWAN_FONT_BOLD`.
+Labels default to 14 px. Use `SWAN_TEXT_XS` for 12 px, `SWAN_TEXT_2XL` for 24 px
+and `SWAN_FONT_BOLD` for bold text.
 Named radii such as `SWAN_ROUNDED_LG` (8 px) work alongside `SWAN_ROUNDED(n)` in pixels.
 
 ## Scrolling lists
@@ -311,7 +310,7 @@ make install                             # in this repo: ~/.local/bin/swan and t
 swan init myapp                          # myapp/ with myapp.c, editor setup, an agent guide and a pinned version
 cd myapp
 swan run myapp --watch                   # rebuilds and restarts when myapp.c is saved
-swan new battery --example battery       # another UI in the same folder
+cp ../examples/battery.c .               # add another app by saving its .c file here
 swan run battery
 swan build                               # every UI, optimised, as ./myapp, ./battery (about 100 KB each)
 swan install myapp -o mybar              # into ~/.local/bin
@@ -325,10 +324,7 @@ out, the built-in font's characters and what swan can't do yet, and leaves the A
 `swan.h`. A `--project` gets a version that builds with make. Both come from
 `cli/templates/AGENTS.md`; `make check` fails if they name anything missing from the public headers.
 
-Working on swan itself: `make install-cli` links `~/.local/bin/swan` to `cli/swan`, so edits to
-the script take effect at once, and `swan init --link ~/dev/scratch/swan` (or `swan link` in a
-project) builds against this checkout instead of an installed version.
-
-`swan link` builds this checkout's `make dist` (the library in the release layout, in
-`.build/dist/`) and builds apps against it, so edits to swan show up in linked apps. With
-`--watch`, saving a file in swan's `src/`, `components/` or `include/` rebuilds both.
+For work on Swan itself, `make install-cli` links `~/.local/bin/swan` to `cli/swan`
+so edits to the script take effect immediately. The examples and showcase use
+their existing `.swan-local` files to build against the checkout. With
+`--watch`, saving a file in Swan's `src/`, `system/`, `components/` or `include/` rebuilds both the library and app.

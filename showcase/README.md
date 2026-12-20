@@ -4,16 +4,6 @@ These apps use the checkout in the parent directory. Run the commands here
 or use `make showcase` at the repository root to build them with sanitizers.
 For smaller examples of individual features, see [Learn Swan](../examples/).
 
-## [Packing list](packing.c)
-
-`../cli/swan run packing`
-
-Pack an item, drag the scrollbar to the last group and try **Hide packed**.
-The header and footer stay put. Changing the filter gives the list a new key
-so it returns to the top. Changes last for this session.
-
-[![Packing list with a scrollable column](../docs/gallery/packing.png)](packing.c)
-
 ## [Process monitor](processes.c)
 
 `../cli/swan run processes`

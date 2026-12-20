@@ -14,6 +14,7 @@ only the public Swan header and system headers. From this directory run
 | [swatches](swatches.c) | Switch themes and compare six colour roles. |
 | [search](search.c) | Type in a field, filter towns and press Enter to select a result. |
 | [cpu](cpu.c) | Plot a rolling history from Linux CPU counters. |
+| [packing](packing.c) | Keep a trip list in a fixed header and footer while scrolling the middle. |
 | [monitor](monitor.c) | Pause a live CPU and memory panel. |
 | [battery](battery.c) | Combine a battery component and a hand-drawn clock pill. |
 | [dashboard](dashboard.c) | Run a café queue. Filter orders, start brewing and serve drinks. |

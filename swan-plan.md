@@ -8,6 +8,15 @@ branch; updating them is the first job (see "Next steps").
 
 ## Pick up here: the layout-themes branch
 
+### Command help (19 December 2026)
+
+`swan help` lists the commands. `swan help run`, `swan run --help` and
+`swan run -h` show the same command page. Help works without an installed
+library and leaves project files alone. Local checkout selection is internal.
+The CLI honours existing `.swan-local` files but no longer creates them.
+To add an app, save it as `NAME.c` in the project folder and run `swan run NAME`.
+The `init` command still provides a starter or a bundled example.
+
 ### Dotted graphs (19 December 2026)
 
 `swan_graph` accepts `SWAN_DOTTED`. The process showcase uses it for CPU
@@ -48,7 +57,7 @@ example uses in-memory sample orders and the footer cycles themes.
 ### Learning examples and showcase (19 December 2026)
 
 `examples/` teaches individual features. `showcase/` holds complete apps
-(packing, processes and daw). Both use the local checkout. The new
+(process monitor and sequencer). The packing list is a learning example for scrolling. Both use the local checkout. The new
 apps stay in the repository. The six existing CLI examples are unchanged
 as a set. `make gallery` captures deterministic screenshots for the READMEs.
 `../swantest` remains a scratch area. Quill stays there as a text editing experiment.
@@ -75,7 +84,7 @@ are optional. Both generated agent guides include the screenshot check.
 
 ### Tailwind 4 styles (19 December 2026)
 
-0.2.0 uses 4 px units for width, height, padding and gaps. Append `_PX` for
+The initial 0.1.0 release includes these styles. Swan uses 4 px units for width, height, padding and gaps. Append `_PX` for
 pixel values. Text and named corner radii follow Tailwind 4. Keep 8 px gaps
 and window padding, 14 px labels and compact widgets for panels.
 
@@ -713,7 +722,6 @@ Phase 1 is done. Notes:
 - Logging call.
 - `AGENTS.md` (or `docs/AGENT.md`): the API, the rules (including section 2), the examples, the
   immediate-mode quirks, and the headless workflow.
-- A `swan new NAME` command that writes a working skeleton.
 - Done when: an agent given only the reference document can write a new panel that compiles and
   renders headlessly, in one attempt, in a test run.
 

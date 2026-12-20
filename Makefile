@@ -48,8 +48,8 @@ LIB_OBJECTS := $(SOURCES:src/%.c=$(OBJ)/%.o) $(COMPONENTS:components/%.c=$(OBJ)/
 	$(OBJ)/font-default.o $(PROTOCOL_OBJECTS)
 # Keep the installed CLI templates independent of the checkout galleries.
 CLI_EXAMPLES := blink battery cpu monitor dashboard search
-EXAMPLES := $(CLI_EXAMPLES) counter cards departures swatches
-SHOWCASE := packing processes daw
+EXAMPLES := $(CLI_EXAMPLES) counter cards departures swatches packing
+SHOWCASE := processes daw
 SWAN_CLI := cli/swan
 
 # Tests run with AddressSanitizer and UBSan; TEST_SANITIZE= turns them off.
@@ -125,7 +125,7 @@ showcase:
 gallery:
 	@mkdir -p $(BUILD)/gallery docs/gallery
 	@set -e; unset SWAN_THEME SWAN_SHOT_SCALE SWAN_SHOT_POLLS; \
-	for src in examples/departures examples/swatches showcase/packing showcase/daw; do \
+	for src in examples/departures examples/swatches examples/packing showcase/daw; do \
 		name=$${src##*/}; png=$(abspath $(BUILD))/gallery/$$name.png; \
 		(cd "$${src%/*}" && $(CURDIR)/$(SWAN_CLI) shot "$$name" -o "$$png"); \
 		magick "$$png" -strip "docs/gallery/$$name.png"; \
@@ -136,12 +136,12 @@ gallery:
 # tools/amalgamate.py, with the Wayland protocol code, the embedded font and the
 # licences), plus the starters, the examples and VERSION. The swan command
 # compiles swan.c the first time a project uses a version, and swan init
-# --project copies the headers and swan.c into the project. A linked checkout (swan
-# link) uses this directory too, plus lib/libswan.a built from the objects here,
+# --project copies the headers and swan.c into the project. A linked checkout
+# uses this directory too, plus lib/libswan.a built from the objects here,
 # which rebuilds faster while working on swan. lib/ isn't installed.
 # Function and data sections let apps drop the parts they don't use; -fPIC lets
 # it link into the PIE executables most compilers make by default.
-SWAN_VERSION := 0.2.0
+SWAN_VERSION := 0.1.0
 DIST_OPT := -O2 -g -fPIC -ffunction-sections -fdata-sections
 DIST ?= $(BUILD)/dist
 AGENTS_GUIDES := $(DIST)/templates/agents-folder.md $(DIST)/templates/agents-project.md
@@ -348,6 +348,7 @@ $(TEST_BIN)/system-test: tests/system-test.c $(SYSTEM_SOURCES) $(SYSTEM_HEADERS)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -DSWAN_PROC_ROOT='"proc"' -DSWAN_BLOCK_ROOT='"block"' -DSWAN_POWER_ROOT='"power"' -o $@ tests/system-test.c $(SYSTEM_SOURCES)
 
 test: $(TEST_BIN)/system-test $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/shot-test $(EXAMPLE_TEST_BINS)
+	@sh tests/cli-help.sh
 	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; cd "$$dir" && $(abspath $(TEST_BIN))/system-test
 	$(TEST_BIN)/shot-test $(TEST_BIN)/shot.png
 	$(TEST_BIN)/text-test tests/golden $(TEST_BIN)
