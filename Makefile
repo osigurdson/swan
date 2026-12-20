@@ -147,7 +147,7 @@ DIST_OPT := -O2 -g -fPIC -ffunction-sections -fdata-sections
 DIST ?= $(BUILD)/dist
 AGENTS_GUIDES := $(DIST)/templates/agents-folder.md $(DIST)/templates/agents-project.md
 DIST_FILES := $(DIST)/lib/libswan.a $(DIST)/swan.h $(DIST)/swan-system.h $(DIST)/swan.c \
-	$(DIST)/templates/bar.c $(DIST)/templates/main.c $(AGENTS_GUIDES) \
+	$(DIST)/templates/starter.c $(AGENTS_GUIDES) \
 	$(CLI_EXAMPLES:%=$(DIST)/examples/%.c) \
 	$(DIST)/licenses/LICENSE $(DIST)/licenses/OFL.txt $(DIST)/licenses/NERD-FONTS-LICENSE.txt \
 	$(DIST)/VERSION
@@ -290,7 +290,7 @@ check-gc: dist
 			echo "check: $$e linked [$$found], expected [$$expected]"; exit 1; \
 		fi; \
 	done
-	@for t in bar main; do $(CC) -std=c11 -Wall -Wextra -Werror -I$(DIST) \
+	@for t in starter; do $(CC) -std=c11 -Wall -Wextra -Werror -I$(DIST) \
 		-o $(BUILD)/gc-template-$$t cli/templates/$$t.c $(AMALGAMATION_O) $(WAYLAND_LIBS) -lm \
 		|| exit 1; done
 	@echo "check: apps link only the readers and components they use"
@@ -387,7 +387,7 @@ compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(SYSTEM_SOURCES) $(wildcard
 	@echo "wrote $@"
 
 # tiny-font.c keeps mib's formatting so it stays easy to compare with mib.
-FORMAT_FILES := $(SYSTEM_SOURCES) $(wildcard system/*.h) include/swan-system.h src/swan.c src/clipboard.c src/ui.c src/edit.c src/layout.c src/canvas.c cli/templates/bar.c cli/templates/main.c $(wildcard components/*.c) $(COMPONENT_HEADERS) $(filter-out src/tiny-font.h,$(wildcard src/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
+FORMAT_FILES := $(SYSTEM_SOURCES) $(wildcard system/*.h) include/swan-system.h src/swan.c src/clipboard.c src/ui.c src/edit.c src/layout.c src/canvas.c cli/templates/starter.c $(wildcard components/*.c) $(COMPONENT_HEADERS) $(filter-out src/tiny-font.h,$(wildcard src/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
 format:
 	$(CLANG_FORMAT) -i $(FORMAT_FILES)
 format-check:

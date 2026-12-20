@@ -1054,21 +1054,20 @@ cmd_install() {
 example_names() { (cd "$LIB/examples" 2>/dev/null && ls -- *.c) | sed 's/\.c$//' | tr '\n' ' ' | sed 's/ $//'; }
 
 # The starter UI's name: the folder's, as cargo new does, if it makes a good
-# file and app name, else bar.
+# file and app name, else starter.
 starter_name() {
 	name=${ROOT##*/}
 	case $name in
-	*[!A-Za-z0-9_-]* | '' | -*) printf bar ;;
+	*[!A-Za-z0-9_-]* | '' | -*) printf starter ;;
 	*) printf '%s' "$name" ;;
 	esac
 }
 
-# A new --project's starter: main.c with a bare draw function, for the app
-# named after the folder.
+# A new --project's starter: main.c, from the same template as a folder's.
 add_main() {
-	src=$LIB/templates/main.c
-	[ -f "$src" ] || die "$(pretty "$LIB") has no templates/main.c; reinstall swan with make install"
-	sed "s/\.name = \"app\"/.name = \"$(starter_name)\"/" "$src" >"$ROOT/main.c.new"
+	src=$LIB/templates/starter.c
+	[ -f "$src" ] || die "$(pretty "$LIB") has no templates/starter.c; reinstall swan with make install"
+	cp "$src" "$ROOT/main.c.new"
 	mv "$ROOT/main.c.new" "$ROOT/main.c"
 	ADDED=main.c
 }
@@ -1097,8 +1096,8 @@ add_ui() {
 		[ -f "$src" ] || die "there's no example called $2. There are: $(example_names)"
 		old=$2
 	else
-		src=$LIB/templates/bar.c
-		old=bar
+		src=$LIB/templates/starter.c
+		old=starter
 	fi
 	ADDED=''
 	dest=$ROOT/$1.c
