@@ -117,6 +117,14 @@ int swan_run(const struct swan_app *app);
  * draw runs again with the actual size before painting. */
 struct swan_rect swan_window_rect(struct swan_ui *ui);
 
+#ifdef SWAN_BACKDROP
+/* Draw the window contents behind a non-interactive overlay. Call first in
+ * draw. Input is blocked for this frame. Subsequent swan_fill and swan_text
+ * calls use window coordinates, even if draw ended with swan_space. */
+void swan_backdrop(struct swan_ui *ui, void (*draw)(struct swan_ui *, void *),
+		   void *state);
+#endif
+
 /* Styles. */
 
 /* Size. Without these, things take their natural size. */

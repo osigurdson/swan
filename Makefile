@@ -147,7 +147,7 @@ DIST_OPT := -O2 -g -fPIC -ffunction-sections -fdata-sections
 DIST ?= $(BUILD)/dist
 AGENTS_GUIDES := $(DIST)/templates/agents-folder.md $(DIST)/templates/agents-project.md
 DIST_FILES := $(DIST)/lib/libswan.a $(DIST)/swan.h $(DIST)/swan-system.h $(DIST)/swan.c \
-	$(DIST)/templates/starter.c $(AGENTS_GUIDES) \
+	$(DIST)/templates/starter.c $(DIST)/templates/hot-host.c $(AGENTS_GUIDES) \
 	$(CLI_EXAMPLES:%=$(DIST)/examples/%.c) \
 	$(DIST)/licenses/LICENSE $(DIST)/licenses/OFL.txt $(DIST)/licenses/NERD-FONTS-LICENSE.txt \
 	$(DIST)/VERSION
@@ -263,7 +263,9 @@ check-gc: dist
 	@$(CC) -std=c11 $(DIST_OPT) -Wall -Wextra -Wpedantic -Werror $(WAYLAND_CFLAGS) \
 		-c -o $(AMALGAMATION_O) $(DIST)/swan.c
 	@$(NM) -g --defined-only $(AMALGAMATION_O) | awk 'NF == 3 { print $$3 }' | sort > $(BUILD)/exported-amalgamation.txt
-	@grep -hE '^[a-z][a-z0-9_ *]*\bswan(sys)?_[a-z0-9_]+\(' $(PUBLIC_HEADERS) | \
+	@# Preprocess in the library's C dialect. C11 expands bool to _Bool.
+	@$(CC) -std=c11 -E -P -x c $(PUBLIC_HEADERS) | \
+		grep -E '^[a-zA-Z_][a-zA-Z0-9_ *]*\bswan(sys)?_[a-z0-9_]+\(' | \
 		grep -oE 'swan(sys)?_[a-z0-9_]+\(' | tr -d '(' | sort -u > $(BUILD)/declared.txt
 	@if ! diff -u $(BUILD)/declared.txt $(BUILD)/exported-amalgamation.txt; then \
 		echo "check: swan.c exports differ from public headers (- declared only, + exported only)"; \
@@ -308,8 +310,6 @@ check: $(LIB) check-gc
 	done
 	@echo "check: system readers link independently in both builds"
 	@$(NM) -g --defined-only $(LIB) | awk 'NF == 3 { print $$3 }' | sort > $(BUILD)/exported.txt
-	@grep -hE '^[a-z][a-z0-9_ *]*\bswan(sys)?_[a-z0-9_]+\(' $(PUBLIC_HEADERS) | \
-		grep -oE 'swan(sys)?_[a-z0-9_]+\(' | tr -d '(' | sort -u > $(BUILD)/declared.txt
 	@if ! diff -u $(BUILD)/declared.txt $(BUILD)/exported.txt; then \
 		echo "check: libswan.a exports differ from public headers (- declared only, + exported only)"; \
 		exit 1; \
@@ -330,7 +330,7 @@ UI_SOURCES := $(COMPONENTS) src/ui.c src/edit.c src/layout.c src/themes.c src/ca
 	$(FONT_SOURCE) tests/golden.c
 UI_TEST_SOURCES := tests/ui-test.c $(UI_SOURCES)
 $(TEST_BIN)/ui-test: $(UI_TEST_SOURCES) $(HEADERS) tests/golden.h $(TEST_BIN)/stb.o | $(TEST_BIN)
-	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -Isrc -Ithird_party/stb -o $@ $(UI_TEST_SOURCES) \
+	$(CC) $(CFLAGS) $(TEST_SANITIZE) -DSWAN_BACKDROP -Iinclude -Isrc -Ithird_party/stb -o $@ $(UI_TEST_SOURCES) \
 		$(TEST_BIN)/stb.o -lm
 
 # Examples rendered headless (tests/example-test.c stands in for the window)
@@ -354,6 +354,7 @@ $(TEST_BIN)/system-test: tests/system-test.c $(SYSTEM_SOURCES) $(SYSTEM_HEADERS)
 
 test: $(TEST_BIN)/system-test $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/shot-test $(EXAMPLE_TEST_BINS)
 	@sh tests/cli-help.sh
+	@sh tests/hot-reload.sh
 	@sh tests/cli-install.sh
 	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; cd "$$dir" && $(abspath $(TEST_BIN))/system-test
 	$(TEST_BIN)/shot-test $(TEST_BIN)/shot.png
@@ -387,7 +388,7 @@ compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(SYSTEM_SOURCES) $(wildcard
 	@echo "wrote $@"
 
 # tiny-font.c keeps mib's formatting so it stays easy to compare with mib.
-FORMAT_FILES := $(SYSTEM_SOURCES) $(wildcard system/*.h) include/swan-system.h src/swan.c src/clipboard.c src/ui.c src/edit.c src/layout.c src/canvas.c cli/templates/starter.c $(wildcard components/*.c) $(COMPONENT_HEADERS) $(filter-out src/tiny-font.h,$(wildcard src/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
+FORMAT_FILES := $(SYSTEM_SOURCES) $(wildcard system/*.h) include/swan-system.h src/swan.c src/clipboard.c src/ui.c src/edit.c src/layout.c src/canvas.c cli/templates/starter.c cli/templates/hot-host.c $(wildcard components/*.c) $(COMPONENT_HEADERS) $(filter-out src/tiny-font.h,$(wildcard src/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
 format:
 	$(CLANG_FORMAT) -i $(FORMAT_FILES)
 format-check:

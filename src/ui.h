@@ -95,6 +95,9 @@ struct swan_ui {
 
 	/* The frame being built. Arrays grow as needed and are reused. */
 	bool in_frame;
+#ifdef SWAN_BACKDROP
+	bool input_blocked;
+#endif
 	bool has_cache;
 	bool acted; /* a widget reported an action this frame */
 	struct canvas canvas;
