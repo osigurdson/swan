@@ -202,7 +202,7 @@ are stacked vertically.
 
 The combination of \texttt{SWAN\_W\_FULL}, \texttt{SWAN\_H\_FULL} and 
 \texttt{SWAN\_CENTER} cause the label / button combo to be arranged at the center of 
-the window. More on layout in Chapter 5.
+the window. More on layout in Chapter~\ref{chap:layout}.
 
 \begin{lstlisting}
   swan_col(ui, SWAN_W_FULL, SWAN_H_FULL, SWAN_CENTER) {
@@ -232,48 +232,6 @@ the watch mode behaves.
 \shot{hello-edit}{Changing the label text: \code{hello-edit.c}}
 \shot{hello-row}{The starter with a row instead of a col: \code{hello-row.c}}
 \shot[0.3]{hello-error}{The compiler's message appears in the window, with the file and line first}
-
-%--------------------------------------------------------------------
-\chapter{State, buttons and text}
-
-Save this as \code{counter.c} and run \code{swan run counter.c}. Click Up twice,
-then Down three times. What value do you see?
-
-\program{tutorial/src/counter.c}{counter}
-\clearpage
-\shot{counter}{\code{counter.c} before the first click}
-
-Whenever the window needs redrawing, Swan calls \code{draw} and passes
-a pointer to the app's state as \code{data}.
-
-\code{snprintf} writes the label into \code{text}, replacing \code{\%d}
-with the current count. The second argument, \code{sizeof text}, limits
-the output to 32 bytes including the terminating zero.
-
-\code{swan\_row} places the widgets inside its braces side by side.
-Here, \code{SWAN\_ITEMS\_CENTER} centres Up and Down vertically in the row.
-See Chapter~\ref{chap:layout}, \emph{Layout}, for more on arranging widgets.
-
-On the frame after a click,
-the corresponding \code{swan\_button} returns true. The label already
-contains the old value, so Swan draws again to show the new count.
-
-\paragraph{Try it.} The count ends at zero because Down only subtracts
-when the count is positive. To show when Down is unavailable, replace its
-whole \code{if} block with this one.
-
-\begin{lstlisting}
-if (swan_button(ui, "Down", SWAN_DISABLED(state->count == 0))) {
-  state->count--;
-}
-\end{lstlisting}
-
-At zero, Down stays in place, looks muted and ignores clicks.
-
-\paragraph{Styles.} Put styles after the required arguments. For example,
-\code{SWAN\_FONT\_BOLD} changes the type and \code{SWAN\_W\_FULL} fills the available
-width. Styles are C values, so the compiler catches a misspelled name. When you
-give the same style twice, the last value wins.
 
 %--------------------------------------------------------------------
 \chapter{Layout}\label{chap:layout}
@@ -516,6 +474,20 @@ spacers. Three components ship with the library on top of that: \code{swan\_batt
   \item \code{swan\_waveform} draws audio samples from $-1$ to $1$. Add \code{SWAN\_DOTTED} for a grid
     of dots and \code{SWAN\_FILLED} to mirror each column around zero.
 \end{itemize}
+
+\paragraph{Disabled buttons.} Pass \code{SWAN\_DISABLED(cond)} to show a button as muted and stop it
+responding. A counter's Down button, for example, can stay in place at zero:
+
+\begin{lstlisting}
+if (swan_button(ui, "Down", SWAN_DISABLED(state->count == 0))) {
+  state->count--;
+}
+\end{lstlisting}
+
+\paragraph{Styles.} Put styles after the required arguments. For example,
+\code{SWAN\_FONT\_BOLD} changes the type and \code{SWAN\_W\_FULL} fills the available
+width. Styles are C values, so the compiler catches a misspelled name. When you
+give the same style twice, the last value wins.
 
 \program{tutorial/src/widgets.c}{widgets}
 \shot{widgets}{\code{widgets.c}}
