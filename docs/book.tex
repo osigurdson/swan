@@ -42,8 +42,11 @@
 %--------------------------------------------------------------------
 \chapter{Introduction}
 Swan is a C11 library for small Wayland apps and desktop panels. A single C file
-is enough for a clock, a focus timer or a searchable list. The optional
-\code{swan} command builds and runs it.
+is enough for a todo app (the world needs one more!), a focus timer or a process
+monitor that works exactly the way you want it to.
+
+Swan has built-in layout and themeing systems so it is easy to make a nice
+looking app without much effort. 
 
 You will start with a label, add buttons and text input, and finish with a
 dashboard and a panel. Each example uses the same idea. Keep the data in a
@@ -51,83 +54,182 @@ C struct and write a function that shows it.
 
 \section*{What makes Swan different}
 \begin{itemize}
-  \item \textbf{No toolkit runtime.} Swan draws on the CPU into Wayland shared memory. There is no
-    GPU context, no scripting engine and no event-loop framework to carry around.
+  \item \textbf{No toolkit runtime.} Swan draws on the CPU into Wayland shared
+    memory. There is no GPU context, no scripting engine and no event-loop framework 
+    to carry around. 
   \item \textbf{Layout like Tailwind, colour like DaisyUI.} Rows and columns with gaps, padding and
     grow factors; colours that are theme \emph{roles} such as \code{SWAN\_PRIMARY}, never hex
     codes. Change the theme and the whole app follows.
   \item \textbf{Immediate mode.} You do not build widgets and wire up callbacks. You write a
     function that draws the current state, and swan calls it again whenever something changes.
   \item \textbf{Frugal.} Buffers are reused, only changed regions are repainted, and parts of a
-    window can be cached entirely.
+    window can be cached entirely if needed.
 \end{itemize}
 
 %--------------------------------------------------------------------
 \chapter{Getting started}
 
 \section{What you need}
-Install a C compiler and the development files for \code{wayland-client} and
-\code{xkbcommon}. You will also need \code{wayland-protocols} and
-\code{wayland-scanner}. Run your app under a Wayland compositor such as
-Hyprland or Sway.
-
-\section{The swan command}
-From the root of your Swan checkout, install the command and create a
-project. You need \code{make}, \code{pkg-config} and Python 3. Make sure
-\code{\textasciitilde/.local/bin} is on your \code{PATH}.
+Swan only works with Linux / Wayland, so you will need a machine running that. 
+A C compiler and a few libraries are required (libwayland-dev, libxkbcommon, etc).
+The easiest way to get going is to install the Swan CLI (shown below). Building
+from source is also straight forward and described in section (TBD - we don't
+have a section for that yet but it is described in the README.md).
 
 \begin{lstlisting}[language=sh]
-$ make install
-$ swan init ~/myuis
-$ cd ~/myuis
-$ swan doctor
-$ swan run myuis.c
+curl -fsSL https://osigurdson.github.io/swan/install.sh | sh
 \end{lstlisting}
 
-Each C file in this directory is an app. The starter app, \code{myuis.c},
-shows a clock and a button. Close it and keep the terminal in the project
-directory for the next chapter.
+Then run swan doctor as shown below. If you are already using Wayland and have a
+C compiler / build-essentials, likely nothing will be needed. If anything is
+missing, swan doctor will let you know and provide you with the pacman /
+apt command to install what's needed. Run swan doctor again to verify.
+\begin{lstlisting}[language=sh]
+$ swan doctor
+Building apps:
+  [x] C compiler: cc... 
+  [x] pkg-config
+  ...
+
+Everything Swan needs is installed. Happy Swaning!
+\end{lstlisting}
+
+\section{The swan command}
+Use the swan command to create and run a project as shown below. This creates a
+new swan project in a helloswan folder with a starter helloswan.c file. Build and run
+the starter app as shown below. The resulting executable is stand-alone and
+doesn't require the swan CLI or tooling. Your app will run on modern Linux Wayland
+desktop.
+
+\begin{lstlisting}[language=sh]
+$ swan init helloswan
+$ cd helloswan
+$ swan build helloswan.c 
+$ ./helloswan 
+\end{lstlisting}
+
+% Claude - add the image here
+That's it! You've built your first Swan app. Close it and we will dig into the
+code in the next section.
 
 %--------------------------------------------------------------------
 \chapter{Hello, Swan!}
+Okay, let's have a look at our app from the last section. Open helloswan.c in a
+text editor. 
 
-Save this as \code{hello.c} in your Swan project.
+\begin{lstlisting}
+#include "swan.h"
+#include <stdio.h>
 
-\program{tutorial/src/hello.c}{hello}
-\shot{hello}{\code{hello.c} fitted to its content}
+struct counter {
+  int clicks;
+};
 
-\clearpage
-\section*{Run your first window}
-From your project directory, run Swan with the source filename.
+static void draw(struct swan_ui *ui, void *data) {
+  struct counter *c = data;
+  char label[32];
 
-\begin{lstlisting}[language=sh]
-$ swan run hello.c
+  snprintf(label, sizeof label, "Clicked %d", c->clicks);
+
+  swan_col(ui, SWAN_W_FULL, SWAN_H_FULL, SWAN_CENTER) {
+    swan_label(ui, "Hello, Swan!!");
+    if (swan_button(ui, label)) {
+      c->clicks++;
+    }
+  }
+}
+
+int main(void) {
+  struct counter counter = {0};
+  struct swan_app app = {
+      .width = 240,
+      .height = 160,
+      .state = &counter,
+      .draw = draw,
+  };
+
+  return swan_run(&app);
+}
 \end{lstlisting}
 
-Swan opens a window showing ``Hello, Swan!'' Close the window to return
-to the terminal.
+First of all, let's look at the application state. In this case, it is the
+counter struct. This is maintaining the number of clicks that the button received.
 
-\section*{See changes as you save}
+\begin{lstlisting}
+struct counter {
+  int clicks;
+};
+\end{lstlisting}
+
+The app declares and owns the state in main and passes a reference to our swan
+app below:
+
+\begin{lstlisting}
+int main(void) {
+  struct counter counter = {0};
+  struct swan_app app = {
+    ...
+      // State passed to Swan here
+      .state = &counter,
+    ...
+  };
+...
+\end{lstlisting}
+
+The state is then passed into the draw function as *data. Cast that to your
+application state struct to use it as shown below:
+
+\begin{lstlisting}
+static void draw(struct swan_ui *ui, void *data) {
+  struct counter *c = data;
+  char count_text[32];
+  snprintf(count_text, sizeof count_text, "Clicked %d", c->clicks);
+  ...
+}
+\end{lstlisting}
+
+Swan calls the draw function when the application needs to be re-drawn. This can
+happen on keyboard / mouse events and also when the app receives new data using
+poll (more on poll later!).
+
+Finally, we layout the label and button using the \texttt{swan\_col} container. 
+If you've used Tailwind or similar this should be familiar. If not, know than 
+\texttt{swan\_col} represents a column in which items are stacked vertically. 
+A \texttt{swan\_row}, on the other hand,  represents horizontal / side-to-side
+type layout. Here we get a label "Hello, Swan!!" stacked on top of button which
+displays the number of times it has been clicked. If no container is used, items
+are stacked vertically. 
+
+The combination of \texttt{SWAN\_W\_FULL}, \texttt{SWAN\_H\_FULL} and 
+\texttt{SWAN\_CENTER} cause the label / button combo to be arranged at the center of 
+the window. More on layout in Chapter 5.
+
+\begin{lstlisting}
+  swan_col(ui, SWAN_W_FULL, SWAN_H_FULL, SWAN_CENTER) {
+    swan_label(ui, "Hello, Swan!!");
+    if (swan_button(ui, label)) {
+      c->clicks++;
+    }
+  }
+}
+\end{lstlisting}
+
+\clearpage
+\section*{Let's make a change}
+The swan CLI can run your app and watch for any changes. This makes tweaking
+your UIs very simple as you can see the changes immediately upon saving the
+file. If you make a typo and your app ceases to compile, the error is displayed
+directly on the app.
+
 \begin{lstlisting}[language=sh]
 $ swan run hello.c --watch
 \end{lstlisting}
 
-Change the greeting to your name and save \code{hello.c}. Swan rebuilds the
-app and restarts it with the new greeting. If compilation fails, the previous
-version keeps running. Fix the error and save again. Press \code{Ctrl+C} in
-the terminal to stop watching.
+Try it now, change the message in the label. Change the row to a col and
+deliberately introduce a compilation error (e.g float f = "hello";) to see how
+the watch mode behaves.
 
-\section*{Build a release}
-\begin{lstlisting}[language=sh]
-$ swan build hello
-$ ls -lh hello
-$ ./hello
-\end{lstlisting}
-
-\code{swan build hello} creates an optimised, standalone program called
-\code{hello} next to \code{hello.c}. Run it with \code{./hello}. You can
-copy it to another compatible Linux system running Wayland and run it there
-without installing Swan.
+% Claude - add images for the above situations here
 
 %--------------------------------------------------------------------
 \chapter{State, buttons and text}
