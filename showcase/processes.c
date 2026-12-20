@@ -558,25 +558,14 @@ static void theme_controls(struct swan_ui *ui)
 	const char *name = swan_theme_name(ui);
 	int current = -1, count = 0;
 	for (const char *item; (item = swan_theme_at(count)); count++)
-		if (strcmp(item, name) == 0)
+		if (!strcmp(item, name))
 			current = count;
-	if (!count)
+	if (current < 0 || !count)
 		return;
-
-	swan_spacer(ui);
-	swan_row(ui, SWAN_ITEMS_CENTER, SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG,
-		 SWAN_P_PX(5)) {
-		swan_label(ui, "Theme", SWAN_TEXT_XS, SWAN_TEXT(SWAN_MUTED));
-		swan_label(ui, name, SWAN_FONT_BOLD);
-		swan_spacer(ui);
-		if (swan_button(ui, "Prev", SWAN_SM, SWAN_OUTLINE))
-			swan_set_theme(ui, swan_theme_at(current <= 0 ?
-								 count - 1 :
-								 current - 1));
-		if (swan_button(ui, "Next", SWAN_SM))
-			swan_set_theme(ui,
-				       swan_theme_at((current + 1) % count));
-	}
+	char label[48];
+	snprintf(label, sizeof label, "Theme · %s", name);
+	if (swan_button(ui, label, SWAN_SM, SWAN_GHOST, SWAN_OUTLINE))
+		swan_set_theme(ui, swan_theme_at((current + 1) % count));
 }
 
 static void draw(struct swan_ui *ui, void *data)
@@ -599,7 +588,7 @@ static void draw(struct swan_ui *ui, void *data)
 		}
 	} else {
 		swan_row(ui, SWAN_ITEMS_CENTER) {
-			swan_label(ui, "System monitor", SWAN_TEXT_2XL,
+			swan_label(ui, "Processes", SWAN_TEXT_XL,
 				   SWAN_FONT_BOLD);
 			swan_spacer(ui);
 			swan_label(ui,
@@ -625,7 +614,10 @@ static void draw(struct swan_ui *ui, void *data)
 	processes(ui, s, per_page);
 	if (compact)
 		swan_spacer(ui);
-	swan_col(ui, SWAN_H(8.5), SWAN_GAP(0)) {
+	swan_row(ui, SWAN_W_FULL, SWAN_ITEMS_CENTER) {
+		swan_label(ui, "Swan system monitor", SWAN_TEXT_XS,
+			   SWAN_TEXT(SWAN_MUTED));
+		swan_spacer(ui);
 		theme_controls(ui);
 	}
 }
