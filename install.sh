@@ -7,6 +7,7 @@
 # Environment:
 #   SWAN_VERSION       a version to install, e.g. 0.1.0 (default: the latest release)
 #   SWAN_RELEASE_BASE  where the release files are (default: GitHub's download URL)
+#   SWAN_PREFIX        install under this prefix instead: bin/swan and share/swan/VERSION
 #
 # As a normal user it installs to ~/.local (no sudo); as root, to /usr/local.
 set -eu
@@ -51,7 +52,10 @@ mkdir unpacked
 tar -xzf "$archive" -C unpacked
 [ -f "unpacked/share/swan/$version/VERSION" ] || die "the archive doesn't hold swan $version"
 
-if [ "$(id -u)" = 0 ]; then
+if [ -n "${SWAN_PREFIX:-}" ]; then
+	prefix=$SWAN_PREFIX
+	datadir=$prefix/share
+elif [ "$(id -u)" = 0 ]; then
 	prefix=/usr/local
 	datadir=$prefix/share
 else

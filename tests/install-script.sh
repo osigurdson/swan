@@ -14,9 +14,10 @@ cp .build/release/swan-"$version"-linux.tar.gz .build/release/SHA256SUMS "$relea
 
 export HOME=$dir/home XDG_DATA_HOME=$dir/home/.local/share XDG_CACHE_HOME=$dir/cache
 mkdir -p "$HOME"
-export SWAN_RELEASE_BASE=file://$dir/releases SWAN_VERSION=$version
-installed=$HOME/.local/bin/swan
-data=$XDG_DATA_HOME/swan/$version
+# SWAN_PREFIX keeps the test off the real prefix, which is /usr/local when run as root.
+export SWAN_RELEASE_BASE=file://$dir/releases SWAN_VERSION=$version SWAN_PREFIX=$dir/prefix
+installed=$dir/prefix/bin/swan
+data=$dir/prefix/share/swan/$version
 
 sh "$repo/install.sh" >"$dir/out" 2>&1 || { cat "$dir/out"; exit 1; }
 [ -x "$installed" ]
@@ -26,7 +27,7 @@ sh "$repo/install.sh" >"$dir/out" 2>&1 || { cat "$dir/out"; exit 1; }
 
 # A second install replaces the same version rather than adding another.
 sh "$repo/install.sh" >"$dir/out" 2>&1 || { cat "$dir/out"; exit 1; }
-[ "$(ls "$XDG_DATA_HOME/swan" | wc -l)" = 1 ]
+[ "$(ls "$dir/prefix/share/swan" | wc -l)" = 1 ]
 
 # A corrupted archive must not be installed over the good one.
 rm -rf "$installed" "$data"

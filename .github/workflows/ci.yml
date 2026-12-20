@@ -19,14 +19,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config python3 \
+            build-essential pkg-config python3 python3-venv \
             libwayland-dev libwayland-bin libxkbcommon-dev wayland-protocols \
-            desktop-file-utils
+            desktop-file-utils libpulse-dev curl
 
-      - name: Install clang-format (pinned to match the checked-in formatting)
+      - name: Install clang-format (pinned to the version the code is formatted with)
         run: |
           python3 -m venv "$RUNNER_TEMP/clang-format"
-          "$RUNNER_TEMP/clang-format/bin/pip" install clang-format==23.1.7
+          "$RUNNER_TEMP/clang-format/bin/pip" install clang-format==23.1.8
           echo "$RUNNER_TEMP/clang-format/bin" >>"$GITHUB_PATH"
 
       - name: Check formatting
