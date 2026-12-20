@@ -135,9 +135,9 @@ and entry, and only the files swan wrote. ls lists the installed apps.'
 
 if [ -t 2 ]; then
 	dim=$(printf '\033[2m') red=$(printf '\033[31m') yellow=$(printf '\033[33m')
-	green=$(printf '\033[32m') reset=$(printf '\033[0m')
+	green=$(printf '\033[32m') bold=$(printf '\033[1m') reset=$(printf '\033[0m')
 else
-	dim='' red='' yellow='' green='' reset=''
+	dim='' red='' yellow='' green='' bold='' reset=''
 fi
 
 say() { printf '%s\n' "$*" >&2; }
@@ -1329,6 +1329,7 @@ check_basics() {
 		fi
 	else
 		check_missing pkg-config "pkg-config: not found"
+		check_missing xkbcommon "libxkbcommon: can't check without pkg-config"
 		check_missing wayland-client "libwayland-client: can't check without pkg-config"
 	fi
 }
@@ -1420,7 +1421,9 @@ cmd_doctor() {
 		return 0
 	fi
 	if [ -n "$PACKAGES" ] && [ -n "$cmd" ]; then
-		say "Install what's missing with: $cmd $PACKAGES"
+		say "${red}Not ready.${reset} Run this to install what's missing:"
+		say ""
+		say "    ${bold}$cmd $PACKAGES${reset}"
 	fi
 	return 1
 }
