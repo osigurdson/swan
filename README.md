@@ -16,6 +16,16 @@ and supports partial repaints to keep memory use low and frames fast.
 
 Read the [Swan book](docs/book.pdf) for a walkthrough with working C examples.
 
+## Install
+
+```sh
+curl -fsSL https://osigurdson.github.io/swan/install.sh | sh
+```
+
+This installs the `swan` command and the library into `~/.local` (or `/usr/local` as root),
+from the [latest release](https://osigurdson.github.io/swan/). Run `swan doctor` to see what
+apps need to build. To pin a version, set `SWAN_VERSION=0.1.0` before `sh`.
+
 ## Build and run
 
 Needs `wayland-client`, `xkbcommon`, `wayland-protocols` and `wayland-scanner`.
@@ -25,6 +35,7 @@ make            # .build/libswan.a and compile_commands.json
 make check      # exports match both headers, and apps leave out unused components
 make dist       # this version as it's installed (sources, header, starter), in .build/dist/
 make install    # the swan command and this version: ~/.local, or /usr/local as root
+make package    # the release archive and SHA256SUMS in .build/release/
 make test       # canvas and text tests, with sanitisers and golden images
 make golden     # rewrite golden images after a deliberate visual change
 make format     # clang-format, using mib's .clang-format

@@ -55,7 +55,7 @@ SWAN_CLI := cli/swan
 # Tests run with AddressSanitizer and UBSan; TEST_SANITIZE= turns them off.
 TEST_SANITIZE ?= -fsanitize=address,undefined -fno-omit-frame-pointer
 
-.PHONY: all examples examples-release showcase gallery check check-gc dist dist-files install uninstall install-cli FORCE \
+.PHONY: all examples examples-release showcase gallery check check-gc dist dist-files install uninstall install-cli package FORCE \
 	test golden compile-commands format format-check clean
 .SECONDARY:
 all: $(LIB) compile-commands
@@ -242,6 +242,10 @@ uninstall:
 	rm -f '$(DESTDIR)$(BINDIR)/swan'
 	rm -rf '$(SWAN_DATA)'
 	@if [ -z '$(DESTDIR)' ]; then rm -rf "$(SWAN_CACHE)"; fi
+
+# The release archive, for install.sh and the GitHub release: .build/release/.
+package:
+	sh tools/package-release.sh
 
 # For working on the swan command: links it rather than copying it, so edits to
 # cli/swan take effect at once. make install still provides the library.

@@ -524,7 +524,8 @@ static void paint_sample(const struct swan_canvas *canvas, const void *data,
 static void custom_draw(struct swan_ui *ui, void *data)
 {
 	struct swan_rect bounds = swan_window_rect(ui);
-	CHECK(bounds.x == 0 && bounds.y == 0 && bounds.w == 80 && bounds.h == 40);
+	CHECK(bounds.x == 0 && bounds.y == 0 && bounds.w == 80 &&
+	      bounds.h == 40);
 	long double *sample = data;
 	struct swan_drawing drawing = { 4, 10, paint_sample, sample,
 					sizeof *sample };
@@ -951,7 +952,8 @@ struct list_state {
 static void list_draw(struct swan_ui *ui, void *data)
 {
 	struct list_state *list = data;
-	swan_col(ui, SWAN_H(2)) { }
+	swan_col(ui, SWAN_H(2)) {
+	}
 	swan_key(ui, list->key)
 	{
 		swan_col(ui, SWAN_OVERFLOW_Y_AUTO, SWAN_FLEX_1, SWAN_GAP(0),
@@ -965,7 +967,8 @@ static void list_draw(struct swan_ui *ui, void *data)
 			}
 		}
 	}
-	swan_col(ui, SWAN_H(2)) { }
+	swan_col(ui, SWAN_H(2)) {
+	}
 }
 
 static void test_scroll(void)
