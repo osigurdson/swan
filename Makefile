@@ -49,7 +49,7 @@ LIB_OBJECTS := $(SOURCES:src/%.c=$(OBJ)/%.o) $(COMPONENTS:components/%.c=$(OBJ)/
 # Keep the installed CLI templates independent of the checkout galleries.
 CLI_EXAMPLES := blink battery cpu monitor dashboard search
 EXAMPLES := $(CLI_EXAMPLES) counter cards departures swatches packing
-SHOWCASE := processes daw
+SHOWCASE := dashboard processes daw
 SWAN_CLI := cli/swan
 
 # Tests run with AddressSanitizer and UBSan; TEST_SANITIZE= turns them off.

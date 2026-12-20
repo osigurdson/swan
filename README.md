@@ -45,7 +45,7 @@ for moving rows, or [swatches](examples/swatches.c) for themes, or [packing](exa
 ## Showcase
 
 [Showcase apps](showcase/) combine features in larger projects. Try the
-[Linux process monitor](showcase/processes.c),
+[system dashboard](showcase/dashboard.c), [Linux process monitor](showcase/processes.c),
 or [four-track sequencer](showcase/daw.c).
 
 [![Four-track sequencer and master waveform](docs/gallery/daw.png)](showcase/daw.c)

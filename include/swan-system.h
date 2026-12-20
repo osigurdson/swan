@@ -65,6 +65,12 @@ struct swansys_battery_info {
 /* First readable system battery. */
 bool swansys_read_battery(struct swansys_battery_info *battery);
 
+struct swansys_host {
+	char hostname[256];
+	char kernel[256]; /* sysname and release */
+};
+bool swansys_read_host(struct swansys_host *host);
+
 struct swansys_uptime {
 	long seconds;
 	double load[3]; /* 1, 5 and 15 minute averages */

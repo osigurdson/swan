@@ -4,6 +4,14 @@ These apps use the checkout in the parent directory. Run the commands here
 or use `make showcase` at the repository root to build them with sanitizers.
 For smaller examples of individual features, see [Learn Swan](../examples/).
 
+## [System dashboard](dashboard.c)
+
+`../cli/swan run dashboard`
+
+Watch CPU, memory, network and load history alongside per-core usage and
+local disk space. The dashboard shows CPU temperature when it finds a
+supported sensor. Compact windows use tabs for the detail cards.
+
 ## [Process monitor](processes.c)
 
 `../cli/swan run processes`
