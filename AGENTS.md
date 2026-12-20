@@ -61,3 +61,9 @@ Before calling a change done, run `make test && make check && make examples`. Th
 - `draw` only shows state. Reading the system belongs in `poll`.
 - Keep release binaries small. Check the size of anything that adds weight; the README gives the
   expected size of an optimised example.
+
+## Git workflow
+- Commit small changes directly to main. Create branches for larger work when 
+instructed. This is a small, single developer project in the early stages.
+- Never re-write the history of main
+- Never push, allow the user to do that.
