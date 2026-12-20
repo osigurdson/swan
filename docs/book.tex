@@ -108,7 +108,7 @@ $ swan build helloswan.c
 $ ./helloswan 
 \end{lstlisting}
 
-% Claude - add the image here
+\shot{hello}{\code{helloswan.c} running in its window}
 That's it! You've built your first Swan app. Close it and we will dig into the
 code in the next section.
 
@@ -132,7 +132,7 @@ static void draw(struct swan_ui *ui, void *data) {
   snprintf(label, sizeof label, "Clicked %d", c->clicks);
 
   swan_col(ui, SWAN_W_FULL, SWAN_H_FULL, SWAN_CENTER) {
-    swan_label(ui, "Hello, Swan!!");
+    swan_label(ui, "Hello, Swan!");
     if (swan_button(ui, label)) {
       c->clicks++;
     }
@@ -196,7 +196,7 @@ Finally, we layout the label and button using the \texttt{swan\_col} container.
 If you've used Tailwind or similar this should be familiar. If not, know than 
 \texttt{swan\_col} represents a column in which items are stacked vertically. 
 A \texttt{swan\_row}, on the other hand,  represents horizontal / side-to-side
-type layout. Here we get a label "Hello, Swan!!" stacked on top of button which
+type layout. Here we get a label "Hello, Swan!" stacked on top of button which
 displays the number of times it has been clicked. If no container is used, items
 are stacked vertically. 
 
@@ -206,7 +206,7 @@ the window. More on layout in Chapter 5.
 
 \begin{lstlisting}
   swan_col(ui, SWAN_W_FULL, SWAN_H_FULL, SWAN_CENTER) {
-    swan_label(ui, "Hello, Swan!!");
+    swan_label(ui, "Hello, Swan!");
     if (swan_button(ui, label)) {
       c->clicks++;
     }
@@ -229,7 +229,9 @@ Try it now, change the message in the label. Change the row to a col and
 deliberately introduce a compilation error (e.g float f = "hello";) to see how
 the watch mode behaves.
 
-% Claude - add images for the above situations here
+\shot{hello-edit}{Changing the label text: \code{hello-edit.c}}
+\shot{hello-row}{The starter with a row instead of a col: \code{hello-row.c}}
+\shot[0.3]{hello-error}{The compiler's message appears in the window, with the file and line first}
 
 %--------------------------------------------------------------------
 \chapter{State, buttons and text}
