@@ -81,7 +81,9 @@ static float rounded_coverage(struct rect r, float radius, int x, int y)
 
 static float clip_coverage(const struct canvas *canvas, int x, int y)
 {
-	if (!canvas->clipped) {
+	/* A square clip covers every pixel it is asked about: callers only
+	 * reach pixels inside its rectangle. Skip the corner maths then. */
+	if (!canvas->clipped || canvas->clip_radius <= 0) {
 		return 1;
 	}
 	return rounded_coverage(canvas->clip, canvas->clip_radius, x, y);

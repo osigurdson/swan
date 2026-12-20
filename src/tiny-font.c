@@ -7,7 +7,7 @@
 #include <string.h>
 
 /* Deliberately fixed bounds: no per-glyph malloc, growing arrays, or font VM. */
-#define CACHE_SLOTS 64
+#define CACHE_SLOTS 256
 #define CACHE_BYTES (48 * 1024)
 #define MAX_EDGES 2048
 #define MAX_DIMENSION 256
