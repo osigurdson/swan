@@ -1415,7 +1415,7 @@ cmd_doctor() {
 	cmd=$(install_command)
 	say ""
 	if [ "$PROBLEMS" -eq 0 ]; then
-		say "${green}Everything swan needs is installed.${reset}"
+		say "${green}Everything Swan needs is installed. Happy Swaning!${reset}"
 		[ -z "$OPTIONAL" ] || [ -z "$cmd" ] || say "Optional: $cmd $OPTIONAL"
 		return 0
 	fi
