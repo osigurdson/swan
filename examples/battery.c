@@ -4,6 +4,7 @@
  * it claims a space with swan_space and draws in it with swan_fill and swan_text,
  * the same building blocks swan_battery uses. */
 #include "swan.h"
+#include "swan-system.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -14,35 +15,6 @@ struct battery {
 	char clock[8];
 };
 
-static int read_number(const char *path)
-{
-	FILE *f = fopen(path, "r");
-	int value = -1;
-
-	if (f) {
-		if (fscanf(f, "%d", &value) != 1) {
-			value = -1;
-		}
-		fclose(f);
-	}
-	return value;
-}
-
-static bool read_charging(void)
-{
-	FILE *f = fopen("/sys/class/power_supply/BAT0/status", "r");
-	char status[32] = "";
-
-	if (f) {
-		if (!fgets(status, sizeof status, f)) {
-			status[0] = '\0';
-		}
-		fclose(f);
-	}
-	return strncmp(status, "Charging", 8) == 0 ||
-	       strncmp(status, "Full", 4) == 0;
-}
-
 /* Read the battery and the clock; report a change only when something shown
  * on screen changed. */
 static bool poll(void *data)
@@ -51,8 +23,10 @@ static bool poll(void *data)
 	struct battery next = { 0 };
 	time_t now = time(NULL);
 
-	next.percent = read_number("/sys/class/power_supply/BAT0/capacity");
-	next.charging = read_charging();
+	struct swansys_battery_info info;
+	swansys_read_battery(&info);
+	next.percent = info.percent;
+	next.charging = info.charging || info.full;
 	strftime(next.clock, sizeof next.clock, "%H:%M", localtime(&now));
 
 	if (memcmp(&next, b, sizeof next) == 0) {

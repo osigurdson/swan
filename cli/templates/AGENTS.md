@@ -2,7 +2,7 @@
 
 <!-- folder -->
 Each `NAME.c` here is a Wayland app built with swan, a small C11 library. Read `swan.h` first
-(`swan path` prints its folder): it's the whole API, with comments. Nothing else exists.
+(`swan path` prints its folder).
 
 ## Build
 
@@ -13,8 +13,7 @@ Each `NAME.c` here is a Wayland app built with swan, a small C11 library. Read `
 - More files in one app: `swan run NAME more.c`. A library: `/* swan-pkg: libname */` in the
   source.
 <!-- project -->
-A Wayland app built with swan, a small C11 library. Read `swan.h` first: it's the whole API,
-with comments. Nothing else exists. `swan.c` is generated: don't edit it.
+A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c` is generated: don't edit it.
 
 ## Build
 
@@ -24,6 +23,8 @@ with comments. Nothing else exists. `swan.c` is generated: don't edit it.
   running to the user.
 - More files in one app: `NAME_SOURCES` in the Makefile. Libraries: `NAME_PKGS`.
 <!-- end -->
+- For Linux metrics, include `swan-system.h` and use the `swansys_` prefix for functions
+  and structs. Readers are synchronous. Keep slow reads off the UI thread.
 - To use POSIX functions (`clock_gettime`, `opendir`), put `#define _POSIX_C_SOURCE 200809L`
   before the includes.
 

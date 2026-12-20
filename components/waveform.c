@@ -1,4 +1,5 @@
 #include "swan.h"
+#include "dots.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,19 +12,19 @@ static void paint_columns(const struct swan_canvas *canvas, const void *data,
 	int buckets = (int)(bytes / (2 * sizeof *pairs));
 	/* A Braille-like grid in physical pixels. Keep an odd row count
 	 * so silence always lands on a dot, even in very small drawings. */
-	enum { PITCH = 3, DOT = 2 };
 	int width = canvas->width;
-	int mid = (canvas->height - DOT) / (2 * PITCH);
-	int center = (canvas->height - DOT) / 2;
+	int mid = (canvas->height - DOT_SIZE) / (2 * DOT_PITCH);
+	int center = (canvas->height - DOT_SIZE) / 2;
 	int left = 0;
 	uint32_t baseline = (canvas->content & 0xffffff) | 0x33000000;
 	if (dotted) {
-		width = 1 + (canvas->width - DOT) / PITCH;
-		left = (canvas->width - ((width - 1) * PITCH + DOT)) / 2;
+		width = dot_count(canvas->width);
+		left = dot_offset(canvas->width, width);
 		for (int x = 0; x < width; x++) {
 			swan_canvas_fill(canvas,
-					 (struct swan_rect){ left + x * PITCH,
-							     center, DOT, DOT },
+					 (struct swan_rect){
+						 left + x * DOT_PITCH, center,
+						 DOT_SIZE, DOT_SIZE },
 					 baseline);
 		}
 	} else {
@@ -77,11 +78,12 @@ static void paint_columns(const struct swan_canvas *canvas, const void *data,
 		int top = (int)((1 - hi) * mid + 0.5f);
 		int bottom = (int)((1 - lo) * mid + 0.5f);
 		for (int row = top; row <= bottom; row++) {
-			int y = center + (row - mid) * PITCH;
-			swan_canvas_fill(canvas,
-					 (struct swan_rect){ left + x * PITCH,
-							     y, DOT, DOT },
-					 canvas->color);
+			int y = center + (row - mid) * DOT_PITCH;
+			swan_canvas_fill(
+				canvas,
+				(struct swan_rect){ left + x * DOT_PITCH, y,
+						    DOT_SIZE, DOT_SIZE },
+				canvas->color);
 		}
 	}
 }

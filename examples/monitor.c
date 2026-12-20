@@ -3,6 +3,7 @@
  * poll reads /proc once a second; draw only shows the state. Try it in
  * another theme: SWAN_THEME=light swan run monitor */
 #include "swan.h"
+#include "swan-system.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -12,75 +13,31 @@ struct monitor {
 	float cpu, mem; /* percent */
 	char cpu_text[16], mem_text[32];
 	float history[HISTORY]; /* percent, oldest first */
-	unsigned long long busy, total; /* last /proc/stat reading */
+	struct swansys_cpu counters;
 	bool paused;
 };
-
-static bool read_cpu(unsigned long long *busy, unsigned long long *total)
-{
-	unsigned long long v[8] = { 0 };
-	FILE *f = fopen("/proc/stat", "r");
-	int n = 0;
-
-	if (f) {
-		n = fscanf(f, "cpu %llu %llu %llu %llu %llu %llu %llu %llu",
-			   &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6],
-			   &v[7]);
-		fclose(f);
-	}
-	if (n < 4) {
-		return false;
-	}
-	*total = 0;
-	for (int i = 0; i < 8; i++) {
-		*total += v[i];
-	}
-	*busy = *total - v[3] - v[4]; /* everything but idle and iowait */
-	return true;
-}
-
-/* MemTotal and MemAvailable, in kB. */
-static bool read_memory(unsigned long *total, unsigned long *available)
-{
-	FILE *f = fopen("/proc/meminfo", "r");
-	char line[128];
-
-	*total = *available = 0;
-	if (!f) {
-		return false;
-	}
-	while (fgets(line, sizeof line, f)) {
-		sscanf(line, "MemTotal: %lu kB", total);
-		sscanf(line, "MemAvailable: %lu kB", available);
-	}
-	fclose(f);
-	return *total > 0;
-}
 
 static bool poll(void *data)
 {
 	struct monitor *m = data;
-	unsigned long long busy, total;
-	unsigned long mem_total, mem_available;
-
-	if (m->paused) {
+	if (m->paused)
 		return false;
+	if (swansys_read_cpu(&m->counters) && m->counters.ready) {
+		m->cpu = m->counters.percent;
+		snprintf(m->cpu_text, sizeof m->cpu_text, "%.0f%%", m->cpu);
+	} else {
+		m->cpu = 0;
+		strcpy(m->cpu_text, "--");
 	}
-	if (read_cpu(&busy, &total)) {
-		if (m->total && total > m->total) {
-			m->cpu = 100.0f * (float)(busy - m->busy) /
-				 (float)(total - m->total);
-		}
-		m->busy = busy;
-		m->total = total;
+	struct swansys_memory mem;
+	if (swansys_read_memory(&mem)) {
+		m->mem = mem.percent;
+		snprintf(m->mem_text, sizeof m->mem_text, "%.1f / %.1f GiB",
+			 mem.used_kib / 1048576.0, mem.total_kib / 1048576.0);
+	} else {
+		m->mem = 0;
+		strcpy(m->mem_text, "--");
 	}
-	if (read_memory(&mem_total, &mem_available)) {
-		unsigned long used = mem_total - mem_available;
-		m->mem = 100.0f * (float)used / (float)mem_total;
-		snprintf(m->mem_text, sizeof m->mem_text, "%.1f / %.1f GB",
-			 used / 1048576.0, mem_total / 1048576.0);
-	}
-	snprintf(m->cpu_text, sizeof m->cpu_text, "%.0f%%", m->cpu);
 	memmove(m->history, m->history + 1,
 		sizeof m->history - sizeof m->history[0]);
 	m->history[HISTORY - 1] = m->cpu;

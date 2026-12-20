@@ -27,7 +27,7 @@ A project is a folder of UIs, one .c file each: swan run bar, swan run battery.
         .swan-version, set up your editor, write AGENTS.md (a guide to swan
         for coding agents; not with --no-agents), and add DIR.c if it has no
         UIs yet. --project makes a plain C project that builds with make
-        alone: main.c, the library as swan.h and swan.c, a Makefile and a
+        alone: main.c, the library as headers and swan.c, a Makefile and a
         git repository (unless --no-git, or it's already in one). Both also
         work on an existing folder of UIs, and keep files already there.
   swan new NAME [--example EXAMPLE]
@@ -249,11 +249,11 @@ compile_swan_c() {
 	rm -f "$2.log"
 }
 
-# A project with its own swan.c and swan.h (from swan init --project) builds
+# A project with its own swan.c and its headers (from swan init --project) builds
 # with those: compile swan.c into the project's .build when it changes.
 build_project_swan() {
 	ARCHIVE=$1/.build/swan.o
-	if [ -f "$ARCHIVE" ] && [ ! "$1/swan.c" -nt "$ARCHIVE" ] && [ ! "$1/swan.h" -nt "$ARCHIVE" ]; then
+	if [ -f "$ARCHIVE" ] && [ ! "$1/swan.c" -nt "$ARCHIVE" ] && [ ! "$1/swan.h" -nt "$ARCHIVE" ] && [ ! "$1/swan-system.h" -nt "$ARCHIVE" ]; then
 		return 0
 	fi
 	note "building this project's swan.c ..."
@@ -447,9 +447,11 @@ explain_link_errors() {
 		printf '%s\n' "$missing" | while read -r sym where; do
 			where=$(pretty "$where")
 			case $sym in
-			swan_*)
+			swan_*|swansys_*)
+				header=swan.h
+				case $sym in swansys_*) header=swan-system.h ;; esac
 				error "$where: $sym isn't in swan $version."
-				say "  Check the spelling against swan.h: $(pretty "$INC/swan.h")"
+				say "  Check the spelling against $header: $(pretty "$INC/$header")"
 				;;
 			*)
 				error "$where: $sym is used but never defined."
@@ -625,7 +627,7 @@ signature() {
 			find "$src" -maxdepth 0 -printf '%T@ %s %p\n'
 		done
 		if [ -n "$LINKED" ]; then
-			find "$LINKED/src" "$LINKED/components" "$LINKED/include" "$LINKED/fonts" \
+			find "$LINKED/src" "$LINKED/system" "$LINKED/components" "$LINKED/include" "$LINKED/fonts" \
 				-type f -printf '%T@ %s %p\n'
 		fi
 	} 2>/dev/null | sort | cksum
@@ -638,7 +640,7 @@ wait_for_change() {
 		sleep 0.25
 	elif [ -n "$LINKED" ]; then
 		inotifywait -qq -r -t 1 -e close_write -e moved_to -e create -e delete \
-			--exclude '/\.(build|git)(/|$)' "$ROOT" "$LINKED/src" "$LINKED/components" \
+			--exclude '/\.(build|git)(/|$)' "$ROOT" "$LINKED/src" "$LINKED/system" "$LINKED/components" \
 			"$LINKED/include" 2>/dev/null || true
 	else
 		inotifywait -qq -r -t 1 -e close_write -e moved_to -e create -e delete \
@@ -1306,7 +1308,7 @@ cmd_doctor() {
 project_makefile_rules() {
 	cat <<'EOF'
 
-# The swan library: swan.c and swan.h, compiled once.
+# The swan library: swan.c and its headers, compiled once.
 SWAN_CFLAGS := -std=c11 -O2 -g -fPIC -ffunction-sections -fdata-sections -Wall -Wextra
 DEPS_CFLAGS := $(shell $(PKG_CONFIG) --cflags wayland-client xkbcommon)
 DEPS_LIBS := $(shell $(PKG_CONFIG) --libs wayland-client xkbcommon) -lm -Wl,--gc-sections
@@ -1323,7 +1325,7 @@ APP_FLAGS_FILE := .build/app-flags
 
 all: $(APPS)
 
-$(SWAN_OBJ): swan.c swan.h
+$(SWAN_OBJ): swan.c swan.h $(wildcard swan-system.h)
 @TAB@@mkdir -p $(@D)
 @TAB@$(CC) $(SWAN_CFLAGS) $(DEPS_CFLAGS) -c -o $@ swan.c
 
@@ -1356,7 +1358,7 @@ write_project_makefile() {
 	{
 		cat <<'EOF'
 # Builds the apps listed in APPS. Made by `swan init --project`: the swan
-# library is swan.c and swan.h, so this needs only a C compiler, make,
+# library is swan.c and its headers, so this needs only a C compiler, make,
 # pkg-config, libwayland-client and libxkbcommon.
 #
 #   make             every app, optimised and stripped
@@ -1390,11 +1392,11 @@ EOF
 
 # The project part of swan init --project. Keeps anything already there, so
 # running it again only fills in what's missing; to update the library,
-# delete swan.c and swan.h and run it again. Adds to $created.
+# delete swan.c and its headers and run it again. Adds to $created.
 init_project() {
 	root_uis
-	if [ -e "$ROOT/swan.c" ] || [ -e "$ROOT/swan.h" ]; then
-		note "kept your existing swan.c and swan.h (delete them and run this again to update them)"
+	if [ -e "$ROOT/swan.c" ] || [ -e "$ROOT/swan.h" ] || [ -e "$ROOT/swan-system.h" ]; then
+		note "kept your existing swan library files (delete them and run this again to update them)"
 	else
 		[ -f "$LIB/swan.c" ] && [ -f "$LIB/swan.h" ] ||
 			die "$(pretty "$LIB") has no swan.c; reinstall swan with make install"
@@ -1403,6 +1405,10 @@ init_project() {
 		mv "$ROOT/swan.h.new" "$ROOT/swan.h"
 		mv "$ROOT/swan.c.new" "$ROOT/swan.c"
 		created="$created swan.h swan.c"
+		if [ -f "$LIB/swan-system.h" ]; then
+			cp "$LIB/swan-system.h" "$ROOT/"
+			created="$created swan-system.h"
+		fi
 	fi
 	if [ -e "$ROOT/Makefile" ] || [ -e "$ROOT/makefile" ] || [ -e "$ROOT/GNUmakefile" ]; then
 		note "kept your existing Makefile"

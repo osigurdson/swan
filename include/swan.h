@@ -292,10 +292,11 @@ bool swan_input_submitted(struct swan_ui *ui);
 /* Ready-made components. */
 
 /* A bar graph of count values (0 to 100), oldest first, SWAN_BG(colour) for
- * the bars. 160 x 48 unless sized. */
+ * the bars. SWAN_DOTTED draws levels on a grid of dots, using the peak
+ * when samples share a column. 160 x 48 unless sized. */
 #define swan_graph(...) SWAN__CALL3(swan_graph_with, __VA_ARGS__, )
 
-/* SWAN_DOTTED draws a grid of dots. SWAN_FILLED mirrors each column's
+/* SWAN_DOTTED draws a grid of dots. For waveforms, SWAN_FILLED mirrors each column's
  * peak about zero. Combine them for a dotted peak envelope. */
 #define SWAN_DOTTED SWAN__STYLE(SWAN__DOTTED, 1, 0)
 #define SWAN_FILLED SWAN__STYLE(SWAN__FILLED, 1, 0)
@@ -319,10 +320,11 @@ struct swan_rect swan_space(struct swan_ui *ui, int w, int h);
 /* For components that need their final size. Width and height on the
  * drawing are natural logical sizes. The paint callback gets a temporary
  * canvas in physical pixels, with the origin at the component's top left.
- * color is SWAN_BG (default PRIMARY), content the parent's text colour. */
+ * color is SWAN_BG (default PRIMARY), content the parent's text colour,
+ * and track the theme's SWAN_BASE_300. */
 struct swan_canvas {
 	int width, height;
-	uint32_t color, content;
+	uint32_t color, content, track;
 };
 
 struct swan_drawing {

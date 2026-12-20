@@ -22,7 +22,7 @@ Needs `wayland-client`, `xkbcommon`, `wayland-protocols` and `wayland-scanner`.
 
 ```sh
 make            # .build/libswan.a and compile_commands.json
-make check      # exports match swan.h, and apps leave out unused components
+make check      # exports match both headers, and apps leave out unused components
 make dist       # this version as it's installed (sources, header, starter), in .build/dist/
 make install    # the swan command and this version: ~/.local, or /usr/local as root
 make test       # canvas and text tests, with sanitisers and golden images
@@ -155,6 +155,14 @@ Swan ships `swan_battery`, `swan_graph` and `swan_waveform`. Each component live
 in `components/` and builds against `swan.h` alone. The release linker drops unused
 components. `make check` verifies this with four small apps.
 
+`swan_graph` draws bars for values from 0 to 100, oldest first. Add
+`SWAN_DOTTED` for the same dot spacing as the waveform. Each column shows
+the peak of its samples. Inactive dots use the theme's `SWAN_BASE_300`.
+
+```c
+swan_graph(ui, history, 60, SWAN_DOTTED, SWAN_W_FULL, SWAN_BG(SWAN_PRIMARY));
+```
+
 By default, `swan_waveform` draws a continuous trace from each column's minimum
 to its maximum. Add `SWAN_DOTTED` for a Braille-like grid or `SWAN_FILLED` to
 mirror each column's largest absolute sample around zero. The DAW combines both.
@@ -221,20 +229,68 @@ Painting inside a cached container is clipped to its bounds. Leave room for text
 custom drawings. Uncached backgrounds that cover a region can cause it to repaint too.
 Apps without `SWAN_CACHE` continue to repaint the whole window.
 
+## Linux system readings
+
+Include [swan-system.h](include/swan-system.h) when you need metrics.
+System functions and structs use the `swansys_` prefix. Keep the
+state in your app and read it in `poll`. The first CPU reading establishes a baseline.
+
+```c
+#include "swan-system.h"
+
+struct readings {
+    struct swansys_cpu cpu;
+    struct swansys_memory memory;
+};
+
+static bool poll(void *data)
+{
+    struct readings *r = data;  /* initialized with { 0 } in main */
+    bool cpu_ok = swansys_read_cpu(&r->cpu);
+    bool memory_ok = swansys_read_memory(&r->memory);
+    return memory_ok || (cpu_ok && r->cpu.ready);
+}
+```
+
+Use `cpu.percent` when `cpu.ready` is true. [Monitor](examples/monitor.c)
+shows CPU and memory together. Other readers cover individual logical CPUs,
+swap, battery, uptime and load averages.
+
+| Reader | Example target | Result |
+|---|---|---|
+| `swansys_read_network(&net, "eth0")` | Interface name | Received and transmitted bytes per second |
+| `swansys_read_disk_io(&io, "nvme0n1")` | Block device name | Bytes read and written per second |
+| `swansys_read_disk(&disk, "/")` | Path on a filesystem | Total, used and available bytes and usage percent |
+| `swansys_read_temperature(&celsius, path)` | A millidegree sensor such as `/sys/class/hwmon/hwmon2/temp1_input` | Degrees Celsius as a float |
+
+Choose names and sensor paths for your machine. Keep a zero-initialized
+`struct swansys_network` per interface and `struct swansys_disk_io` per block device.
+Check the return value and `.ready` before displaying rates. The readers use
+elapsed time between samples and reset the baseline on a device change or counter reset.
+
+All reads are synchronous. Swan runs the app's `poll` on the UI thread.
+For potentially slow operations such as querying a remote mount, sample on
+an app-owned worker and copy completed snapshots into the UI state in `poll`.
+
+[Processes](showcase/processes.c) keeps a sortable `struct swansys_processes`.
+Each scan samples CPU and resident memory (RSS). Proportional memory (PSS)
+requires a separate, potentially expensive `swansys_read_pss` per row. The app
+staggers those reads and calls `swansys_free_processes` on exit.
+
 ## Library and app
 
-An app includes only `swan.h` and links the library, through the swan command or the
-Makefile `swan init --project` writes. See `examples/blink.c`.
+For a UI, include `swan.h`. Both headers use the same library. Each system
+function has its own archive member in `libswan.a`, so linking one reader
+pulls in only that reader.
 
-Outside this repo the library is two files, `swan.h` and `swan.c`, the way SQLite ships
-`sqlite3.c`. `make dist` generates `swan.c` from the sources with `tools/amalgamate.py`: the
-whole library, the Wayland protocol code and the embedded font in one file, with the licences
-at the top and every internal name `static`, so only `swan_*` is exported. Compile it next to
-your app:
+`make dist` generates one `swan.c` containing the library, Wayland protocol code,
+embedded font and licences. Keep both headers next to it. The CLI and the
+Makefile from `swan init --project` discard unused functions automatically.
+For a manual build use the same section and linker flags.
 
 ```sh
-cc -std=c11 -O2 $(pkg-config --cflags wayland-client xkbcommon) -c swan.c
-cc -std=c11 -O2 -o app main.c swan.o $(pkg-config --libs wayland-client xkbcommon) -lm
+cc -std=c11 -O2 -ffunction-sections -fdata-sections $(pkg-config --cflags wayland-client xkbcommon) -c swan.c
+cc -std=c11 -O2 -Wl,--gc-sections -o app main.c swan.o $(pkg-config --libs wayland-client xkbcommon) -lm
 ```
 
 ## The swan command
@@ -243,7 +299,7 @@ cc -std=c11 -O2 -o app main.c swan.o $(pkg-config --libs wayland-client xkbcommo
 installs it with this version of swan: as a normal user into `~/.local` (no sudo), as root
 into `/usr/local`; packagers set `PREFIX` and `DESTDIR`. `make uninstall` removes them.
 
-The library is installed as `swan.h` and `swan.c`, in `~/.local/share/swan/<version>/`. The
+The library is installed as `swan.h`, `swan-system.h` and `swan.c`, in `~/.local/share/swan/<version>/`. The
 swan command compiles `swan.c` the first time a project uses it, in about two seconds, into
 `~/.cache/swan/`, so one install works on any architecture. Versions follow semver: `make install` replaces the
 installed version in the same series (`0.1.x`) and clears its cache, and a new series
@@ -260,14 +316,14 @@ swan run battery
 swan build                               # every UI, optimised, as ./myapp, ./battery (about 100 KB each)
 swan install myapp -o mybar              # into ~/.local/bin
 swan doctor                              # what's missing, and the command to install it
-swan init myapp --project                # a plain C project: main.c, swan.h, swan.c, a Makefile and git
+swan init myapp --project                # a plain C project: main.c, headers, swan.c, a Makefile and git
 ```
 
 `swan init` also writes `AGENTS.md`, a short guide for coding agents, unless the folder has
 one already or `--no-agents` is given. It says how to build, the rules `swan.h` doesn't spell
 out, the built-in font's characters and what swan can't do yet, and leaves the API to
 `swan.h`. A `--project` gets a version that builds with make. Both come from
-`cli/templates/AGENTS.md`; `make check` fails if they name anything `swan.h` lacks.
+`cli/templates/AGENTS.md`; `make check` fails if they name anything missing from the public headers.
 
 Working on swan itself: `make install-cli` links `~/.local/bin/swan` to `cli/swan`, so edits to
 the script take effect at once, and `swan init --link ~/dev/scratch/swan` (or `swan link` in a

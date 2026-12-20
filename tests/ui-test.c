@@ -474,6 +474,20 @@ static void align_draw(struct swan_ui *ui, void *data)
 	}
 }
 
+static void dotted_graph_draw(struct swan_ui *ui, void *data)
+{
+	(void)data;
+	float sparse[] = { -5, NAN, 1, 25, 50, 75, 120 };
+	float dense[128] = { 0 };
+	dense[1] = 100;
+	dense[127] = 50;
+	swan_graph(ui, sparse, 7, SWAN_DOTTED, SWAN_BG(SWAN_ACCENT),
+		   SWAN_W_FULL, SWAN_H(6));
+	swan_graph(ui, dense, 128, SWAN_DOTTED, SWAN_W_FULL, SWAN_H(6));
+	swan_graph(ui, NULL, 0, SWAN_DOTTED, SWAN_H_PX(1));
+	swan_graph(ui, dense + 1, 1, SWAN_DOTTED, SWAN_W_PX(1), SWAN_H_PX(1));
+}
+
 /* A long decaying tone (reduced to min/max pairs), and a short one (fewer
  * samples than columns), around their centre lines. */
 static void waveform_draw(struct swan_ui *ui, void *data)
@@ -1133,6 +1147,8 @@ int main(int argc, char **argv)
 	struct swan_app align = { .draw = align_draw };
 	render(&align, 200, 190, 120, "text-align", argv[1], argv[2]);
 
+	struct swan_app dotted_graph = { .draw = dotted_graph_draw };
+	render(&dotted_graph, 144, 96, 180, "dotted-graph", argv[1], argv[2]);
 	struct swan_app waveform = { .draw = waveform_draw };
 	render(&waveform, 300, 300, 120, "waveform", argv[1], argv[2]);
 

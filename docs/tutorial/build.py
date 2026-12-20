@@ -442,8 +442,8 @@ swan_row(ui) {
       "the `swan` command adds the flags:")
     code("/* swan-pkg: libpulse-simple */")
     h2("Try it")
-    p("Add CPU use. `examples/monitor.c` in the checkout shows how to read "
-      "`/proc/stat`; compare yours with it afterwards.")
+    p("Add CPU use. `examples/monitor.c` in the checkout uses "
+      "`swansys_read_cpu` from `swan-system.h`. Compare yours with it afterwards.")
 
     chapter("8. Drawing your own components")
     p("When no widget fits, draw one. There are two ways, depending on "

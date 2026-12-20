@@ -1,0 +1,98 @@
+#ifndef SWAN_SYSTEM_H
+#define SWAN_SYSTEM_H
+#include <stdbool.h>
+#include <stddef.h>
+#include <limits.h>
+#include <time.h>
+
+/* Synchronous Linux readers. Zero-initialize state and reuse it across polls.
+ * All percentages are 0..100 unless noted. Memory sizes are in KiB. */
+struct swansys_cpu {
+	float percent;
+	bool ready; /* false until two comparable readings */
+	unsigned long long busy, total;
+};
+bool swansys_read_cpu(struct swansys_cpu *cpu);
+
+/* Indexed by logical CPU number. Returns required capacity, or 0 on error.
+ * Pass NULL, 0 to size. Absent CPUs have zero counters and ready=false. */
+size_t swansys_read_cores(struct swansys_cpu *cores, size_t capacity);
+
+struct swansys_memory {
+	unsigned long long total_kib, available_kib, used_kib, swap_total_kib,
+		swap_used_kib;
+	float percent;
+};
+bool swansys_read_memory(struct swansys_memory *memory);
+
+/* Rates use monotonic elapsed time. Keep a separate zero-initialized
+ * snapshot per device. A new name or decreasing counter resets ready. */
+struct swansys_io_sample {
+	char name[256];
+	struct timespec time;
+	unsigned long long in_bytes, out_bytes;
+};
+struct swansys_network {
+	double rx_bytes_per_second, tx_bytes_per_second;
+	bool ready;
+	struct swansys_io_sample sample;
+};
+bool swansys_read_network(struct swansys_network *network,
+			  const char *interface_name);
+
+struct swansys_disk_io {
+	double read_bytes_per_second, write_bytes_per_second;
+	bool ready;
+	struct swansys_io_sample sample;
+};
+/* Linux block device name, e.g. "nvme0n1". */
+bool swansys_read_disk_io(struct swansys_disk_io *io, const char *device);
+
+struct swansys_disk {
+	unsigned long long total_bytes, used_bytes, available_bytes;
+	float percent; /* used / (used + available), excluding reserved space */
+};
+/* Any path on the filesystem. Remote mounts can block. */
+bool swansys_read_disk(struct swansys_disk *disk, const char *path);
+
+/* Path to a millidegree sensor, e.g. /sys/class/hwmon/hwmon2/temp1_input. */
+bool swansys_read_temperature(float *celsius, const char *path);
+
+struct swansys_battery_info {
+	int percent; /* -1 if unavailable */
+	bool charging, full;
+};
+/* First readable system battery. */
+bool swansys_read_battery(struct swansys_battery_info *battery);
+
+struct swansys_uptime {
+	long seconds;
+	double load[3]; /* 1, 5 and 15 minute averages */
+	int cores;
+};
+bool swansys_read_uptime(struct swansys_uptime *uptime);
+
+struct swansys_process {
+	char pid[16], name[64]; /* decimal PID and escaped command name */
+	double cpu; /* percent of one CPU, -1 until sampled, can exceed 100 */
+	unsigned long long rss_kib;
+	unsigned long pss_kib;
+	bool has_pss;
+	unsigned pss_age; /* polls since last attempt, UINT_MAX if never */
+	unsigned long long ticks, start;
+};
+struct swansys_processes {
+	/* Sortable, valid until next read or free. */
+	struct swansys_process *items;
+	size_t count;
+	/* Private storage. Do not copy a live table. */
+	struct swansys_process *spare;
+	size_t capacity, spare_capacity;
+	clock_t sampled;
+};
+/* Skips inaccessible or vanished processes. False for an incomplete scan. */
+bool swansys_read_processes(struct swansys_processes *table);
+/* Optional, expensive. Updates has_pss, pss_kib and pss_age for one row. */
+bool swansys_read_pss(struct swansys_process *process);
+void swansys_free_processes(struct swansys_processes *table);
+#endif

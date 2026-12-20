@@ -8,6 +8,30 @@ branch; updating them is the first job (see "Next steps").
 
 ## Pick up here: the layout-themes branch
 
+### Dotted graphs (19 December 2026)
+
+`swan_graph` accepts `SWAN_DOTTED`. The process showcase uses it for CPU
+and memory history. Graphs and waveforms share physical dot geometry in
+`components/dots.h`. Dense graphs preserve each column’s peak. Custom
+drawings can use `canvas->track` for the theme's `SWAN_BASE_300`.
+
+### Linux system readers (19 December 2026)
+
+`swan-system.h` uses `swansys_*` for functions and structs. It exposes CPU (aggregate and per
+logical CPU), memory and swap, battery, uptime and load, process snapshots,
+network and block device rates, filesystem usage and sensor temperatures.
+Readers run synchronously on the calling thread. Apps choose specific devices
+and paths and can move slow reads to a worker. Rates use monotonic time.
+State belongs to the caller. Process CPU and cached PSS follow PID and start
+time across sorts. PSS reads are opt-in and the process showcase schedules them.
+
+The process showcase discovers a CPU sensor at startup and shows Celsius
+beside CPU usage when a reading is available.
+
+The two headers share one `swan.c` and one library. Each system function lives
+in a separate archive member. The CLI and generated Makefile use section
+garbage collection for the amalgamation. `make check` tests both link paths.
+
 ### Initial input focus (19 December 2026)
 
 The search example uses `SWAN_AUTOFOCUS`. The first marked field in the
@@ -363,7 +387,7 @@ Enforced by the build:
 
 - `src/` builds into `libswan.a`. Examples compile with `-Iinclude` only, so `src/` headers
   can't be included, and link against `libswan.a`.
-- `make check` fails if `libswan.a` exports any symbol not named `swan_*`. Internal
+- `make check` fails if `libswan.a` exports a symbol outside `swan_*` and `swansys_*`. Internal
   functions are `static`, or use a `swan__` prefix and are checked to be absent from `swan.h`.
 - An app change (size, colours, layout, behaviour) never needs a change in `src/`. Each
   phase's "done" test includes making one.

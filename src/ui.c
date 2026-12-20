@@ -454,7 +454,7 @@ static void apply_styles(struct swan_ui *ui, int id,
 			break;
 		case SWAN__DOTTED:
 		case SWAN__FILLED:
-			break; /* handled by the waveform component */
+			break; /* handled by graph and waveform components */
 		case SWAN__VARIANT:
 			n->variant = (unsigned char)s.value;
 			break;
@@ -1413,7 +1413,8 @@ static void paint_node(struct swan_ui *ui, int id)
 			.canvas = { r.w, r.h,
 				    n->has_bg ? n->bg :
 						ui->theme->colors[SWAN_PRIMARY],
-				    n->parent_content },
+				    n->parent_content,
+				    ui->theme->colors[SWAN_BASE_300] },
 			.dest = &ui->canvas,
 			.x = r.x,
 			.y = r.y

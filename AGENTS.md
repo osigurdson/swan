@@ -6,7 +6,9 @@ the next steps, so start with its "Pick up here" section.
 
 ## Layout
 
-- `include/swan.h`: the only public header. `struct swan_ui` is opaque.
+- `include/swan.h`: public UI API. `struct swan_ui` is opaque.
+- `include/swan-system.h` and `system/` provide optional Linux metrics under `swansys_*`. Keep one public
+  function per source file so archive users only link the readers they call.
 - `src/`: the library. Builds into `.build/libswan.a`.
   - `swan.c`: the Wayland window, input and the poll loop.
   - `shot.c`: headless PNG screenshots.
@@ -26,7 +28,7 @@ the next steps, so start with its "Pick up here" section.
   apps. Keep it short: only what `swan.h` doesn't say. `tools/agents-guide.py` makes the folder
   and `--project` versions and fills in the font's characters.
 - `tools/amalgamate.py`: joins the library into one `swan.c` for `make dist`, as SQLite does,
-  making every global that isn't `swan_*` static. It relies on clang-format's layout: file-scope
+  making every global that outside `swan_*` and `swansys_*` static. It relies on clang-format's layout: file-scope
   declarations start in column 0.
 
 ## Commands
@@ -34,7 +36,7 @@ the next steps, so start with its "Pick up here" section.
 ```sh
 make               # library and compile_commands.json
 make test          # tests with ASan/UBSan and golden images
-make check         # only swan_* leave libswan.a and swan.c; swan.c builds with -Werror
+make check         # only swan_* and swansys_* leave libswan.a and swan.c; swan.c builds with -Werror
 make format        # clang-format
 make golden        # only after a deliberate visual change
 make examples      # builds each example with cli/swan
@@ -58,7 +60,7 @@ Run `make test && make check && make examples` before you call a change done. Th
   colour of the background it's on.
 - Grow the core vocabulary only when an app needs it and can't be written well without it.
 
-- **Keep the library and the app separate.** An app includes only `swan.h` and links
+- **Keep the library and the app separate.** An app includes `swan.h`, optionally `swan-system.h`, and links
   `libswan.a`. Don't put app-specific sizes, colours or behaviour in `src/`. If an app needs
   something swan can't do, the fix is a new public `swan_*` call, or a note in the plan.
   Don't work around it with a special case.
