@@ -125,9 +125,10 @@ showcase:
 gallery:
 	@mkdir -p $(BUILD)/gallery docs/gallery
 	@set -e; unset SWAN_THEME SWAN_SHOT_SCALE SWAN_SHOT_POLLS; \
-	for src in examples/departures examples/swatches examples/packing showcase/daw; do \
+	for src in examples/departures examples/swatches examples/packing showcase/processes showcase/daw; do \
 		name=$${src##*/}; png=$(abspath $(BUILD))/gallery/$$name.png; \
-		(cd "$${src%/*}" && $(CURDIR)/$(SWAN_CLI) shot "$$name" -o "$$png"); \
+		polls=1; case $$name in processes) polls=200;; esac; \
+		(cd "$${src%/*}" && SWAN_SHOT_POLLS=$$polls $(CURDIR)/$(SWAN_CLI) shot "$$name" -o "$$png"); \
 		magick "$$png" -strip "docs/gallery/$$name.png"; \
 	done
 

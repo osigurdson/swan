@@ -375,7 +375,7 @@ static void transport(struct swan_ui *ui, struct daw *daw)
 
 	swan_row(ui, SWAN_CACHE(position_version(daw)), SWAN_PX(3), SWAN_PY(2),
 		 SWAN_ITEMS_CENTER, SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
-		swan_label(ui, "swan daw", SWAN_TEXT_LG, SWAN_FONT_BOLD);
+		swan_label(ui, "03 - Cygnus FX", SWAN_TEXT_LG, SWAN_FONT_BOLD);
 		swan_spacer(ui);
 		/* Shows the theme; click for the next one. */
 		if (swan_button(ui, swan_theme_name(ui), SWAN_SM, SWAN_GHOST)) {
@@ -714,7 +714,7 @@ int main(void)
 	bass(&daw, CHORUS, ".AA.CA.AGA.A.EA.");
 
 	struct swan_app app = {
-		.name = "daw",
+		.name = "Swan DAW",
 		.width = 740,
 		.height = 600,
 		.state = &daw,
