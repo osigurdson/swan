@@ -2,7 +2,7 @@
 
 Build native Wayland desktop applications in plain C.
 
-[![Departure board with a watched route](docs/gallery/departures.png)](examples/departures.c)
+[![Theme studio cycling through the built-in themes](docs/gallery/swatches.gif)](examples/swatches.c)
 
 # Why Swan?
 - Simple - Define your app directly in C
@@ -85,8 +85,6 @@ later versions in its series.
 [counter](examples/counter.c) for buttons and state, or see [search](examples/search.c)
 for text input, [packing](examples/packing.c) for scrolling and [swatches](examples/swatches.c)
 for themes.
-
-[![Theme studio cycling through the built-in themes](docs/gallery/swatches.gif)](examples/swatches.c)
 
 [Showcase apps](showcase/) combine features in larger projects: a
 [system dashboard](showcase/dashboard.c), a [Linux process monitor](showcase/processes.c)
