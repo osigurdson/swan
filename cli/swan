@@ -71,7 +71,7 @@ Omit NAME for a single app. Pass arguments to the app after --.'
   swan run bar helpers.c -- --compact'
 		flags='      --no-sanitize    Disable sanitizers in the debug build
   -o NAME              Set the executable name
-  -w, --watch          Rebuild and restart when files change'
+  -w, --watch          Hot reload with fresh state, otherwise restart'
 		;;
 	shot)
 		description='Render an app to NAME.png in the current directory without Wayland.
@@ -304,7 +304,7 @@ build_library() {
 	done
 }
 
-# compile_swan_c SWAN.C OUT.o: the library, as the swan repo's make check builds it.
+# compile_swan_c SWAN.C OUT.o [FLAGS]: the library, as the swan repo's make check builds it.
 compile_swan_c() {
 	if ! wl_cflags=$(pkg-config --cflags wayland-client xkbcommon 2>&1); then
 		say "$wl_cflags"
@@ -313,7 +313,7 @@ compile_swan_c() {
 	fi
 	# shellcheck disable=SC2086 # flag lists split on spaces on purpose
 	if ! ${CC:-cc} -std=c11 -O2 -g -fPIC -ffunction-sections -fdata-sections -Wall -Wextra \
-		$wl_cflags -c -o "$2" "$1" >"$2.log" 2>&1; then
+		$wl_cflags ${3:-} -c -o "$2" "$1" >"$2.log" 2>&1; then
 		cat "$2.log" >&2
 		error "$(pretty "$1") didn't build with ${CC:-cc}. Check: swan doctor"
 		return 1
@@ -554,6 +554,7 @@ source_pkgs() {
 # release. Prints warnings, and errors made readable. Nonzero on failure.
 compile() {
 	mode=$1 out=$2
+	kind=${3:-exe}
 	case $mode in
 	debug) flags="$DEBUG_CFLAGS $SANITIZE" ;;
 	debug-nosan) flags=$DEBUG_CFLAGS ;;
@@ -566,6 +567,10 @@ compile() {
 		return 1
 	fi
 	pc_libs="$ARCHIVE $wl_libs -lm -Wl,--gc-sections"
+	if [ "$kind" = hot ]; then
+		flags="$flags -fPIC -shared -Dswan_run=swan_hot_run -Wl,--require-defined=main"
+		pc_libs="$wl_libs -lm"
+	fi
 	# Libraries a UI asks for in a comment: swan-pkg: libpulse-simple
 	extra=$(source_pkgs)
 	if [ -n "$extra" ]; then
@@ -583,11 +588,15 @@ compile() {
 	[ -t 2 ] && color=-fdiagnostics-color=always
 	mkdir -p "$ROOT/.build" "$(dirname "$out")"
 	log=$ROOT/.build/compile.log
+	[ "$kind" != hot ] || log=$HOT_DIR/compile.log
 
 	old_ifs=$IFS
 	IFS=$NL
 	set -f
 	set --
+	if [ "$kind" = hot ]; then
+		set -- -include "$HOT_DIR/main.h"
+	fi
 	for s in $SOURCES; do
 		set -- "$@" "$s"
 	done
@@ -691,6 +700,12 @@ check_app() {
 # this UI's sources, the project's headers, and the linked checkout. Saving
 # another UI in the same folder doesn't restart this one.
 signature() {
+	# Keep the checkout checksum separate so app-only edits skip make dist.
+	if [ -n "$LINKED" ]; then
+		find "$LINKED/src" "$LINKED/system" "$LINKED/components" "$LINKED/include" \
+			"$LINKED/fonts" "$LINKED/Makefile" "$LINKED/cli/templates/hot-host.c" \
+			-type f -printf '%T@ %s %p\n' 2>/dev/null | sort | cksum
+	fi
 	{
 		find "$ROOT" \( -name .build -o -name .git \) -prune -o -type f \
 			\( -name '*.h' -o -name swan.c -o -name .swan-version -o -name .swan-local \
@@ -698,10 +713,6 @@ signature() {
 		printf '%s' "$SOURCES" | while IFS= read -r src; do
 			find "$src" -maxdepth 0 -printf '%T@ %s %p\n'
 		done
-		if [ -n "$LINKED" ]; then
-			find "$LINKED/src" "$LINKED/system" "$LINKED/components" "$LINKED/include" "$LINKED/fonts" \
-				-type f -printf '%T@ %s %p\n'
-		fi
 	} 2>/dev/null | sort | cksum
 }
 
@@ -720,7 +731,93 @@ wait_for_change() {
 	fi
 }
 
-# watch_loop MODE FILES APP-ARGS...: the app is already built and $OUT set.
+# Match the host call to the C entry point. The forced prototype checks
+# the signature at compile time, including on subsequent edits.
+hot_app() {
+	[ -f "$LIB/templates/hot-host.c" ] || return 1
+	# Vendored projects may predate the host's input-blocking overlay.
+	grep -q swan_backdrop "$INC/swan.h" || return 1
+	source_file=$(first_source)
+	grep -Eq 'swan_run[[:space:]]*\(' "$source_file" || return 1
+	if grep -q custom_theme "$source_file"; then
+		return 1
+	fi
+	main_pattern='^[[:space:]]*int[[:space:]]+main[[:space:]]*\([[:space:]]*'
+	if grep -Eq "${main_pattern}void[[:space:]]*\)" "$source_file"; then
+		HOT_MAIN='int main(void);'
+		HOT_ARGS=''
+	elif grep -Eq "${main_pattern}int[[:space:]]" "$source_file"; then
+		HOT_MAIN='int main(int, char **);'
+		HOT_ARGS=-DSWAN_HOT_ARGS
+	else
+		return 1
+	fi
+}
+
+hot_build() {
+	HOT_SEQ=$((HOT_SEQ + 1))
+	module=$HOT_DIR/app-$HOT_SEQ.so
+	# A manifest contains an absolute module path or a diagnostic prefixed
+	# with !. Keep the full, coloured compiler output in the terminal.
+	: >"$HOT_DIR/compile.log" || return 1
+	if ! compile "$1" "$module" hot; then
+		message=$(sed -E 's/\x1b\[[0-9;]*[mK]//g' "$HOT_DIR/compile.log" 2>/dev/null |
+			awk 'NR == 1 { message = $0 }
+			     /error:|undefined reference|multiple definition/ { message = $0; exit }
+			     END { print message }')
+		printf '!%s\n' "${message:-Build failed. See terminal.}" >"$HOT_DIR/current.new" || return 1
+		mv "$HOT_DIR/current.new" "$HOT_DIR/current" || return 1
+		[ -z "$APP_PID" ] || return 1
+		module=''
+	fi
+	new_lib=$(cksum "$ARCHIVE" "$INC/swan.h" "$LIB/templates/hot-host.c") || return 1
+	if [ "$new_lib" != "$HOT_LIB" ]; then
+		hot_flags="$DEBUG_CFLAGS $HOT_ARGS"
+		[ "$1" != debug ] || hot_flags="$hot_flags $SANITIZE"
+		# Only the watch host needs the input-blocking backdrop. Use the
+		# amalgamation for linked, installed and vendored libraries alike.
+		hot_object=$ROOT/.build/swan-hot.o
+		if [ ! -f "$hot_object" ] || [ "$ARCHIVE" -nt "$hot_object" ] ||
+			[ "$INC/swan.c" -nt "$hot_object" ] || [ "$ROOT/.swan-local" -nt "$hot_object" ] ||
+			[ "$ROOT/.swan-version" -nt "$hot_object" ]; then
+			compile_swan_c "$INC/swan.c" "$HOT_DIR/swan.o" -DSWAN_BACKDROP || return 1
+			mv "$HOT_DIR/swan.o" "$hot_object" || return 1
+		fi
+		# Export the complete API for calls introduced by later modules.
+		# shellcheck disable=SC2086
+		${CC:-cc} $hot_flags ${CFLAGS:-} -I"$INC" -rdynamic \
+			-o "$HOT_DIR/host.new" "$LIB/templates/hot-host.c" \
+			"$hot_object" \
+			$wl_libs -lm -ldl -pthread ${LDFLAGS:-} || return 1
+		mv "$HOT_DIR/host.new" "$HOT_DIR/host" || return 1
+		stop_app
+		HOT_LIB=$new_lib
+	fi
+	if [ -z "$module" ]; then
+		# The first successful build must measure the actual app window.
+		start_app env -u SWAN_SIZE_FILE "$HOT_DIR/host" "$HOT_DIR/current" "$OUT"
+		HOT_ERROR_WINDOW=1
+		return 1
+	fi
+	if [ -n "$HOT_ERROR_WINDOW" ]; then
+		stop_app
+		HOT_ERROR_WINDOW=''
+	fi
+	printf '%s\n' "$module" >"$HOT_DIR/current.new" || return 1
+	mv "$HOT_DIR/current.new" "$HOT_DIR/current" || return 1
+	# Keep the current and previous file so a reader of the old manifest
+	# can still finish opening it. Mapped modules survive unlink on Linux.
+	for old_module in "$HOT_DIR"/app-*.so; do
+		case $old_module in "$module"|"$HOT_PREV") ;; *) rm -f "$old_module" ;; esac
+	done
+	HOT_PREV=$module
+	if [ -z "$APP_PID" ]; then
+		shift
+		start_app "$HOT_DIR/host" "$HOT_DIR/current" "$OUT" "$@"
+	fi
+}
+
+# watch_loop MODE FILES APP-ARGS...: normal executables are already built.
 watch_loop() {
 	mode=$1 files=$2
 	shift 2
@@ -736,17 +833,31 @@ watch_loop() {
 	export SWAN_SIZE_FILE
 	rm -f "$SWAN_SIZE_FILE"
 
-	start_app "$OUT" "$@"
-	note "watching $(pretty "$ROOT")${LINKED:+ and $(pretty "$LINKED")} (Ctrl-C to stop)"
 	sig=$(signature)
+	built_checkout=${sig%%"$NL"*}
+	if [ -n "$HOT_DIR" ]; then
+		printf '%s\n' "$HOT_MAIN" >"$HOT_DIR/main.h"
+		HOT_SEQ=0 HOT_LIB='' HOT_PREV='' HOT_ERROR_WINDOW=''
+		trap 'rm -rf "$HOT_DIR"' EXIT
+		if ! hot_build "$mode" "$@"; then
+			note "hot build failed; waiting for changes"
+		fi
+	else
+		start_app "$OUT" "$@"
+	fi
+	note "watching $(pretty "$ROOT")${LINKED:+ and $(pretty "$LINKED")} (Ctrl-C to stop)"
 	while :; do
-		check_app
-		wait_for_change
+		# Catch saves during compilation before blocking on the next event.
 		new=$(signature)
-		[ "$new" = "$sig" ] && continue
+		while [ "$new" = "$sig" ]; do
+			check_app
+			wait_for_change
+			new=$(signature)
+		done
+		check_app
 		# Let a burst of saves settle before building.
 		while :; do
-			sleep 0.1
+			sleep 0.02
 			settled=$(signature)
 			[ "$settled" = "$new" ] && break
 			new=$settled
@@ -759,14 +870,28 @@ watch_loop() {
 			kept="waiting for changes"
 		fi
 		started=$(now_ms)
-		if [ -n "$LINKED" ] && ! build_dist "$LINKED"; then
+		if [ "$ARCHIVE" = "$ROOT/.build/swan.o" ] && ! build_project_swan "$ROOT"; then
 			note "── swan didn't build; $kept ──"
 			continue
+		fi
+		checkout=${sig%%"$NL"*}
+		if [ -n "$LINKED" ] && [ "$checkout" != "$built_checkout" ]; then
+			if ! build_dist "$LINKED"; then
+				note "── swan didn't build; $kept ──"
+				continue
+			fi
+			built_checkout=$checkout
 		fi
 		collect_sources "$files"
 		OUT=$ROOT/.build/$(app_name)
 		write_compile_db
-		if compile "$mode" "$OUT"; then
+		if [ -n "$HOT_DIR" ]; then
+			if hot_build "$mode" "$@"; then
+				note "── hot rebuilt in $(($(now_ms) - started))ms ──"
+			else
+				note "── hot build failed; $kept ──"
+			fi
+		elif compile "$mode" "$OUT"; then
 			stop_app
 			note "── rebuilt in $(($(now_ms) - started))ms ──"
 			start_app "$OUT" "$@"
@@ -817,12 +942,22 @@ cmd_run() {
 	fi
 	OUT=$ROOT/.build/$(app_name)
 	write_compile_db
-	compile "$mode" "$OUT" || exit 1
+	HOT_DIR=''
+	if [ -n "$watch" ] && hot_app; then
+		HOT_DIR=$(mktemp -d "$ROOT/.build/hot.XXXXXX")
+	else
+		compile "$mode" "$OUT" || exit 1
+	fi
 	if [ "$CMD" = shot ]; then
 		SWAN_SHOT="$shot_path" "$OUT" "$@" || exit $?
 		[ -s "$shot_path" ] || die "the app didn't write $shot_path"
 		say "wrote $shot_path"
 		return
+	fi
+	# Keep the fault location and call stack without a full register dump.
+	# Explicit sanitizer settings and SWAN_DEBUG=1 retain full diagnostics.
+	if [ "$mode" = debug ] && [ "${SWAN_DEBUG:-}" != 1 ] && [ -z "${ASAN_OPTIONS:-}" ]; then
+		export ASAN_OPTIONS="dump_registers=0:stack_trace_format='  #%n %F %L'"
 	fi
 	if [ -z "$watch" ]; then
 		exec "$OUT" "$@"

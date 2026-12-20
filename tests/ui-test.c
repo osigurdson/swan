@@ -627,6 +627,11 @@ static void button_draw(struct swan_ui *ui, void *data)
 	}
 }
 
+static void inactive_draw(struct swan_ui *ui, void *data)
+{
+	swan_backdrop(ui, button_draw, data);
+}
+
 static void test_disabled(void)
 {
 	struct button_state state = { 0 };
@@ -666,6 +671,15 @@ static void test_disabled(void)
 	ui.released = id;
 	ui_render(&ui, pixels, W, H);
 	CHECK(state.clicked && ui.acted);
+
+	app.draw = inactive_draw;
+	ui.released = ui.pressed = id;
+	ui_render_cached(&ui, pixels, W, H, &cache);
+	CHECK(!state.clicked && !ui.acted && !ui.last_hit_count);
+	CHECK(!ui.pressed && !ui.released);
+	app.draw = button_draw;
+	ui_render_cached(&ui, pixels, W, H, &cache);
+	CHECK(!state.clicked && ui_widget_at(&ui, 16, 16) == id);
 	free(cache.nodes);
 	ui_free(&ui);
 }
@@ -753,6 +767,11 @@ static void autofocus_draw(struct swan_ui *ui, void *data)
 	swan_input(ui, text[2], 16, SWAN_AUTOFOCUS);
 }
 
+static void inactive_fields(struct swan_ui *ui, void *data)
+{
+	swan_backdrop(ui, autofocus_draw, data);
+}
+
 static void test_autofocus(void)
 {
 	char text[3][16] = { "", "ca", "" };
@@ -771,6 +790,16 @@ static void test_autofocus(void)
 	ui_tab(&ui, false);
 	ui_render(&ui, pixels, ui.width, ui.height);
 	CHECK(ui.focus == ui.last_hits[2].id);
+	ui_edit(&ui, (struct edit_event){ .text = "x" });
+	app.draw = inactive_fields;
+	ui_render(&ui, pixels, ui.width, ui.height);
+	CHECK(!ui.focus && !ui.has_inputs && !ui.last_hit_count);
+	CHECK(!text[2][0]);
+	app.draw = autofocus_draw;
+	ui_render(&ui, pixels, ui.width, ui.height);
+	CHECK(ui.has_inputs && !text[2][0]);
+	ui_tab(&ui, false);
+	CHECK(ui.focus);
 	ui.focus = UI_NO_WIDGET; /* Escape */
 	ui_render(&ui, pixels, ui.width, ui.height);
 	CHECK(!ui.focus);

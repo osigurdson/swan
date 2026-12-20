@@ -1,0 +1,400 @@
+/* Development-only host: keep the real Swan window and UI alive. */
+#define _POSIX_C_SOURCE 200809L
+#define SWAN_BACKDROP
+#include "swan.h"
+#include <dlfcn.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include <sys/types.h>
+
+/* Each module owns a live main() stack. Only one side runs app code at
+ * a time. Dispatch callbacks on the same thread as startup and cleanup. */
+struct hot_module {
+	pthread_t thread;
+	pthread_barrier_t handoff;
+#ifdef SWAN_HOT_ARGS
+	int (*entry)(int, char **);
+	int argc;
+	char **argv;
+#else
+	int (*entry)(void);
+#endif
+	enum { HOT_DRAW, HOT_POLL, HOT_STOP } command;
+	struct swan_ui *ui;
+	bool changed;
+	int status;
+	void *handle;
+	const struct swan_app *app;
+};
+
+struct hot_host {
+	struct swan_app app;
+	struct hot_module *current;
+	const char *manifest;
+	int argc;
+	char **argv;
+	char *seen;
+	int64_t next_poll;
+};
+
+static int64_t hot_now(void)
+{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+static _Thread_local struct hot_module *running;
+
+/* The CLI redirects swan_run in the module only. Returning from here lets
+ * main release resources before the host joins its thread and unloads it. */
+int swan_hot_run(const struct swan_app *app)
+{
+	struct hot_module *m = running;
+	if (!m || !app || m->app)
+		return 1;
+	m->app = app;
+	for (;;) {
+		pthread_barrier_wait(&m->handoff);
+		pthread_barrier_wait(&m->handoff);
+		switch (m->command) {
+		case HOT_DRAW:
+			app->draw(m->ui, app->state);
+			break;
+		case HOT_POLL:
+			m->changed = app->poll(app->state);
+			break;
+		case HOT_STOP:
+			return m->status;
+		}
+	}
+}
+
+static void *run_main(void *data)
+{
+	struct hot_module *m = data;
+	running = m;
+#ifdef SWAN_HOT_ARGS
+	/* getopt can reorder argv and applications can edit the strings. */
+	optind = 0;
+	m->status = m->entry(m->argc, m->argv);
+#else
+	m->status = m->entry();
+#endif
+	if (!m->app)
+		pthread_barrier_wait(&m->handoff);
+	return NULL;
+}
+
+static int hot_close(struct hot_module *m, int status)
+{
+	if (!m)
+		return status;
+	if (m->app) {
+		m->status = status;
+		m->command = HOT_STOP;
+		pthread_barrier_wait(&m->handoff);
+	}
+	pthread_join(m->thread, NULL);
+	status = m->status;
+	pthread_barrier_destroy(&m->handoff);
+	dlclose(m->handle);
+	free(m);
+	return status;
+}
+
+static struct hot_module *hot_open(const struct hot_host *h)
+{
+	const char *path = h->seen;
+	size_t size = sizeof(struct hot_module);
+#ifdef SWAN_HOT_ARGS
+	size += (h->argc + 1) * sizeof(char *);
+	for (int i = 0; i < h->argc; ++i)
+		size += strlen(h->argv[i]) + 1;
+#endif
+	struct hot_module *m = calloc(1, size);
+	if (!m)
+		return NULL;
+#ifdef SWAN_HOT_ARGS
+	m->argc = h->argc;
+	m->argv = (char **)(m + 1);
+	char *text = (char *)(m->argv + m->argc + 1);
+	for (int i = 0; i < m->argc; ++i) {
+		m->argv[i] = strcpy(text, h->argv[i]);
+		text += strlen(text) + 1;
+	}
+#endif
+	m->handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+	if (!m->handle) {
+		fprintf(stderr, "swan: hot reload: %s\n", dlerror());
+		goto fail;
+	}
+	void *symbol = dlsym(m->handle, "main");
+	if (!symbol) {
+		fprintf(stderr, "swan: hot reload: %s\n", dlerror());
+		goto close;
+	}
+	_Static_assert(sizeof m->entry == sizeof symbol,
+		       "function pointer size");
+	memcpy(&m->entry, &symbol, sizeof symbol);
+	if (pthread_barrier_init(&m->handoff, NULL, 2))
+		goto close;
+	if (pthread_create(&m->thread, NULL, run_main, m)) {
+		pthread_barrier_destroy(&m->handoff);
+		goto close;
+	}
+	pthread_barrier_wait(&m->handoff);
+	const struct swan_app *a = m->app;
+	if (!a || !a->draw || a->width < 0 || a->height < 0 ||
+	    (a->poll ? a->poll_ms <= 0 : a->poll_ms != 0) || a->custom_theme) {
+		fprintf(stderr,
+			"swan: hot reload: main returned early or app options are unsupported\n");
+		hot_close(m, 1);
+		return NULL;
+	}
+	return m;
+
+close:
+	dlclose(m->handle);
+fail:
+	free(m);
+	return NULL;
+}
+
+static bool same_string(const char *a, const char *b)
+{
+	return (!a && !b) || (a && b && !strcmp(a, b));
+}
+
+static bool hot_update(struct hot_host *h)
+{
+	FILE *file = fopen(h->manifest, "r");
+	if (!file)
+		return false;
+	char *path = NULL;
+	size_t capacity = 0;
+	ssize_t len = getline(&path, &capacity, file);
+	fclose(file);
+	if (len <= 0) {
+		free(path);
+		return false;
+	}
+	if (path[len - 1] == '\n')
+		path[len - 1] = 0;
+	if (same_string(h->seen, path)) {
+		free(path);
+		return false;
+	}
+	free(h->seen);
+	h->seen = path;
+	if (*path == '!')
+		return true;
+	struct hot_module *new = hot_open(h);
+	if (!new)
+		return false;
+	const struct swan_app *a = new->app;
+	/* The persistent window owns its identity, dimensions and initial theme. */
+	if (h->current &&
+	    (!same_string(h->app.name, a->name) ||
+	     !same_string(h->app.theme, a->theme) || h->app.width != a->width ||
+	     h->app.height != a->height)) {
+		fprintf(stderr,
+			"swan: hot reload: window options changed; restart watch\n");
+		hot_close(new, 1);
+		return false;
+	}
+	if (h->current)
+		hot_close(h->current, 0);
+	h->current = new;
+	/* Check for edits at least every 25 ms without slowing faster apps. */
+	int interval = a->poll_ms;
+	h->app.poll_ms = interval && interval < 25 ? interval : 25;
+	h->next_poll = 0;
+	return true;
+}
+
+/* Release main from swan_hot_run, then wait for the callback to finish. */
+static void dispatch(struct hot_module *m)
+{
+	pthread_barrier_wait(&m->handoff);
+	pthread_barrier_wait(&m->handoff);
+}
+
+/* Prefer word breaks, but split long identifiers on UTF-8 boundaries. */
+static char *line_end(struct swan_ui *ui, char *start, int limit)
+{
+	char *end = start, *space = NULL;
+	int width = 0;
+	while (*end) {
+		char *next = end + 1;
+		while (((unsigned char)*next & 0xc0) == 0x80)
+			next++;
+		char saved = *next;
+		*next = 0;
+		width += swan_text_width(ui, end);
+		*next = saved;
+		if (width > limit && end != start)
+			return *end != ' ' && space ? space : end;
+		if (*end == ' ' && end != start)
+			space = end;
+		end = next;
+	}
+	return end;
+}
+
+static void draw_error(struct swan_ui *ui, char *message)
+{
+	struct swan_rect window = swan_window_rect(ui);
+	if (!window.w || !window.h)
+		return;
+	uint32_t base = swan_color(ui, SWAN_BASE_100);
+	uint32_t accent = swan_color(ui, SWAN_ERROR);
+	swan_fill(ui, window, 0, (base & 0xffffff) | (180u << 24));
+
+	/* Keep the file and line separate from the compiler's explanation. */
+	char *separator = strstr(message, ": error: ");
+	if (!separator)
+		separator = strstr(message, ": fatal error: ");
+	char *body = separator ? strstr(separator, "error: ") + 7 : message;
+	int line = swan_text_height(ui);
+	bool compact = window.w < 360 || window.h < 130;
+	int pad = compact ? 4 : 18;
+	int gap = compact ? 2 : 10;
+	int width = compact ? window.w : window.w - 32;
+	if (width > 560)
+		width = 560;
+	int text_width = width - 2 * pad - 4;
+	int rows = 0;
+	for (char *p = body; *p && rows * line < window.h; rows++) {
+		p = line_end(ui, p, text_width);
+		while (*p == ' ')
+			p++;
+	}
+	/* In fitted windows use the spare leading before clipping a line. */
+	if (compact && (rows + 1) * line + 2 * pad + gap > window.h) {
+		int fit = (window.h - 2 * pad - gap) / (rows + 1);
+		line = fit < 16 ? 16 : fit;
+	}
+	int height = 2 * pad + (rows + 1) * line + gap;
+	if (height > window.h)
+		height = window.h;
+	int x = (window.w - width) / 2;
+	int y = (window.h - height) / 2;
+	swan_fill(ui, (struct swan_rect){ x, y, width, height },
+		  compact ? 0 : 10, swan_color(ui, SWAN_BASE_200));
+	swan_fill(ui,
+		  (struct swan_rect){ x, y + pad, 4,
+				      height > 2 * pad ? height - 2 * pad : 0 },
+		  2, accent);
+	x += pad + 4;
+	y += pad;
+	if (separator)
+		*separator = 0;
+	const char *location = separator ? message : "Build error";
+	if (swan_text_width(ui, location) > text_width &&
+	    strrchr(location, '/'))
+		location = strrchr(location, '/') + 1;
+	swan_text(ui, x, y, location, accent);
+	if (separator)
+		*separator = ':';
+	y += line + gap;
+	while (*body && y < window.h) {
+		char *end = line_end(ui, body, text_width);
+		char saved = *end;
+		*end = 0;
+		swan_text(ui, x, y, body, swan_color(ui, SWAN_BASE_CONTENT));
+		*end = saved;
+		body = end;
+		while (*body == ' ')
+			body++;
+		y += line;
+	}
+}
+
+static void draw_module(struct swan_ui *ui, void *data)
+{
+	struct hot_module *m = data;
+	m->ui = ui;
+	m->command = HOT_DRAW;
+	dispatch(m);
+}
+
+static void hot_draw(struct swan_ui *ui, void *data)
+{
+	struct hot_host *h = data;
+	if (*h->seen == '!') {
+		if (h->current)
+			swan_backdrop(ui, draw_module, h->current);
+		draw_error(ui, h->seen + 1);
+	} else if (h->current) {
+		draw_module(ui, h->current);
+	}
+}
+
+static bool hot_poll(void *data)
+{
+	struct hot_host *h = data;
+	bool changed = hot_update(h);
+	struct hot_module *m = h->current;
+	if (!m || *h->seen == '!')
+		return changed;
+	const struct swan_app *a = m->app;
+	int64_t now = hot_now();
+	if (a->poll && now >= h->next_poll) {
+		h->next_poll += a->poll_ms;
+		if (h->next_poll <= now)
+			h->next_poll = now + a->poll_ms;
+		m->command = HOT_POLL;
+		dispatch(m);
+		changed |= m->changed;
+	}
+	return changed;
+}
+
+int main(int argc, char **argv)
+{
+	if (argc < 3)
+		return 1;
+	struct hot_host h = { .manifest = argv[1],
+			      .argc = argc - 2,
+			      .argv = argv + 2 };
+	if (!hot_update(&h)) {
+		free(h.seen);
+		return 1;
+	}
+	const struct swan_app error_window = { .name = "Swan build error",
+					       .width = 560,
+					       .height = 160,
+					       .poll_ms = 25 };
+	const struct swan_app *a = h.current ? h.current->app : &error_window;
+	if (!h.current)
+		h.app.poll_ms = error_window.poll_ms;
+	/* The first module can be unloaded, so do not keep its strings. */
+	char *name = a->name ? strdup(a->name) : NULL;
+	char *theme = a->theme ? strdup(a->theme) : NULL;
+	if ((a->name && !name) || (a->theme && !theme)) {
+		free(name);
+		free(theme);
+		hot_close(h.current, 1);
+		free(h.seen);
+		return 1;
+	}
+	h.app.name = name;
+	h.app.theme = theme;
+	h.app.width = a->width;
+	h.app.height = a->height;
+	h.app.state = &h;
+	h.app.draw = hot_draw;
+	h.app.poll = hot_poll;
+	int status = swan_run(&h.app);
+	status = hot_close(h.current, status);
+	free(h.seen);
+	free(name);
+	free(theme);
+	return status;
+}

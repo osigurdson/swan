@@ -903,6 +903,21 @@ const char *swan_next_theme(struct swan_ui *ui)
 	return theme_at(next)->name;
 }
 
+#ifdef SWAN_BACKDROP
+void swan_backdrop(struct swan_ui *ui, void (*draw)(struct swan_ui *, void *),
+		   void *state)
+{
+	check_frame(ui, "swan_backdrop");
+	ui->input_blocked = true;
+	ui->pressed = ui->released = ui->focus = UI_NO_WIDGET;
+	ui->drag_view = 0;
+	ui->autofocus = -1;
+	clear_events(ui);
+	draw(ui, state);
+	ui->draw_node = -1;
+}
+#endif
+
 static int draw_node(const struct swan_ui *ui)
 {
 	return ui->draw_node >= 0 ? ui->draw_node : ui->stack[ui->depth - 1];
@@ -1059,6 +1074,10 @@ static bool points_at(const struct swan_ui *ui, int id)
 {
 	const struct layout_node *l = &ui->layout[id];
 	float x = ui->pointer_x, y = ui->pointer_y;
+#ifdef SWAN_BACKDROP
+	if (ui->input_blocked)
+		return false;
+#endif
 	return ui->pointer_inside && x >= l->x && x < l->x + l->width &&
 	       y >= l->y && y < l->y + l->height && in_views(ui, id, x, y);
 }
@@ -1715,6 +1734,9 @@ static void build_frame(struct swan_ui *ui)
 	}
 	ui->stack[ui->depth++] = root;
 
+#ifdef SWAN_BACKDROP
+	ui->input_blocked = false;
+#endif
 	ui->in_frame = true;
 	if (ui->app->draw) {
 		ui->app->draw(ui, ui->app->state);
@@ -1727,6 +1749,13 @@ static void build_frame(struct swan_ui *ui)
 		}
 	}
 	ui->in_frame = false;
+#ifdef SWAN_BACKDROP
+	if (ui->input_blocked) {
+		ui->has_inputs = false;
+		/* The overlay can cover cached regions and change on every frame. */
+		ui->has_cache = false;
+	}
+#endif
 	for (struct viewport *v = ui->old_views; v; v = v->next)
 		if (v->identity == ui->drag_view)
 			ui->drag_view = 0;
@@ -1817,6 +1846,10 @@ void ui_render_cached(struct swan_ui *ui, uint32_t *pixels, int width,
 				}
 			}
 		}
+#ifdef SWAN_BACKDROP
+		if (ui->input_blocked)
+			continue;
+#endif
 		if (ui->nodes[id].disabled || (ui->nodes[id].kind != K_BUTTON &&
 					       ui->nodes[id].kind != K_INPUT)) {
 			continue;
