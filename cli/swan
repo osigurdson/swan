@@ -895,10 +895,9 @@ cmd_build() {
 	done
 }
 
-# The app's title: the name its swan_app sets, or $2 if it doesn't set one.
+# The app's title: the .name its swan_app sets on its own line, or nothing.
 app_title() {
-	title=$(sed -n 's/^[[:space:]]*\.name[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$1" | head -n1)
-	printf '%s' "${title:-$2}"
+	sed -n 's/^[[:space:]]*\.name[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$1" | head -n1
 }
 
 # The shaded origami swan, the icon for an app with no NAME.svg of its own.
@@ -984,7 +983,12 @@ install_add() {
 	mv "$BIN_DIR/.$name.new" "$BIN_DIR/$name"
 	say "installed $(pretty "$BIN_DIR/$name") ($(size_kb "$OUT") KB)"
 	install_icon "$name"
-	install_desktop "$name" "$(app_title "$(first_source)" "$name")"
+	title=$(app_title "$(first_source)")
+	if [ -z "$title" ]; then
+		note "no .name in $(pretty "$(first_source)"), so the menu shows $name. Put .name = \"...\" on its own line in swan_app to change it."
+		title=$name
+	fi
+	install_desktop "$name" "$title"
 	say "added $(pretty "$APPS_DIR/swan-$name.desktop") to the app menu"
 	refresh_caches
 	case ":$PATH:" in

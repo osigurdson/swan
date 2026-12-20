@@ -67,7 +67,8 @@ rm clock.svg
 grep -q '<path' "$icons/swan-clock.svg"
 grep -q '<svg' "$icons/swan-clock.svg"
 grep -qx 'Name=Clock Test' "$desk"
-"$swan" install add plain >/dev/null 2>&1
+"$swan" install add plain >out2 2>&1
+grep -q "so the menu shows plain" out2
 [ -x "$bin/plain" ]
 grep -qx 'Name=plain' "$apps/swan-plain.desktop"
 grep -qx 'Icon=swan-plain' "$apps/swan-plain.desktop"
