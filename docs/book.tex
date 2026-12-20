@@ -300,6 +300,101 @@ use it. Component sources live in \code{components/} and use nothing but the pub
 they are also the best examples of how to write your own.
 
 %--------------------------------------------------------------------
+\chapter{Optional Linux system readings}\label{chap:system}
+
+The meter in the previous chapter opened \code{/proc/meminfo} and picked out
+two numbers. Swan can do that part for you. Include \code{swan-system.h} and
+call \code{swansys\_read\_memory} in \code{poll}. The same header gives you
+CPU use, battery level, network traffic and other Linux readings.
+
+\textbf{The readers are optional.} With \code{swan build} or the Makefile from
+\code{swan init -{}-project}, unused readers add no code to your release binary.
+The program below links just the CPU and memory readers. If your clock calls no
+readers, the linker leaves all of them out.
+
+\lstinputlisting[lastline=31,caption={\texttt{listings/readings.c}},label={lst:readings}]{listings/readings.c}
+
+\clearpage
+\section{Taking the first two samples}
+
+Finish the file with \code{main}. The state lives for the whole call to
+\code{swan\_run}, so the next poll can see the previous counters.
+
+\lstinputlisting[firstline=33]{listings/readings.c}
+
+Copy \code{docs/listings/readings.c} into a Swan app folder and run
+\code{swan run readings}. Watch the two dashes next to CPU for the first second.
+
+\shot[0.4]{readings}{CPU and RAM after the second poll.}
+
+Memory usage is a snapshot. CPU usage measures a change over time. On the
+first poll, \code{swansys\_read\_cpu} saves the counters. On the second, it
+can tell you how much of the interval the CPU spent busy. Keep the same
+zero-initialized struct across polls. A successful read with \code{ready}
+still false means there is no percentage to show yet. Zero percent would
+tell the reader the CPU was idle.
+
+Try moving the CPU struct into \code{poll} and initializing it to zero on
+each call. The dashes will stay there. Move it back into the app state
+and the percentage will appear again. For a minute of history, see
+\code{examples/monitor.c}.
+
+\section{Checking what gets linked}
+
+Close the window and build a debug copy so the function names are still
+visible. Use \code{nm} to list the system functions in the executable.
+
+\begin{lstlisting}[language=sh]
+$ swan build readings --debug
+$ nm --defined-only readings | grep ' swansys_'
+\end{lstlisting}
+
+Look for \code{swansys\_read\_cpu} and \code{swansys\_read\_memory}.
+In \code{poll}, change the RAM line to
+\code{r->have\_ram = false;} and repeat the commands. The memory reader
+disappears even though the header and the RAM field are still there.
+
+Each reader has its own object in \code{libswan.a}. If you compile the
+combined \code{swan.c} by hand, use \code{-ffunction-sections} and
+\code{-fdata-sections} when compiling it and \code{-Wl,-{}-gc-sections}
+when linking. Swan's build tools already set these flags.
+
+\clearpage
+\section{Choosing a reader}
+
+The names below all start with \code{swansys\_}. Check the return value
+before using a reading. A missing battery or sensor is quite normal.
+
+\begin{itemize}
+  \item \code{read\_cores} works like the CPU reader for individual logical
+    CPUs. Call it with \code{NULL, 0} to find the required array length.
+    \code{read\_uptime} gives you seconds since boot, the CPU count and
+    load averages over 1, 5 and 15 minutes.
+  \item \code{read\_memory} reports RAM and swap in KiB. For disk space,
+    pass a path such as \code{"/"} to \code{read\_disk}. Its sizes are in bytes.
+  \item \code{read\_network} takes an interface name such as \code{"eth0"}.
+    \code{read\_disk\_io} takes a block device name such as \code{"nvme0n1"}.
+    Both give rates in bytes per second. Keep one struct per device and
+    wait for \code{ready}, just as you did for CPU use.
+  \item \code{read\_battery} finds a system battery. Pass the percentage
+    to the \code{swan\_battery} widget. For temperature, \code{read\_temperature}
+    takes a sensor path and converts millidegrees to degrees Celsius.
+\end{itemize}
+
+\section{Keeping the window responsive}
+
+Each call finishes its work before returning. Swan runs \code{poll} on the
+UI thread, so even a once-a-minute check of a slow network mount can delay
+a click. Run potentially slow reads on a worker and copy the latest completed
+snapshot into your app state in \code{poll}.
+
+The process monitor in \code{showcase/processes.c} calls
+\code{swansys\_read\_processes} to collect CPU use and resident memory (RSS). Proportional memory (PSS) divides shared pages
+among the processes using them. It costs more to collect, so the app spreads
+\code{swansys\_read\_pss} calls across polls. Reuse the table between scans
+and call \code{swansys\_free\_processes} when the app exits.
+
+%--------------------------------------------------------------------
 \chapter{Built-in widgets and components}
 
 The core vocabulary is deliberately small: labels, buttons, text fields, progress bars, rows, columns and
@@ -313,6 +408,7 @@ spacers. Three components ship with the library on top of that: \code{swan\_batt
   \item \code{swan\_progress} takes a percentage, 0 to 100.
   \item \code{swan\_battery} fills to a percentage and turns green while charging, yellow below 30\%
     and red below 15\%.
+  \item \code{swan\_graph} draws percentages as bars. Add \code{SWAN\_DOTTED} for a grid of dots.
   \item \code{swan\_waveform} draws audio samples from $-1$ to $1$. Add \code{SWAN\_DOTTED} for a grid
     of dots and \code{SWAN\_FILLED} to mirror each column around zero.
 \end{itemize}
@@ -496,8 +592,8 @@ left, a clock in the middle, and the battery on the right, with each part read i
 \chapter{Next steps}
 
 \begin{itemize}
-  \item Read \code{include/swan.h}. It is the only public header, it is short, and every function is
-    documented where it is declared.
+  \item Read \code{include/swan.h}. It documents the UI functions where they are declared.
+    For Linux readings, see \code{include/swan-system.h}.
   \item Run \code{blink}, \code{battery}, \code{cpu}, \code{dashboard},
     \code{monitor} or \code{search} from the \code{examples/} directory.
   \item Build release binaries with \code{swan build}. The linker drops

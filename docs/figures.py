@@ -10,7 +10,7 @@ from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-POLLS = {"meter": 60, "cache": 42, "focus": 1}
+POLLS = {"meter": 60, "cache": 42, "focus": 1, "readings": 2}
 SOURCES = {p.stem: p for d in ("tutorial/src", "listings") for p in (HERE / d).glob("*.c")}
 
 SOURCES["search"] = ROOT / "examples/search.c"
@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory() as t:
     for name, src in sorted(SOURCES.items()):
         exe, raw = Path(t) / name, Path(t) / (name + ".raw")
         subprocess.run(["cc", "-std=c11", "-O1", f"-I{ROOT}/include", f"-I{ROOT}/src",
-                        f"-I{ROOT}/.build/generated", "-o", exe, src, *lib, "-lm"], check=True)
+                        f"-I{ROOT}/.build/generated", "-o", exe, src, *lib, ROOT / ".build/libswan.a", "-lm"], check=True)
         subprocess.run([exe], check=True, env={**env, "SHOT_OUT": str(raw),
                        "SHOT_POLLS": str(POLLS.get(name, 1)),
                        "SHOT_SEARCH": "1" if name == "search" else ""})
