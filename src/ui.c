@@ -435,7 +435,8 @@ static void apply_styles(struct swan_ui *ui, int id,
 			break;
 		case SWAN__AUTOFOCUS:
 			if (n->kind != K_INPUT)
-				misuse(call, "SWAN_AUTOFOCUS needs a text input");
+				misuse(call,
+				       "SWAN_AUTOFOCUS needs a text input");
 			if (ui->autofocus == 0)
 				ui->autofocus = id;
 			break;
@@ -1784,9 +1785,9 @@ void ui_render_cached(struct swan_ui *ui, uint32_t *pixels, int width,
 		const struct node *n = &ui->nodes[id];
 		size_t end = strlen(text_at(ui, n->text_at));
 		ui->focus = n->identity;
-		ui->editor = (struct editor){
-			.id = ui->focus, .cursor = end, .anchor = end
-		};
+		ui->editor = (struct editor){ .id = ui->focus,
+					      .cursor = end,
+					      .anchor = end };
 		if (n->viewport) {
 			swan__reveal(ui, id);
 			layout_arrange(ui->layout, ui->count, 0, 0,
@@ -1888,7 +1889,8 @@ bool ui_init(struct swan_ui *ui, const struct swan_app *app)
 	const char *debug = getenv("SWAN_DEBUG");
 
 	*ui = (struct swan_ui){ .app = app,
-				.width = app->width, .height = app->height,
+				.width = app->width,
+				.height = app->height,
 				.scale120 = 120,
 				.pressed = UI_NO_WIDGET,
 				.released = UI_NO_WIDGET,

@@ -1,0 +1,48 @@
+name: Release
+
+# Push a tag such as v0.1.0 that matches SWAN_VERSION in the Makefile to publish it.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches SWAN_VERSION
+        run: |
+          version=$(sed -n 's/^SWAN_VERSION := //p' Makefile)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "tag $GITHUB_REF_NAME doesn't match SWAN_VERSION $version in the Makefile" >&2
+            exit 1
+          fi
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config python3 \
+            libwayland-dev libwayland-bin libxkbcommon-dev wayland-protocols \
+            desktop-file-utils
+
+      - name: Test
+        run: |
+          make test
+          make check
+          sh tests/install-script.sh
+
+      - name: Package
+        run: make package
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            .build/release/swan-*-linux.tar.gz .build/release/SHA256SUMS \
+            --verify-tag --title "swan $GITHUB_REF_NAME" --generate-notes

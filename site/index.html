@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>swan releases</title>
+<style>
+	:root { color-scheme: light dark; --fg: #1d1f23; --muted: #6b7079; --line: #d8dbe0; --code: #f3f4f6; --accent: #2b6cb0; }
+	@media (prefers-color-scheme: dark) {
+		:root { --fg: #e6e8eb; --muted: #9aa1ab; --line: #3a3f47; --code: #20242a; --accent: #7ab7f0; }
+	}
+	* { box-sizing: border-box; }
+	body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: var(--fg); background: transparent; }
+	main { max-width: 760px; margin: 0 auto; padding: 48px 20px 64px; }
+	h1 { font-size: 2rem; margin: 0 0 4px; }
+	h2 { font-size: 1.25rem; margin: 40px 0 12px; }
+	p.lead { color: var(--muted); margin: 0 0 24px; }
+	a { color: var(--accent); }
+	pre { background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; overflow-x: auto; margin: 0; font: 14px/1.4 ui-monospace, monospace; }
+	.install { display: flex; gap: 8px; align-items: stretch; }
+	.install pre { flex: 1; }
+	button { font: inherit; border: 1px solid var(--line); background: var(--code); color: var(--fg); border-radius: 8px; padding: 0 14px; cursor: pointer; }
+	.note { color: var(--muted); font-size: 14px; margin-top: 10px; }
+	ol.releases { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--line); }
+	ol.releases li { border-bottom: 1px solid var(--line); padding: 16px 0; }
+	.row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+	.tag { font-weight: 600; font-size: 1.05rem; }
+	.date, .latest { color: var(--muted); font-size: 14px; }
+	.latest { border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
+	.assets { margin: 8px 0 0; padding: 0; list-style: none; font-size: 14px; }
+	.status { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+	<h1>swan</h1>
+	<p class="lead">Small Wayland panels in plain C. <a href="https://github.com/osigurdson/swan">Source on GitHub</a>.</p>
+
+	<h2>Install</h2>
+	<div class="install">
+		<pre id="install-command">curl -fsSL https://osigurdson.github.io/swan/install.sh | sh</pre>
+		<button type="button" id="copy">Copy</button>
+	</div>
+	<p class="note">Installs the <code>swan</code> command into <code>~/.local</code> (or <code>/usr/local</code> as root).
+	Needs Linux, <code>curl</code>, <code>tar</code> and <code>sha256sum</code>. Run <code>swan doctor</code> to check the
+	compilers and libraries that apps need. To pin a version, put <code>SWAN_VERSION=0.1.0</code> before <code>sh</code>:
+	<code>curl -fsSL https://osigurdson.github.io/swan/install.sh | SWAN_VERSION=0.1.0 sh</code>.</p>
+
+	<h2>Releases</h2>
+	<p class="status" id="status">Loading releases…</p>
+	<ol class="releases" id="releases"></ol>
+</main>
+<script>
+(function () {
+	var repo = 'osigurdson/swan';
+	var list = document.getElementById('releases');
+	var status = document.getElementById('status');
+
+	document.getElementById('copy').addEventListener('click', function (event) {
+		var text = document.getElementById('install-command').textContent;
+		navigator.clipboard.writeText(text).then(function () {
+			event.target.textContent = 'Copied';
+		});
+	});
+
+	function item(text, className) {
+		var el = document.createElement('span');
+		el.className = className;
+		el.textContent = text;
+		return el;
+	}
+
+	function render(releases) {
+		if (releases.length === 0) {
+			status.textContent = 'No releases yet.';
+			return;
+		}
+		status.textContent = '';
+		releases.forEach(function (release, index) {
+			var li = document.createElement('li');
+			var row = document.createElement('div');
+			row.className = 'row';
+			var title = document.createElement('a');
+			title.className = 'tag';
+			title.href = release.html_url;
+			title.textContent = release.name || release.tag_name;
+			row.appendChild(title);
+			if (index === 0 && !release.prerelease) row.appendChild(item('latest', 'latest'));
+			if (release.published_at) {
+				row.appendChild(item(new Date(release.published_at).toLocaleDateString(undefined, {
+					year: 'numeric', month: 'short', day: 'numeric'
+				}), 'date'));
+			}
+			li.appendChild(row);
+
+			var assets = document.createElement('ul');
+			assets.className = 'assets';
+			(release.assets || []).forEach(function (asset) {
+				var entry = document.createElement('li');
+				entry.style.border = 'none';
+				entry.style.padding = '2px 0';
+				var link = document.createElement('a');
+				link.href = asset.browser_download_url;
+				link.textContent = asset.name;
+				entry.appendChild(link);
+				assets.appendChild(entry);
+			});
+			li.appendChild(assets);
+			list.appendChild(li);
+		});
+	}
+
+	fetch('https://api.github.com/repos/' + repo + '/releases', {headers: {Accept: 'application/vnd.github+json'}})
+		.then(function (response) {
+			if (!response.ok) throw new Error(response.status);
+			return response.json();
+		})
+		.then(render)
+		.catch(function () {
+			status.textContent = '';
+			var fallback = document.createElement('p');
+			fallback.textContent = 'Couldn\u2019t load the release list. ';
+			var link = document.createElement('a');
+			link.href = 'https://github.com/' + repo + '/releases';
+			link.textContent = 'See the releases on GitHub';
+			fallback.appendChild(link);
+			status.replaceWith(fallback);
+		});
+})();
+</script>
+</body>
+</html>

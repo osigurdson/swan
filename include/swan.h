@@ -85,13 +85,15 @@ struct swan_theme {
 
 /* What swan runs: the app's state and functions, and its window. */
 struct swan_app {
-	const char *name; /* window title and app id; defaults to the executable name */
+	const char *
+		name; /* window title and app id; defaults to the executable name */
 	/* Logical pixels. Each zero dimension fits the initial content after
 	 * poll. Set a size for content that grows later. Tiling compositors
 	 * may choose another size. */
 	int width, height;
 	void *state; /* passed to poll and draw; may be NULL */
-	void (*draw)(struct swan_ui *ui, void *state); /* NULL shows the name in a box */
+	void (*draw)(struct swan_ui *ui,
+		     void *state); /* NULL shows the name in a box */
 
 	/* Optional. Called once before the first draw, then every poll_ms
 	 * milliseconds. Return true if the state changed and needs drawing. */

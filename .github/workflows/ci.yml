@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config python3 \
+            libwayland-dev libwayland-bin libxkbcommon-dev wayland-protocols \
+            desktop-file-utils
+
+      - name: Install clang-format (pinned to match the checked-in formatting)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/clang-format"
+          "$RUNNER_TEMP/clang-format/bin/pip" install clang-format==23.1.7
+          echo "$RUNNER_TEMP/clang-format/bin" >>"$GITHUB_PATH"
+
+      - name: Check formatting
+        run: make format-check
+
+      - name: Test
+        run: make test
+
+      - name: Check exports and the app boundary
+        run: make check
+
+      - name: Build examples
+        run: make examples
+
+      - name: Build showcase
+        run: make showcase
+
+      - name: Test install.sh against a packaged release
+        run: sh tests/install-script.sh
