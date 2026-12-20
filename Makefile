@@ -263,7 +263,9 @@ check-gc: dist
 	@$(CC) -std=c11 $(DIST_OPT) -Wall -Wextra -Wpedantic -Werror $(WAYLAND_CFLAGS) \
 		-c -o $(AMALGAMATION_O) $(DIST)/swan.c
 	@$(NM) -g --defined-only $(AMALGAMATION_O) | awk 'NF == 3 { print $$3 }' | sort > $(BUILD)/exported-amalgamation.txt
-	@$(CC) -E -P -x c $(PUBLIC_HEADERS) | grep -E '^[a-z][a-z0-9_ *]*\bswan(sys)?_[a-z0-9_]+\(' | \
+	@# Preprocess in the library's C dialect. C11 expands bool to _Bool.
+	@$(CC) -std=c11 -E -P -x c $(PUBLIC_HEADERS) | \
+		grep -E '^[a-zA-Z_][a-zA-Z0-9_ *]*\bswan(sys)?_[a-z0-9_]+\(' | \
 		grep -oE 'swan(sys)?_[a-z0-9_]+\(' | tr -d '(' | sort -u > $(BUILD)/declared.txt
 	@if ! diff -u $(BUILD)/declared.txt $(BUILD)/exported-amalgamation.txt; then \
 		echo "check: swan.c exports differ from public headers (- declared only, + exported only)"; \
@@ -308,8 +310,6 @@ check: $(LIB) check-gc
 	done
 	@echo "check: system readers link independently in both builds"
 	@$(NM) -g --defined-only $(LIB) | awk 'NF == 3 { print $$3 }' | sort > $(BUILD)/exported.txt
-	@$(CC) -E -P -x c $(PUBLIC_HEADERS) | grep -E '^[a-z][a-z0-9_ *]*\bswan(sys)?_[a-z0-9_]+\(' | \
-		grep -oE 'swan(sys)?_[a-z0-9_]+\(' | tr -d '(' | sort -u > $(BUILD)/declared.txt
 	@if ! diff -u $(BUILD)/declared.txt $(BUILD)/exported.txt; then \
 		echo "check: libswan.a exports differ from public headers (- declared only, + exported only)"; \
 		exit 1; \
