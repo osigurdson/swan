@@ -8,7 +8,7 @@ set -eu
 
 # make install writes the version here; a copy run from the repo says dev.
 SWAN_CLI_VERSION=dev
-# Installed versions, one folder each (share/swan/0.1.0): the user's first, then
+# Installed versions, one folder per series (share/swan/0.1): the user's first, then
 # the system's. Built libraries are cached per version, and safe to delete.
 DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
 CACHE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/swan

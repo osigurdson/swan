@@ -142,7 +142,7 @@ gallery:
 # which rebuilds faster while working on swan. lib/ isn't installed.
 # Function and data sections let apps drop the parts they don't use; -fPIC lets
 # it link into the PIE executables most compilers make by default.
-SWAN_VERSION := 0.1.0
+SWAN_VERSION := 0.1.1
 DIST_OPT := -O2 -g -fPIC -ffunction-sections -fdata-sections
 DIST ?= $(BUILD)/dist
 AGENTS_GUIDES := $(DIST)/templates/agents-folder.md $(DIST)/templates/agents-project.md
@@ -218,10 +218,10 @@ SWAN_MAJOR := $(word 1,$(subst ., ,$(SWAN_VERSION)))
 SWAN_SERIES := $(if $(filter 0,$(SWAN_MAJOR)),0.$(word 2,$(subst ., ,$(SWAN_VERSION))),$(SWAN_MAJOR))
 
 install: dist
-	@set -e; dest='$(SWAN_DATA)/$(SWAN_VERSION)'; \
+	@set -e; dest='$(SWAN_DATA)/$(SWAN_SERIES)'; \
 	rm -rf "$$dest.new"; mkdir -p "$$dest.new"; \
 	cp -R $(DIST)/. "$$dest.new"; rm -rf "$$dest.new/lib"; \
-	for old in '$(SWAN_DATA)'/$(SWAN_SERIES).*; do \
+	for old in '$(SWAN_DATA)/$(SWAN_SERIES)' '$(SWAN_DATA)'/$(SWAN_SERIES).*; do \
 		case $$old in *.new) continue ;; esac; \
 		[ -d "$$old" ] || continue; \
 		[ "$$old" = "$$dest" ] || echo "replacing swan $${old##*/}"; \
@@ -232,7 +232,7 @@ install: dist
 	sed 's/^SWAN_CLI_VERSION=.*/SWAN_CLI_VERSION=$(SWAN_VERSION)/' cli/swan > '$(BUILD)/swan-cli'; \
 	install -Dm755 '$(BUILD)/swan-cli' '$(DESTDIR)$(BINDIR)/swan'; \
 	echo "installed swan $(SWAN_VERSION): $(DESTDIR)$(BINDIR)/swan and $$dest"; \
-	others=$$(cd '$(SWAN_DATA)' && ls -d */ 2>/dev/null | tr -d / | grep -vxF '$(SWAN_VERSION)' | tr '\n' ' '); \
+	others=$$(cd '$(SWAN_DATA)' && ls -d */ 2>/dev/null | tr -d / | grep -vxF '$(SWAN_SERIES)' | tr '\n' ' '); \
 	[ -z "$$others" ] || echo "also installed: $$others(make uninstall removes every version)"
 	@if [ -z '$(DESTDIR)' ]; then case ":$$PATH:" in *':$(BINDIR):'*) ;; *) \
 		echo "warning: $(BINDIR) isn't on your PATH. Add it in your shell's config, e.g.:"; \

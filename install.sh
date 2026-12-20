@@ -66,17 +66,17 @@ bindir=$prefix/bin
 swan_data=$datadir/swan
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/swan
 
-# One version per series, as make install does: 0.1.x replaces 0.1.0, and 0.2.0 sits beside it.
+# One folder per series, as make install does: 0.1.x all live in share/swan/0.1, and 0.2.0 sits beside it.
 case $version in
 	0.*) series=0.$(printf '%s' "$version" | cut -d. -f2) ;;
 	*) series=${version%%.*} ;;
 esac
 
 mkdir -p "$swan_data" "$bindir"
-dest=$swan_data/$version
+dest=$swan_data/$series
 rm -rf "$dest.new"
 cp -R "unpacked/share/swan/$version" "$dest.new"
-for old in "$swan_data/$series".*; do
+for old in "$swan_data/$series" "$swan_data/$series".*; do
 	case $old in *.new) continue ;; esac
 	[ -d "$old" ] || continue
 	[ "$old" = "$dest" ] || say "replacing swan ${old##*/}"
