@@ -2,7 +2,7 @@
 
 Build native Wayland desktop applications in plain C.
 
-![Four-track sequencer playing a song](docs/gallery/daw.gif)
+[![Departure board with a watched route](docs/gallery/departures.png)](examples/departures.c)
 
 # Why Swan?
 - Simple - Define your app directly in C
@@ -93,7 +93,8 @@ for themes.
 and a [four-track sequencer](showcase/daw.c).
 
 [![Process monitor with CPU, memory and a sortable table](docs/gallery/processes.png)](showcase/processes.c)
-(showcase/daw.c)
+
+[![Four-track sequencer playing a song](docs/gallery/daw.gif)](showcase/daw.c)
 
 Both directories build against this checkout through `.swan-local`:
 
