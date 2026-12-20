@@ -20,7 +20,7 @@ the next steps, so start with its "Pick up here" section.
   checkout (`.swan-local` holds `..`). List teaching apps in `EXAMPLES` in the Makefile.
 - `showcase/`: larger standalone apps. List them in `SHOWCASE`. Both folders have a README
   and ignore their binaries. Only `CLI_EXAMPLES` ship with the CLI.
-- `cli/`: the optional `swan` command (`init`, `run`, `build`, `link`). See `swan-cli-plan.md`.
+- `cli/`: the optional `swan` command (`init`, `run`, `build`, `shot`). See `swan-cli-plan.md`.
 - `tests/`: canvas and text tests, and `ui-test.c`, which checks layout numbers and renders
   whole apps headless. Golden images are in `tests/golden/`.
 - `fonts/`, `tools/embed-font.py`: the built-in font, compiled in as C data.

@@ -77,14 +77,14 @@ project. You need \code{make}, \code{pkg-config} and Python 3. Make sure
 \code{\textasciitilde/.local/bin} is on your \code{PATH}.
 
 \begin{lstlisting}[language=sh]
-$ make install-cli
-$ swan init ~/myuis --link "$PWD"
+$ make install
+$ swan init ~/myuis
 $ cd ~/myuis
 $ swan doctor
-$ swan run bar.c
+$ swan run myuis.c
 \end{lstlisting}
 
-Each C file in this directory is an app. The starter app, \code{bar.c},
+Each C file in this directory is an app. The starter app, \code{myuis.c},
 shows a clock and a button. Close it and keep the terminal in the project
 directory for the next chapter.
 
