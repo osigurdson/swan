@@ -1,6 +1,6 @@
 name: Release
 
-# Push a tag such as v0.1.0 that matches SWAN_VERSION in the Makefile to publish it.
+# Push a tag such as v0.1.3 to publish it. The version comes from the tag.
 on:
   push:
     tags: ['v*']
@@ -14,13 +14,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check the tag matches SWAN_VERSION
+      - name: Take the version from the tag
         run: |
-          version=$(sed -n 's/^SWAN_VERSION := //p' Makefile)
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "tag $GITHUB_REF_NAME doesn't match SWAN_VERSION $version in the Makefile" >&2
-            exit 1
-          fi
+          version=${GITHUB_REF_NAME#v}
+          case $version in
+          [0-9]*.[0-9]*.[0-9]*) ;;
+          *) echo "tag $GITHUB_REF_NAME isn't vMAJOR.MINOR.PATCH" >&2; exit 1 ;;
+          esac
+          echo "SWAN_VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Install build dependencies
         run: |

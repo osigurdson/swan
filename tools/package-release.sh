@@ -5,8 +5,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-version=$(sed -n 's/^SWAN_VERSION := //p' Makefile)
-[ -n "$version" ] || { echo "package-release: no SWAN_VERSION in Makefile" >&2; exit 1; }
+# make package passes the version, from the newest tag or SWAN_VERSION.
+version=${SWAN_VERSION:-}
+[ -n "$version" ] || { echo "package-release: run it with make package" >&2; exit 1; }
 
 out=.build/release
 stage=$out/stage

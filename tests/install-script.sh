@@ -5,7 +5,7 @@ set -eu
 repo=$PWD
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
-version=$(sed -n 's/^SWAN_VERSION := //p' Makefile)
+version=$(make --no-print-directory -s print-version)
 
 make --no-print-directory package >/dev/null
 releases=$dir/releases/v$version
@@ -17,7 +17,7 @@ mkdir -p "$HOME"
 # SWAN_PREFIX keeps the test off the real prefix, which is /usr/local when run as root.
 export SWAN_RELEASE_BASE=file://$dir/releases SWAN_VERSION=$version SWAN_PREFIX=$dir/prefix
 installed=$dir/prefix/bin/swan
-series=0.$(printf '%s' "$version" | cut -d. -f2)
+series=${version%.*}
 data=$dir/prefix/share/swan/$series
 
 sh "$repo/install.sh" >"$dir/out" 2>&1 || { cat "$dir/out"; exit 1; }

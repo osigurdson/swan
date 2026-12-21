@@ -75,8 +75,8 @@ SWAN_DEBUG=1 swan run myapp              # log each frame and what caused it
 `swan init` also writes `AGENTS.md`, a short guide for coding agents, unless the folder has
 one already or `--no-agents` is given.
 
-Versions follow semver. `make install` replaces the installed version in the same series
-(`0.1.x`), and a new series (`0.2.0`) sits beside it. A project's `.swan-version` accepts
+Versions are `MAJOR.MINOR.PATCH`. `make install` replaces the installed version in the same
+`MAJOR.MINOR` series (`0.1.2` replaces `0.1.1`), and a new series (`0.2.0`) sits beside it. A project's `.swan-version` accepts
 later versions in its series.
 
 ## Examples and showcase

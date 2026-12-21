@@ -58,7 +58,7 @@ SWAN_CLI := cli/swan
 # Tests run with AddressSanitizer and UBSan; TEST_SANITIZE= turns them off.
 TEST_SANITIZE ?= -fsanitize=address,undefined -fno-omit-frame-pointer
 
-.PHONY: all examples examples-release showcase gallery check check-gc dist dist-files install uninstall install-cli package FORCE \
+.PHONY: all examples examples-release showcase gallery check check-gc dist dist-files install uninstall install-cli package print-version FORCE \
 	test golden compile-commands format format-check clean
 .SECONDARY:
 all: $(LIB) compile-commands
@@ -145,7 +145,12 @@ gallery:
 # which rebuilds faster while working on swan. lib/ isn't installed.
 # Function and data sections let apps drop the parts they don't use; -fPIC lets
 # it link into the PIE executables most compilers make by default.
-SWAN_VERSION := 0.1.1
+# The version comes from the newest vMAJOR.MINOR.PATCH tag, so tagging a commit is
+# the whole release step. Override it with make SWAN_VERSION=1.2.3; without git
+# or tags it is 0.0.0.
+ifndef SWAN_VERSION
+SWAN_VERSION := $(or $(patsubst v%,%,$(shell git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null)),0.0.0)
+endif
 DIST_OPT := -O2 -g -fPIC -ffunction-sections -fdata-sections
 DIST ?= $(BUILD)/dist
 AGENTS_GUIDES := $(DIST)/templates/agents-folder.md $(DIST)/templates/agents-project.md
@@ -207,8 +212,8 @@ FORCE:
 # make install: the swan command and this version of swan. Run as a normal
 # user it installs into ~/.local (no sudo), and as root into /usr/local.
 # Packagers set PREFIX and DESTDIR, e.g. make install PREFIX=/usr DESTDIR="$pkgdir".
-# Like semver, installing replaces the version in the same series (0.1.x before
-# 1.0, then 1.x) and clears its cached library build; a new series (0.2.0) is
+# Installing replaces the version in the same MAJOR.MINOR series (0.1.2 replaces
+# 0.1.1) and clears its cached library build; a new series (0.2.0, 1.3.0) is
 # added next to the others, so projects pinned to an older one keep building.
 DEFAULT_PREFIX := $(if $(filter 0,$(shell id -u)),/usr/local,$(HOME)/.local)
 PREFIX ?= $(DEFAULT_PREFIX)
@@ -217,8 +222,7 @@ BINDIR ?= $(PREFIX)/bin
 DATADIR ?= $(if $(and $(XDG_DATA_HOME),$(filter $(HOME)/.local,$(PREFIX))),$(XDG_DATA_HOME),$(PREFIX)/share)
 SWAN_DATA = $(DESTDIR)$(DATADIR)/swan
 SWAN_CACHE = $${XDG_CACHE_HOME:-$$HOME/.cache}/swan
-SWAN_MAJOR := $(word 1,$(subst ., ,$(SWAN_VERSION)))
-SWAN_SERIES := $(if $(filter 0,$(SWAN_MAJOR)),0.$(word 2,$(subst ., ,$(SWAN_VERSION))),$(SWAN_MAJOR))
+SWAN_SERIES := $(word 1,$(subst ., ,$(SWAN_VERSION))).$(word 2,$(subst ., ,$(SWAN_VERSION)))
 
 install: dist
 	@set -e; dest='$(SWAN_DATA)/$(SWAN_SERIES)'; \
@@ -249,7 +253,11 @@ uninstall:
 
 # The release archive, for install.sh and the GitHub release: .build/release/.
 package:
-	sh tools/package-release.sh
+	SWAN_VERSION=$(SWAN_VERSION) sh tools/package-release.sh
+
+# The version a build here gets, for scripts.
+print-version:
+	@echo $(SWAN_VERSION)
 
 # For working on the swan command: links it rather than copying it, so edits to
 # cli/swan take effect at once. make install still provides the library.
