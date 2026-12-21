@@ -5,6 +5,7 @@
 \usepackage{xcolor}
 \usepackage{listings}
 \usepackage{parskip}
+\usepackage{float}
 \usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
 
 \definecolor{kw}{HTML}{2F5FC4}
@@ -24,12 +25,14 @@
 % A screenshot, drawn by the program it sits beside. Rendered at 3x; one
 % logical pixel is 0.75pt, as in CSS.
 \newcommand{\shot}[3][0.25]{%
-  \begin{figure}[htbp]\centering
+  \begin{figure}[H]\centering
   \fbox{\includegraphics[scale=#1]{figures/#2.png}}%
   \caption{#3}\label{fig:#2}
   \end{figure}}
 \newcommand{\code}[1]{\texttt{#1}}
 \newcommand{\program}[2]{\lstinputlisting[caption={\texttt{#1}},label={lst:#2}]{#1}}
+% Only the draw function of an example: no includes or main.
+\newcommand{\drawfn}[4]{\begin{samepage}\lstinputlisting[firstline=#3,lastline=#4,caption={\texttt{#1}},label={lst:#2}]{#1}\end{samepage}}
 
 \title{\textbf{Swan}\\[0.4em]\large Small, fast Wayland apps in plain C}
 \author{}
@@ -234,11 +237,13 @@ the watch mode behaves.
 \shot[0.3]{hello-error}{The compiler's message appears in the window, with the file and line first}
 
 %--------------------------------------------------------------------
-\chapter{Layout}\label{chap:layout}
+\chapter{Layout Basics}\label{chap:layout}
 
 Layout is built from two containers: \code{swan\_row} puts children side by side, and
 \code{swan\_col} stacks them. They nest to any depth. The window itself is a column with 8\,px of
-padding, which is why your first labels already stack.
+padding, which is why your first labels already stack. Every figure in this chapter is a real
+screenshot of a small program. The full list of styles is in
+Appendix~\ref{app:layout}.
 
 Containers are written as blocks:
 
@@ -249,55 +254,67 @@ swan_row(ui, SWAN_GAP(1)) {
 }
 \end{lstlisting}
 
-Under the hood the macro is a \code{for} loop that runs once, in the same spirit as
-\code{wl\_list\_for\_each} in Wayland code. That has one consequence worth remembering. If you leave
-the block early with \code{return}, \code{break} or \code{goto}, you must close the container first,
-or the close is skipped:
+Everything inside the braces is a child of that row. Styles come after the
+container's first argument, and the same rule applies to labels and buttons.
 
-\begin{lstlisting}
-swan_row(ui) {
-    if (!data) {
-        swan_row_end(ui);
-        return;
-    }
-    ...
-}
-\end{lstlisting}
+\shot[0.4]{layout-block}{\code{layout-block.c}: the two labels with a 4\,px gap}
 
-\section{The vocabulary}
-Width, height, padding and gaps use Tailwind 4 units of 4\,px each.
-For example, \code{SWAN\_P(2)} adds 8\,px. Use \code{SWAN\_W\_PX(70)} for a width of 70\,px.
+\section{Stacking and gaps}
+Each row and column puts space between its children. The default is 8\,px. \code{SWAN\_GAP(n)}
+sets it in Tailwind units, so \code{SWAN\_GAP(0)} lets the buttons touch and \code{SWAN\_GAP(4)}
+gives 16\,px.
 
-\begin{center}\small
-\begin{tabular}{lp{8.5cm}}
-\textbf{Style} & \textbf{Meaning} \\\hline
-\code{SWAN\_W(n)}, \code{SWAN\_H(n)}       & fixed size \\
-\code{SWAN\_W\_FULL}, \code{SWAN\_H\_FULL} & as big as the parent allows \\
-\code{SWAN\_P(n)}, \code{SWAN\_PX}, \code{SWAN\_PY} & padding \\
-\code{SWAN\_GAP(n)}                         & space between children (8\,px by default) \\
-\code{SWAN\_GROW(n)}                        & take a share of the spare room \\
-\code{SWAN\_FLEX\_1}                        & grow from zero, so siblings get equal sizes \\
-\code{SWAN\_JUSTIFY\_*}                     & START, CENTER, END, BETWEEN: along the direction \\
-\code{SWAN\_ITEMS\_*}                       & START, CENTER, END, STRETCH: across it \\
-\code{SWAN\_CENTER}                         & centre both ways \\
-\end{tabular}
-\end{center}
+\drawfn{tutorial/src/layout-stack.c}{layout-stack}{9}{26}
+\shot{layout-stack}{\code{layout-stack.c}: three rows with three different gaps}
 
-\code{swan\_spacer(ui)} is an empty child that takes all the spare room, which is the easy way to push
-things to opposite ends.
+\section{Stretching and lining up}
+Items stretch across by default, as in Tailwind's \code{items-stretch}. In a row, each child is as
+tall as the row: the button fills it and the label sits at the top. The first row below is given a
+height so there is room to stretch into. The second adds \code{SWAN\_ITEMS\_CENTER}, and both children
+move to the middle. Most rows in this book use it.
 
-\paragraph{A gotcha, borrowed from Tailwind.} Items \emph{stretch} across by default, like
-\code{items-stretch}. In a row, children are as tall as the row, with their text at the top. A row
-that mixes labels and buttons will look ragged until you add \code{SWAN\_ITEMS\_CENTER}. Most rows
-in this book do.
+\drawfn{tutorial/src/layout-stretch.c}{layout-stretch}{9}{19}
+\shot{layout-stretch}{\code{layout-stretch.c}: stretched children, then centred ones}
+
+\section{Sharing the room}
+A container only has spare room when it is bigger than its contents. \code{SWAN\_GROW(n)} gives a
+child a share of that room in proportion to \code{n}. In the first row, the fixed box comes first and
+the other two split what is left in a one-to-two ratio.
+
+\code{SWAN\_FLEX\_1} starts every sibling from zero instead of from its content, so siblings come out
+the same width however long their labels are. The second row has two \code{SWAN\_FLEX\_1} boxes with
+different labels, and they match.
+
+\drawfn{tutorial/src/layout-grow.c}{layout-grow}{10}{38}
+\shot{layout-grow}{\code{layout-grow.c}: \code{SWAN\_GROW} shares, \code{SWAN\_FLEX\_1} equalises}
+
+\section{Pushing things apart}
+\code{SWAN\_JUSTIFY\_*} places children along their row: START is the default, and CENTER and END
+move them. \code{swan\_spacer(ui)} is an empty child that takes all the spare room, so a spacer
+between two labels pushes them to opposite ends.
+
+\drawfn{tutorial/src/layout-justify.c}{layout-justify}{9}{33}
+\shot{layout-justify}{\code{layout-justify.c}: JUSTIFY values, then a spacer}
+
+\section{Padding and fixed sizes}
+\code{SWAN\_P(n)} pads all four sides of a container. \code{SWAN\_PX(n)} and \code{SWAN\_PY(n)} pad
+the left and right, or the top and bottom. The padding sits inside the background, so the coloured
+box grows around its contents. \code{SWAN\_W\_PX(n)} and \code{SWAN\_H(n)} fix a container's size in
+pixels and in units. For sizes in pixels, append \code{\_PX}.
+
+\drawfn{tutorial/src/layout-spacing.c}{layout-spacing}{9}{22}
+\shot{layout-spacing}{\code{layout-spacing.c}: padding and fixed boxes}
 
 \section{A truly centred middle}
 The classic panel problem: a left group, a clock exactly in the middle, and a right group. If the
 left group is wider than the right, a simple spacer layout pushes the clock off centre. The fix is to
 give both outer groups \code{SWAN\_FLEX\_1}, so they are always the same width.
 
-\program{tutorial/src/layout.c}{layout}
+\drawfn{tutorial/src/layout.c}{layout}{10}{21}
 \shot{layout}{\code{layout.c}: the clock stays centred}
+
+For the rest of the styles, and how sizes, scrolling and early returns work, see
+Appendix~\ref{app:layout}, \emph{Layout Reference}.
 
 %--------------------------------------------------------------------
 \chapter{Colour and themes}
@@ -704,5 +721,67 @@ Add the two private values for the pages currently unique to the process.
 RSS counts shared pages in full. PSS divides them among the processes using
 them. A buffer can move between private and shared accounting as the
 compositor maps or releases it, so compare apps at the same size and scale.
+
+\appendix
+\chapter{Layout Reference}\label{app:layout}
+
+\section{Units}
+Width, height, padding and gaps use Tailwind 4 units of 4\,px each. \code{SWAN\_P(2)} adds 8\,px and
+\code{SWAN\_W(20)} is 80\,px. Append \code{\_PX} to any of them for pixels: \code{SWAN\_W\_PX(70)} is
+70\,px.
+
+\section{Vocabulary}
+\begin{center}\small
+\begin{tabular}{lp{8.5cm}}
+\textbf{Style} & \textbf{Meaning} \\\hline
+\code{SWAN\_W(n)}, \code{SWAN\_H(n)}       & fixed size \\
+\code{SWAN\_W\_FULL}, \code{SWAN\_H\_FULL} & as big as the parent allows \\
+\code{SWAN\_P(n)}, \code{SWAN\_PX}, \code{SWAN\_PY} & padding: all sides, left and right, top and bottom \\
+\code{SWAN\_GAP(n)}                         & space between children (8\,px by default) \\
+\code{SWAN\_GROW(n)}                        & take a share of the spare room, in proportion to \code{n} \\
+\code{SWAN\_FLEX\_1}                        & grow from zero, so siblings get equal sizes \\
+\code{SWAN\_JUSTIFY\_*} & along the direction: START, CENTER, END, BETWEEN (left to right in a row) \\
+\code{SWAN\_ITEMS\_*} & across it: START, CENTER, END, STRETCH \\
+\code{SWAN\_CENTER}                         & centre both ways \\
+\code{SWAN\_OVERFLOW\_Y\_AUTO}              & scroll a column when its children overflow \\
+\code{SWAN\_CACHE(version)}                 & reuse the pixels until the version changes; see the caching chapter \\
+\end{tabular}
+\end{center}
+
+\code{swan\_spacer(ui)} is an empty child that takes the spare room in its row or column.
+
+\section{Sizing and stretching}
+A container with no size takes what its children need. Give it a size, \code{SWAN\_W\_FULL} or
+\code{SWAN\_GROW} in its own parent, and it has room to share. A container only has spare room when
+it is bigger than its contents.
+
+Children stretch across by default: in a row, to the row's height, and in a column, to its width.
+Fixed-size children, such as bars, graphs and custom drawings, keep their own size. Use
+\code{SWAN\_ITEMS\_CENTER} to line up a row of mixed heights, such as a label next to a button.
+
+\section{Scrolling}
+\code{SWAN\_OVERFLOW\_Y\_AUTO} scrolls a column when its children overflow. Give the column a height,
+or \code{SWAN\_FLEX\_1} inside a bounded column. The wheel and touchpad scroll the column under the
+pointer. Drag the thumb, or click the track to page. The scroll offset follows the column's identity,
+so change its \code{swan\_key} to start it at the top again.
+
+\section{Blocks and early return}
+\code{swan\_row} and \code{swan\_col} run the block once, in the same spirit as \code{list\_for\_each}
+in Wayland and kernel code. If you leave the block early with \code{return}, \code{break} or
+\code{goto}, close the container first, or the close is skipped:
+
+\begin{lstlisting}
+swan_row(ui) {
+    if (!data) {
+        swan_row_end(ui);
+        return;
+    }
+    ...
+}
+\end{lstlisting}
+
+If a row or column is still open when \code{draw} ends, swan stops.
+
+\shot[0.3]{layout-early}{\code{layout-early.c}: the row ends after its label when it is empty}
 
 \end{document}
