@@ -322,7 +322,10 @@ Appendix~\ref{app:layout}, \emph{Layout Reference}.
 Choose colours by their role. Use \code{SWAN\_PRIMARY} for the main action
 and \code{SWAN\_MUTED} for a hint. The three base layers run from
 \code{SWAN\_BASE\_100} for the window to \code{SWAN\_BASE\_300} for wells and
-borders. The program below shows the emphasis and status colours together.
+borders. The code below builds one of each role, and the figure shows the result.
+
+\drawfn{tutorial/src/colour-roles.c}{colour-roles}{9}{28}
+\shot{colour-roles}{\code{colour-roles.c}: the base layers, the action colour and the status colours}
 
 Every background has a matching \code{\_CONTENT} colour for text on it, and swan chooses it for you:
 anything inside \code{SWAN\_BG(SWAN\_PRIMARY)} automatically gets \code{SWAN\_PRIMARY\_CONTENT}.
@@ -345,7 +348,15 @@ sees, even after a startup override. \code{swan\_theme\_at} returns
 direction. \code{swan\_set\_theme} schedules a redraw with the chosen colours.
 The choice lasts for this run.
 
-\program{tutorial/src/themes.c}{themes}
+The first part of the example finds the current theme in the list of names. The count wraps at
+each end, so Prev and Next never fall off the list.
+
+\drawfn{tutorial/src/themes.c}{themes-lookup}{15}{21}
+
+The buttons step through the list. Swan redraws after \code{swan\_set\_theme}, so the next frame
+uses the new colours.
+
+\drawfn{tutorial/src/themes.c}{themes-buttons}{35}{44}
 \shot{themes}{\code{themes.c} with the dark theme selected}
 
 %--------------------------------------------------------------------
