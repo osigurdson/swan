@@ -1,5 +1,6 @@
-/* Live memory use, with a minute of history. */
+/* Live memory use, with a minute of history drawn as a graph. */
 #include "swan.h"
+#include "swan-system.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -12,36 +13,17 @@ struct meter {
 	bool paused;
 };
 
-/* MemTotal and MemAvailable, in kB. */
-static bool read_memory(unsigned long *total, unsigned long *available)
-{
-	FILE *f = fopen("/proc/meminfo", "r");
-	char line[128];
-
-	*total = *available = 0;
-	if (!f) {
-		return false;
-	}
-	while (fgets(line, sizeof line, f)) {
-		sscanf(line, "MemTotal: %lu kB", total);
-		sscanf(line, "MemAvailable: %lu kB", available);
-	}
-	fclose(f);
-	return *total > 0;
-}
-
 static bool poll(void *data)
 {
 	struct meter *m = data;
-	unsigned long total, available;
+	struct swansys_memory memory;
 
-	if (m->paused || !read_memory(&total, &available)) {
+	if (m->paused || !swansys_read_memory(&memory)) {
 		return false;
 	}
-	double used = total - available;
-	m->used = (float)(100.0 * used / total);
-	snprintf(m->text, sizeof m->text, "%.1f / %.1f GiB", used / 1048576,
-		 total / 1048576.0);
+	m->used = memory.percent;
+	snprintf(m->text, sizeof m->text, "%.1f / %.1f GiB",
+		 memory.used_kib / 1048576.0, memory.total_kib / 1048576.0);
 
 	/* Scroll left by one and add the new sample on the right. */
 	memmove(m->history, m->history + 1,

@@ -31,6 +31,8 @@
   \end{figure}}
 \newcommand{\code}[1]{\texttt{#1}}
 \newcommand{\program}[2]{\lstinputlisting[caption={\texttt{#1}},label={lst:#2}]{#1}}
+% Lines of a file shown under a caption of their own, for files outside docs/.
+\newcommand{\excerpt}[5]{\begin{samepage}\lstinputlisting[firstline=#3,lastline=#4,caption={\texttt{#5}},label={lst:#2}]{#1}\end{samepage}}
 % Only the draw function of an example: no includes or main.
 \newcommand{\drawfn}[4]{\begin{samepage}\lstinputlisting[firstline=#3,lastline=#4,caption={\texttt{#1}},label={lst:#2}]{#1}\end{samepage}}
 
@@ -48,20 +50,16 @@ Swan is a C11 library for small Wayland apps and desktop panels. A single C file
 is enough for a todo app (the world needs one more!), a focus timer or a process
 monitor that works exactly the way you want it to.
 
-Swan has built-in layout and themeing systems so it is easy to make a nice
+Swan has built-in layout and theming systems so it is easy to make a nice
 looking app without much effort. 
-
-You will start with a label, add buttons and text input, and finish with a
-dashboard and a panel. Each example uses the same idea. Keep the data in a
-C struct and write a function that shows it.
 
 \section*{What makes Swan different}
 \begin{itemize}
   \item \textbf{No toolkit runtime.} Swan draws on the CPU into Wayland shared
     memory. There is no GPU context, no scripting engine and no event-loop framework 
     to carry around. 
-  \item \textbf{Layout like Tailwind, colour like DaisyUI.} Rows and columns with gaps, padding and
-    grow factors; colours that are theme \emph{roles} such as \code{SWAN\_PRIMARY}, never hex
+  \item \textbf{Layout like Tailwind, color like DaisyUI.} Rows and columns with gaps, padding and
+    grow factors; colors that are theme \emph{roles} such as \code{SWAN\_PRIMARY}, never hex
     codes. Change the theme and the whole app follows.
   \item \textbf{Immediate mode.} You do not build widgets and wire up callbacks. You write a
     function that draws the current state, and swan calls it again whenever something changes.
@@ -196,7 +194,7 @@ happen on keyboard / mouse events and also when the app receives new data using
 poll (more on poll later!).
 
 Finally, we layout the label and button using the \texttt{swan\_col} container. 
-If you've used Tailwind or similar this should be familiar. If not, know than 
+If you've used Tailwind or similar this should be familiar. If not, know that 
 \texttt{swan\_col} represents a column in which items are stacked vertically. 
 A \texttt{swan\_row}, on the other hand,  represents horizontal / side-to-side
 type layout. Here we get a label "Hello, Swan!" stacked on top of button which
@@ -234,7 +232,7 @@ the watch mode behaves.
 
 \shot{hello-edit}{Changing the label text: \code{hello-edit.c}}
 \shot{hello-row}{The starter with a row instead of a col: \code{hello-row.c}}
-\shot[0.3]{hello-error}{The compiler's message appears in the window, with the file and line first}
+\shot[0.24]{hello-error}{The compiler's message appears in the window, with the file and line first}
 
 %--------------------------------------------------------------------
 \chapter{Layout Basics}\label{chap:layout}
@@ -298,7 +296,7 @@ between two labels pushes them to opposite ends.
 
 \section{Padding and fixed sizes}
 \code{SWAN\_P(n)} pads all four sides of a container. \code{SWAN\_PX(n)} and \code{SWAN\_PY(n)} pad
-the left and right, or the top and bottom. The padding sits inside the background, so the coloured
+the left and right, or the top and bottom. The padding sits inside the background, so the colored
 box grows around its contents. \code{SWAN\_W\_PX(n)} and \code{SWAN\_H(n)} fix a container's size in
 pixels and in units. For sizes in pixels, append \code{\_PX}.
 
@@ -317,17 +315,17 @@ For the rest of the styles, and how sizes, scrolling and early returns work, see
 Appendix~\ref{app:layout}, \emph{Layout Reference}.
 
 %--------------------------------------------------------------------
-\chapter{Colour and themes}
+\chapter{Color and themes}
 
-Choose colours by their role. Use \code{SWAN\_PRIMARY} for the main action
+Choose colors by their role. Use \code{SWAN\_PRIMARY} for the main action
 and \code{SWAN\_MUTED} for a hint. The three base layers run from
 \code{SWAN\_BASE\_100} for the window to \code{SWAN\_BASE\_300} for wells and
 borders. The code below builds one of each role, and the figure shows the result.
 
 \drawfn{tutorial/src/colour-roles.c}{colour-roles}{9}{28}
-\shot{colour-roles}{\code{colour-roles.c}: the base layers, the action colour and the status colours}
+\shot{colour-roles}{\code{colour-roles.c}: the base layers, the action color and the status colors}
 
-Every background has a matching \code{\_CONTENT} colour for text on it, and swan chooses it for you:
+Every background has a matching \code{\_CONTENT} color for text on it, and swan chooses it for you:
 anything inside \code{SWAN\_BG(SWAN\_PRIMARY)} automatically gets \code{SWAN\_PRIMARY\_CONTENT}.
 That is why you never need to think about whether text is readable. Every built-in theme is tested
 for contrast.
@@ -345,7 +343,7 @@ Prev and Next cycle through the built-in themes. Start from
 \code{swan\_theme\_name(ui)} so the first click follows the theme the user
 sees, even after a startup override. \code{swan\_theme\_at} returns
 \code{NULL} at the end of the list. Use the count to wrap in either
-direction. \code{swan\_set\_theme} schedules a redraw with the chosen colours.
+direction. \code{swan\_set\_theme} schedules a redraw with the chosen colors.
 The choice lasts for this run.
 
 The first part of the example finds the current theme in the list of names. The count wraps at
@@ -354,203 +352,78 @@ each end, so Prev and Next never fall off the list.
 \drawfn{tutorial/src/themes.c}{themes-lookup}{15}{21}
 
 The buttons step through the list. Swan redraws after \code{swan\_set\_theme}, so the next frame
-uses the new colours.
+uses the new colors.
 
 \drawfn{tutorial/src/themes.c}{themes-buttons}{35}{44}
 \shot{themes}{\code{themes.c} with the dark theme selected}
 
 %--------------------------------------------------------------------
-\chapter{Reading the system with poll}
-
-\code{draw} should only \emph{show} state. It must not read the clock, a file or a socket. That
-work belongs in a second function, \code{poll}, which swan calls once before the first draw and then
-every \code{poll\_ms} milliseconds. It reads the world into your state and returns \code{true} if
-anything changed.
-
-That return value is the whole trick. If \code{poll} returns \code{false}, swan does not draw, and
-an idle bar costs close to nothing.
-
-\program{tutorial/src/clock.c}{clock}
-\shot{clock}{\code{clock.c}}
-
-Look at how \code{poll} builds a \emph{candidate} state, compares it to the current one, and only
-copies it over if they differ. The clock polls four times a second, but it only redraws when the
-seconds change. This compare-then-return pattern is the one to use for everything.
-
-\section{A system monitor}
-Here is a bigger example that follows the same pattern. It reads \code{/proc/meminfo} every second,
-keeps a minute of history in a ring, and draws it with a progress bar and a graph.
-
-\program{tutorial/src/meter.c}{meter}
-\shot{meter}{\code{meter.c} after a minute of samples}
-
-\code{swan\_graph} takes a pointer to \code{count} values between 0 and 100, oldest first, and
-draws bars. It is a shipped \emph{component}, not part of the core, and it is linked in only if you
-use it. Component sources live in \code{components/} and use nothing but the public \code{swan.h}, so
-they are also the best examples of how to write your own.
-
-%--------------------------------------------------------------------
-\chapter{Optional Linux system readings}\label{chap:system}
-
-The meter in the previous chapter opened \code{/proc/meminfo} and picked out
-two numbers. Swan can do that part for you. Include \code{swan-system.h} and
-call \code{swansys\_read\_memory} in \code{poll}. The same header gives you
-CPU use, battery level, network traffic and other Linux readings.
-
-\textbf{The readers are optional.} With \code{swan build} or the Makefile from
-\code{swan init -{}-project}, unused readers add no code to your release binary.
-The program below links just the CPU and memory readers. If your clock calls no
-readers, the linker leaves all of them out.
-
-\lstinputlisting[lastline=31,caption={\texttt{listings/readings.c}},label={lst:readings}]{listings/readings.c}
-
-\clearpage
-\section{Taking the first two samples}
-
-Finish the file with \code{main}. The state lives for the whole call to
-\code{swan\_run}, so the next poll can see the previous counters.
-
-\lstinputlisting[firstline=33]{listings/readings.c}
-
-Copy \code{docs/listings/readings.c} into a Swan app folder and run
-\code{swan run readings}. Watch the two dashes next to CPU for the first second.
-
-\shot[0.4]{readings}{CPU and RAM after the second poll.}
-
-Memory usage is a snapshot. CPU usage measures a change over time. On the
-first poll, \code{swansys\_read\_cpu} saves the counters. On the second, it
-can tell you how much of the interval the CPU spent busy. Keep the same
-zero-initialized struct across polls. A successful read with \code{ready}
-still false means there is no percentage to show yet. Zero percent would
-tell the reader the CPU was idle.
-
-Try moving the CPU struct into \code{poll} and initializing it to zero on
-each call. The dashes will stay there. Move it back into the app state
-and the percentage will appear again. For a minute of history, see
-\code{examples/monitor.c}.
-
-\section{Checking what gets linked}
-
-Close the window and build a debug copy so the function names are still
-visible. Use \code{nm} to list the system functions in the executable.
-
-\begin{lstlisting}[language=sh]
-$ swan build readings --debug
-$ nm --defined-only readings | grep ' swansys_'
-\end{lstlisting}
-
-Look for \code{swansys\_read\_cpu} and \code{swansys\_read\_memory}.
-In \code{poll}, change the RAM line to
-\code{r->have\_ram = false;} and repeat the commands. The memory reader
-disappears even though the header and the RAM field are still there.
-
-Each reader has its own object in \code{libswan.a}. If you compile the
-combined \code{swan.c} by hand, use \code{-ffunction-sections} and
-\code{-fdata-sections} when compiling it and \code{-Wl,-{}-gc-sections}
-when linking. Swan's build tools already set these flags.
-
-\clearpage
-\section{Choosing a reader}
-
-The names below all start with \code{swansys\_}. Check the return value
-before using a reading. A missing battery or sensor is quite normal.
-
-\begin{itemize}
-  \item \code{read\_cores} works like the CPU reader for individual logical
-    CPUs. Call it with \code{NULL, 0} to find the required array length.
-    \code{read\_uptime} gives you seconds since boot, the CPU count and
-    load averages over 1, 5 and 15 minutes.
-  \item \code{read\_memory} reports RAM and swap in KiB. For disk space,
-    pass a path such as \code{"/"} to \code{read\_disk}. Its sizes are in bytes.
-  \item \code{read\_network} takes an interface name such as \code{"eth0"}.
-    \code{read\_disk\_io} takes a block device name such as \code{"nvme0n1"}.
-    Both give rates in bytes per second. Keep one struct per device and
-    wait for \code{ready}, just as you did for CPU use.
-  \item \code{read\_battery} finds a system battery. Pass the percentage
-    to the \code{swan\_battery} widget. For temperature, \code{read\_temperature}
-    takes a sensor path and converts millidegrees to degrees Celsius.
-\end{itemize}
-
-\section{Keeping the window responsive}
-
-Each call finishes its work before returning. Swan runs \code{poll} on the
-UI thread, so even a once-a-minute check of a slow network mount can delay
-a click. Run potentially slow reads on a worker and copy the latest completed
-snapshot into your app state in \code{poll}.
-
-The process monitor in \code{showcase/processes.c} calls
-\code{swansys\_read\_processes} to collect CPU use and resident memory (RSS). Proportional memory (PSS) divides shared pages
-among the processes using them. It costs more to collect, so the app spreads
-\code{swansys\_read\_pss} calls across polls. Reuse the table between scans
-and call \code{swansys\_free\_processes} when the app exits.
-
-%--------------------------------------------------------------------
 \chapter{Built-in widgets and components}
 
-The core vocabulary is deliberately small: labels, buttons, text fields, progress bars, rows, columns and
-spacers. Three components ship with the library on top of that: \code{swan\_battery},
+The core vocabulary is deliberately small: labels, buttons, text fields, progress bars, rows, columns
+and spacers. Three components ship with the library on top of that: \code{swan\_battery},
 \code{swan\_graph} and \code{swan\_waveform}.
 
+Everything before this chapter was core Swan. The components are the first part that sits outside it,
+and you only carry the ones you call. When \code{swan build} links your app, it leaves out every
+component the app never calls, so an app with no graph has no graph code in it. Swan Sys, in
+Chapter~\ref{chap:system}, works the same way.
+
+Put styles after the required arguments. For example, \code{SWAN\_FONT\_BOLD} changes the type and
+\code{SWAN\_W\_FULL} fills the available width. Styles are C values, so the compiler catches a
+misspelled name. When you give the same style twice, the last value wins.
+
+\section{Buttons}
+\code{swan\_button} returns true on the frame after a click. It comes in three sizes,
+\code{SWAN\_SM}, the default and \code{SWAN\_LG}, and two variants, \code{SWAN\_OUTLINE} and
+\code{SWAN\_GHOST}, plus any \code{SWAN\_BG} color. \code{SWAN\_DISABLED(cond)} shows a button
+as muted and stops it responding. Here, Down is disabled at zero.
+
+\drawfn{tutorial/src/widgets-buttons.c}{widgets-buttons}{14}{28}
+\shot{widgets-buttons}{\code{widgets-buttons.c}: sizes, variants and a disabled button}
+
+\section{Progress bars}
+\code{swan\_progress} takes a percentage from 0 to 100, and the same \code{SWAN\_SM} and
+\code{SWAN\_LG} sizes. \code{SWAN\_BG} changes the fill.
+
+\drawfn{tutorial/src/widgets-progress.c}{widgets-progress}{8}{10}
+\shot{widgets-progress}{\code{widgets-progress.c}: small, default and large}
+
+\section{Battery, graph and waveform}
 \begin{itemize}
-  \item \code{swan\_button} comes in sizes (\code{SWAN\_SM}, default, \code{SWAN\_LG}) and variants
-    (\code{SWAN\_OUTLINE}, \code{SWAN\_GHOST}), plus any \code{SWAN\_BG} colour.
-  \item \code{swan\_input} edits a single line in a writable UTF-8 buffer.
-  \item \code{swan\_progress} takes a percentage, 0 to 100.
-  \item \code{swan\_battery} fills to a percentage and turns green while charging, yellow below 30\%
-    and red below 15\%.
-  \item \code{swan\_graph} draws percentages as bars. Add \code{SWAN\_DOTTED} for a grid of dots.
-  \item \code{swan\_waveform} draws audio samples from $-1$ to $1$. Add \code{SWAN\_DOTTED} for a grid
-    of dots and \code{SWAN\_FILLED} to mirror each column around zero.
+  \item \code{swan\_battery} fills to a percentage. It turns green while charging, yellow below
+    30\% and red below 15\%.
+  \item \code{swan\_graph} draws percentages as bars, oldest first. Add \code{SWAN\_DOTTED} for a
+    grid of dots.
+  \item \code{swan\_waveform} draws audio samples from $-1$ to $1$. Add \code{SWAN\_DOTTED} for a
+    grid of dots and \code{SWAN\_FILLED} to mirror each column around zero.
 \end{itemize}
 
-\paragraph{Disabled buttons.} Pass \code{SWAN\_DISABLED(cond)} to show a button as muted and stop it
-responding. A counter's Down button, for example, can stay in place at zero:
+\drawfn{tutorial/src/widgets-components.c}{widgets-components}{17}{29}
+\shot{widgets-components}{\code{widgets-components.c}: batteries, a graph and two waveforms}
 
-\begin{lstlisting}
-if (swan_button(ui, "Down", SWAN_DISABLED(state->count == 0))) {
-  state->count--;
-}
-\end{lstlisting}
-
-\paragraph{Styles.} Put styles after the required arguments. For example,
-\code{SWAN\_FONT\_BOLD} changes the type and \code{SWAN\_W\_FULL} fills the available
-width. Styles are C values, so the compiler catches a misspelled name. When you
-give the same style twice, the last value wins.
-
-\program{tutorial/src/widgets.c}{widgets}
-\shot{widgets}{\code{widgets.c}}
-
-\clearpage
 \section{Typing into a field}
+Keep the text in your state, for example \code{char query[80]}, initialized to the empty string.
+The app owns the text. Swan looks after focus, the caret, selection and horizontal scrolling. Give
+Swan the capacity of the buffer in bytes, including space for the terminating zero. If you have a
+pointer, pass the capacity separately, because \code{sizeof} on a pointer gives the size of the
+pointer.
 
-Add \code{char query[80]} to your state struct and initialise it to the empty
-string. The app owns the text. Swan looks after focus, the caret, selection
-and horizontal scrolling. Give Swan the capacity of the buffer in bytes,
-including space for the terminating zero. If you have a pointer, pass the
-capacity separately. \code{sizeof} on a pointer gives the size of the pointer.
+\code{swan\_input} returns true when the text changes. \code{swan\_input\_submitted} reports Enter for
+the most recent field drawn in this frame, so check it immediately after the field you mean. In the
+search example below, editing the query clears the previous choice, and Enter picks the first match
+even when the text has stayed the same.
 
-\begin{lstlisting}
-if (swan_input(ui, s->query, sizeof s->query, SWAN_W_FULL)) {
-    s->picked = NULL;
-}
-bool enter = swan_input_submitted(ui);
-\end{lstlisting}
+\excerpt{../examples/search.c}{search}{39}{55}{examples/search.c}
+\shot[0.18]{search}{Typing \code{cal} and pressing Enter in \code{search.c}}
 
-Editing the query clears the previous choice. Pressing Enter can confirm
-a choice even when the text has stayed the same. Check
-\code{swan\_input\_submitted} immediately after the field you mean. It reports
-Enter for the most recent field drawn in this frame.
-
-\subsection*{Try a search}
-From the checkout, run the example below. Type \code{cal} and press
-Enter. Calgary stays in the results and appears below as your choice.
+To try it from the checkout, run the commands below. Type \code{cal} and press Enter. Calgary stays
+in the results and appears below as your choice.
 
 \begin{lstlisting}[language=sh]
 $ cd examples
 $ ../cli/swan run search.c
 \end{lstlisting}
-
-\shot[0.18]{search}{Typing \code{cal} and pressing Enter in \code{search.c}}
 
 \subsection*{Editing shortcuts}
 \begingroup\small
@@ -570,43 +443,25 @@ The built-in font covers a subset of Unicode. Compose sequences and input
 methods are still future work.
 \endgroup
 
-\clearpage
-\section{Button identity (optional)}
-Swan recognises each button by its source file and line
-within the surrounding rows, columns and keys.
-
-What if a loop draws several buttons from the same line? Swan counts them in order.
-If items can move, appear or disappear, give each item a stable key:
-
-\begin{lstlisting}
-for (int i = 0; i < count; i++) {
-    swan_key(ui, songs[i].id) {
-        if (swan_button(ui, songs[i].title)) {
-            play(songs[i].id);
-        }
-    }
-}
-\end{lstlisting}
-
-Use the song's ID, not its current index. Each key must be unique within its parent.
-The key covers the whole block without adding space. Use it around repeated calls
-to a helper, too, if their order can change. As with a row, close the block with
-\code{swan\_key\_end(ui)} before an early \code{return}, \code{break} or \code{goto}.
+\section{Stable identity with \code{swan\_key}}
+Swan recognizes each button by its source file and line, within the surrounding rows, columns and
+keys. When a loop draws several buttons from the same line, Swan counts them in order. If items can
+move, appear or disappear, wrap each one in \code{swan\_key} with a stable key, as the search loop
+in Listing~\ref{lst:search} does. Use a permanent identifier, not the item's current position. Each
+key must be unique within its parent. The key covers the whole block without adding space. As with a
+row, close it with \code{swan\_key\_end(ui)} before an early \code{return}, \code{break} or
+\code{goto}.
 
 \subsection*{Which result gets the click?}
-Here is the loop from \code{examples/search.c}. Clear the field and type
-\code{ca}. Calgary and Canmore both match. Click Canmore, click after the \code{a} in
-the field and type \code{l}. The previous choice clears as the list narrows.
+Clear the field and type \code{ca}. Calgary and Canmore both match. Click Canmore, click after the
+\code{a} in the field and type \code{l}. The previous choice clears as the list narrows.
 
-\lstinputlisting[firstline=43,lastline=55]{../examples/search.c}
+Why does the search use \code{i} as a key? The array of towns is fixed. Filtering skips entries, so
+Canmore keeps its original index even as its position on screen changes. If you sort the array
+itself, use a permanent town identifier instead. Put the key around the whole row if the row moves.
 
-Why does this example use \code{i} as a key? The array of towns is fixed.
-Filtering skips entries, so Canmore keeps its original index even as its
-position on screen changes. If you sort the array itself, use a permanent
-town identifier instead. Put the key around the whole row if the row moves.
-
-The button call comes first in the condition so it always draws. On Enter,
-\code{found} is still zero for the first match. Later matches draw normally.
+The button call comes first in the condition, so it always draws. On Enter, \code{found} is still
+zero for the first match. Later matches draw normally.
 
 %--------------------------------------------------------------------
 \chapter{Drawing your own components}
@@ -637,6 +492,49 @@ only inside a rounded rectangle, which is how the rectangular level fill gets it
 ends for free.
 
 %--------------------------------------------------------------------
+\chapter{Reading the system}\label{chap:system}
+
+\code{draw} should only \emph{show} state. It must not read the clock, a file or a socket. That
+work belongs in \code{poll}, which swan calls once before the first draw and then every
+\code{poll\_ms} milliseconds. It reads the world into your state and returns \code{true} if anything
+changed.
+
+That return value is the whole trick. If \code{poll} returns \code{false}, swan does not draw, and an
+idle bar costs close to nothing.
+
+\section{A clock}
+The clock builds a \emph{candidate} state, compares it with the current one, and copies it over only if
+they differ. It polls four times a second, but it redraws only when the time or date changes.
+
+\drawfn{tutorial/src/clock.c}{clock}{11}{25}
+\shot{clock}{\code{clock.c}}
+
+\section{One Swan Sys reading}
+Linux readings come from \code{swan-system.h}, which we call Swan Sys. A reader is a function that fills
+a struct you own. Call it in \code{poll}, check the return value, and keep the result in your state.
+This example reads RAM with one function, \code{swansys\_read\_memory}.
+
+The poll function compares only the whole percentage the window shows, so the window redraws when that
+number changes and not on every read. Until the first successful read, \code{draw} shows dashes.
+
+\drawfn{tutorial/src/memory.c}{memory-poll}{11}{24}
+\drawfn{tutorial/src/memory.c}{memory-draw}{26}{37}
+\shot[0.4]{memory}{\code{memory.c}: RAM as a percentage and a bar}
+
+\section{Two samples for CPU}
+Memory use is a snapshot. CPU use measures change over time. On the first poll, the reader saves the
+counters with \code{swansys\_read\_cpu}. On the second, it can say how much of the interval the CPU
+spent busy. Until \code{ready} is true there is no percentage to show, and drawing zero would claim the
+CPU was idle. The window shows dashes until then.
+
+\drawfn{listings/readings.c}{readings-poll}{11}{17}
+\shot[0.4]{readings}{\code{readings.c} after the second poll: CPU and RAM}
+
+Swan Sys has readers for disks, the network, the battery, temperature, uptime and processes. Each one
+follows the same pattern. Appendix~\ref{app:system} lists them, with the rules for keeping state between
+polls and for keeping the window responsive.
+
+%--------------------------------------------------------------------
 \chapter{Making it cheap: caching}
 
 Swan repaints only what changed, but a panel that updates ten times a second can still repaint a
@@ -663,43 +561,14 @@ Two rules keep it correct:
 \emph{painting}, which is the expensive part.
 
 %--------------------------------------------------------------------
-\chapter{Putting it together}
-
-\section{A focus timer}
-Everything so far in one small app: a header row with a title and a muted counter, a rounded card in
-the middle with a large timer and progress bar, and buttons aligned to the end. The timer logic lives
-in \code{poll}; \code{draw} just shows it.
-
-\program{listings/focus.c}{focus}
-\shot{focus}{\code{focus.c}}
-
-\section{A dashboard}
-Larger apps are mostly functions that each draw one region. Here a header, a sidebar, a content area
-and a footer are separate helpers, and the page is chosen with a \code{switch}. The sidebar row uses
-\code{SWAN\_GROW(1)} so it fills whatever height is left between header and footer.
-
-\program{listings/dashboard.c}{dashboard}
-\shot[0.22]{dashboard}{\code{dashboard.c}}
-
-Helpers like \code{stat} and \code{setting} are your components. They are plain C functions that
-take \code{ui} and some data. A \code{setting} even returns \code{bool}, so it behaves like a
-widget. There is nothing more to learn: composition is just calling functions.
-
-\section{A real panel}
-Finally, a panel in the spirit of the Waybar clock pill that started this project: system load on the
-left, a clock in the middle, and the battery on the right, with each part read in \code{poll}.
-
-\program{tutorial/src/panel.c}{panel}
-\shot{panel}{\code{panel.c}}
-
-%--------------------------------------------------------------------
 \chapter{Next steps}
 
 \begin{itemize}
   \item Read \code{include/swan.h}. It documents the UI functions where they are declared.
     For Linux readings, see \code{include/swan-system.h}.
-  \item Run \code{blink}, \code{battery}, \code{cpu}, \code{dashboard},
-    \code{monitor} or \code{search} from the \code{examples/} directory.
+  \item Read and run the examples, which put everything in this book together:
+    \url{https://github.com/osigurdson/swan/tree/main/examples}. Start with \code{blink},
+    \code{battery}, \code{cpu}, \code{dashboard}, \code{monitor} or \code{search}.
   \item Build release binaries with \code{swan build}. The linker drops
     components you do not use.
   \item Because each app is a single C file with a small, regular API, agents are good at writing them.
@@ -733,6 +602,7 @@ RSS counts shared pages in full. PSS divides them among the processes using
 them. A buffer can move between private and shared accounting as the
 compositor maps or releases it, so compare apps at the same size and scale.
 
+%--------------------------------------------------------------------
 \appendix
 \chapter{Layout Reference}\label{app:layout}
 
@@ -794,5 +664,69 @@ swan_row(ui) {
 If a row or column is still open when \code{draw} ends, swan stops.
 
 \shot[0.3]{layout-early}{\code{layout-early.c}: the row ends after its label when it is empty}
+
+\chapter{Swan Sys Reference}\label{app:system}
+
+Swan Sys is the optional part of swan that reads Linux. You never need it: \code{poll} can read
+anything with ordinary C, as the clock in Chapter~\ref{chap:system} does. The readers save you
+parsing \code{/proc} and \code{/sys} for common values. Swan Sys comes in \code{swan-system.h}, and every
+reader is synchronous: the call finishes before it returns and fills a struct you own. The readers
+are optional. Each one is its own object in \code{libswan.a}, so an app that calls only some of them
+links only those.
+
+\section{Rules for every reader}
+Zero-initialize each struct and keep it between polls. Readers that compare two samples, such as CPU,
+rates and processes, report \code{ready} or a similar flag and say nothing until a second reading exists.
+Check the return value before you use a reading. A missing battery or sensor is normal.
+
+\section{The readers}
+\begin{center}\small
+\begin{tabular}{p{6.4cm}p{7.4cm}}
+\textbf{Reader} & \textbf{What it fills, and what to know} \\\hline
+\code{swansys\_read\_cpu(\&cpu)} & Busy and total counters, and \code{percent}. \code{ready} after two reads. \\
+\code{swansys\_read\_cores(cores, n)} & One entry per logical CPU, in the same format. Call with \code{NULL, 0} to get the count. \\
+\code{swansys\_read\_memory(\&mem)} & RAM and swap in KiB. \code{percent} is RAM in use. \\
+\code{swansys\_read\_disk(\&disk, path)} & Bytes for the filesystem at \code{path}. Remote mounts can block. \\
+\code{swansys\_read\_disk\_io(\&io, "nvme0n1")} & Read and write rates in bytes per second, for one block device. \\
+\code{swansys\_read\_network(\&net, "eth0")} & Receive and transmit rates in bytes per second, for one interface. \\
+\code{swansys\_read\_temperature(\&c, path)} & Converts a millidegree sensor file, such as \code{/sys/class/hwmon/hwmon2/temp1\_input}, to degrees Celsius. \\
+\code{swansys\_read\_battery(\&b)} & The first system battery: \code{percent} (-1 if unknown), \code{charging} and \code{full}. \\
+\code{swansys\_read\_host(\&h)} & Host name and kernel release. \\
+\code{swansys\_read\_uptime(\&u)} & Seconds since boot, the CPU count and load averages over 1, 5 and 15 minutes. \\
+\code{swansys\_read\_processes(\&table)} & CPU and resident memory (RSS) for every process. False if the scan was incomplete. \\
+\code{swansys\_read\_pss(\&process)} & Proportional memory for one process. Expensive, so spread calls across polls. \\
+\code{swansys\_free\_processes(\&table)} & Frees the table. Call it when the app exits. \\
+\end{tabular}
+\end{center}
+
+\section{Rates and devices}
+Keep one struct per device. A rate needs two samples from the same device, measured with monotonic time.
+If the name changes or a counter goes down, the reader starts again and \code{ready} goes false.
+
+\section{Processes}
+\code{swansys\_read\_processes} skips processes that have vanished or that you cannot read. The table
+is valid until the next read or free, so you can sort it, but do not copy a live table. PSS divides shared
+pages among the processes that use them. It costs more to collect, so the process monitor in
+\code{showcase/processes.c} spreads \code{swansys\_read\_pss} calls across polls, and reuses the table
+between scans.
+
+\section{Keeping the window responsive}
+Swan runs \code{poll} on the UI thread, so a slow read can delay a click. Network mounts, disk scans and
+the process list are the usual suspects. Run those on a worker thread, and copy the latest finished
+snapshot into your state in \code{poll}.
+
+\section{What gets linked}
+An unused reader adds no code to your binary. To check, build a debug copy with \code{swan build -{}-debug}
+and list the system functions in the binary with \code{nm -{}-defined-only} and a grep for
+\code{swansys\_}. If you compile the combined \code{swan.c} by hand, use \code{-ffunction-sections} and
+\code{-fdata-sections} when compiling it, and \code{-Wl,-{}-gc-sections} when linking. Swan's build tools
+already set these flags.
+
+\section{How much it adds}
+A stripped release binary that calls all 13 readers is about 8\,KiB bigger than the same app without
+them: 134,696 bytes against 126,344. A single reader adds about 1\,KB of code. Its file size can barely
+move, because the linker pads sections to page boundaries, so compare the section sizes if the
+difference matters. These figures come from test programs compiled the way \code{swan build}
+compiles them.
 
 \end{document}
