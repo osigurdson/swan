@@ -46,6 +46,9 @@ SYSTEM_HEADERS := include/swan-system.h $(wildcard system/*.h)
 FONT_SOURCE := $(GEN)/font-default.c
 LIB_OBJECTS := $(SOURCES:src/%.c=$(OBJ)/%.o) $(COMPONENTS:components/%.c=$(OBJ)/component-%.o) \
 	$(OBJ)/font-default.o $(PROTOCOL_OBJECTS)
+# One section per function and variable, as swan build compiles swan.c, so an
+# app's --gc-sections drops whatever it never calls, components included.
+$(LIB_OBJECTS) $(SYSTEM_OBJECTS): CFLAGS += -ffunction-sections -fdata-sections
 # Keep the installed CLI templates independent of the checkout galleries.
 CLI_EXAMPLES := blink battery cpu monitor dashboard search
 EXAMPLES := $(CLI_EXAMPLES) counter cards departures swatches packing
