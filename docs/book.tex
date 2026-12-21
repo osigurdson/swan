@@ -36,7 +36,7 @@
 % Only the draw function of an example: no includes or main.
 \newcommand{\drawfn}[4]{\begin{samepage}\lstinputlisting[firstline=#3,lastline=#4,caption={\texttt{#1}},label={lst:#2}]{#1}\end{samepage}}
 
-\title{\textbf{Swan}\\[0.4em]\large Small, fast Wayland apps in plain C}
+\title{\includegraphics[width=0.4\textwidth]{figures/swan-logo.pdf}\\[1.5em]{\Huge\textbf{Swan}}\\[0.6em]\Large Small, fast Wayland apps in plain C}
 \author{}
 \date{}
 
@@ -509,7 +509,7 @@ they differ. It polls four times a second, but it redraws only when the time or 
 \drawfn{tutorial/src/clock.c}{clock}{11}{25}
 \shot{clock}{\code{clock.c}}
 
-\section{One Swan Sys reading}
+\section{Example: Reading memory usage}
 Linux readings come from \code{swan-system.h}, which we call Swan Sys. A reader is a function that fills
 a struct you own. Call it in \code{poll}, check the return value, and keep the result in your state.
 This example reads RAM with one function, \code{swansys\_read\_memory}.
@@ -559,6 +559,92 @@ Two rules keep it correct:
 
 \code{draw} still runs every frame, as do layout and button handling. Caching saves the
 \emph{painting}, which is the expensive part.
+
+%--------------------------------------------------------------------
+\chapter{Installing your app}\label{chap:install}
+
+\code{swan run} is for working on an app. When it is ready for everyday use, install it:
+
+\begin{lstlisting}[language={},columns=fixed,basewidth=0.5em]
+$ swan install add blink
+installed ~/.local/bin/blink (124 KB)
+added ~/.local/share/applications/swan-blink.desktop to the app menu
+To start it with your session, add it to your compositor's config. For Hyprland:
+  exec-once = blink
+\end{lstlisting}
+
+\code{swan install add} builds an optimized, stripped release and copies it to
+\code{\textasciitilde/.local/bin}. It also installs an icon and adds an entry to your app menu, so the
+app shows up in your launcher. If \code{\textasciitilde/.local/bin} is not on your \code{PATH}, it warns
+you and prints the line to add to your shell's config. After a change, run it again to replace the app,
+its icon and its entry.
+
+Each installed app is three files, all in your home folder:
+\begin{description}
+  \item[The app] \code{\textasciitilde/.local/bin/NAME}
+  \item[The icon] \code{\textasciitilde/.local/share/icons/hicolor/scalable/apps/swan-NAME.svg}
+  \item[The menu entry] \code{\textasciitilde/.local/share/applications/swan-NAME.desktop}
+\end{description}
+
+\section{Installing under another name}
+\code{-o} sets the installed name. The app, its icon and its menu entry all use it:
+
+\begin{lstlisting}[language=sh]
+$ swan install add dashboard -o panel
+\end{lstlisting}
+
+\section{Listing and removing apps}
+\code{swan install ls} lists the apps that \code{swan install add} put there, with their installed name,
+their title in the menu and where the app is:
+
+\begin{lstlisting}[language={},columns=fixed,basewidth=0.5em]
+$ swan install ls
+blink            blink                ~/.local/bin/blink
+panel            dashboard            ~/.local/bin/panel
+\end{lstlisting}
+
+\code{swan install rm} removes an app with its icon and menu entry. It deletes only the three files that
+\code{swan install add} wrote, and it fails if none of them is there.
+
+\begin{lstlisting}[language={},columns=fixed,basewidth=0.5em]
+$ swan install rm panel
+removed ~/.local/bin/panel
+removed ~/.local/share/icons/hicolor/scalable/apps/swan-panel.svg
+removed ~/.local/share/applications/swan-panel.desktop
+\end{lstlisting}
+
+\section{The icon}
+Put \code{NAME.svg} next to \code{NAME.c}, and \code{swan install add} uses it. Without one, the app gets
+swan's origami swan. A few things are worth knowing:
+
+\begin{itemize}
+  \item \textbf{SVG only.} The icon is installed as a scalable icon, so the launcher can draw it at any
+    size. A PNG next to the source is ignored.
+  \item \textbf{Named after the installed app.} With \code{-o panel}, swan looks for \code{panel.svg},
+    not the source's name.
+  \item \textbf{Keep it simple.} Menus draw icons small. Use a square \code{viewBox} and simple filled
+    shapes, with no text, images or filters.
+  \item \textbf{The app does not draw it.} The icon is for the app menu. Swan does not put it on the
+    window.
+  \item \textbf{The title comes from \code{.name}.} Swan reads \code{.name = "..."} from the source for
+    the menu title, so keep it on its own line in \code{struct swan\_app}. Without it, the menu shows
+    the installed name.
+  \item \textbf{Taskbars may not match it.} Swan sets the window's Wayland \code{app\_id} to the app's
+    \code{.name}, but the menu entry is called \code{swan-NAME.desktop}. A dock or taskbar that matches
+    running windows to menu entries by \code{app\_id} may not find the entry, and can show a generic
+    icon for the running window even though the menu shows yours.
+  \item \textbf{Launchers cache icons.} If the menu still shows an old icon after you replace it,
+    restart the launcher.
+\end{itemize}
+
+\begin{samepage}
+\lstinputlisting[language=XML,caption={\texttt{clock.svg}},label={lst:clock-svg}]{tutorial/src/clock.svg}
+\end{samepage}
+\shot[0.6]{icons}{The default origami swan, and \code{clock.svg} from Listing~\ref{lst:clock-svg}}
+
+\section{Starting with your session}
+To start an app when you log in, for a panel or a clock, add it to your compositor's config. In
+Hyprland, that is \code{exec-once = NAME}. Other compositors have a similar setting.
 
 %--------------------------------------------------------------------
 \chapter{Next steps}
@@ -728,5 +814,103 @@ them: 134,696 bytes against 126,344. A single reader adds about 1\,KB of code. I
 move, because the linker pads sections to page boundaries, so compare the section sizes if the
 difference matters. These figures come from test programs compiled the way \code{swan build}
 compiles them.
+
+\chapter{Standalone projects}\label{app:project}
+
+\code{swan init -{}-project} makes a folder that builds with plain \code{make}. It copies the library
+into the folder as \code{swan.c} and its headers, the way SQLite ships \code{sqlite3.c}, and writes a
+Makefile.
+
+\begin{lstlisting}[language={},columns=fixed,basewidth=0.5em]
+$ swan init myapp --project
+created in ~/myapp: .swan-version main.c AGENTS.md .gitignore swan.h swan.c swan-system.h Makefile compile_flags.txt .git/
+$ cd myapp
+$ make myapp && ./myapp
+\end{lstlisting}
+
+\section{When to use it}
+\begin{itemize}
+  \item \textbf{Sharing your app.} Push the folder to GitHub, and anyone can clone it and run
+    \code{make}. They need a C compiler, \code{make}, \code{pkg-config}, \code{libwayland-client} and
+    \code{libxkbcommon}, but not the \code{swan} command.
+  \item \textbf{Pinning the library.} The copy of \code{swan.c} is the version your project builds
+    with. Updating it is a step you choose.
+  \item \textbf{Packaging and CI.} A plain Makefile with an \code{install} target is what build
+    servers and packagers expect.
+  \item \textbf{Your own build.} The Makefile is yours to change.
+\end{itemize}
+
+A plain \code{swan init} folder is simpler when you build only for yourself and have the \code{swan}
+command installed.
+
+\section{What is in the folder}
+\begin{description}
+  \item[\code{swan.c}, \code{swan.h}, \code{swan-system.h}] The library. \code{swan.c} is generated, so
+    do not edit it. It carries the licence notices for swan and its font.
+  \item[\code{Makefile}] Builds the apps in \code{APPS}. Add a file to an app with
+    \code{NAME\_SOURCES}, and a \code{pkg-config} library with \code{NAME\_PKGS}.
+  \item[\code{main.c}] A starter app, added only when the folder has no apps yet. It builds an app
+    named after the folder.
+  \item[\code{compile\_flags.txt}] Tells clangd how to compile, for completion in your editor.
+  \item[\code{.gitignore}] Ignores \code{.build/} and the app executables.
+  \item[\code{AGENTS.md}] A guide for coding agents, in its project version. See
+    Appendix~\ref{app:agents}.
+  \item[\code{.git/}] A new repository with no commits. Swan skips it with \code{-{}-no-git}, inside an
+    existing repository, or when git is not installed.
+\end{description}
+
+\section{Building without swan}
+\begin{description}
+  \item[\code{make}] Builds every app, optimized and stripped.
+  \item[\code{make NAME}] Builds one app.
+  \item[\code{make DEBUG=1}] Builds with AddressSanitizer and UBSan.
+  \item[\code{make install}] Copies the apps to \code{BINDIR}, which is \code{\textasciitilde/.local/bin}
+    by default. Unlike \code{swan install add}, it adds no icon or menu entry.
+\end{description}
+
+The result is the same as with \code{swan build}: the starter app is 126,344 bytes either way. For a
+screenshot without Wayland, run the app with \code{SWAN\_SHOT} set, as in
+\code{SWAN\_SHOT=shot.png ./myapp}. If you do have the \code{swan} command, it sees the folder's own
+\code{swan.c} and builds with it.
+
+\section{Updating the library}
+Running \code{swan init -{}-project} again only fills in what is missing. It keeps your \code{swan.c},
+headers and Makefile. To update the library, delete \code{swan.c}, \code{swan.h} and
+\code{swan-system.h}, then run it again.
+
+\chapter{The AGENTS.md file}\label{app:agents}
+
+\code{swan init} writes a file called \code{AGENTS.md} into the folder. Coding agents read a file by
+that name for instructions about a project. Swan's version tells an agent what \code{swan.h} does not:
+how to build an app and check its result, such as rendering it with \code{swan shot} and looking at the
+PNG, and the conventions it would otherwise guess at.
+
+There are two versions. A folder made with \code{swan init} gets one that uses \code{swan run},
+\code{swan build} and \code{swan shot}. A \code{-{}-project} folder gets one that uses \code{make},
+\code{NAME\_SOURCES} and \code{SWAN\_SHOT}, to match how that folder builds.
+
+\section{Why agents do well with swan}
+\begin{itemize}
+  \item \textbf{A small vocabulary.} The whole UI API is in \code{swan.h}, which an agent can read in
+    full before it writes any code. With few ways to do each thing, there are few wrong guesses.
+  \item \textbf{Names it already knows.} Layout follows Tailwind and color follows DaisyUI, which
+    agents have seen a great deal of. Names such as \code{SWAN\_ITEMS\_CENTER}, \code{SWAN\_GAP(2)}
+    and \code{SWAN\_BASE\_200} mean what an agent expects them to mean.
+  \item \textbf{It can see its work.} \code{swan shot} renders an app to a PNG without opening a
+    window, so an agent can look at what it built and fix clipping or alignment before it hands the
+    app back. In a \code{-{}-project} folder, \code{SWAN\_SHOT=shot.png ./NAME} does the same.
+  \item \textbf{The compiler checks it.} Styles are C values, so a misspelled style or color is a
+    build error, not a silent mistake.
+\end{itemize}
+
+\section{It is yours}
+Swan does not read \code{AGENTS.md}, so it has no effect on builds. Edit it, add your own notes, and
+commit it or not. Swan never overwrites an existing \code{AGENTS.md}. To get the guide from a newer
+version of swan, delete the file and run \code{swan init} again.
+
+\section{If you do not want it}
+Pass \code{-{}-no-agents} to \code{swan init}. If you delete the file instead, it stays gone only until
+the next \code{swan init}, which writes it again. Pass \code{-{}-no-agents} each time you run
+\code{swan init} in that folder.
 
 \end{document}
