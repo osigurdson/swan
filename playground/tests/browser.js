@@ -1,0 +1,72 @@
+// Drive the built page in headless Chromium. See README.md.
+const path=require('path'), R=path.resolve(__dirname,'../..');
+const {chromium}=require(R+'/.build/playground/node_modules/playwright-core');
+const S=R+'/.build/playground/';
+let fails=0; const EX='sw_div(ui, sw_s.p(4)) {\n    sw_label(ui, "Hello");\n}\n'; const ok=(n,c,x='')=>{ if(!c)fails++; console.log(c?'  ok  ':'FAIL  ',n,c?'':x); };
+(async()=>{
+ const b=await chromium.launch({executablePath:process.env.CHROMIUM});
+ const p=await b.newPage({viewport:{width:1440,height:900}}); const errs=[];
+ p.on('pageerror',e=>errs.push(e.message)); p.on('console',m=>m.type()==='error'&&errs.push(m.text()));
+ await p.goto('file://'+R+'/playground/index.html'); await p.waitForTimeout(400);
+ const pick=async n=>{await p.selectOption('#example',n);await p.waitForTimeout(120)};
+ const err=()=>p.$eval('#error',x=>x.hidden?'':x.textContent);
+ const tree=()=>p.evaluate(()=>ui.dump().map(d=>d.text.trim()));
+ const at=async re=>{ const l=await p.evaluate(s=>{const r=new RegExp(s);const i=ui.nodes.findIndex(n=>n.label!==null&&n.kind!=='label'&&r.test(n.label));const l=ui.layout[i],b=canvas.getBoundingClientRect(),z=+document.getElementById('zoom').value;return {x:b.left+(l.x+l.width/2)*z,y:b.top+(l.y+l.height/2)*z}},re); return l; };
+ const click=async re=>{const l=await at(re);await p.mouse.move(l.x,l.y);await p.mouse.down();await p.mouse.up();};
+ const set=async c=>{await p.evaluate(c=>editor.setValue(c),c);await p.waitForTimeout(200)};
+ const pixels=()=>p.evaluate(()=>canvas.toDataURL());
+ await click('Save'); await click('Cancel');
+ ok('guide example logs its stubs',/save_settings\(\)[\s\S]*cancel\(\)/.test(await p.$eval('#log',x=>[...x.children].map(c=>c.textContent).join('\n'))));
+ await pick('Counter'); await click('Down'); await click('Up'); await click('Up'); await click('Up'); await click('Down');
+ ok('counter counts; disabled ignored',(await tree()).some(t=>t.includes('Value: 2')),await tree());
+ await p.selectOption('#zoom','2'); await click('Up'); ok('clicks at 2x zoom',(await tree()).some(t=>t.includes('Value: 3'))); await p.selectOption('#zoom','1');
+ await pick('Theme studio'); await click('^nord$'); ok('set_theme',await p.evaluate(()=>ui.theme.name)==='nord'); ok('page follows',await p.inputValue('#theme')==='nord');
+ await click('Next page'); ok('next page',(await tree()).some(t=>t.includes('gruvbox')));
+ await pick('Task list'); await p.focus('#canvas'); await p.keyboard.type('Buy milk ');await p.evaluate(()=>canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'é',bubbles:true}))); await p.keyboard.press('Enter');
+ ok('typed task added',(await tree()).some(t=>t.includes('label "Buy milk é"')),await tree());
+ await p.keyboard.type('hello world'); await p.keyboard.press('Shift+Home'); await p.keyboard.type('x'); ok('selection replaced',(await tree()).some(t=>t.startsWith('input "x"')));
+ await click('Done'); ok('done toggles',(await tree()).some(t=>t.includes('"Undo"')));
+ const l=await at('Undo'); await p.mouse.move(l.x-100,l.y+60); await p.mouse.wheel(0,500); await p.waitForTimeout(80);
+ ok('wheel scrolls',await p.evaluate(()=>ui.layout.find(l=>l.scroll).scroll.offset>0));
+ const box=await (await p.$('.grip.se')).boundingBox(); await p.mouse.move(box.x+9,box.y+9); await p.mouse.down(); await p.mouse.move(box.x+59,box.y+39); await p.mouse.up();
+ ok('drag resizes, state kept',(await p.textContent('#dimensions')).split('  ')[0]==='440 × 320'&&(await tree()).some(t=>t.includes('Buy milk')),await p.textContent('#dimensions'));
+ await p.click('#fit'); ok('undo resize',(await p.textContent('#dimensions')).split('  ')[0]==='340 × 260');
+ await p.click('nav [data-tab=tree]'); await p.check('#inspect'); const h=await at('Add'); await p.mouse.move(h.x,h.y); await p.waitForTimeout(80);
+ ok('inspect',/^button\s+64 × 32/.test(await p.textContent('#hint')),await p.textContent('#hint')); await p.screenshot({path:S+'pg-3.png'}); await p.uncheck('#inspect');
+ // errors keep the last frame
+ await pick('Notifications'); const before=await pixels();
+ const bad={ 'sw_label(ui, "x", sw_s.secondary);':/sw_s\.bg\.secondary or sw_s\.text\.secondary/, 'sw_label(ui, "x", sw_s.text(sw_c.muted));':/text_color\(role\)/, 'sw_div(ui, sw_s.bg(sw_c.primary)) { }':/bg_color/, 'sw_label(ui, "x", sw_s.text.2xl);':/_2xl/, 'sw_label(ui, "x", sw_s.text_2xl);':/text\._2xl/, 'sw_label(ui, "x", sw_s.bg.primry);':/sw_s\.bg\.primary/, 'sw_label(ui, "x", sw_s.size(24));':/sw_s\.text\.xl/, 'sw_div(ui, sw_s.flex_row, sw_s.center) { }':/items\.center/, 'sw_label(ui, "x", sw_s.color(sw_c.muted));':/text\.muted/, 'sw_label(ui, "x", sw_s.align.center);':/sw_s\.text\.left/, 'sw_label(ui, "x", sw_s.text);':/needs one of/, 'sw_label("x");':/needs ui/, 'sw_label(ui, "x", sw_s.blod);':/did you mean sw_s\.bold/, 'sw_label(ui, "x")':/expected ;/, 'sw_div(ui, sw_s.flex_row) {\n sw_label(ui, "x");':/never closed/, 'sw_row(ui) { }':/sw_div\(ui, sw_s\.flex_row/, 'sw_col(ui) { }':/stacks by default/, 'sw_div(ui, sw_s.flex_row, sw_s.overflow_y_auto) { }':/stack/, 'sw_label(ui, "x", sw_s.flex_row);':/needs a sw_div/, 'sw_div(ui, sw_s.grid_cols(0)) { }':/whole number/, 'swan_button(ui, "x");':/sw_btn/,
+  'sw_div(ui, sw_c.base_200) { }':/isn't a style/, 'sw_div(ui, sw_s.rounded) { }':/needs one of/, 'sw_div(ui, sw_s.p) { }':/takes a value/, 'sw_buton(ui, "x");':/did you mean/, 'sw_div(ui, sw_s.flex_row) { return; }':/sw_div_end first/, 'for (;;) { }':/too long/,
+  'sw_input(ui, "x", 3);':/char array/, 'sw_cmp_progress(ui, 4);':/component/, 'int x = 1 / 0;':/zero/, 'sw_label(ui, "abc);':/closing quote/, 'sw_div(ui, sw_s.p(-1)) { }':/0 or more/, 'sw_label(ui, nme);':/isn't declared/, 'char b[4]; sw_label(ui, "" + 1 * b);':/number/ ,'sw_div(ui, SWAN_P(2)) { }':/old style/,'int a[2]; a[5] = 1;':/outside/};
+ for(const [c,re] of Object.entries(bad)){ await set(c); const e=await err(); ok('error: '+c.replace(/\n/g,' '),re.test(e)&&/^Line \d/.test(e),e); }
+ ok('last good frame stays',await pixels()===before);
+ await set('static int n;\nif (sw_btn(ui, "hit")) n++;\nfor (int i = 0; i < n; i++) sw_label(ui, "row");\nsw_div(ui, sw_s.flex_row) { sw_div_end(ui); break; }'); ok('bare statics, early end',await err()==='',await err()); await click('hit'); await click('hit'); ok('bare state persists',(await tree()).filter(t=>t.includes('row"')).length===2);
+ await set('float f = 7 / 2; int i = 7.9; char t[64]; int a[] = { 1, [3] = 9 };\nstruct p { int x, y; } p = { .y = 4 }; struct p q = p; q.y++;\nint *z = &a[3]; (*z)++; unsigned k = 0; do k += 2; while (k < 5);\nswitch (i) { case 7: k++; break; default: k = 0; }\nsnprintf(t, sizeof t, "%.1f %d %d %zu %d %d %d %u %05.1f|%-4s|", f, i, a[3], sizeof a / sizeof *a, p.y, q.y, -7 / 2, k, 2.25, "ab");\nsw_label(ui, t);');
+ ok('C semantics',(await tree()).some(t=>t.includes('"3.0 7 10 4 4 5 -3 7 002.3|ab  |"')||t.includes('"3.0 7 10 4 4 5 -3 7 002.2|ab  |"')),[await err(),await tree()]);
+ await set('sw_color c = sw_c.accent; bool done = true;\nsw_label(ui, "x", sw_s.bg_color(c), done ? sw_s.text.muted : sw_s.text.success);\nsw_btn(ui, "b", sw_s.primary, sw_s.outline);'); ok('variable colours',await err()==='',await err());
+ await pick('Responsive'); const cols=()=>p.evaluate(()=>{const g=ui.layout.find(l=>l.grid);return [g.grid,ui.layout.filter(l=>l.container&&l.parent===0)[1].dir]});
+ ok('wide',JSON.stringify(await cols())==='[4,1]',await cols()); await p.screenshot({path:S+'resp-1.png'});
+ for(const [w,want] of [[560,'[2,1]'],[400,'[2,0]']]){await p.evaluate(w=>{ui.width=w;custom={width:w,height:ui.height};frame()},w);ok('at '+w,JSON.stringify(await cols())===want,await cols());await p.screenshot({path:S+'resp-'+w+'.png'});}
+ // The grid against the browser's own CSS grid.
+ const grid=await p.evaluate(()=>{let bad=0,n=0;const R=(a)=>a[Math.floor(Math.random()*a.length)];for(let t=0;t<200;t++){const cols=R([1,2,3,5]),gap=R([0,4,9]),pad=R([0,8]),W=R([200,333,500]),H=R([0,300,700]),al=R([START,CENTER,END,STRETCH]);const kids=Array.from({length:R([1,2,4,7])},()=>({w:R([10,40,90]),h:R([10,33,60]),fixed:R([true,false])}));
+  const nodes=[layoutDefault()];Object.assign(nodes[0],{container:true,grid:cols,gap,pad:[pad,pad,pad,pad],items:al});kids.forEach((k,i)=>{nodes.push(Object.assign(layoutDefault(),{naturalW:k.w,naturalH:k.h},k.fixed?{wMode:FIXED,hMode:FIXED,w:k.w,h:k.h}:{}));layoutAppend(nodes,0,i+1)});layoutMeasure(nodes);const height=H||nodes[0].naturalH;layoutArrange(nodes,0,0,W,height);
+  const d=document.createElement('div');d.style.cssText=`position:fixed;left:0;top:0;box-sizing:border-box;display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));gap:${gap}px;padding:${pad}px;width:${W}px;${H?`height:${H}px;`:''}align-items:${['start','center','end','','stretch'][al]}`;
+  kids.forEach(k=>{const c=document.createElement('div');c.style.cssText=k.fixed?`width:${k.w}px;height:${k.h}px`:'';if(!k.fixed){const i=document.createElement('div');i.style.cssText=`width:${k.w}px;height:${k.h}px`;c.append(i)}d.append(c)});document.body.append(d);
+  if(Math.abs(d.getBoundingClientRect().height-height)>.1)bad++;[...d.children].forEach((c,i)=>{const r=c.getBoundingClientRect(),l=nodes[i+1];n++;if([r.x-l.x,r.y-l.y,r.width-l.width,r.height-l.height].some(v=>Math.abs(v)>.1))bad++});d.remove()}return {bad,n}});
+ ok('grid matches CSS grid ('+grid.n+' boxes)',grid.bad===0,grid); if(!grid.bad)console.log('      grid boxes checked against CSS:',grid.n);
+ // editor: vim + completion
+ await pick('Blank'); await p.click('#editor .CodeMirror-lines'); await p.keyboard.press('Escape'); await p.keyboard.type('gg'); await p.keyboard.type('o'); await p.keyboard.type('sw_label(ui, "Hi", sw_s.rou',{delay:5}); await p.waitForTimeout(150);
+ ok('completion opens',!!(await p.$('.CodeMirror-hints'))); await p.keyboard.press('Enter'); await p.waitForTimeout(200); ok('completes into the group',await p.$$eval('.CodeMirror-hint',h=>h.map(x=>x.firstChild.textContent).includes('full')));
+ await p.screenshot({path:S+'pg-4.png'});
+ await p.keyboard.type('lg',{delay:30}); await p.keyboard.type(');'); await p.keyboard.press('Escape'); await p.waitForTimeout(100);
+ ok('one Esc leaves insert',await p.evaluate(()=>!editor.state.vim.insertMode&&!document.querySelector('.CodeMirror-hints')));
+ console.log('      line:',await p.evaluate(()=>editor.getLine(1)));
+ await p.keyboard.type('u'); ok('vim undo',!(await p.evaluate(()=>editor.getValue())).includes('sw_s.rou'),await p.evaluate(()=>editor.getValue()));
+ ok('undo is one step',(await p.evaluate(()=>editor.getValue()))===EX,await p.evaluate(()=>editor.getValue()));
+ await p.keyboard.press('Control+r'); ok('vim redo',(await p.evaluate(()=>editor.getValue())).includes('sw_s.rounded.lg);')); await p.keyboard.type('jdd'); await p.keyboard.type('u'); ok('dd then u',(await p.evaluate(()=>editor.getValue())).includes('Hello')&&(await p.evaluate(()=>editor.getValue())).includes('rounded.lg);')); await p.waitForTimeout(200); await p.reload(); await p.waitForTimeout(400); ok('draft survives reload',(await p.evaluate(()=>editor.getValue())).includes('"Hi"')); await p.click('#reset'); ok('reset',!(await p.evaluate(()=>editor.getValue())).includes('"Hi"'));
+ await p.uncheck('#vim'); await p.click('#editor .CodeMirror-lines'); await p.keyboard.press('Control+Home'); await p.keyboard.type('sw_labe',{delay:20}); await p.keyboard.press('Enter'); await p.keyboard.type('"Yo"',{delay:20}); ok('plain mode closes brackets',/^sw_label\(ui, "Yo"\)/.test(await p.evaluate(()=>editor.getLine(0))),await p.evaluate(()=>editor.getLine(0))); await p.click('#reset');
+ for(const t of await p.$$eval('#theme option',o=>o.map(x=>x.value))) await p.selectOption('#theme',t);
+ await p.selectOption('#theme','light'); await pick('Layout sampler'); await p.screenshot({path:S+'pg-5.png'});
+ await p.setViewportSize({width:420,height:850}); await p.waitForTimeout(150); ok('no sideways scroll when narrow',await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),await p.evaluate(()=>document.documentElement.scrollWidth));
+ ok('no page errors',!errs.length,errs); console.log(fails,'failures'); await b.close(); process.exit(fails?1:0);
+})().catch(e=>{console.error(e);process.exit(1)});

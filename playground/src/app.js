@@ -76,9 +76,10 @@ function showHints(cm) {
 	});
 }
 
+const COLUMNS = 80;
 const editor = CodeMirror($("editor"), {
 	mode: "text/x-csrc", theme: "swan", lineNumbers: true, matchBrackets: true, autoCloseBrackets: true,
-	indentUnit: 4, tabSize: 4, indentWithTabs: false,
+	rulers: [{ column: COLUMNS }], indentUnit: 4, tabSize: 4, indentWithTabs: false,
 	extraKeys: {
 		"Ctrl-Space": showHints,
 		"Ctrl-C": (cm) => (cm.somethingSelected() ? void copyText(cm.getSelection()) : CodeMirror.Pass),
@@ -91,6 +92,24 @@ editor.addOverlay({
 		if (!stream.match(/^\w+/)) stream.next();
 		return null;
 	},
+});
+// Tint what runs past the ruler.
+editor.addOverlay({
+	token(stream) {
+		const past = () => CodeMirror.countColumn(stream.string, stream.pos, stream.tabSize) >= COLUMNS;
+		if (past()) {
+			stream.skipToEnd();
+			return "over";
+		}
+		while (!stream.eol() && !past()) stream.next();
+		return null;
+	},
+});
+editor.on("cursorActivity", () => {
+	const { line, ch } = editor.getCursor(), tab = editor.getOption("tabSize"), text = editor.getLine(line);
+	const width = CodeMirror.countColumn(text, text.length, tab);
+	$("position").textContent = `col ${CodeMirror.countColumn(text, ch, tab) + 1}   line is ${width} wide`;
+	$("position").className = width > COLUMNS ? "over" : "";
 });
 editor.on("inputRead", (cm, change) => {
 	if (/^[\w.]$/.test(change.text[0]) && !cm.state.completionActive) {
@@ -440,7 +459,7 @@ function open(next, code = store.get(`draft:${next.name}`) ?? next.code) {
 	custom = null;
 	store.set("example", next.name);
 	$("example").value = next.name;
-	$("note").textContent = next.note;
+	$("note").firstElementChild.textContent = next.note;
 	$("hint").textContent = "";
 	$("log").replaceChildren();
 	open.quiet = true;

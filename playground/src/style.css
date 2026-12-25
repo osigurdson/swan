@@ -33,7 +33,9 @@ button:hover, select:hover { border-color: var(--primary); }
 main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 #source { background: var(--base_100); border-right: 1px solid var(--line); }
-#note { margin: 0; padding: 10px 16px; color: var(--muted); border-bottom: 1px solid var(--line); }
+#note { display: flex; justify-content: space-between; gap: 16px; padding: 10px 16px; color: var(--muted); border-bottom: 1px solid var(--line); }
+#position { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+#position.over { color: var(--error); }
 #editor { flex: 1; min-height: 0; }
 #error {
 	text-align: left; border: 0; border-radius: 0; padding: 10px 16px;
@@ -96,6 +98,8 @@ ol li { padding: 0 16px; white-space: pre-wrap; }
 .cm-s-swan .cm-def, .cm-s-swan .cm-variable { color: inherit; }
 .cm-s-swan .cm-sw { color: var(--primary); }
 div.CodeMirror span.CodeMirror-matchingbracket { color: inherit; outline: 1px solid var(--muted); }
+.CodeMirror-ruler { border-color: var(--line); }
+.cm-s-swan .cm-over { background: color-mix(in srgb, var(--warning) 28%, transparent); }
 .line-error { background: color-mix(in srgb, var(--error) 24%, transparent); }
 .line-node { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 .CodeMirror-dialog { background: var(--base_200); color: inherit; font-family: var(--mono); }

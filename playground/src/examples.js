@@ -153,8 +153,8 @@ static void add(struct state *s, const char *text)
 
 static void task_row(sw_ui *ui, struct task *t)
 {
-    sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.px(3), sw_s.py(1.5), sw_s.rounded.md,
-           sw_s.bg.base_200) {
+    sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.px(3), sw_s.py(1.5),
+           sw_s.rounded.md, sw_s.bg.base_200) {
         sw_label(ui, t->text,
                  t->done ? sw_s.text.muted : sw_s.text.base_content);
         sw_spacer(ui);
@@ -253,7 +253,8 @@ static void tile(sw_ui *ui, const char *name, const char *value)
     }
 }
 
-static void disk(sw_ui *ui, const char *name, const char *used, const char *size)
+static void disk(sw_ui *ui, const char *name, const char *used,
+                 const char *size)
 {
     sw_div(ui, sw_s.flex_row, sw_s.justify.between) {
         sw_label(ui, name);

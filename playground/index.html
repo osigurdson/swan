@@ -454,7 +454,9 @@ button:hover, select:hover { border-color: var(--primary); }
 main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 #source { background: var(--base_100); border-right: 1px solid var(--line); }
-#note { margin: 0; padding: 10px 16px; color: var(--muted); border-bottom: 1px solid var(--line); }
+#note { display: flex; justify-content: space-between; gap: 16px; padding: 10px 16px; color: var(--muted); border-bottom: 1px solid var(--line); }
+#position { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+#position.over { color: var(--error); }
 #editor { flex: 1; min-height: 0; }
 #error {
 	text-align: left; border: 0; border-radius: 0; padding: 10px 16px;
@@ -517,6 +519,8 @@ ol li { padding: 0 16px; white-space: pre-wrap; }
 .cm-s-swan .cm-def, .cm-s-swan .cm-variable { color: inherit; }
 .cm-s-swan .cm-sw { color: var(--primary); }
 div.CodeMirror span.CodeMirror-matchingbracket { color: inherit; outline: 1px solid var(--muted); }
+.CodeMirror-ruler { border-color: var(--line); }
+.cm-s-swan .cm-over { background: color-mix(in srgb, var(--warning) 28%, transparent); }
 .line-error { background: color-mix(in srgb, var(--error) 24%, transparent); }
 .line-node { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 .CodeMirror-dialog { background: var(--base_200); color: inherit; font-family: var(--mono); }
@@ -547,7 +551,7 @@ li.CodeMirror-hint-active, li.CodeMirror-hint-active small { background: var(--p
 </header>
 <main>
 	<section id="source" aria-label="Code">
-		<p id="note"></p>
+		<div id="note"><span></span><output id="position"></output></div>
 		<div id="editor"></div>
 		<button id="error" hidden></button>
 	</section>
@@ -18767,6 +18771,58 @@ function initVim(CodeMirror5) {
   });
   
 
+// CodeMirror, copyright (c) by Marijn Haverbeke and others
+// Distributed under an MIT license: https://codemirror.net/5/LICENSE
+
+(function(mod) {
+  if (typeof exports == "object" && typeof module == "object") // CommonJS
+    mod(require("../../lib/codemirror"));
+  else if (typeof define == "function" && define.amd) // AMD
+    define(["../../lib/codemirror"], mod);
+  else // Plain browser env
+    mod(CodeMirror);
+})(function(CodeMirror) {
+  "use strict";
+
+  CodeMirror.defineOption("rulers", false, function(cm, val) {
+    if (cm.state.rulerDiv) {
+      cm.state.rulerDiv.parentElement.removeChild(cm.state.rulerDiv)
+      cm.state.rulerDiv = null
+      cm.off("refresh", drawRulers)
+    }
+    if (val && val.length) {
+      cm.state.rulerDiv = cm.display.lineSpace.parentElement.insertBefore(document.createElement("div"), cm.display.lineSpace)
+      cm.state.rulerDiv.className = "CodeMirror-rulers"
+      drawRulers(cm)
+      cm.on("refresh", drawRulers)
+    }
+  });
+
+  function drawRulers(cm) {
+    cm.state.rulerDiv.textContent = ""
+    var val = cm.getOption("rulers");
+    var cw = cm.defaultCharWidth();
+    var left = cm.charCoords(CodeMirror.Pos(cm.firstLine(), 0), "div").left;
+    cm.state.rulerDiv.style.minHeight = (cm.display.scroller.offsetHeight + 30) + "px";
+    for (var i = 0; i < val.length; i++) {
+      var elt = document.createElement("div");
+      elt.className = "CodeMirror-ruler";
+      var col, conf = val[i];
+      if (typeof conf == "number") {
+        col = conf;
+      } else {
+        col = conf.column;
+        if (conf.className) elt.className += " " + conf.className;
+        if (conf.color) elt.style.borderColor = conf.color;
+        if (conf.lineStyle) elt.style.borderLeftStyle = conf.lineStyle;
+        if (conf.width) elt.style.borderLeftWidth = conf.width;
+      }
+      elt.style.left = (left + col * cw) + "px";
+      cm.state.rulerDiv.appendChild(elt)
+    }
+  }
+});
+
 </script>
 <script>
 "use strict";
@@ -21132,8 +21188,8 @@ static void add(struct state *s, const char *text)
 
 static void task_row(sw_ui *ui, struct task *t)
 {
-    sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.px(3), sw_s.py(1.5), sw_s.rounded.md,
-           sw_s.bg.base_200) {
+    sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.px(3), sw_s.py(1.5),
+           sw_s.rounded.md, sw_s.bg.base_200) {
         sw_label(ui, t->text,
                  t->done ? sw_s.text.muted : sw_s.text.base_content);
         sw_spacer(ui);
@@ -21232,7 +21288,8 @@ static void tile(sw_ui *ui, const char *name, const char *value)
     }
 }
 
-static void disk(sw_ui *ui, const char *name, const char *used, const char *size)
+static void disk(sw_ui *ui, const char *name, const char *used,
+                 const char *size)
 {
     sw_div(ui, sw_s.flex_row, sw_s.justify.between) {
         sw_label(ui, name);
@@ -21443,9 +21500,10 @@ function showHints(cm) {
 	});
 }
 
+const COLUMNS = 80;
 const editor = CodeMirror($("editor"), {
 	mode: "text/x-csrc", theme: "swan", lineNumbers: true, matchBrackets: true, autoCloseBrackets: true,
-	indentUnit: 4, tabSize: 4, indentWithTabs: false,
+	rulers: [{ column: COLUMNS }], indentUnit: 4, tabSize: 4, indentWithTabs: false,
 	extraKeys: {
 		"Ctrl-Space": showHints,
 		"Ctrl-C": (cm) => (cm.somethingSelected() ? void copyText(cm.getSelection()) : CodeMirror.Pass),
@@ -21458,6 +21516,24 @@ editor.addOverlay({
 		if (!stream.match(/^\w+/)) stream.next();
 		return null;
 	},
+});
+// Tint what runs past the ruler.
+editor.addOverlay({
+	token(stream) {
+		const past = () => CodeMirror.countColumn(stream.string, stream.pos, stream.tabSize) >= COLUMNS;
+		if (past()) {
+			stream.skipToEnd();
+			return "over";
+		}
+		while (!stream.eol() && !past()) stream.next();
+		return null;
+	},
+});
+editor.on("cursorActivity", () => {
+	const { line, ch } = editor.getCursor(), tab = editor.getOption("tabSize"), text = editor.getLine(line);
+	const width = CodeMirror.countColumn(text, text.length, tab);
+	$("position").textContent = `col ${CodeMirror.countColumn(text, ch, tab) + 1}   line is ${width} wide`;
+	$("position").className = width > COLUMNS ? "over" : "";
 });
 editor.on("inputRead", (cm, change) => {
 	if (/^[\w.]$/.test(change.text[0]) && !cm.state.completionActive) {
@@ -21807,7 +21883,7 @@ function open(next, code = store.get(`draft:${next.name}`) ?? next.code) {
 	custom = null;
 	store.set("example", next.name);
 	$("example").value = next.name;
-	$("note").textContent = next.note;
+	$("note").firstElementChild.textContent = next.note;
 	$("hint").textContent = "";
 	$("log").replaceChildren();
 	open.quiet = true;
