@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swan playground</title>
+<!-- Built by playground/build.py. Edit playground/src instead. -->
+<style>
+{{css}}
+</style>
+</head>
+<body>
+<header>
+	<h1>Swan <span>playground</span></h1>
+	<label>Example <select id="example"></select></label>
+	<label>Theme <select id="theme"></select></label>
+	<label class="check"><input type="checkbox" id="vim"> Vim</label>
+	<span class="gap"></span>
+	<button id="copy">Copy code</button>
+	<button id="reset">Reset example</button>
+</header>
+<main>
+	<section id="source" aria-label="Code">
+		<p id="note"></p>
+		<div id="editor"></div>
+		<button id="error" hidden></button>
+	</section>
+	<section id="result" aria-label="Preview">
+		<div class="bar">
+			<output id="dimensions"></output>
+			<button id="fit" hidden>Undo resize</button>
+			<span class="gap"></span>
+			<label class="check"><input type="checkbox" id="inspect"> Inspect</label>
+			<label>Zoom <select id="zoom"><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option></select></label>
+		</div>
+		<div id="stage">
+			<div id="window">
+				<canvas id="canvas" tabindex="0" aria-label="The app"></canvas>
+				<div id="outline" hidden><div id="inner"></div></div>
+				<i class="grip e" data-x="1"></i><i class="grip s" data-y="1"></i><i class="grip se" data-x="1" data-y="1"></i>
+			</div>
+		</div>
+		<div id="hint" aria-live="polite"></div>
+		<nav role="tablist">
+			<button role="tab" data-tab="reference">Reference</button>
+			<button role="tab" data-tab="tree">Layout</button>
+			<button role="tab" data-tab="log">Log</button>
+		</nav>
+		<div id="panel">
+			<div id="reference"></div>
+			<ol id="tree" hidden></ol>
+			<ol id="log" hidden></ol>
+		</div>
+	</section>
+</main>
+<script>
+{{vendor}}
+</script>
+<script>
+{{js}}
+</script>
+</body>
+</html>
