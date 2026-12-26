@@ -91,8 +91,9 @@ for themes.
 a [code editor](showcase/editor.c) and a [four-track sequencer](showcase/daw.c).
 GPU ones include a [scrolling shader gallery](showcase/shaders.c), a
 [Mandelbrot explorer](showcase/fractal.c), [particles](showcase/sparks.c),
-[the swan itself](showcase/swan.c), folded from glass, and
-[a system monitor made of it](showcase/swan-monitor.c).
+[the swan itself](showcase/swan.c), folded from glass,
+[a system monitor made of it](showcase/swan-monitor.c), and [Nebula](showcase/nebula.c), where every
+process is a glowing orb.
 
 [![Process monitor with CPU, memory and a sortable table](docs/gallery/processes.png)](showcase/processes.c)
 

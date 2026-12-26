@@ -101,6 +101,22 @@ Screenshots use invented readings. It needs the same tools as Glow.
 
 [![Facets filled to their readings, with fireflies and rain](../docs/gallery/swan-monitor.png)](swan-monitor.c)
 
+## [Nebula](nebula.c)
+
+`../cli/swan run nebula`
+
+Every process is an orb, sized by its memory (PSS or RSS) or its CPU, and
+packed together with a little physics. Busy ones glow and pulse. Programs with
+the same name share a colour from the theme and drift together. Below them, a
+heatmap shows every core over the last minute.
+
+Click an orb to inspect it, drag to pan and scroll to zoom. The arrow keys step
+through processes by size, **W A S D** pans, **+** and **-** zoom, **F** fits
+everything, **M** changes what sizes mean, **C** colours by heat and **Space**
+pauses. Screenshots use invented processes. It needs the same tools as Glow.
+
+[![Processes as glowing orbs, with one selected, above a heatmap of the cores](../docs/gallery/nebula.png)](nebula.c)
+
 ### Shader colours
 
 `f.theme` exposes Swan's sRGB colours in camel case. For example,

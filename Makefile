@@ -52,7 +52,7 @@ $(LIB_OBJECTS) $(SYSTEM_OBJECTS): CFLAGS += -ffunction-sections -fdata-sections
 # Keep the installed CLI templates independent of the checkout galleries.
 CLI_EXAMPLES := blink battery cpu monitor dashboard search
 EXAMPLES := $(CLI_EXAMPLES) counter cards departures swatches packing controls components
-SHOWCASE := dashboard processes daw editor glow fractal sparks shaders swan swan-monitor
+SHOWCASE := dashboard processes daw editor glow fractal nebula sparks shaders swan swan-monitor
 SWAN_CLI := cli/swan
 
 # Tests run with AddressSanitizer and UBSan; TEST_SANITIZE= turns them off.
