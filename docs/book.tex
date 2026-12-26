@@ -920,7 +920,9 @@ a few more calls that you may want later:
 \end{tabular}
 \end{center}
 
-The comments in \code{swan.h} explain each one.
+Give a control that uses \code{sw\_remember} its own \code{sw\_div} or \code{sw\_space}, because that is
+what it is remembered for. Swan stops with a message if two would share. The comments in \code{swan.h}
+explain each call.
 
 %--------------------------------------------------------------------
 \chapter{Built-in widgets and components}

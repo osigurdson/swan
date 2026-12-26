@@ -65,5 +65,6 @@ bool sw_range_at(const char *site, sw_ui *ui, int *value,
 		     (sw_rect){ thumb + inset, inset, size - 2 * inset,
 				r.h - 2 * inset },
 		     size / 2 - inset, look.surface);
+	sw_space_end(ui);
 	return *value != old;
 }

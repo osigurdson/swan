@@ -621,10 +621,30 @@ static void truncate_btn_draw(sw_ui *ui, void *data)
 }
 
 /* Misuse stops the app. Run it in a child, quietly. */
+static void remember_window_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_btn(ui, "one"); /* it isn't the button's either */
+	sw_remember(ui, int);
+}
+
+static void remember_twice_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_div(ui) {
+		for (int i = 0; i < 2; i++) {
+			sw_remember(ui, int);
+			sw_btn(ui, "one");
+		}
+	}
+}
+
 static void test_misuse(void)
 {
 	void (*const draws[])(sw_ui *, void *) = { intent_draw, sideways_draw,
-						   truncate_btn_draw };
+						   truncate_btn_draw,
+						   remember_window_draw,
+						   remember_twice_draw };
 
 	for (size_t i = 0; i < sizeof draws / sizeof *draws; i++) {
 		pid_t child = fork();
@@ -2038,6 +2058,63 @@ static void test_made(void)
 	ui_free(&ui);
 }
 
+struct kept_state {
+	bool other, hidden;
+	int counts[3];
+	float number;
+};
+
+static void kept_draw(sw_ui *ui, void *data)
+{
+	struct kept_state *s = data;
+	for (int i = 0; i < 3; i++) {
+		if (i == 0 && s->hidden)
+			continue;
+		sw_key(ui, i) {
+			sw_div(ui) {
+				if (i == 2 && s->other) {
+					s->number = *sw_remember(ui, float);
+				} else {
+					int *n = sw_remember(ui, int);
+					if (!*n)
+						*n = 10 + i;
+					s->counts[i] = *n;
+				}
+				sw_progress(ui, 0, sw_s.w_full);
+				/* On the div, not on the bar. */
+				sw_fill(ui, (sw_rect){ 0, 0, 4, 2 }, 0,
+					sw_c.error);
+			}
+		}
+	}
+	sw_space(ui, 20, 20);
+	sw_space_end(ui);
+	sw_fill(ui, (sw_rect){ 0, 0, 3, 3 }, 0, sw_c.success);
+}
+
+static void test_kept(void)
+{
+	struct kept_state s = { 0 };
+	sw_app app = {
+		.draw = kept_draw, .state = &s, .width = 144, .height = 112
+	};
+	sw_ui ui;
+	uint32_t pixels[144 * 112];
+	CHECK(ui_init(&ui, &app));
+	settle(&ui, pixels);
+	CHECK(pixels[0] == ui.theme->colors[SW_SUCCESS]); /* the window's */
+	CHECK(s.counts[0] == 10 && s.counts[1] == 11 && s.counts[2] == 12);
+	s.hidden = true;
+	settle(&ui, pixels);
+	CHECK(s.counts[1] == 11 && s.counts[2] == 12 && ui.memory_count == 2);
+	/* Another type of the same size starts as 0, not as the int's bits. */
+	s.other = true;
+	s.number = 1;
+	settle(&ui, pixels);
+	CHECK(s.number == 0 && ui.memory_count == 2);
+	ui_free(&ui);
+}
+
 /* A button in a cached div shows the mouse, though the version stays. */
 static void cached_btn_draw(sw_ui *ui, void *data)
 {
@@ -2102,6 +2179,7 @@ int main(int argc, char **argv)
 	test_clicks();
 	test_sized_space();
 	test_made();
+	test_kept();
 	test_cached_btn();
 	test_custom();
 	test_disabled();

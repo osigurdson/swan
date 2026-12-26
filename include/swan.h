@@ -480,6 +480,9 @@ void sw_battery(sw_ui *ui, int percent, bool charging);
  * A size that depends on what is around it comes from the last frame. When it
  * changes, swan draws again. */
 #define sw_space(...) SW__SPACE(SW__SITE, __VA_ARGS__, )
+/* Your control is drawn, so what the caller draws next isn't put on top of it,
+ * but in the div around it. Optional: the next widget does the same. */
+void sw_space_end(sw_ui *ui);
 
 /* Fill r with a theme colour. radius rounds the corners; a radius of half the
  * height or more makes a pill. 0 gives square corners. */
@@ -550,16 +553,20 @@ typedef struct sw_look {
 } sw_look;
 sw_look sw_look_of(sw_ui *ui, sw_style style);
 
-/* Something to keep between frames, such as where a drag began. Call it after
- * your control's sw_space, or in its div, and it belongs to that one:
+/* Something to keep between frames, such as where a drag began. It belongs to
+ * the div it is called in, or to your sw_space if it comes right after that:
  *
  *     float *grab = sw_remember(ui, float);
  *
- * It starts as 0, and is gone after a frame without the control. What the app
- * itself needs belongs in its state instead. One for each control: for more,
- * use a struct. */
-#define sw_remember(ui, type) ((type *)sw_remember_bytes((ui), sizeof(type)))
-void *sw_remember_bytes(sw_ui *ui, size_t size);
+ * It starts as 0, and is gone after a frame without the control, so don't keep
+ * the pointer, or anything in it that needs freeing. What the app itself needs
+ * belongs in its state instead. There is one for each control: for more, use a
+ * struct. swan stops if a second is asked for in a frame, which also catches
+ * two controls that would share one, or if there is only the window to own it:
+ * give each control its own sw_div. */
+#define sw_remember(ui, type) \
+	((type *)sw_remember_bytes((ui), #type, sizeof(type)))
+void *sw_remember_bytes(sw_ui *ui, const char *type, size_t size);
 
 /* This line of the source, for sw_s.id. swan tells controls apart by the line
  * of their sw_space and their order, so when one above comes or goes, a drag

@@ -50,4 +50,5 @@ void sw_battery(sw_ui *ui, int percent, bool charging)
 				   BODY_H - 2 * INSET },
 			2, fill);
 	}
+	sw_space_end(ui);
 }

@@ -83,6 +83,7 @@ bool sw_btn_at(const char *site, sw_ui *ui, const char *text,
 				sw_s.font.bold);
 	else
 		sw_text_in_argb(ui, inside, text, ink, type, where);
+	sw_space_end(ui);
 	return p.clicked;
 }
 

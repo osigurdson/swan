@@ -63,7 +63,7 @@ struct viewport {
 /* What sw_remember keeps for a control. */
 struct memory {
 	uint64_t id;
-	size_t size;
+	uint64_t type; /* a hash of its name and size */
 	void *bytes; /* on its own, so that it never moves */
 	bool used; /* this frame */
 };
@@ -1353,13 +1353,29 @@ sw_look sw_look_of(sw_ui *ui, sw_style style)
 	return look;
 }
 
-void *sw_remember_bytes(sw_ui *ui, size_t size)
+void sw_space_end(sw_ui *ui)
 {
-	check_frame(ui, "sw_remember");
+	check_frame(ui, "sw_space_end");
+	ui->draw_node = -1;
+}
+
+void *sw_remember_bytes(sw_ui *ui, const char *type, size_t size)
+{
+	const char *call = "sw_remember";
+
+	check_frame(ui, call);
+	if (ui->draw_node < 0 && ui->depth == 1) {
+		misuse(call,
+		       "only the window is here to own the %s; call it in your control's own sw_div, or right after its sw_space. What the whole app needs belongs in its state",
+		       type);
+	}
 	uint64_t id = ui->draw_node >= 0 ? ui->nodes[ui->draw_node].identity :
 					   ui->scope[ui->depth - 1];
-	struct memory *m = NULL;
+	uint64_t name = mix_id(size);
+	for (const char *c = type; *c; c++)
+		name = (name ^ (unsigned char)*c) * UINT64_C(1099511628211);
 
+	struct memory *m = NULL;
 	/* In the same order as last frame, as in last_hit. */
 	for (int i = 0, at = ui->next_memory; i < ui->memory_count && !m;
 	     i++, at++) {
@@ -1370,19 +1386,24 @@ void *sw_remember_bytes(sw_ui *ui, size_t size)
 			ui->next_memory = at + 1;
 		}
 	}
+	if (m && m->used) {
+		misuse(call,
+		       "asked for a %s where something is remembered already; put each control in its own sw_div, or keep all that one needs in a struct",
+		       type);
+	}
 	if (!m) {
 		reserve((void **)&ui->memory, &ui->memory_capacity,
 			ui->memory_count + 1, sizeof *ui->memory);
 		m = &ui->memory[ui->memory_count++];
 		*m = (struct memory){ .id = id };
 	}
-	/* Another type, after a hot reload. */
-	if (!m->bytes || m->size != size) {
+	/* Never read one type as another: start again. */
+	if (!m->bytes || m->type != name) {
 		free(m->bytes);
-		m->bytes = calloc(1, size ? size : 1);
-		m->size = size;
+		m->bytes = calloc(1, size);
+		m->type = name;
 		if (!m->bytes)
-			misuse("sw_remember", "out of memory");
+			misuse(call, "out of memory");
 	}
 	m->used = true;
 	return m->bytes;

@@ -23,4 +23,5 @@ void sw_progress_with(sw_ui *ui, float percent, const sw_style *styles,
 		level.w = (int)((float)r.w * percent / 100 + 0.5f);
 		sw_fill_argb(ui, level, 0, fill);
 	}
+	sw_space_end(ui);
 }
