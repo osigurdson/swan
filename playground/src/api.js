@@ -100,6 +100,7 @@ const RENAMED_CALLS = {
 	sw_row_end: "sw_div_end(ui)",
 	sw_col_end: "sw_div_end(ui)",
 };
+const TINY = { width: 256, height: 180 }; // 256 is Tailwind's 3xs container
 const BREAKPOINTS = { sw_xs: 480, sw_sm: 640, sw_md: 768, sw_lg: 1024 };
 
 // min and max count the arguments after ui, except for the names in NO_UI.
@@ -117,6 +118,7 @@ const CALLS = {
 	sw_clip: { sig: "sw_clip(ui, rect) { }", insert: "sw_clip(ui, r) {\n}", min: 1, max: 2, block: "clip", text: "Limit drawing to a region; a third argument rounds it", guide: true },
 	sw_text_width: { sig: "sw_text_width(ui, str)", min: 1, max: 1, text: "Width of drawn text", guide: false },
 	sw_text_height: { sig: "sw_text_height(ui)", min: 0, max: 0, text: "Height of drawn text", guide: false },
+	sw_tiny: { sig: "sw_tiny(ui)", min: 0, max: 0, text: "Is the window too small for the normal layout? Under 256 px wide or 180 px tall", guide: false },
 	sw_xs: { sig: "sw_xs(ui)", min: 0, max: 0, text: "Is the window at least 480 px wide? Tailwind has no xs", guide: false },
 	sw_sm: { sig: "sw_sm(ui)", min: 0, max: 0, text: "Is the window at least 640 px wide?", guide: false },
 	sw_md: { sig: "sw_md(ui)", min: 0, max: 0, text: "Is the window at least 768 px wide?", guide: false },

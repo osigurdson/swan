@@ -44,9 +44,35 @@ let fails=0; const EX='sw_div(ui, sw_s.p(4)) {\n    sw_label(ui, "Hello");\n}\n'
  await set('float f = 7 / 2; int i = 7.9; char t[64]; int a[] = { 1, [3] = 9 };\nstruct p { int x, y; } p = { .y = 4 }; struct p q = p; q.y++;\nint *z = &a[3]; (*z)++; unsigned k = 0; do k += 2; while (k < 5);\nswitch (i) { case 7: k++; break; default: k = 0; }\nsnprintf(t, sizeof t, "%.1f %d %d %zu %d %d %d %u %05.1f|%-4s|", f, i, a[3], sizeof a / sizeof *a, p.y, q.y, -7 / 2, k, 2.25, "ab");\nsw_label(ui, t);');
  ok('C semantics',(await tree()).some(t=>t.includes('"3.0 7 10 4 4 5 -3 7 002.3|ab  |"')||t.includes('"3.0 7 10 4 4 5 -3 7 002.2|ab  |"')),[await err(),await tree()]);
  await set('sw_color c = sw_c.accent; bool done = true;\nsw_label(ui, "x", sw_s.bg_color(c), done ? sw_s.text.muted : sw_s.text.success);\nsw_btn(ui, "b", sw_s.primary, sw_s.outline);'); ok('variable colours',await err()==='',await err());
- await pick('Responsive'); const cols=()=>p.evaluate(()=>{const g=ui.layout.find(l=>l.grid);return [g.grid,ui.layout.filter(l=>l.container&&l.parent===0)[1].dir]});
+ await pick('Responsive'); const size=()=>p.evaluate(()=>[ui.width,ui.height]), pane=()=>p.evaluate(()=>[$('stage').clientWidth-48,$('stage').clientHeight-48]), scrolls=()=>p.evaluate(()=>{const s=$('stage');return s.scrollWidth>s.clientWidth||s.scrollHeight>s.clientHeight});
+ const filled=async(n)=>{await p.waitForTimeout(80);const a=await size(),b=await pane();ok(n,String(a)===String(b)&&!await scrolls(),{a,b})};
+ const drag=async(sel,dx,dy)=>{const r=await (await p.$(sel)).boundingBox(),x=r.x+r.width/2,y=r.y+r.height/2;await p.mouse.move(x,y);await p.mouse.down();await p.mouse.move(x+dx,y+dy,{steps:4});await p.mouse.up()};
+ await filled('fills the pane'); const w0=(await size())[0], h0=(await size())[1];
+ await drag('.split.x',200,0); await filled('divider narrows it'); ok('narrower',Math.abs(w0-200-(await size())[0])<=2,await size());
+ await drag('.split.y',0,60); await filled('lower divider'); ok('taller',Math.abs(h0+60-(await size())[1])<=2,[h0,await size()]);
+ await p.setViewportSize({width:1200,height:800}); await filled('browser resize');
+ await p.selectOption('#zoom','2'); await p.waitForTimeout(80); ok('fill at 2x',(await size())[0]===Math.floor((await pane())[0]/2),await size()); await p.selectOption('#zoom','1');
+ await p.reload(); await p.waitForTimeout(300); await filled('fill and dividers kept'); 
+ await p.uncheck('#fill'); ok('own size back',String(await size())==='660,430',await size()); await p.check('#fill'); await filled('fill again');
+ await p.dblclick('.split.x'); await p.dblclick('.split.y'); await p.setViewportSize({width:1440,height:900}); await filled('dividers reset');
+ const shut=()=>p.evaluate(()=>$('panel').hidden), h1=(await size())[1], ph=await p.evaluate(()=>$('panel').offsetHeight);
+ await p.click('#collapse'); await filled('collapsed'); ok('panel height goes to the window',await shut()&&Math.abs((await size())[1]-h1-ph)<=1,[h1,ph,await size()]); await p.screenshot({path:S+'fill.png'});
+ await p.reload(); await p.waitForTimeout(300); ok('collapse kept',await shut()); await filled('collapsed after reload');
+ await p.click('nav [data-tab=tree]'); ok('a tab opens it',!await shut()); await filled('open again'); await p.click('nav [data-tab=reference]');
+ await drag('.split.y',0,2000); ok('drag down collapses',await shut()); await drag('.split.y',0,-200); ok('drag up opens',!await shut()); await filled('dragged open');
+ await drag('.split.y',0,-2000); await filled('panel at its tallest'); await p.dblclick('.split.y');
+ await drag('.split.x',2000,0); await filled('narrowest'); const n=(await size())[0]; await drag('.split.x',-3000,0); await filled('widest'); const x=(await size())[0]; ok('reaches every cut-off',n<200&&x>=1024,[n,x]); await p.dblclick('.split.x'); await filled('reset');
+ await drag('.grip.e',-60,0); ok('dragging the window leaves fill',!await p.isChecked('#fill')); await p.click('#fit');
+ const cols=()=>p.evaluate(()=>{const g=ui.layout.find(l=>l.grid);return [g.grid,ui.layout.filter(l=>l.container&&l.parent===0)[1].dir]});
  ok('wide',JSON.stringify(await cols())==='[4,1]',await cols()); await p.screenshot({path:S+'resp-1.png'});
  for(const [w,want] of [[560,'[2,1]'],[400,'[2,0]']]){await p.evaluate(w=>{ui.width=w;custom={width:w,height:ui.height};frame()},w);ok('at '+w,JSON.stringify(await cols())===want,await cols());await p.screenshot({path:S+'resp-'+w+'.png'});}
+ // sw_tiny, at its edges and at sizes a tiling compositor might give.
+ await pick('Tiny window'); await p.uncheck('#fill');
+ const sized=async(w,h)=>{await p.evaluate(([w,h])=>{ui.width=w;ui.height=h;custom={width:w,height:h};frame()},[w,h]);return p.evaluate(()=>({tiny:!ui.layout.some(l=>l.grid),said:$('dimensions').textContent.endsWith('tiny'),cut:ui.layout.slice(1).some(l=>l.x<0||l.y<0||l.x+l.width>ui.width+.01||l.y+l.height>ui.height+.01)}))};
+ for(const [w,h,t] of [[256,180,false],[255,180,true],[256,179,true],[1200,100,true],[200,900,true],[60,56,true],[1200,900,false]]){const r=await sized(w,h);ok(`tiny at ${w}x${h}`,r.tiny===t&&r.said===t&&!r.cut,r)}
+ await p.evaluate(()=>{ui.width=200;ui.height=100;custom={width:200,height:100};frame()}); await p.screenshot({path:S+'tiny.png'});
+ await p.check('#fill'); await pick('Blank'); await set('sw_label(ui, sw_tiny(ui) ? "t" : "a normal popup");'); const popup=()=>p.evaluate(()=>ui.nodes[1].label);
+ ok('a content-sized popup is not tiny',await popup()==='a normal popup',await popup()); await p.evaluate(()=>{ui.width=100;frame()}); ok('until it is resized',await popup()==='t',await popup()); await p.click('#reset');
  // The grid against the browser's own CSS grid.
  const grid=await p.evaluate(()=>{let bad=0,n=0;const R=(a)=>a[Math.floor(Math.random()*a.length)];for(let t=0;t<200;t++){const cols=R([1,2,3,5]),gap=R([0,4,9]),pad=R([0,8]),W=R([200,333,500]),H=R([0,300,700]),al=R([START,CENTER,END,STRETCH]);const kids=Array.from({length:R([1,2,4,7])},()=>({w:R([10,40,90]),h:R([10,33,60]),fixed:R([true,false])}));
   const nodes=[layoutDefault()];Object.assign(nodes[0],{container:true,grid:cols,gap,pad:[pad,pad,pad,pad],items:al});kids.forEach((k,i)=>{nodes.push(Object.assign(layoutDefault(),{naturalW:k.w,naturalH:k.h},k.fixed?{wMode:FIXED,hMode:FIXED,w:k.w,h:k.h}:{}));layoutAppend(nodes,0,i+1)});layoutMeasure(nodes);const height=H||nodes[0].naturalH;layoutArrange(nodes,0,0,W,height);

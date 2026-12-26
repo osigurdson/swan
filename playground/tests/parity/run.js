@@ -8,7 +8,7 @@ const extra=JSON.parse(fs.readFileSync(W+'/extra.json'));
 let bad=0,total=0;
 const part=+(process.argv[2]||0), parts=+(process.argv[3]||1); let idx=0;
 for(const scale of [1,2]) for(const {name,code} of [...mod.EXAMPLES,...extra]){
-  if(name==='Responsive') continue; // no native grid yet
+  if(code.includes('grid_cols')) continue; // no native grid yet
   if(idx++%parts!==part) continue;
   const file=W+'/p'+part+'-'+name.replace(/\W+/g,'-');
   const old=code.replace(/sw_div\(ui, sw_s\.flex_row/g,'sw_row(ui').replace(/sw_div\(/g,'sw_col(').replace(/sw_s\.text\.px\(/g,'sw_s.text_px(').replace(/sw_s\.text\.(_2xl|xs|sm|base|lg|xl|center|right)\b/g,(m,n)=>'sw_s.text_'+n.replace('_','')).replace(/sw_s\.(bg|text)\.(\w+)/g,'sw_s.$1(sw_c.$2)');

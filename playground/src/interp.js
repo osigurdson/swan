@@ -1147,6 +1147,7 @@ class Program {
 			ui.setTheme(next);
 			return next;
 		}
+		case "sw_tiny": return +ui.tiny();
 		case "sw_xs": case "sw_sm": case "sw_md": case "sw_lg": return +(ui.width >= BREAKPOINTS[name]);
 		case "sw_div_end": case "sw_key_end": ui.end(name.slice(3, 6), line); return 0;
 		case "sw_clip_end": ui.clipEnd(line); return 0;

@@ -242,7 +242,8 @@ static void draw(sw_ui *ui, void *data)
 	},
 	{
 		name: "Responsive",
-		note: "Drag the window narrower. The tiles go from four across to two at 640 px, and the cards stack at 480 px.",
+		note: "Drag the divider beside this editor. The tiles go from four across to two at 640 px, and the cards stack at 480 px.",
+		fill: true,
 		code: String.raw`#include "swan.h"
 
 static void tile(sw_ui *ui, const char *name, const char *value)
@@ -300,6 +301,53 @@ int main(void)
         .name = "responsive",
         .width = 660,
         .height = 430,
+        .draw = draw,
+    };
+    return sw_run(&app);
+}
+`,
+	},
+	{
+		name: "Tiny window",
+		note: "Make the window very small: under 256 px wide or 180 px tall, it shows only the number that matters.",
+		fill: true,
+		code: String.raw`#include "swan.h"
+
+// The tiny version: just the number that matters.
+static void draw_tiny(sw_ui *ui) {
+    sw_div(ui, sw_s.grow(1), sw_s.gap(0), sw_s.items.center,
+           sw_s.justify.center) {
+        sw_label(ui, "61%", sw_s.text.xl, sw_s.bold);
+        sw_label(ui, "CPU", sw_s.text.muted, sw_s.text.xs);
+    }
+}
+
+static void tile(sw_ui *ui, const char *name, const char *value) {
+    sw_div(ui, sw_s.p(3), sw_s.gap(1), sw_s.bg.base_200, sw_s.rounded.lg) {
+        sw_label(ui, name, sw_s.text.muted, sw_s.text.xs);
+        sw_label(ui, value, sw_s.text.xl, sw_s.bold);
+    }
+}
+
+static void draw(sw_ui *ui, void *data) {
+    if (sw_tiny(ui)) {
+        draw_tiny(ui);
+        return;
+    }
+
+    sw_div(ui, sw_s.grid_cols(sw_sm(ui) ? 4 : 2)) {
+        tile(ui, "CPU", "61%");
+        tile(ui, "Memory", "9.1 GB");
+        tile(ui, "Network", "2.4 MB/s");
+        tile(ui, "Load", "1.08");
+    }
+}
+
+int main(void) {
+    sw_app app = {
+        .name = "system",
+        .width = 660,
+        .height = 300,
         .draw = draw,
     };
     return sw_run(&app);

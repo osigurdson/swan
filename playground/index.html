@@ -451,9 +451,9 @@ select, button {
 button:hover, select:hover { border-color: var(--primary); }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 
-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--source, 50%) minmax(0, 1fr); }
 section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-#source { background: var(--base_100); border-right: 1px solid var(--line); }
+#source { position: relative; background: var(--base_100); border-right: 1px solid var(--line); }
 #note { display: flex; justify-content: space-between; gap: 16px; padding: 10px 16px; color: var(--muted); border-bottom: 1px solid var(--line); }
 #position { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
 #position.over { color: var(--error); }
@@ -464,7 +464,12 @@ section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 }
 
 #dimensions { font-family: var(--mono); font-size: 13px; }
-#stage { flex: 1; min-height: 120px; overflow: auto; display: flex; padding: 24px; background: var(--base_300); }
+#stage { flex: 1; min-height: 88px; overflow: auto; display: flex; padding: 24px; background: var(--base_300); }
+#stage.fill { overflow: hidden; }
+.split { touch-action: none; z-index: 5; }
+.split:hover, .split.held { background: var(--primary); }
+.split.x { position: absolute; top: 0; bottom: 0; right: -4px; width: 7px; cursor: col-resize; }
+.split.y { flex: none; height: 7px; margin-bottom: -7px; position: relative; cursor: row-resize; }
 #window { position: relative; margin: auto; flex: none; box-shadow: 0 0 0 1px var(--line), 0 8px 28px rgb(0 0 0 / .28); }
 #canvas { display: block; outline-offset: 4px; touch-action: none; }
 .grip { position: absolute; touch-action: none; }
@@ -482,7 +487,7 @@ section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 nav { display: flex; gap: 4px; padding: 0 12px; border-block: 1px solid var(--line); }
 nav button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 10px; color: var(--muted); }
 nav button[aria-selected=true] { color: var(--base_content); border-color: var(--primary); }
-#panel { flex: 0 0 38%; overflow: auto; background: var(--base_100); }
+#panel { flex: 0 1 var(--panel, 38%); min-height: 0; overflow: auto; background: var(--base_100); }
 ol, code, #hint { font-variant-ligatures: none; }
 ol { list-style: none; margin: 0; padding: 8px 0; font: 12.5px/1.6 var(--mono); }
 ol li { padding: 0 16px; white-space: pre-wrap; }
@@ -535,6 +540,7 @@ li.CodeMirror-hint-active, li.CodeMirror-hint-active small { background: var(--p
 	main { grid-template-columns: minmax(0, 1fr); }
 	#source { height: 60vh; border-right: 0; border-bottom: 1px solid var(--line); }
 	#result { height: 90vh; }
+	.split.x { display: none; }
 }
 
 </style>
@@ -554,12 +560,14 @@ li.CodeMirror-hint-active, li.CodeMirror-hint-active small { background: var(--p
 		<div id="note"><span></span><output id="position"></output></div>
 		<div id="editor"></div>
 		<button id="error" hidden></button>
+		<i class="split x"></i>
 	</section>
 	<section id="result" aria-label="Preview">
 		<div class="bar">
 			<output id="dimensions"></output>
 			<button id="fit" hidden>Undo resize</button>
 			<span class="gap"></span>
+			<label class="check" title="Size the window to this pane, as a tiling compositor would"><input type="checkbox" id="fill"> Fill pane</label>
 			<label class="check"><input type="checkbox" id="inspect"> Inspect</label>
 			<label>Zoom <select id="zoom"><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option></select></label>
 		</div>
@@ -571,10 +579,13 @@ li.CodeMirror-hint-active, li.CodeMirror-hint-active small { background: var(--p
 			</div>
 		</div>
 		<div id="hint" aria-live="polite"></div>
+		<i class="split y"></i>
 		<nav role="tablist">
 			<button role="tab" data-tab="reference">Reference</button>
 			<button role="tab" data-tab="tree">Layout</button>
 			<button role="tab" data-tab="log">Log</button>
+			<span class="gap"></span>
+			<button id="collapse" aria-controls="panel"></button>
 		</nav>
 		<div id="panel">
 			<div id="reference"></div>
@@ -19399,8 +19410,15 @@ class UI {
 			this.scale = scale;
 		}
 		this.autofocus = 0;
-		this.width ||= Math.ceil(Math.min(this.layout[0].naturalW, 16384));
-		this.height ||= Math.ceil(Math.min(this.layout[0].naturalH, 16384));
+		this.fitted = { width: 0, height: 0 };
+		for (const [side, natural] of [["width", "naturalW"], ["height", "naturalH"]])
+			this[side] ||= this.fitted[side] = Math.ceil(Math.min(this.layout[0][natural], 16384));
+	}
+
+	// Too small for the normal layout? A side that was sized to fit the content
+	// doesn't count, or a small popup would switch itself to its tiny version.
+	tiny() {
+		return ["width", "height"].some((side) => this[side] && this[side] < TINY[side] && this[side] !== this.fitted?.[side]);
 	}
 
 	frame(draw, ctx) {
@@ -19825,6 +19843,7 @@ const RENAMED_CALLS = {
 	sw_row_end: "sw_div_end(ui)",
 	sw_col_end: "sw_div_end(ui)",
 };
+const TINY = { width: 256, height: 180 }; // 256 is Tailwind's 3xs container
 const BREAKPOINTS = { sw_xs: 480, sw_sm: 640, sw_md: 768, sw_lg: 1024 };
 
 // min and max count the arguments after ui, except for the names in NO_UI.
@@ -19842,6 +19861,7 @@ const CALLS = {
 	sw_clip: { sig: "sw_clip(ui, rect) { }", insert: "sw_clip(ui, r) {\n}", min: 1, max: 2, block: "clip", text: "Limit drawing to a region; a third argument rounds it", guide: true },
 	sw_text_width: { sig: "sw_text_width(ui, str)", min: 1, max: 1, text: "Width of drawn text", guide: false },
 	sw_text_height: { sig: "sw_text_height(ui)", min: 0, max: 0, text: "Height of drawn text", guide: false },
+	sw_tiny: { sig: "sw_tiny(ui)", min: 0, max: 0, text: "Is the window too small for the normal layout? Under 256 px wide or 180 px tall", guide: false },
 	sw_xs: { sig: "sw_xs(ui)", min: 0, max: 0, text: "Is the window at least 480 px wide? Tailwind has no xs", guide: false },
 	sw_sm: { sig: "sw_sm(ui)", min: 0, max: 0, text: "Is the window at least 640 px wide?", guide: false },
 	sw_md: { sig: "sw_md(ui)", min: 0, max: 0, text: "Is the window at least 768 px wide?", guide: false },
@@ -21026,6 +21046,7 @@ class Program {
 			ui.setTheme(next);
 			return next;
 		}
+		case "sw_tiny": return +ui.tiny();
 		case "sw_xs": case "sw_sm": case "sw_md": case "sw_lg": return +(ui.width >= BREAKPOINTS[name]);
 		case "sw_div_end": case "sw_key_end": ui.end(name.slice(3, 6), line); return 0;
 		case "sw_clip_end": ui.clipEnd(line); return 0;
@@ -21277,7 +21298,8 @@ static void draw(sw_ui *ui, void *data)
 	},
 	{
 		name: "Responsive",
-		note: "Drag the window narrower. The tiles go from four across to two at 640 px, and the cards stack at 480 px.",
+		note: "Drag the divider beside this editor. The tiles go from four across to two at 640 px, and the cards stack at 480 px.",
+		fill: true,
 		code: String.raw`#include "swan.h"
 
 static void tile(sw_ui *ui, const char *name, const char *value)
@@ -21335,6 +21357,53 @@ int main(void)
         .name = "responsive",
         .width = 660,
         .height = 430,
+        .draw = draw,
+    };
+    return sw_run(&app);
+}
+`,
+	},
+	{
+		name: "Tiny window",
+		note: "Make the window very small: under 256 px wide or 180 px tall, it shows only the number that matters.",
+		fill: true,
+		code: String.raw`#include "swan.h"
+
+// The tiny version: just the number that matters.
+static void draw_tiny(sw_ui *ui) {
+    sw_div(ui, sw_s.grow(1), sw_s.gap(0), sw_s.items.center,
+           sw_s.justify.center) {
+        sw_label(ui, "61%", sw_s.text.xl, sw_s.bold);
+        sw_label(ui, "CPU", sw_s.text.muted, sw_s.text.xs);
+    }
+}
+
+static void tile(sw_ui *ui, const char *name, const char *value) {
+    sw_div(ui, sw_s.p(3), sw_s.gap(1), sw_s.bg.base_200, sw_s.rounded.lg) {
+        sw_label(ui, name, sw_s.text.muted, sw_s.text.xs);
+        sw_label(ui, value, sw_s.text.xl, sw_s.bold);
+    }
+}
+
+static void draw(sw_ui *ui, void *data) {
+    if (sw_tiny(ui)) {
+        draw_tiny(ui);
+        return;
+    }
+
+    sw_div(ui, sw_s.grid_cols(sw_sm(ui) ? 4 : 2)) {
+        tile(ui, "CPU", "61%");
+        tile(ui, "Memory", "9.1 GB");
+        tile(ui, "Network", "2.4 MB/s");
+        tile(ui, "Load", "1.08");
+    }
+}
+
+int main(void) {
+    sw_app app = {
+        .name = "system",
+        .width = 660,
+        .height = 300,
         .draw = draw,
     };
     return sw_run(&app);
@@ -21620,8 +21689,9 @@ function start() {
 		if (p.app.poll) p.app.poll();
 		next.theme = ui.nextTheme || ui.theme;
 		if (p.app.theme && p.app.theme !== program?.app.theme) next.theme = THEMES.find((t) => t.name === p.app.theme);
-		next.width = custom?.width || p.app.width;
-		next.height = custom?.height || p.app.height;
+		const size = $("fill").checked ? paneSize() : custom || p.app;
+		next.width = size.width;
+		next.height = size.height;
 		next.fit(p.app.draw);
 		next.width = Math.max(16, next.width);
 		next.height = Math.max(16, next.height);
@@ -21632,7 +21702,7 @@ function start() {
 		return;
 	}
 	ui.reset();
-	Object.assign(ui, { theme: next.theme, width: next.width, height: next.height });
+	Object.assign(ui, { theme: next.theme, width: next.width, height: next.height, fitted: next.fitted });
 	program.log = log;
 	lines.length = 0;
 	clearInterval(timer);
@@ -21664,7 +21734,7 @@ function frame() {
 	for (let i = 0; i < 8 && ui.frame(program.app.draw, ctx); i++);
 	paintPage();
 	const at = Object.keys(BREAKPOINTS).filter((b) => ui.width >= BREAKPOINTS[b]).pop();
-	$("dimensions").textContent = `${ui.width} × ${ui.height}${at ? `  ${at.slice(3)}` : ""}`;
+	$("dimensions").textContent = [`${ui.width} × ${ui.height}`, at?.slice(3), ui.tiny() && "tiny"].filter(Boolean).join("  ");
 	$("fit").hidden = !custom;
 	if (!$("tree").hidden) showTree();
 	inspect();
@@ -21764,10 +21834,85 @@ for (const type of ["copy", "cut", "paste"])
 
 // ---- resizing ----
 
+// The window that fills the pane, inside the stage's 24 px of padding.
+function paneSize() {
+	const zoom = Number($("zoom").value), stage = $("stage");
+	const size = (pane) => Math.max(40, Math.floor((pane - 48) / zoom));
+	return { width: size(stage.clientWidth), height: size(stage.clientHeight) };
+}
+function setFill(on) {
+	$("fill").checked = on;
+	$("stage").classList.toggle("fill", on);
+	store.set(`fill:${example.name}`, on === !!example.fill ? null : on ? "on" : "off");
+}
+function refill() {
+	if ($("fill").checked) Object.assign(ui, paneSize());
+	attempt(frame);
+}
+function undoResize() {
+	custom = null;
+	if (!program) return;
+	Object.assign(ui, { width: program.app.width, height: program.app.height });
+	attempt(() => {
+		ui.fit(program.app.draw);
+		frame();
+	});
+}
+$("fill").onchange = () => {
+	setFill($("fill").checked);
+	undoResize();
+	refill();
+};
+new ResizeObserver(refill).observe($("stage"));
+
+// Collapsed, the panel leaves only its tabs.
+function setPanel(open) {
+	$("panel").hidden = !open;
+	$("collapse").textContent = open ? "Hide" : "Show";
+	$("collapse").setAttribute("aria-expanded", open);
+	store.set("panel", open ? null : "hidden");
+}
+$("collapse").onclick = () => setPanel($("panel").hidden);
+setPanel(store.get("panel") !== "hidden");
+
+// The dividers beside the editor and above the panel.
+document.querySelectorAll(".split").forEach((split) => {
+	const root = document.documentElement.style, across = split.classList.contains("x");
+	const name = across ? "--source" : "--panel", saved = store.get(name);
+	if (saved) root.setProperty(name, saved);
+	split.addEventListener("pointerdown", (e) => {
+		e.preventDefault();
+		split.setPointerCapture(e.pointerId);
+		split.classList.add("held");
+		const box = (across ? document.querySelector("main") : $("result")).getBoundingClientRect();
+		const start = across ? $("source").offsetWidth - e.clientX : $("panel").offsetHeight + e.clientY;
+		split.onpointermove = (e) => {
+			const share = across ? (start + e.clientX) / box.width : (start - e.clientY) / box.height;
+			// Dragged nearly shut, the panel collapses.
+			if (!across) setPanel(share > .05);
+			if (!across && share <= .05) return;
+			const value = `${(Math.max(.05, Math.min(across ? .92 : .85, share)) * 100).toFixed(2)}%`;
+			root.setProperty(name, value);
+			store.set(name, value);
+			if (across) editor.refresh();
+		};
+		split.onpointerup = split.onpointercancel = () => {
+			split.onpointermove = null;
+			split.classList.remove("held");
+		};
+	});
+	split.ondblclick = () => {
+		root.removeProperty(name);
+		store.set(name, null);
+		editor.refresh();
+	};
+});
+
 document.querySelectorAll(".grip").forEach((grip) => {
 	grip.addEventListener("pointerdown", (e) => {
 		e.preventDefault();
 		grip.setPointerCapture(e.pointerId);
+		setFill(false); // dragging the window itself sets its size
 		const from = { x: e.clientX, y: e.clientY, width: ui.width, height: ui.height }, zoom = Number($("zoom").value);
 		// The window is centred, so its edge moves half as fast as its size.
 		const free = $("stage").clientWidth - 48 > ui.width * zoom ? 2 : 1, freeY = $("stage").clientHeight - 48 > ui.height * zoom ? 2 : 1;
@@ -21781,14 +21926,7 @@ document.querySelectorAll(".grip").forEach((grip) => {
 		grip.onpointerup = grip.onpointercancel = () => { grip.onpointermove = null; };
 	});
 });
-$("fit").onclick = () => {
-	custom = null;
-	Object.assign(ui, { width: program.app.width, height: program.app.height });
-	attempt(() => {
-		ui.fit(program.app.draw);
-		frame();
-	});
-};
+$("fit").onclick = undoResize;
 
 // ---- inspecting ----
 
@@ -21872,15 +22010,19 @@ function reference() {
 // ---- controls ----
 
 function tab(name) {
-	document.querySelectorAll("nav button").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === name));
+	document.querySelectorAll("nav [data-tab]").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === name));
 	for (const id of ["reference", "tree", "log"]) $(id).hidden = id !== name;
 	if (name === "tree") showTree();
 }
-document.querySelectorAll("nav button").forEach((b) => { b.onclick = () => tab(b.dataset.tab); });
+document.querySelectorAll("nav [data-tab]").forEach((b) => { b.onclick = () => {
+	setPanel(true);
+	tab(b.dataset.tab);
+}; });
 
 function open(next, code = store.get(`draft:${next.name}`) ?? next.code) {
 	example = next;
 	custom = null;
+	setFill((store.get(`fill:${next.name}`) ?? (next.fill ? "on" : "off")) === "on");
 	store.set("example", next.name);
 	$("example").value = next.name;
 	$("note").firstElementChild.textContent = next.note;
@@ -21908,7 +22050,7 @@ $("theme").onchange = () => {
 	ui.theme = THEMES.find((t) => t.name === $("theme").value);
 	attempt(frame);
 };
-$("zoom").onchange = () => attempt(frame);
+$("zoom").onchange = refill;
 $("vim").onchange = () => {
 	store.set("vim", $("vim").checked ? "on" : "off");
 	setVim($("vim").checked);

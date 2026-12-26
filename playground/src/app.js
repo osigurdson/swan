@@ -196,8 +196,9 @@ function start() {
 		if (p.app.poll) p.app.poll();
 		next.theme = ui.nextTheme || ui.theme;
 		if (p.app.theme && p.app.theme !== program?.app.theme) next.theme = THEMES.find((t) => t.name === p.app.theme);
-		next.width = custom?.width || p.app.width;
-		next.height = custom?.height || p.app.height;
+		const size = $("fill").checked ? paneSize() : custom || p.app;
+		next.width = size.width;
+		next.height = size.height;
 		next.fit(p.app.draw);
 		next.width = Math.max(16, next.width);
 		next.height = Math.max(16, next.height);
@@ -208,7 +209,7 @@ function start() {
 		return;
 	}
 	ui.reset();
-	Object.assign(ui, { theme: next.theme, width: next.width, height: next.height });
+	Object.assign(ui, { theme: next.theme, width: next.width, height: next.height, fitted: next.fitted });
 	program.log = log;
 	lines.length = 0;
 	clearInterval(timer);
@@ -240,7 +241,7 @@ function frame() {
 	for (let i = 0; i < 8 && ui.frame(program.app.draw, ctx); i++);
 	paintPage();
 	const at = Object.keys(BREAKPOINTS).filter((b) => ui.width >= BREAKPOINTS[b]).pop();
-	$("dimensions").textContent = `${ui.width} × ${ui.height}${at ? `  ${at.slice(3)}` : ""}`;
+	$("dimensions").textContent = [`${ui.width} × ${ui.height}`, at?.slice(3), ui.tiny() && "tiny"].filter(Boolean).join("  ");
 	$("fit").hidden = !custom;
 	if (!$("tree").hidden) showTree();
 	inspect();
@@ -340,10 +341,85 @@ for (const type of ["copy", "cut", "paste"])
 
 // ---- resizing ----
 
+// The window that fills the pane, inside the stage's 24 px of padding.
+function paneSize() {
+	const zoom = Number($("zoom").value), stage = $("stage");
+	const size = (pane) => Math.max(40, Math.floor((pane - 48) / zoom));
+	return { width: size(stage.clientWidth), height: size(stage.clientHeight) };
+}
+function setFill(on) {
+	$("fill").checked = on;
+	$("stage").classList.toggle("fill", on);
+	store.set(`fill:${example.name}`, on === !!example.fill ? null : on ? "on" : "off");
+}
+function refill() {
+	if ($("fill").checked) Object.assign(ui, paneSize());
+	attempt(frame);
+}
+function undoResize() {
+	custom = null;
+	if (!program) return;
+	Object.assign(ui, { width: program.app.width, height: program.app.height });
+	attempt(() => {
+		ui.fit(program.app.draw);
+		frame();
+	});
+}
+$("fill").onchange = () => {
+	setFill($("fill").checked);
+	undoResize();
+	refill();
+};
+new ResizeObserver(refill).observe($("stage"));
+
+// Collapsed, the panel leaves only its tabs.
+function setPanel(open) {
+	$("panel").hidden = !open;
+	$("collapse").textContent = open ? "Hide" : "Show";
+	$("collapse").setAttribute("aria-expanded", open);
+	store.set("panel", open ? null : "hidden");
+}
+$("collapse").onclick = () => setPanel($("panel").hidden);
+setPanel(store.get("panel") !== "hidden");
+
+// The dividers beside the editor and above the panel.
+document.querySelectorAll(".split").forEach((split) => {
+	const root = document.documentElement.style, across = split.classList.contains("x");
+	const name = across ? "--source" : "--panel", saved = store.get(name);
+	if (saved) root.setProperty(name, saved);
+	split.addEventListener("pointerdown", (e) => {
+		e.preventDefault();
+		split.setPointerCapture(e.pointerId);
+		split.classList.add("held");
+		const box = (across ? document.querySelector("main") : $("result")).getBoundingClientRect();
+		const start = across ? $("source").offsetWidth - e.clientX : $("panel").offsetHeight + e.clientY;
+		split.onpointermove = (e) => {
+			const share = across ? (start + e.clientX) / box.width : (start - e.clientY) / box.height;
+			// Dragged nearly shut, the panel collapses.
+			if (!across) setPanel(share > .05);
+			if (!across && share <= .05) return;
+			const value = `${(Math.max(.05, Math.min(across ? .92 : .85, share)) * 100).toFixed(2)}%`;
+			root.setProperty(name, value);
+			store.set(name, value);
+			if (across) editor.refresh();
+		};
+		split.onpointerup = split.onpointercancel = () => {
+			split.onpointermove = null;
+			split.classList.remove("held");
+		};
+	});
+	split.ondblclick = () => {
+		root.removeProperty(name);
+		store.set(name, null);
+		editor.refresh();
+	};
+});
+
 document.querySelectorAll(".grip").forEach((grip) => {
 	grip.addEventListener("pointerdown", (e) => {
 		e.preventDefault();
 		grip.setPointerCapture(e.pointerId);
+		setFill(false); // dragging the window itself sets its size
 		const from = { x: e.clientX, y: e.clientY, width: ui.width, height: ui.height }, zoom = Number($("zoom").value);
 		// The window is centred, so its edge moves half as fast as its size.
 		const free = $("stage").clientWidth - 48 > ui.width * zoom ? 2 : 1, freeY = $("stage").clientHeight - 48 > ui.height * zoom ? 2 : 1;
@@ -357,14 +433,7 @@ document.querySelectorAll(".grip").forEach((grip) => {
 		grip.onpointerup = grip.onpointercancel = () => { grip.onpointermove = null; };
 	});
 });
-$("fit").onclick = () => {
-	custom = null;
-	Object.assign(ui, { width: program.app.width, height: program.app.height });
-	attempt(() => {
-		ui.fit(program.app.draw);
-		frame();
-	});
-};
+$("fit").onclick = undoResize;
 
 // ---- inspecting ----
 
@@ -448,15 +517,19 @@ function reference() {
 // ---- controls ----
 
 function tab(name) {
-	document.querySelectorAll("nav button").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === name));
+	document.querySelectorAll("nav [data-tab]").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === name));
 	for (const id of ["reference", "tree", "log"]) $(id).hidden = id !== name;
 	if (name === "tree") showTree();
 }
-document.querySelectorAll("nav button").forEach((b) => { b.onclick = () => tab(b.dataset.tab); });
+document.querySelectorAll("nav [data-tab]").forEach((b) => { b.onclick = () => {
+	setPanel(true);
+	tab(b.dataset.tab);
+}; });
 
 function open(next, code = store.get(`draft:${next.name}`) ?? next.code) {
 	example = next;
 	custom = null;
+	setFill((store.get(`fill:${next.name}`) ?? (next.fill ? "on" : "off")) === "on");
 	store.set("example", next.name);
 	$("example").value = next.name;
 	$("note").firstElementChild.textContent = next.note;
@@ -484,7 +557,7 @@ $("theme").onchange = () => {
 	ui.theme = THEMES.find((t) => t.name === $("theme").value);
 	attempt(frame);
 };
-$("zoom").onchange = () => attempt(frame);
+$("zoom").onchange = refill;
 $("vim").onchange = () => {
 	store.set("vim", $("vim").checked ? "on" : "off");
 	setVim($("vim").checked);

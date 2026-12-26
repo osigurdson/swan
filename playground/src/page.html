@@ -24,12 +24,14 @@
 		<div id="note"><span></span><output id="position"></output></div>
 		<div id="editor"></div>
 		<button id="error" hidden></button>
+		<i class="split x"></i>
 	</section>
 	<section id="result" aria-label="Preview">
 		<div class="bar">
 			<output id="dimensions"></output>
 			<button id="fit" hidden>Undo resize</button>
 			<span class="gap"></span>
+			<label class="check" title="Size the window to this pane, as a tiling compositor would"><input type="checkbox" id="fill"> Fill pane</label>
 			<label class="check"><input type="checkbox" id="inspect"> Inspect</label>
 			<label>Zoom <select id="zoom"><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option></select></label>
 		</div>
@@ -41,10 +43,13 @@
 			</div>
 		</div>
 		<div id="hint" aria-live="polite"></div>
+		<i class="split y"></i>
 		<nav role="tablist">
 			<button role="tab" data-tab="reference">Reference</button>
 			<button role="tab" data-tab="tree">Layout</button>
 			<button role="tab" data-tab="log">Log</button>
+			<span class="gap"></span>
+			<button id="collapse" aria-controls="panel"></button>
 		</nav>
 		<div id="panel">
 			<div id="reference"></div>

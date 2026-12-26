@@ -554,8 +554,15 @@ class UI {
 			this.scale = scale;
 		}
 		this.autofocus = 0;
-		this.width ||= Math.ceil(Math.min(this.layout[0].naturalW, 16384));
-		this.height ||= Math.ceil(Math.min(this.layout[0].naturalH, 16384));
+		this.fitted = { width: 0, height: 0 };
+		for (const [side, natural] of [["width", "naturalW"], ["height", "naturalH"]])
+			this[side] ||= this.fitted[side] = Math.ceil(Math.min(this.layout[0][natural], 16384));
+	}
+
+	// Too small for the normal layout? A side that was sized to fit the content
+	// doesn't count, or a small popup would switch itself to its tiny version.
+	tiny() {
+		return ["width", "height"].some((side) => this[side] && this[side] < TINY[side] && this[side] !== this.fitted?.[side]);
 	}
 
 	frame(draw, ctx) {
