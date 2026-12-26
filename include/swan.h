@@ -478,6 +478,10 @@ const char *sw_theme_at(int index);
  *     if (sw_btn(ui, sw_theme_name(ui))) sw_next_theme(ui); */
 const char *sw_next_theme(sw_ui *ui);
 
+/* The same, backwards: before the first theme, or from a custom one, it goes
+ * to the last. */
+const char *sw_prev_theme(sw_ui *ui);
+
 /* Everything below is how the names above work. Apps don't need it. The
  * _with functions take the styles as an array and a count, for languages
  * that can't use C macros; sw_div_begin_with pairs with sw_div_end. */

@@ -130,6 +130,7 @@ const CALLS = {
 	sw_window_rect: { sig: "sw_window_rect(ui)", min: 0, max: 0, text: "The window, in pixels", guide: false },
 	sw_set_theme: { sig: "sw_set_theme(ui, name)", min: 1, max: 1, text: "Switch theme by name", guide: false },
 	sw_next_theme: { sig: "sw_next_theme(ui)", min: 0, max: 0, text: "Switch to the next theme", guide: false },
+	sw_prev_theme: { sig: "sw_prev_theme(ui)", min: 0, max: 0, text: "Switch to the previous theme", guide: false },
 	sw_theme_name: { sig: "sw_theme_name(ui)", min: 0, max: 0, text: "The current theme's name", guide: false },
 	sw_theme_at: { sig: "sw_theme_at(i)", min: 1, max: 1, noUi: true, text: "A theme's name by index, or NULL", guide: false },
 	sw_div_end: { sig: "sw_div_end(ui)", min: 0, max: 0, text: "Close a sw_div before leaving it early", guide: false },

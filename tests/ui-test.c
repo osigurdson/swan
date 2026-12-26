@@ -751,8 +751,9 @@ static void test_theme_switch(void)
 	CHECK(sw_theme_at(29) && !sw_theme_at(30) && !sw_theme_at(-1));
 }
 
-/* sw_next_theme steps through the built-in themes and wraps, and a custom
- * theme goes to the first. Each frame records the name it switched to. */
+/* sw_next_theme and sw_prev_theme step through the built-in themes and wrap,
+ * and a custom theme goes to the first or the last. Each frame records the
+ * name it switched to. */
 static void next_theme_draw(sw_ui *ui, void *data)
 {
 	const char **got = data;
@@ -760,10 +761,17 @@ static void next_theme_draw(sw_ui *ui, void *data)
 	CHECK(strcmp(sw_theme_name(ui), *got) == 0);
 }
 
-static void test_next_theme(void)
+static void prev_theme_draw(sw_ui *ui, void *data)
+{
+	const char **got = data;
+	*got = sw_prev_theme(ui);
+	CHECK(strcmp(sw_theme_name(ui), *got) == 0);
+}
+
+static void check_theme_steps(void (*draw)(sw_ui *, void *), int step)
 {
 	const char *got = NULL;
-	sw_app app = { .draw = next_theme_draw, .state = &got };
+	sw_app app = { .draw = draw, .state = &got };
 	sw_ui ui;
 	uint32_t pixels[8 * 8];
 	int count = 0;
@@ -776,7 +784,8 @@ static void test_next_theme(void)
 	ui.height = 8;
 	for (int i = 1; i <= count; i++) { /* starts on dark, theme 0 */
 		ui_render(&ui, pixels, 8, 8);
-		CHECK(strcmp(got, sw_theme_at(i % count)) == 0);
+		int want = (count + i * step) % count;
+		CHECK(strcmp(got, sw_theme_at(want)) == 0);
 	}
 	ui_free(&ui);
 
@@ -786,8 +795,14 @@ static void test_next_theme(void)
 	ui.width = 8;
 	ui.height = 8;
 	ui_render(&ui, pixels, 8, 8);
-	CHECK(strcmp(got, sw_theme_at(0)) == 0);
+	CHECK(strcmp(got, sw_theme_at(step > 0 ? 0 : count - 1)) == 0);
 	ui_free(&ui);
+}
+
+static void test_next_theme(void)
+{
+	check_theme_steps(next_theme_draw, 1);
+	check_theme_steps(prev_theme_draw, -1);
 }
 
 /* WCAG contrast between two opaque colours: 1 (none) to 21. */

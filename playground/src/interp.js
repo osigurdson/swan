@@ -1147,10 +1147,11 @@ class Program {
 		case "sw_window_rect": return this.makeRect(0, 0, ui.width, ui.height);
 		case "sw_set_theme": return +ui.setTheme(str(0));
 		case "sw_theme_name": return (ui.nextTheme || ui.theme).name;
-		case "sw_next_theme": {
-			const next = THEMES[(THEMES.indexOf(ui.nextTheme || ui.theme) + 1) % THEMES.length].name;
-			ui.setTheme(next);
-			return next;
+		case "sw_next_theme": case "sw_prev_theme": {
+			const step = name === "sw_next_theme" ? 1 : THEMES.length - 1;
+			const to = THEMES[(THEMES.indexOf(ui.nextTheme || ui.theme) + step) % THEMES.length].name;
+			ui.setTheme(to);
+			return to;
 		}
 		case "sw_tiny": return +ui.tiny();
 		case "sw_xs": case "sw_sm": case "sw_md": case "sw_lg": return +(ui.width >= BREAKPOINTS[name]);

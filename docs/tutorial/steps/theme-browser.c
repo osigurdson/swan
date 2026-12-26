@@ -12,9 +12,10 @@ sw_div(ui, sw_s.flex_row, sw_s.h(68)) {
         sw_progress(ui, 70, sw_s.w_full, sw_s.bg.secondary);
         sw_progress(ui, 50, sw_s.w_full, sw_s.bg.accent);
         sw_div(ui, sw_s.flex_row) {
-            sw_btn(ui, "One", sw_s.flex_1, sw_s.primary);
-            sw_btn(ui, "Two", sw_s.flex_1, sw_s.secondary);
-            sw_btn(ui, "Three", sw_s.flex_1, sw_s.accent);
+            if (sw_btn(ui, "Prev", sw_s.flex_1, sw_s.secondary))
+                sw_prev_theme(ui);
+            if (sw_btn(ui, "Next", sw_s.flex_1, sw_s.primary))
+                sw_next_theme(ui);
         }
     }
 }

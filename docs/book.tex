@@ -689,9 +689,9 @@ switches to a theme by name:
 
 \step[6]{theme-list}{5}
 
-Now for some fun. Paste this into \code{draw}, make the window bigger, and click your way down the list.
-\code{h(68)} leaves room for seven names, and the rest scroll. The only new call is \code{sw\_progress},
-which draws a bar:
+Now for some fun. Paste this into \code{draw} and make the window bigger. Click a name, or use Prev and
+Next to go through them all. \code{h(68)} leaves room for seven names, and the rest scroll. The new calls
+are \code{sw\_prev\_theme}, which goes back one, and \code{sw\_progress}, which draws a bar:
 
 \par\noindent\begin{minipage}{\linewidth}
 \lstinputlisting[firstline=2]{tutorial/steps/theme-browser.c}

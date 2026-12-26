@@ -888,19 +888,31 @@ const char *sw_theme_at(int index)
 	return theme ? theme->name : NULL;
 }
 
+/* Switch step themes along the list, wrapping at both ends. */
+static const char *theme_step(sw_ui *ui, int step)
+{
+	const char *current = sw_theme_name(ui);
+	int at = -1, count = 0; /* a custom theme isn't in the list */
+	for (; theme_at(count); count++) {
+		if (strcmp(theme_at(count)->name, current) == 0) {
+			at = count;
+		}
+	}
+	int to = at < 0 && step < 0 ? count - 1 : (at + step + count) % count;
+	sw_set_theme(ui, theme_at(to)->name);
+	return theme_at(to)->name;
+}
+
 const char *sw_next_theme(sw_ui *ui)
 {
 	check_frame(ui, "sw_next_theme");
-	const char *current = sw_theme_name(ui);
-	int next = 0; /* from a custom theme, the first built-in one */
-	for (int i = 0; theme_at(i); i++) {
-		if (strcmp(theme_at(i)->name, current) == 0) {
-			next = theme_at(i + 1) ? i + 1 : 0;
-			break;
-		}
-	}
-	sw_set_theme(ui, theme_at(next)->name);
-	return theme_at(next)->name;
+	return theme_step(ui, 1);
+}
+
+const char *sw_prev_theme(sw_ui *ui)
+{
+	check_frame(ui, "sw_prev_theme");
+	return theme_step(ui, -1);
 }
 
 #ifdef SWAN_BACKDROP
