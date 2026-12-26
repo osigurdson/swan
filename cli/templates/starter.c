@@ -11,7 +11,7 @@ static void draw(sw_ui *ui, void *data)
 	char btn_text[32];
 
 	snprintf(btn_text, sizeof btn_text, "Clicked %d", c->clicks);
-	sw_div(ui, sw_s.items.start) {
+	sw_div(ui, sw_s.items.center) {
 		sw_label(ui, "Hello, Swan!");
 		if (sw_btn(ui, btn_text)) {
 			c->clicks++;
