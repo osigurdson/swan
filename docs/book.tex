@@ -225,12 +225,18 @@ directly on the app.
 $ swan run helloswan.c --watch
 \end{lstlisting}
 
-Try it now, change the message in the label. Add \code{sw\_s.flex\_row} to the
-div to put the label and the button side by side. Then deliberately introduce a compilation error (e.g. float f = "hello";) to see how
+Try it now, change the message in the label. Then change \code{center} to \code{start} to move
+the label and the button to the left:
+
+\begin{lstlisting}
+    sw_div(ui, sw_s.items.start) {
+\end{lstlisting}
+
+Finally, deliberately introduce a compilation error (e.g. float f = "hello";) to see how
 the watch mode behaves.
 
 \shot{hello-edit}{Changing the label text: \code{hello-edit.c}}
-\shot{hello-row}{The starter with \code{sw\_s.flex\_row}: \code{hello-row.c}}
+\shot{hello-start}{The starter with \code{sw\_s.items.start}: \code{hello-start.c}}
 \shot[0.24]{hello-error}{The compiler's message appears in the window, with the file and line first}
 
 %--------------------------------------------------------------------
