@@ -7,13 +7,13 @@
 
 /* The compiler's first error for a float initialised from a string. */
 static char message[] =
-	"!helloswan.c:17:27: error: incompatible types when initializing "
+	"!helloswan.c:16:27: error: incompatible types when initializing "
 	"type 'float' using type 'char *'";
 
 static void base(sw_ui *ui, void *data)
 {
 	(void)data;
-	sw_div(ui, sw_s.h_full, sw_s.items.center, sw_s.justify.center) {
+	sw_div(ui, sw_s.items.center) {
 		sw_label(ui, "Hello, Swan!");
 		sw_btn(ui, "Clicked 0");
 	}

@@ -8,13 +8,12 @@ struct counter {
 static void draw(sw_ui *ui, void *data)
 {
 	struct counter *c = data;
-	char label[32];
+	char btn_text[32];
 
-	snprintf(label, sizeof label, "Clicked %d", c->clicks);
-
-	sw_div(ui, sw_s.h_full, sw_s.items.center, sw_s.justify.center) {
+	snprintf(btn_text, sizeof btn_text, "Clicked %d", c->clicks);
+	sw_div(ui, sw_s.items.center) {
 		sw_label(ui, "Hello, Swan!");
-		if (sw_btn(ui, label)) {
+		if (sw_btn(ui, btn_text)) {
 			c->clicks++;
 		}
 	}
@@ -22,7 +21,7 @@ static void draw(sw_ui *ui, void *data)
 
 int main(void)
 {
-	struct counter counter = { 0 };
+	struct counter counter = { .clicks = 0 };
 	sw_app app = {
 		.width = 240,
 		.height = 160,

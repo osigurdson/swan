@@ -127,24 +127,21 @@ struct counter {
     int clicks;
 };
 
-static void draw(sw_ui *ui, void *data)
-{
+static void draw(sw_ui *ui, void *data) {
     struct counter *c = data;
-    char label[32];
+    char btn_text[32];
 
-    snprintf(label, sizeof label, "Clicked %d", c->clicks);
-
-    sw_div(ui, sw_s.h_full, sw_s.items.center, sw_s.justify.center) {
+    snprintf(btn_text, sizeof btn_text, "Clicked %d", c->clicks);
+    sw_div(ui, sw_s.items.center) {
         sw_label(ui, "Hello, Swan!");
-        if (sw_btn(ui, label)) {
+        if (sw_btn(ui, btn_text)) {
             c->clicks++;
         }
     }
 }
 
-int main(void)
-{
-    struct counter counter = { 0 };
+int main(void) {
+    struct counter counter = {.clicks = 0};
     sw_app app = {
         .width = 240,
         .height = 160,
@@ -159,21 +156,21 @@ int main(void)
 First of all, let's look at the application state. In this case, it is the
 counter struct. This is maintaining the number of clicks that the button received.
 
-\begin{samepage}
+% A minipage, because a listing in samepage can still split across pages.
+\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
 struct counter {
     int clicks;
 };
 \end{lstlisting}
-\end{samepage}
+\end{minipage}
 
 The app declares and owns the state in main and passes a reference to our swan
 app below:
 
 \begin{lstlisting}
-int main(void)
-{
-    struct counter counter = { 0 };
+int main(void) {
+    struct counter counter = {.clicks = 0};
     sw_app app = {
         ...
         .state = &counter, /* State passed to Swan here */
@@ -186,12 +183,11 @@ The state is then passed into the draw function as *data. Cast that to your
 application state struct to use it as shown below:
 
 \begin{lstlisting}
-static void draw(sw_ui *ui, void *data)
-{
+static void draw(sw_ui *ui, void *data) {
     struct counter *c = data;
-    char label[32];
+    char btn_text[32];
 
-    snprintf(label, sizeof label, "Clicked %d", c->clicks);
+    snprintf(btn_text, sizeof btn_text, "Clicked %d", c->clicks);
     ...
 }
 \end{lstlisting}
@@ -205,15 +201,14 @@ this should be familiar. If not, know that a div is a box that holds other thing
 them from top to bottom unless you say otherwise. Here we get a label "Hello, Swan!" stacked on top
 of a button which displays the number of times it has been clicked.
 
-Everything after \code{ui} is a style. Styles live in \code{sw\_s}, so type \code{sw\_s.} in an editor
-with completion to see them all. \code{h\_full} makes the div as tall as the window. (It is already
-as wide.) \code{items.center} centers the children from side to side, and \code{justify.center}
-centers them from top to bottom. More on layout in Chapter~\ref{chap:layout}.
+Everything after \code{ui} is a style. There is just one here: \code{sw\_s.items.center} centers the
+children from side to side. All styles live in \code{sw\_s}, so type \code{sw\_s.} in an editor with
+completion to see them. More on layout in Chapter~\ref{chap:layout}.
 
 \begin{lstlisting}
-    sw_div(ui, sw_s.h_full, sw_s.items.center, sw_s.justify.center) {
+    sw_div(ui, sw_s.items.center) {
         sw_label(ui, "Hello, Swan!");
-        if (sw_btn(ui, label)) {
+        if (sw_btn(ui, btn_text)) {
             c->clicks++;
         }
     }
