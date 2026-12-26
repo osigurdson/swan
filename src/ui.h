@@ -21,6 +21,10 @@ struct hit {
 	uint64_t id;
 	float x, y, w, h;
 	float advance, inset; /* advance > 0 for editable text */
+	bool pointer; /* has sw_s.pointer */
+	bool drags; /* needs a frame when dragged */
+	bool follows; /* and when the pointer moves over it: a drawing */
+	bool over, told; /* set for the next frame; what it was last told */
 };
 
 /* Each retained pixel buffer has its own history. */
@@ -79,6 +83,25 @@ struct sw_ui {
 	int pointer_x, pointer_y;
 	uint64_t pressed; /* widget the left button went down on, or UI_NO_WIDGET */
 	uint64_t released; /* widget clicked since the last frame, or UI_NO_WIDGET */
+	uint64_t let_go; /* the same, but let go anywhere: a drag's last frame */
+	uint64_t top; /* the topmost widget under the pointer last frame */
+	bool stirred; /* the pointer did something since the last frame */
+	float exact_x, exact_y; /* the pointer, with its fraction */
+	/* Right and middle: as pressed, released and let_go. */
+	uint64_t side_pressed[2], side_clicked[2], side_let_go[2];
+	uint64_t click_id; /* the last click, to tell a double one */
+	uint32_t click_time;
+	float press_x, press_y; /* where a button last went down */
+	bool dragged, double_clicked;
+	float drag_x, drag_y; /* a drag's movement since the last frame */
+	uint64_t wheel_on;
+	float wheel_x, wheel_y; /* notches turned over wheel_on */
+	bool wants_mods; /* sw_s.pointer is in use, so Shift and such matter */
+	unsigned mods; /* UI_SHIFT and so on, held now */
+	unsigned click_mods; /* and at a click or a turn of the wheel, */
+	bool clicked_mods; /* if there was one since the last frame */
+	uint64_t grabbed; /* the range being dragged, */
+	float grab; /* and how far from its thumb's centre it was caught */
 
 	/* Scroll positions survive rebuilding the node array by identity. */
 	struct viewport *views, *old_views;
@@ -100,6 +123,11 @@ struct sw_ui {
 	bool input_blocked;
 #endif
 	bool has_cache;
+	/* Spaces that styles gave another size, as the last frame had them. */
+	struct space_size *sizes;
+	int size_count, size_capacity, next_size;
+	int resizes; /* frames in a row that were drawn again for a size */
+	int resized_width, resized_height; /* and the window's size then */
 	bool acted; /* a widget reported an action this frame */
 	struct canvas canvas;
 	struct layout_node *layout;
@@ -127,6 +155,20 @@ bool sw__scroll_press(sw_ui *ui);
 bool sw__scroll_drag(sw_ui *ui);
 void sw__reveal(sw_ui *ui, int node);
 
+/* The left button came up over id. */
+void ui_release(sw_ui *ui, uint64_t id, uint32_t ms);
+/* The pointer moved, in logical pixels. Does that need a new frame? */
+bool ui_move(sw_ui *ui, float x, float y);
+/* Another button went down or up, or the wheel turned: the same question. */
+enum { UI_RIGHT, UI_MIDDLE };
+bool ui_side_button(sw_ui *ui, int button, bool pressed);
+bool ui_wheel(sw_ui *ui, float x, float y);
+enum { UI_SHIFT = 1, UI_CTRL = 2, UI_ALT = 4 };
+bool ui_mods(sw_ui *ui, unsigned mods);
+/* The left button went down on id. */
+void ui_press(sw_ui *ui, uint64_t id);
+/* The pointer left the window. */
+void ui_leave(sw_ui *ui);
 void ui_edit(sw_ui *ui, struct edit_event event);
 void ui_point(sw_ui *ui, uint64_t id, int x, bool drag);
 void ui_tab(sw_ui *ui, bool backwards);

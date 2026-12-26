@@ -54,6 +54,7 @@ struct window {
 	struct wl_seat *seat;
 	struct wl_pointer *pointer;
 	struct wl_keyboard *keyboard;
+	int notches[2]; /* across and down, of the wheel, for the axis event that follows */
 	struct clipboard clipboard;
 	struct xkb_state *keys;
 	bool keyboard_available, keyboard_active;
@@ -591,8 +592,9 @@ static uint32_t resize_edge(struct window *win)
 
 static void update_pointer(struct window *win, wl_fixed_t x, wl_fixed_t y)
 {
-	win->ui.pointer_x = wl_fixed_to_int(x);
-	win->ui.pointer_y = wl_fixed_to_int(y) - win->bar;
+	if (ui_move(&win->ui, (float)wl_fixed_to_double(x),
+		    (float)wl_fixed_to_double(y) - (float)win->bar))
+		request_redraw(win, CAUSE_POINTER);
 	refresh_title_pointer(win);
 }
 
@@ -706,9 +708,7 @@ static void pointer_leave(void *data, struct wl_pointer *pointer,
 	(void)serial;
 	(void)surface;
 	win->title_hover = win->title_pressed = TITLE_NONE;
-	win->ui.pointer_inside = false;
-	win->ui.drag_view = 0;
-	win->ui.pressed = UI_NO_WIDGET;
+	ui_leave(&win->ui);
 	win->hover = UI_NO_WIDGET;
 	request_redraw(win, CAUSE_POINTER);
 }
@@ -723,8 +723,8 @@ static void pointer_motion(void *data, struct wl_pointer *pointer,
 	update_pointer(win, x, y);
 	if (win->ui.drag_view && sw__scroll_drag(&win->ui))
 		request_redraw(win, CAUSE_POINTER);
-	/* Only hover changes what's drawn, so moving within a button or
-	 * over empty space doesn't need a frame. */
+	/* Otherwise only hover changes what's drawn, so moving within a
+	 * button or over empty space doesn't need a frame. */
 	uint64_t hover =
 		ui_widget_at(&win->ui, win->ui.pointer_x, win->ui.pointer_y);
 	if (win->ui.pressed && win->ui.pressed == win->ui.focus) {
@@ -748,6 +748,13 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
 	(void)pointer;
 	if (title_button(win, serial, time, button, state))
 		return;
+	if (button == BTN_RIGHT || button == BTN_MIDDLE) {
+		if (ui_side_button(&win->ui,
+				   button == BTN_RIGHT ? UI_RIGHT : UI_MIDDLE,
+				   state == WL_POINTER_BUTTON_STATE_PRESSED))
+			request_redraw(win, CAUSE_BUTTON);
+		return;
+	}
 	if (button != BTN_LEFT) {
 		return;
 	}
@@ -756,16 +763,13 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
 			request_redraw(win, CAUSE_BUTTON);
 			return;
 		}
-		win->ui.pressed = id;
+		ui_press(&win->ui, id);
 		win->repeat_at = 0;
 		win->blink_at = now_ms() + 550;
 		ui_point(&win->ui, id, win->ui.pointer_x, false);
 	} else {
 		win->ui.drag_view = 0;
-		if (id != UI_NO_WIDGET && id == win->ui.pressed) {
-			win->ui.released = id;
-		}
-		win->ui.pressed = UI_NO_WIDGET;
+		ui_release(&win->ui, id, time);
 	}
 	request_redraw(win, CAUSE_BUTTON);
 }
@@ -776,8 +780,15 @@ static void pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time,
 	struct window *win = data;
 	(void)pointer;
 	(void)time;
-	if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL &&
-	    sw__scroll(&win->ui, (float)wl_fixed_to_double(value)))
+	bool down = axis == WL_POINTER_AXIS_VERTICAL_SCROLL;
+	float distance = (float)wl_fixed_to_double(value);
+	/* A wheel says how many notches just before. A touchpad doesn't, so
+	 * count the 15 units that most compositors send for one. */
+	float notches = win->notches[down] ? (float)win->notches[down] :
+					     distance / 15;
+	win->notches[down] = 0;
+	if ((down && sw__scroll(&win->ui, distance)) ||
+	    ui_wheel(&win->ui, down ? 0 : notches, down ? notches : 0))
 		request_redraw(win, CAUSE_POINTER);
 }
 
@@ -808,10 +819,9 @@ static void pointer_axis_stop(void *data, struct wl_pointer *pointer,
 static void pointer_axis_discrete(void *data, struct wl_pointer *pointer,
 				  uint32_t axis, int32_t discrete)
 {
-	(void)data;
+	struct window *win = data;
 	(void)pointer;
-	(void)axis;
-	(void)discrete;
+	win->notches[axis == WL_POINTER_AXIS_VERTICAL_SCROLL] = discrete;
 }
 
 static const struct wl_pointer_listener pointer_listener = {
@@ -827,7 +837,8 @@ static const struct wl_pointer_listener pointer_listener = {
 };
 
 /* Wayland supplies the layout and modifier state. Only subscribe once
- * the app has drawn an editable field. */
+ * the app has drawn an editable field, or asks about the mouse and so about
+ * Shift. */
 static void keyboard_keymap(void *data, struct wl_keyboard *keyboard,
 			    uint32_t format, int fd, uint32_t size)
 {
@@ -871,7 +882,8 @@ static void keyboard_enter(void *data, struct wl_keyboard *keyboard,
 	win->keyboard_active = true;
 	win->blink_at = now_ms() + 550;
 	win->ui.caret_hidden = false;
-	request_redraw(win, CAUSE_KEY);
+	if (win->ui.has_inputs)
+		request_redraw(win, CAUSE_KEY);
 }
 
 static void keyboard_leave(void *data, struct wl_keyboard *keyboard,
@@ -884,7 +896,8 @@ static void keyboard_leave(void *data, struct wl_keyboard *keyboard,
 	win->keyboard_active = false;
 	win->repeat_at = 0;
 	win->ui.caret_hidden = true;
-	request_redraw(win, CAUSE_KEY);
+	if (ui_mods(&win->ui, 0) || win->ui.has_inputs)
+		request_redraw(win, CAUSE_KEY);
 }
 
 static bool modifier(struct window *win, const char *name)
@@ -982,7 +995,7 @@ static void keyboard_key(void *data, struct wl_keyboard *keyboard,
 			win->repeat_at = 0;
 		return;
 	}
-	if (!win->keys || !win->keyboard_active)
+	if (!win->keys || !win->keyboard_active || !win->ui.has_inputs)
 		return;
 	win->repeat_at = 0;
 	bool repeat = type_key(win, key, serial);
@@ -1003,9 +1016,19 @@ static void keyboard_modifiers(void *data, struct wl_keyboard *keyboard,
 	(void)keyboard;
 	(void)serial;
 	struct window *win = data;
-	if (win->keys)
-		xkb_state_update_mask(win->keys, depressed, latched, locked, 0,
-				      0, group);
+	if (!win->keys)
+		return;
+	xkb_state_update_mask(win->keys, depressed, latched, locked, 0, 0,
+			      group);
+	unsigned mods = 0;
+	if (modifier(win, XKB_MOD_NAME_SHIFT))
+		mods |= UI_SHIFT;
+	if (modifier(win, XKB_MOD_NAME_CTRL))
+		mods |= UI_CTRL;
+	if (modifier(win, XKB_MOD_NAME_ALT))
+		mods |= UI_ALT;
+	if (ui_mods(&win->ui, mods))
+		request_redraw(win, CAUSE_KEY);
 }
 
 static void keyboard_repeat(void *data, struct wl_keyboard *keyboard,
@@ -1047,13 +1070,14 @@ static void update_keyboard(struct window *win)
 {
 	if (!win->keyboard_available)
 		release_keyboard(win);
-	else if (win->ui.has_inputs && !win->keyboard) {
-		if (win->clipboard.manager && !win->clipboard.device)
-			clipboard_open(&win->clipboard, win->seat);
+	else if ((win->ui.has_inputs || win->ui.wants_mods) && !win->keyboard) {
 		win->keyboard = wl_seat_get_keyboard(win->seat);
 		wl_keyboard_add_listener(win->keyboard, &keyboard_listener,
 					 win);
 	}
+	if (win->keyboard && win->ui.has_inputs && win->clipboard.manager &&
+	    !win->clipboard.device)
+		clipboard_open(&win->clipboard, win->seat);
 	if (!win->ui.focus)
 		win->repeat_at = 0;
 }
@@ -1081,9 +1105,7 @@ static void seat_capabilities(void *data, struct wl_seat *seat,
 		}
 		wl_pointer_release(win->pointer);
 		win->pointer = NULL;
-		win->ui.drag_view = 0;
-		win->ui.pointer_inside = false;
-		win->ui.pressed = UI_NO_WIDGET;
+		ui_leave(&win->ui);
 	}
 }
 

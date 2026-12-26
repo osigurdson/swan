@@ -34,11 +34,13 @@ enum kind {
 	K_SPACE,
 	K_CUSTOM,
 	K_INPUT,
+	K_RANGE,
 };
 
 static const char *const kind_names[] = { "window", "div",    "spacer",
 					  "label",  "button", "progress",
-					  "space",  "custom", "input" };
+					  "space",  "custom", "input",
+					  "range" };
 
 enum size { SIZE_SM, SIZE_MD, SIZE_LG };
 enum align { ALIGN_DEFAULT, ALIGN_LEFT, ALIGN_CENTER, ALIGN_RIGHT };
@@ -63,9 +65,20 @@ struct viewport {
 	uint64_t current_id, shown_id; /* shown_id: the last one scrolled to */
 };
 
+/* What a styled sw_space got in the last frame. */
+struct space_size {
+	uint64_t id;
+	int w, h;
+};
+
 struct node {
 	int viewport; /* nearest scrolling ancestor, or root (0) */
 	bool overflow_y;
+	sw_pointer *pointer; /* to fill in, from sw_s.pointer */
+	bool told; /* pointer was given something */
+	int told_w,
+		told_h; /* the size sw_space returned, if styles may set it */
+	bool sized;
 	uint64_t identity;
 	bool cached;
 	uint32_t version;
@@ -323,6 +336,8 @@ static float style_number(sw_style s, const char *call, const char *what)
 }
 
 static uint64_t next_identity(sw_ui *ui, uint64_t base, bool keyed);
+static uint64_t identity(sw_ui *ui, const char *site, enum kind kind);
+static void tell_pointer(sw_ui *ui, int id);
 static uint64_t mix_id(uint64_t x);
 
 /* Every item with the style takes a turn, whether its condition holds or not,
@@ -405,6 +420,15 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 			misuse(call, "sw_s.overflow_y_auto needs a sw_div");
 		n->overflow_y = true;
 		break;
+	case SW__POINTER:
+		if (!s.pointer)
+			misuse(call,
+			       "sw_s.pointer is NULL; pass the address of a sw_pointer");
+		if (n->kind == K_INPUT)
+			misuse(call, "an input keeps the mouse for its text");
+		n->pointer = s.pointer;
+		*s.pointer = (sw_pointer){ 0 };
+		break;
 	case SW__SCROLL_INTO_VIEW:
 		scroll_into_view(ui, id, s.value != 0);
 		break;
@@ -464,7 +488,8 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		l->shrinks = true;
 		break;
 	case SW__DISABLED:
-		n->disabled = n->kind == K_BUTTON && s.value != 0;
+		n->disabled = (n->kind == K_BUTTON || n->kind == K_RANGE) &&
+			      s.value != 0;
 		break;
 	case SW__BOLD:
 		n->bold = true;
@@ -517,6 +542,12 @@ static void apply_styles(sw_ui *ui, int id, const sw_style *styles, int count,
 	n->content = n->has_text ? n->text :
 		     n->has_bg	 ? n->bg_content :
 				   n->parent_content;
+	/* The kinds with a call site of their own do this themselves. */
+	if (n->pointer && n->kind != K_DIV && n->kind != K_BUTTON &&
+	    n->kind != K_SPACE && n->kind != K_RANGE) {
+		n->identity = identity(ui, "pointer", n->kind);
+		tell_pointer(ui, id);
+	}
 }
 
 /* Containers. */
@@ -661,6 +692,8 @@ void sw_div_begin_at(const char *site, sw_ui *ui, const sw_style *styles,
 	l->items = LAYOUT_STRETCH; /* like Tailwind: items-stretch */
 	apply_styles(ui, id, styles, count, "sw_div");
 	ui->scope[ui->depth] = identity(ui, site, K_DIV);
+	ui->nodes[id].identity = ui->scope[ui->depth];
+	tell_pointer(ui, id);
 	if (ui->nodes[id].overflow_y)
 		begin_view(ui, id, ui->scope[ui->depth]);
 	ui->keyed[ui->depth] = false;
@@ -781,6 +814,8 @@ bool sw_btn_at(const char *site, sw_ui *ui, const char *text,
 	set_natural(ui, id, width, (float)sizes[n->size].height);
 
 	n->identity = identity(ui, site, K_BUTTON);
+	if (!n->disabled)
+		tell_pointer(ui, id);
 	if (!n->disabled && ui->released == n->identity) {
 		ui->released = UI_NO_WIDGET;
 		ui->acted = true;
@@ -841,6 +876,131 @@ void sw_progress_with(sw_ui *ui, float percent, const sw_style *styles,
 	ui->layout[id].min_w = ui->layout[id].min_h = 0;
 }
 
+static int iround(float v)
+{
+	return v >= 0 ? (int)(v + 0.5f) : -(int)(-v + 0.5f);
+}
+
+static bool side_down(const sw_ui *ui, int button, uint64_t id)
+{
+	return ui->side_pressed[button] == id || ui->side_let_go[button] == id;
+}
+
+/* Fill in what sw_s.pointer asked for. This frame isn't laid out yet, so
+ * positions come from the last one. */
+static void tell_pointer(sw_ui *ui, int id)
+{
+	struct node *n = &ui->nodes[id];
+	const struct hit *hit = NULL;
+
+	if (!n->pointer)
+		return;
+	ui->wants_mods = true;
+#ifdef SWAN_BACKDROP
+	if (ui->input_blocked)
+		return;
+#endif
+	for (int i = 0; !hit && i < ui->last_hit_count; i++) {
+		if (ui->last_hits[i].id == n->identity)
+			hit = &ui->last_hits[i];
+	}
+	if (!hit)
+		return; /* new this frame */
+	sw_pointer p = {
+		.over = hit->over,
+		.down = ui->pressed == hit->id || ui->let_go == hit->id,
+		.right_down = side_down(ui, UI_RIGHT, hit->id),
+		.middle_down = side_down(ui, UI_MIDDLE, hit->id),
+		.clicked = ui->released == hit->id,
+		.right_clicked = ui->side_clicked[UI_RIGHT] == hit->id,
+		.middle_clicked = ui->side_clicked[UI_MIDDLE] == hit->id,
+		.x = ui->exact_x - hit->x,
+		.y = ui->exact_y - hit->y,
+		.w = hit->w,
+		.h = hit->h,
+	};
+	p.double_clicked = p.clicked && ui->double_clicked;
+	if (p.down || p.right_down || p.middle_down) {
+		p.dragged = ui->dragged;
+		p.dx = ui->drag_x;
+		p.dy = ui->drag_y;
+	}
+	if (ui->wheel_on == hit->id) {
+		p.wheel_x = ui->wheel_x;
+		p.wheel_y = ui->wheel_y;
+	}
+	bool acted = p.clicked || p.right_clicked || p.middle_clicked ||
+		     p.wheel_x != 0 || p.wheel_y != 0;
+	n->told = p.over || p.down || p.right_down || p.middle_down || acted;
+	if (n->told) {
+		unsigned mods = acted && ui->clicked_mods ? ui->click_mods :
+							    ui->mods;
+		p.shift = mods & UI_SHIFT;
+		p.ctrl = mods & UI_CTRL;
+		p.alt = mods & UI_ALT;
+	}
+	*n->pointer = p;
+	/* What the app does about it may show in what this frame has already
+	 * drawn, so draw once more. The next frame has nothing new to tell. */
+	if (ui->stirred && (n->told || hit->told))
+		ui->acted = true;
+}
+
+static int clamp_percent(int value)
+{
+	return value < 0 ? 0 : value > 100 ? 100 : value;
+}
+
+/* The thumb is a circle as tall as the range, so its centre stops half of
+ * that short of each end. */
+bool sw_range_at(const char *site, sw_ui *ui, int *value,
+		 const sw_style *styles, int count)
+{
+	check_frame(ui, "sw_range");
+	if (!value)
+		misuse("sw_range",
+		       "value is NULL; pass the address of an int, such as &volume");
+	int id = add_node(ui, K_RANGE, "sw_range");
+	apply_styles(ui, id, styles, count, "sw_range");
+	struct node *n = &ui->nodes[id];
+	n->identity = identity(ui, site, K_RANGE);
+	if (n->size > SIZE_LG)
+		n->size = SIZE_MD;
+	set_natural_fixed(ui, id, 120, (float)(16 + 4 * n->size));
+
+	bool changed = false;
+	if (!n->disabled) {
+		sw_pointer own, *asked = n->pointer;
+		n->pointer = &own;
+		tell_pointer(ui, id);
+		if (asked)
+			*asked = own;
+		n->pointer = NULL;
+		sw_pointer p = own;
+		float travel = p.w - p.h;
+		if (p.down && travel > 0) {
+			float at = p.x - p.h / 2;
+			if (ui->grabbed != n->identity) {
+				/* Caught by the thumb, it mustn't jump. */
+				float off =
+					at -
+					travel * (float)clamp_percent(*value) /
+						100;
+				ui->grabbed = n->identity;
+				ui->grab = fabsf(off) <= p.h / 2 ? off : 0;
+			}
+			int to = iround(fminf(
+				100, fmaxf(0, (at - ui->grab) * 100 / travel)));
+			changed = to != *value;
+			*value = to;
+		}
+		if (ui->grabbed == n->identity && ui->pressed != n->identity)
+			ui->grabbed = UI_NO_WIDGET;
+	}
+	n->value = (float)clamp_percent(*value);
+	return changed;
+}
+
 void sw_custom_with(sw_ui *ui, const sw_drawing *drawing,
 		    const sw_style *styles, int count)
 {
@@ -866,7 +1026,8 @@ void sw_custom_with(sw_ui *ui, const sw_drawing *drawing,
 
 /* Building blocks. */
 
-sw_rect sw_space(sw_ui *ui, int w, int h)
+sw_rect sw_space_at(const char *site, sw_ui *ui, int w, int h,
+		    const sw_style *styles, int count)
 {
 	check_frame(ui, "sw_space");
 	if (w < 0 || h < 0) {
@@ -874,9 +1035,35 @@ sw_rect sw_space(sw_ui *ui, int w, int h)
 		       w, h);
 	}
 	int id = add_node(ui, K_SPACE, "sw_space");
+	apply_styles(ui, id, styles, count, "sw_space");
+	ui->nodes[id].identity = identity(ui, site, K_SPACE);
+	tell_pointer(ui, id);
+	const struct layout_node *l = &ui->layout[id];
+	bool sized = l->w_mode != LAYOUT_AUTO || l->h_mode != LAYOUT_AUTO ||
+		     l->grow > 0;
 	set_natural_fixed(ui, id, (float)w, (float)h);
 	ui->draw_node = id;
-	return (sw_rect){ 0, 0, w, h };
+	if (!sized)
+		return (sw_rect){ 0, 0, w, h };
+	/* The app draws at the size it gets, so it may be less than w and h. */
+	ui->layout[id].min_w = ui->layout[id].min_h = 0;
+
+	/* Until it has been laid out, the best guess. */
+	struct node *n = &ui->nodes[id];
+	n->sized = true;
+	n->told_w = l->w_mode == LAYOUT_FIXED ? iround(l->w) : w;
+	n->told_h = l->h_mode == LAYOUT_FIXED ? iround(l->h) : h;
+	/* They come in the same order each frame, so this is quick. */
+	for (int i = 0; i < ui->size_count; i++) {
+		int at = (ui->next_size + i) % ui->size_count;
+		if (ui->sizes[at].id == n->identity) {
+			n->told_w = ui->sizes[at].w;
+			n->told_h = ui->sizes[at].h;
+			ui->next_size = at + 1;
+			break;
+		}
+	}
+	return (sw_rect){ 0, 0, n->told_w, n->told_h };
 }
 
 uint32_t sw_argb(sw_ui *ui, sw_color color)
@@ -1088,11 +1275,6 @@ int sw_text_height(sw_ui *ui)
 }
 
 /* Painting. */
-
-static int iround(float v)
-{
-	return v >= 0 ? (int)(v + 0.5f) : -(int)(-v + 0.5f);
-}
 
 /* Logical to buffer pixels, rounding each edge, so boxes that touch in
  * logical pixels still touch at any scale. */
@@ -1461,6 +1643,32 @@ static void paint_progress(sw_ui *ui, int id)
 	}
 }
 
+static void paint_range(sw_ui *ui, int id)
+{
+	const struct node *n = &ui->nodes[id];
+	struct rect r = node_rect(ui, id), track = r, thumb = r;
+	uint32_t fill = n->disabled ?
+				mix(n->parent_surface, n->parent_content, 100) :
+			n->has_bg ? n->bg :
+				    ui->theme->colors[SW_PRIMARY];
+
+	thumb.w = r.h < r.w ? r.h : r.w;
+	thumb.x += iround((float)(r.w - thumb.w) * n->value / 100);
+	track.h = iround((float)r.h * 0.4f);
+	track.y += (r.h - track.h) / 2;
+	float radius = (float)track.h / 2;
+	canvas_fill_rounded(&ui->canvas, track, radius,
+			    with_alpha(n->parent_content, 0x33));
+	track.w = thumb.x + thumb.w / 2 - r.x;
+	canvas_fill_rounded(&ui->canvas, track, radius, fill);
+	canvas_fill_rounded(&ui->canvas, thumb, (float)thumb.w / 2, fill);
+	int inset = iround((float)thumb.w * 0.3f);
+	struct rect dot = { thumb.x + inset, thumb.y + inset,
+			    thumb.w - 2 * inset, thumb.h - 2 * inset };
+	canvas_fill_rounded(&ui->canvas, dot, (float)dot.w / 2,
+			    n->parent_surface);
+}
+
 /* The public canvas is the first member so the callback can pass it
  * back to sw_canvas_fill without exposing the window's pixels. */
 struct paint_target {
@@ -1495,7 +1703,8 @@ static void paint_node(sw_ui *ui, int id)
 	struct rect r = node_rect(ui, id);
 
 	if (n->has_bg && n->kind != K_BUTTON && n->kind != K_INPUT &&
-	    n->kind != K_PROGRESS && n->kind != K_CUSTOM) {
+	    n->kind != K_PROGRESS && n->kind != K_CUSTOM &&
+	    n->kind != K_RANGE) {
 		canvas_fill_rounded(&ui->canvas, r,
 				    scaled(ui, n->radius > 0 ? n->radius : 0),
 				    n->bg);
@@ -1539,6 +1748,9 @@ static void paint_node(sw_ui *ui, int id)
 	case K_BUTTON:
 		paint_button(ui, id);
 		break;
+	case K_RANGE:
+		paint_range(ui, id);
+		break;
 	case K_PROGRESS:
 		paint_progress(ui, id);
 		break;
@@ -1581,6 +1793,7 @@ struct snapshot {
 	unsigned char kind;
 	bool cached, hover, down, background, disabled, overflow_y;
 	struct layout_scroll scroll;
+	int told_w, told_h;
 };
 
 static struct rect intersect(struct rect a, struct rect b)
@@ -1618,6 +1831,37 @@ static void damage(struct frame_cache *c, struct rect r)
 	}
 }
 
+/* Keep the sizes for sw_space to return next frame, and ask for that frame if
+ * any was drawn at another size. */
+static void keep_sizes(sw_ui *ui)
+{
+	enum { TRIES = 4 }; /* an app may never settle: r.w can change r.w */
+	bool wrong = false;
+
+	ui->size_count = ui->next_size = 0;
+	for (int id = 1; id < ui->count; id++) {
+		const struct node *n = &ui->nodes[id];
+		if (!n->sized)
+			continue;
+		struct space_size size = { .id = n->identity,
+					   .w = iround(ui->layout[id].width),
+					   .h = iround(ui->layout[id].height) };
+		wrong |= size.w != n->told_w || size.h != n->told_h;
+		reserve((void **)&ui->sizes, &ui->size_capacity,
+			ui->size_count + 1, sizeof *ui->sizes);
+		ui->sizes[ui->size_count++] = size;
+	}
+	if (!wrong || ui->width != ui->resized_width ||
+	    ui->height != ui->resized_height)
+		ui->resizes = 0;
+	ui->resized_width = ui->width;
+	ui->resized_height = ui->height;
+	if (wrong && ui->resizes < TRIES) {
+		ui->resizes++;
+		ui->acted = true;
+	}
+}
+
 static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 {
 	int width = ui->canvas.width, height = ui->canvas.height;
@@ -1647,6 +1891,8 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 					 .kind = n->kind,
 					 .cached = n->cached,
 					 .disabled = n->disabled,
+					 .told_w = n->told_w,
+					 .told_h = n->told_h,
 					 .hover = hover,
 					 .down = hover &&
 						 ui->pressed == n->identity,
@@ -1677,6 +1923,8 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 				if (n->kind == K_INPUT ||
 				    old->version != next.version ||
 				    old->disabled != next.disabled ||
+				    old->told_w != next.told_w ||
+				    old->told_h != next.told_h ||
 				    old->hover != next.hover ||
 				    old->down != next.down) {
 					damage(c, ui->nodes[n->owner].region);
@@ -1821,8 +2069,73 @@ void ui_render(sw_ui *ui, uint32_t *pixels, int width, int height)
 	ui_render_cached(ui, pixels, width, height, NULL);
 }
 
+static struct hit *hit_under(const sw_ui *ui)
+{
+	uint64_t id = ui->pointer_inside ?
+			      ui_widget_at(ui, ui->pointer_x, ui->pointer_y) :
+			      UI_NO_WIDGET;
+	for (int i = ui->last_hit_count - 1; id && i >= 0; i--) {
+		if (ui->last_hits[i].id == id)
+			return &ui->last_hits[i];
+	}
+	return NULL;
+}
+
+static bool is_node(const sw_ui *ui, int node, uint64_t id)
+{
+	for (int i = 0; i < ui->last_hit_count; i++) {
+		if (ui->last_hits[i].node == node)
+			return ui->last_hits[i].id == id;
+	}
+	return false;
+}
+
+/* The pointer is over the topmost widget there and every div around it, as
+ * with :hover in CSS. A widget that is held keeps it from the others. Call
+ * before a new frame replaces the nodes. */
+static void find_over(sw_ui *ui)
+{
+	const struct hit *top = hit_under(ui);
+
+	int from = top ? top->node : 0;
+
+	if (ui->pressed) {
+		while (from && !is_node(ui, from, ui->pressed))
+			from = ui->layout[from].parent;
+	}
+	for (int i = 0; i < ui->last_hit_count; i++) {
+		struct hit *hit = &ui->last_hits[i];
+		int node = from;
+		while (node > hit->node)
+			node = ui->layout[node].parent;
+		hit->over = node && node == hit->node;
+	}
+	uint64_t id = top ? top->id : UI_NO_WIDGET;
+	if (id != ui->top)
+		ui->stirred = true;
+	ui->top = id;
+}
+
+/* The widget with sw_s.pointer that a right click or the wheel goes to: the
+ * topmost one there, or else the nearest div around it. */
+static const struct hit *pointer_target(const sw_ui *ui)
+{
+	const struct hit *top = hit_under(ui);
+
+	for (int node = top ? top->node : 0; node > 0;
+	     node = ui->layout[node].parent) {
+		for (int i = 0; i < ui->last_hit_count; i++) {
+			const struct hit *hit = &ui->last_hits[i];
+			if (hit->node == node && hit->pointer)
+				return hit;
+		}
+	}
+	return NULL;
+}
+
 static void build_frame(sw_ui *ui)
 {
+	find_over(ui);
 	ui->old_views = reverse_views(ui->views);
 	ui->views = NULL;
 	ui->has_cache = false;
@@ -1959,6 +2272,7 @@ void ui_render_cached(sw_ui *ui, uint32_t *pixels, int width, int height,
 		}
 		v->shown_id = v->current_id;
 	}
+	keep_sizes(ui);
 	if (ui->debug_layout) {
 		dump_layout(ui);
 	}
@@ -1985,8 +2299,10 @@ void ui_render_cached(sw_ui *ui, uint32_t *pixels, int width, int height,
 		if (ui->input_blocked)
 			continue;
 #endif
-		if (ui->nodes[id].disabled || (ui->nodes[id].kind != K_BUTTON &&
-					       ui->nodes[id].kind != K_INPUT)) {
+		if (ui->nodes[id].disabled ||
+		    (ui->nodes[id].kind != K_BUTTON &&
+		     ui->nodes[id].kind != K_INPUT &&
+		     ui->nodes[id].kind != K_RANGE && !ui->nodes[id].pointer)) {
 			continue;
 		}
 		const struct layout_node *l = &ui->layout[id];
@@ -2000,7 +2316,15 @@ void ui_render_cached(sw_ui *ui, uint32_t *pixels, int width, int height,
 				     .x = l->x,
 				     .y = l->y,
 				     .w = l->width,
-				     .h = l->height };
+				     .h = l->height,
+				     .pointer = ui->nodes[id].pointer != NULL,
+				     .follows =
+					     ui->nodes[id].pointer &&
+					     (ui->nodes[id].kind == K_SPACE ||
+					      ui->nodes[id].kind == K_CUSTOM),
+				     .drags = ui->nodes[id].pointer ||
+					      ui->nodes[id].kind == K_RANGE,
+				     .told = ui->nodes[id].told };
 		if (ui->nodes[id].kind == K_INPUT)
 			input_hit(ui, id, hit);
 	}
@@ -2022,7 +2346,13 @@ void ui_render_cached(sw_ui *ui, uint32_t *pixels, int width, int height,
 	tiny_font_end_frame(ui->font); /* free the glyph workspace */
 
 	/* A click on a widget that no longer exists is dropped. */
-	ui->released = UI_NO_WIDGET;
+	ui->released = ui->let_go = UI_NO_WIDGET;
+	ui->side_clicked[UI_RIGHT] = ui->side_clicked[UI_MIDDLE] = UI_NO_WIDGET;
+	ui->wheel_on = UI_NO_WIDGET;
+	ui->side_let_go[UI_RIGHT] = ui->side_let_go[UI_MIDDLE] = UI_NO_WIDGET;
+	ui->wheel_x = ui->wheel_y = ui->drag_x = ui->drag_y = 0;
+	ui->double_clicked = ui->clicked_mods = false;
+	ui->stirred = false;
 	reserve((void **)&ui->last_hits, &ui->last_hit_capacity, ui->hit_count,
 		sizeof *ui->last_hits);
 	if (ui->hit_count) {
@@ -2036,7 +2366,8 @@ uint64_t ui_widget_at(const sw_ui *ui, int x, int y)
 {
 	float px = (float)x, py = (float)y;
 
-	for (int i = 0; i < ui->last_hit_count; i++) {
+	/* Last first: a widget comes after the div it is in. */
+	for (int i = ui->last_hit_count - 1; i >= 0; i--) {
 		const struct hit *h = &ui->last_hits[i];
 		if (px >= h->x && px < h->x + h->w && py >= h->y &&
 		    py < h->y + h->h && in_views(ui, h->node, px, py)) {
@@ -2044,6 +2375,152 @@ uint64_t ui_widget_at(const sw_ui *ui, int x, int y)
 		}
 	}
 	return UI_NO_WIDGET;
+}
+
+/* The frame says what was held at the click, even if it is let go before. */
+static void keep_mods(sw_ui *ui)
+{
+	ui->click_mods = ui->mods;
+	ui->clicked_mods = true;
+	ui->stirred = true;
+}
+
+static void start_press(sw_ui *ui)
+{
+	ui->press_x = ui->exact_x;
+	ui->press_y = ui->exact_y;
+	ui->dragged = false;
+	ui->stirred = true;
+}
+
+void ui_press(sw_ui *ui, uint64_t id)
+{
+	ui->pressed = id;
+	start_press(ui);
+}
+
+void ui_release(sw_ui *ui, uint64_t id, uint32_t ms)
+{
+	enum { DOUBLE_CLICK_MS = 400 };
+
+	if (id != UI_NO_WIDGET && id == ui->pressed) {
+		ui->released = id;
+		ui->double_clicked = id == ui->click_id && !ui->dragged &&
+				     ms - ui->click_time <= DOUBLE_CLICK_MS;
+		/* A third click starts again. */
+		ui->click_id =
+			ui->double_clicked || ui->dragged ? UI_NO_WIDGET : id;
+		ui->click_time = ms;
+	}
+	ui->let_go = ui->pressed;
+	ui->pressed = UI_NO_WIDGET;
+	keep_mods(ui);
+}
+
+bool ui_move(sw_ui *ui, float x, float y)
+{
+	enum { SHAKE = 4 }; /* a click may move this far */
+	float dx = x - ui->exact_x, dy = y - ui->exact_y;
+
+	ui->exact_x = x;
+	ui->exact_y = y;
+	ui->pointer_x = (int)floorf(x);
+	ui->pointer_y = (int)floorf(y);
+	if (dx == 0 && dy == 0)
+		return false;
+	uint64_t held = ui->pressed ? ui->pressed :
+			ui->side_pressed[UI_RIGHT] ?
+				      ui->side_pressed[UI_RIGHT] :
+				      ui->side_pressed[UI_MIDDLE];
+	const struct hit *hit = NULL;
+	bool draw = false;
+	if (held) {
+		ui->drag_x += dx;
+		ui->drag_y += dy;
+		if (fabsf(x - ui->press_x) > SHAKE ||
+		    fabsf(y - ui->press_y) > SHAKE)
+			ui->dragged = true;
+		for (int i = 0; !hit && i < ui->last_hit_count; i++) {
+			if (ui->last_hits[i].id == held)
+				hit = &ui->last_hits[i];
+		}
+		draw = hit && hit->drags;
+	} else {
+		hit = pointer_target(ui);
+		draw = hit && hit->follows;
+	}
+	if (draw)
+		ui->stirred = true;
+	return draw;
+}
+
+bool ui_side_button(sw_ui *ui, int button, bool pressed)
+{
+	const struct hit *hit = pointer_target(ui);
+	uint64_t id = hit ? hit->id : UI_NO_WIDGET;
+	uint64_t held = ui->side_pressed[button];
+
+	if (pressed) {
+		ui->side_pressed[button] = id;
+		if (id)
+			start_press(ui);
+		return id != UI_NO_WIDGET;
+	}
+	ui->side_pressed[button] = UI_NO_WIDGET;
+	if (held == UI_NO_WIDGET)
+		return false;
+	ui->side_let_go[button] = held;
+	if (held == id)
+		ui->side_clicked[button] = id;
+	keep_mods(ui);
+	return true;
+}
+
+/* A div that scrolls keeps the wheel, even at its end. */
+static bool scrolls(const sw_ui *ui, int node)
+{
+	for (int v = node; v; v = ui->nodes[v].viewport) {
+		if (ui->layout[v].scroll && ui->layout[v].scroll->max > 0)
+			return true;
+	}
+	return false;
+}
+
+bool ui_wheel(sw_ui *ui, float x, float y)
+{
+	const struct hit *hit = pointer_target(ui);
+
+	if (hit && scrolls(ui, hit->node))
+		y = 0;
+	if (!hit || (x == 0 && y == 0))
+		return false;
+	if (ui->wheel_on != hit->id)
+		ui->wheel_x = ui->wheel_y = 0;
+	ui->wheel_on = hit->id;
+	ui->wheel_x += x;
+	ui->wheel_y += y;
+	keep_mods(ui);
+	return true;
+}
+
+bool ui_mods(sw_ui *ui, unsigned mods)
+{
+	bool changed = mods != ui->mods;
+
+	ui->mods = mods;
+	if (!changed || !pointer_target(ui))
+		return false;
+	ui->stirred = true;
+	return true;
+}
+
+void ui_leave(sw_ui *ui)
+{
+	ui->pointer_inside = false;
+	ui->drag_view = 0;
+	ui->pressed = UI_NO_WIDGET;
+	ui->side_pressed[UI_RIGHT] = ui->side_pressed[UI_MIDDLE] = UI_NO_WIDGET;
+	ui->stirred = true;
 }
 
 void ui_set_scale(sw_ui *ui, unsigned scale120)
@@ -2114,4 +2591,5 @@ void ui_free(sw_ui *ui)
 	free(ui->sites);
 	free(ui->hits);
 	free(ui->last_hits);
+	free(ui->sizes);
 }

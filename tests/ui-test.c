@@ -1594,6 +1594,347 @@ static void test_scroll_into_view(void)
 	ui_free(&ui);
 }
 
+struct pointer_state {
+	sw_pointer space, row, label, btn, dial;
+	int draws, volume, changes, inner;
+	bool disabled;
+};
+
+/* A 40 x 20 space, a row with a button in it, and a range, from 8, 8. */
+static void pointer_draw(sw_ui *ui, void *data)
+{
+	struct pointer_state *s = data;
+	s->draws++;
+	sw_space(ui, 40, 20, sw_s.pointer(&s->space));
+	sw_div(ui, sw_s.pointer(&s->row), sw_s.flex_row, sw_s.h(5)) {
+		if (sw_btn(ui, "in", sw_s.w(10)))
+			s->inner++;
+	}
+	if (sw_range(ui, &s->volume, sw_s.w_px(120),
+		     sw_s.disabled(s->disabled)))
+		s->changes++;
+}
+
+/* Draw as the window does: again while a frame asks for it. */
+static int settle(sw_ui *ui, uint32_t *pixels)
+{
+	int frames = 0;
+	do {
+		ui_render(ui, pixels, 144, 112);
+	} while (++frames < 10 && ui->acted);
+	return frames;
+}
+
+static bool move_to(sw_ui *ui, int x, int y)
+{
+	ui->pointer_inside = true;
+	return ui_move(ui, (float)x, (float)y);
+}
+
+static void press(sw_ui *ui)
+{
+	ui_press(ui, ui_widget_at(ui, ui->pointer_x, ui->pointer_y));
+}
+
+static uint32_t clock_ms; /* clicks a second apart, unless a test says */
+
+static void let_go(sw_ui *ui)
+{
+	ui_release(ui, ui_widget_at(ui, ui->pointer_x, ui->pointer_y),
+		   clock_ms += 1000);
+}
+
+static void test_pointer(void)
+{
+	struct pointer_state s = { .volume = 30 };
+	sw_app app = {
+		.draw = pointer_draw, .state = &s, .width = 144, .height = 112
+	};
+	sw_ui ui;
+	uint32_t pixels[144 * 112];
+	CHECK(ui_init(&ui, &app));
+	CHECK(settle(&ui, pixels) == 1);
+	CHECK(!s.space.over && !s.space.w && s.volume == 30);
+
+	/* Hover is reported once, and then the frames stop. */
+	move_to(&ui, 18, 13);
+	CHECK(settle(&ui, pixels) == 2);
+	CHECK(s.space.over && !s.space.down && !s.space.clicked);
+	CHECK(s.space.x == 10 && s.space.y == 5);
+	CHECK(s.space.w == 40 && s.space.h == 20);
+	CHECK(settle(&ui, pixels) == 1);
+	CHECK(!move_to(&ui, 18, 13) && move_to(&ui, 19, 13));
+	CHECK(settle(&ui, pixels) == 2 && s.space.x == 11);
+	move_to(&ui, 18, 13);
+
+	/* Held down, it follows the pointer past its edges. */
+	press(&ui);
+	CHECK(ui.pressed != UI_NO_WIDGET);
+	CHECK(settle(&ui, pixels) == 2 && s.space.down);
+	move_to(&ui, 2, 100);
+	CHECK(settle(&ui, pixels) == 2);
+	CHECK(s.space.down && !s.space.over && s.space.x == -6 &&
+	      s.space.dragged);
+	CHECK(!s.row.over && !s.row.down);
+
+	/* Let go outside: one last down where it ended, and no click. */
+	move_to(&ui, 100, 13);
+	let_go(&ui);
+	ui_render(&ui, pixels, 144, 112);
+	CHECK(s.space.down && !s.space.clicked && s.space.x == 92);
+	CHECK(ui.acted);
+	CHECK(settle(&ui, pixels) == 1 && !s.space.down);
+
+	/* Down and up between two frames is still one down and one click. */
+	move_to(&ui, 18, 13);
+	settle(&ui, pixels);
+	press(&ui);
+	let_go(&ui);
+	ui_render(&ui, pixels, 144, 112);
+	CHECK(s.space.down && s.space.clicked && ui.acted);
+	CHECK(settle(&ui, pixels) == 1);
+	CHECK(!s.space.down && !s.space.clicked);
+
+	/* A button in a div takes its own clicks; the rest are the div's. */
+	move_to(&ui, 12, 44);
+	settle(&ui, pixels);
+	CHECK(s.row.over); /* as :hover in CSS */
+	press(&ui);
+	let_go(&ui);
+	ui_render(&ui, pixels, 144, 112);
+	CHECK(s.inner == 1 && !s.row.clicked);
+	move_to(&ui, 100, 44);
+	settle(&ui, pixels);
+	CHECK(s.row.over);
+	press(&ui);
+	let_go(&ui);
+	ui_render(&ui, pixels, 144, 112);
+	CHECK(s.inner == 1 && s.row.clicked);
+
+	/* The range: thumb 20 px, so 100 px of travel from 8 + 10. */
+	move_to(&ui, 18 + 75, 70);
+	settle(&ui, pixels);
+	CHECK(s.volume == 30);
+	press(&ui);
+	CHECK(ui.pressed);
+	settle(&ui, pixels);
+	CHECK(s.volume == 75 && s.changes == 1);
+	settle(&ui, pixels);
+	CHECK(s.changes == 1);
+	let_go(&ui);
+	settle(&ui, pixels);
+	/* Caught 6 px off the thumb's centre, it moves with the pointer. */
+	press(&ui);
+	move_to(&ui, 99, 70);
+	settle(&ui, pixels);
+	CHECK(s.volume == 75 && s.changes == 1);
+	move_to(&ui, 89, 70);
+	settle(&ui, pixels);
+	CHECK(s.volume == 65 && s.changes == 2);
+	move_to(&ui, 5000, 0);
+	settle(&ui, pixels);
+	CHECK(s.volume == 100 && s.changes == 3);
+	move_to(&ui, -5000, 0);
+	let_go(&ui);
+	settle(&ui, pixels);
+	CHECK(s.volume == 0 && s.changes == 4);
+	s.disabled = true;
+	settle(&ui, pixels);
+	CHECK(!ui_widget_at(&ui, 93, 70));
+	ui_free(&ui);
+}
+
+/* A label and a button in a div, and a dial in a list that scrolls. */
+static void clicks_draw(sw_ui *ui, void *data)
+{
+	struct pointer_state *s = data;
+	s->draws++;
+	sw_div(ui, sw_s.pointer(&s->row), sw_s.gap_px(0), sw_s.h_px(40)) {
+		sw_label(ui, "one", sw_s.h_px(20), sw_s.pointer(&s->label));
+		if (sw_btn(ui, "two", sw_s.h_px(20), sw_s.pointer(&s->btn)))
+			s->inner++;
+	}
+	sw_space(ui, 40, 20, sw_s.pointer(&s->space));
+	sw_div(ui, sw_s.h_px(20), sw_s.overflow_y_auto) {
+		sw_space(ui, 40, s->changes, sw_s.pointer(&s->dial));
+	}
+}
+
+static void test_clicks(void)
+{
+	struct pointer_state s = { .changes = 20 };
+	sw_app app = {
+		.draw = clicks_draw, .state = &s, .width = 144, .height = 112
+	};
+	sw_ui ui;
+	uint32_t pixels[144 * 112];
+	CHECK(ui_init(&ui, &app));
+	settle(&ui, pixels);
+
+	/* A button still says when it's clicked, and so does its pointer. */
+	move_to(&ui, 20, 38);
+	press(&ui);
+	let_go(&ui);
+	ui_render(&ui, pixels, 144, 112);
+	CHECK(s.inner == 1 && s.btn.clicked && s.btn.over);
+	CHECK(s.row.over && !s.row.clicked && !s.label.over);
+	settle(&ui, pixels);
+	CHECK(!s.btn.clicked && s.inner == 1);
+
+	/* Right and middle clicks, on the button and then on the space. */
+	for (int button = UI_RIGHT; button <= UI_MIDDLE; button++) {
+		move_to(&ui, 20, 38);
+		CHECK(ui_side_button(&ui, button, true));
+		settle(&ui, pixels);
+		CHECK(s.btn.right_down == (button == UI_RIGHT));
+		CHECK(s.btn.middle_down == (button == UI_MIDDLE));
+		CHECK(!s.btn.down && !s.btn.right_clicked);
+		CHECK(ui_side_button(&ui, button, false));
+		ui_render(&ui, pixels, 144, 112);
+		CHECK(s.btn.right_clicked == (button == UI_RIGHT));
+		CHECK(s.btn.middle_clicked == (button == UI_MIDDLE));
+		CHECK(!s.btn.clicked && !s.row.right_clicked && s.inner == 1);
+		CHECK(ui.acted && settle(&ui, pixels) == 1);
+		CHECK(!s.btn.right_down && !s.btn.right_clicked);
+
+		/* Pressed there, let go elsewhere: a drag and no click. */
+		CHECK(ui_side_button(&ui, button, true));
+		CHECK(move_to(&ui, 30, 58));
+		CHECK(ui_side_button(&ui, button, false));
+		ui_render(&ui, pixels, 144, 112);
+		CHECK(!s.btn.right_clicked && !s.btn.middle_clicked);
+		CHECK(!s.space.right_clicked && !s.space.middle_clicked);
+		CHECK(s.btn.dragged && s.btn.dx == 10 && s.btn.dy == 20);
+		settle(&ui, pixels);
+	}
+
+	/* Two quick clicks are a double one, and a third starts again. */
+	bool doubles[] = { false, true, false, true, false };
+	uint32_t times[] = { 5000, 5300, 5500, 5900, 9000 };
+	for (int i = 0; i < 5; i++) {
+		press(&ui);
+		ui_release(&ui, ui.pressed, times[i]);
+		ui_render(&ui, pixels, 144, 112);
+		CHECK(s.space.clicked && s.space.double_clicked == doubles[i]);
+		CHECK(!s.space.dragged);
+		settle(&ui, pixels);
+		CHECK(!s.space.double_clicked);
+	}
+
+	/* A drag's steps add up between frames and are told once. */
+	press(&ui);
+	settle(&ui, pixels);
+	move_to(&ui, 32, 58);
+	ui_render(&ui, pixels, 144, 112);
+	CHECK(s.space.dx == 2 && s.space.dy == 0 && !s.space.dragged);
+	move_to(&ui, 34, 58);
+	move_to(&ui, 37, 57);
+	ui_render(&ui, pixels, 144, 112);
+	CHECK(s.space.dx == 5 && s.space.dy == -1 && s.space.dragged);
+	ui_render(&ui, pixels, 144, 112);
+	CHECK(s.space.dx == 0 && s.space.dragged);
+	let_go(&ui);
+	settle(&ui, pixels);
+	CHECK(!s.space.dragged);
+
+	/* The wheel, with what is held at that moment. */
+	CHECK(ui_mods(&ui, UI_SHIFT | UI_ALT) &&
+	      !ui_mods(&ui, UI_SHIFT | UI_ALT));
+	CHECK(ui_wheel(&ui, 0, 1) && ui_wheel(&ui, -2, 0.5f));
+	ui_mods(&ui, 0);
+	ui_render(&ui, pixels, 144, 112);
+	CHECK(s.space.wheel_x == -2 && s.space.wheel_y == 1.5f);
+	CHECK(s.space.shift && s.space.alt && !s.space.ctrl);
+	settle(&ui, pixels);
+	CHECK(s.space.wheel_x == 0 && s.space.wheel_y == 0 && !s.space.shift);
+	/* The same on the div behind the label, which has its own. */
+	move_to(&ui, 20, 18);
+	CHECK(ui_wheel(&ui, 0, 1));
+	ui_render(&ui, pixels, 144, 112);
+	CHECK(s.label.wheel_y == 1 && s.row.wheel_y == 0 && s.row.over);
+	settle(&ui, pixels);
+
+	/* A list that scrolls keeps the wheel; one that needn't lets it by. */
+	move_to(&ui, 20, 90);
+	settle(&ui, pixels);
+	CHECK(ui_wheel(&ui, 0, 1));
+	settle(&ui, pixels);
+	s.changes = 60;
+	settle(&ui, pixels);
+	CHECK(!ui_wheel(&ui, 0, 1) && ui_wheel(&ui, 1, 0));
+	settle(&ui, pixels);
+
+	/* Outside the window, nothing is over or down. */
+	press(&ui);
+	settle(&ui, pixels);
+	CHECK(s.dial.down);
+	ui_leave(&ui);
+	settle(&ui, pixels);
+	CHECK(!s.dial.down && !s.dial.over && !ui_mods(&ui, UI_CTRL));
+	ui_free(&ui);
+}
+
+struct sized_state {
+	sw_rect full, fixed, grown, plain, chased, squeezed;
+	int draws, chase;
+};
+
+static sw_rect box(sw_ui *ui, sw_style style)
+{
+	return sw_space(ui, 30, 10, sw_s.bg.primary, style);
+}
+
+static void sized_draw(sw_ui *ui, void *data)
+{
+	struct sized_state *s = data;
+	s->draws++;
+	s->plain = box(ui, SW_STYLE());
+	s->full = box(ui, SW_STYLE(sw_s.w_full, sw_s.bg.error));
+	sw_fill(ui, s->full, 0, sw_c.success);
+	s->fixed = box(ui, SW_STYLE(sw_s.w_px(50), sw_s.h_px(20)));
+	sw_div(ui, sw_s.flex_row, sw_s.gap_px(0)) {
+		box(ui, SW_STYLE());
+		s->grown = box(ui, sw_s.grow(1));
+	}
+	/* Wider than the window, it still leaves room for what is beside it. */
+	sw_div(ui, sw_s.flex_row, sw_s.gap_px(0)) {
+		s->squeezed = sw_space(ui, 500, 10, sw_s.flex_1);
+		sw_space(ui, 40, 10);
+	}
+	if (s->chase) /* never settles */
+		s->chased = sw_space(ui, 10, 5, sw_s.w_full,
+				     sw_s.h_px(s->chased.h ? 0 : 5));
+}
+
+/* sw_space returns the size its styles gave it. */
+static void test_sized_space(void)
+{
+	struct sized_state s = { 0 };
+	sw_app app = {
+		.draw = sized_draw, .state = &s, .width = 144, .height = 112
+	};
+	sw_ui ui;
+	uint32_t pixels[144 * 112];
+	CHECK(ui_init(&ui, &app));
+	ui_render(&ui, pixels, 144, 112);
+	CHECK(s.plain.w == 30 && s.plain.h == 10);
+	CHECK(s.fixed.w == 50 && s.fixed.h == 20); /* known at once */
+	CHECK(ui.acted && settle(&ui, pixels) == 1);
+	CHECK(s.full.w == 128 && s.full.h == 10 && s.grown.w == 98 &&
+	      s.squeezed.w == 88);
+	CHECK(pixels[30 * 144 + 130] == ui.theme->colors[SW_SUCCESS]);
+	CHECK(settle(&ui, pixels) == 1);
+
+	/* A new window size takes one more frame each time. */
+	for (int i = 1; i < 8; i++) {
+		ui.width = 144 - i;
+		CHECK(settle(&ui, pixels) == 2 && s.full.w == 128 - i);
+	}
+	s.chase = 1;
+	CHECK(settle(&ui, pixels) < 10);
+	ui_free(&ui);
+}
+
 static void test_titlebar(void)
 {
 	CHECK(title_hit(200, 103, -16) == TITLE_DRAG);
@@ -1620,6 +1961,9 @@ int main(int argc, char **argv)
 	test_scroll();
 	test_nested_scroll();
 	test_scroll_into_view();
+	test_pointer();
+	test_clicks();
+	test_sized_space();
 	test_custom();
 	test_disabled();
 	test_identity();

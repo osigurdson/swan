@@ -183,8 +183,41 @@ struct sw_style {
 	union {
 		uint32_t version;
 		const sw_style *list;
+		struct sw_pointer *pointer;
 	};
 };
+
+/* What the mouse is doing to the widget with sw_s.pointer(&p). The call that
+ * draws the widget fills p in, and swan draws again when any of it changes.
+ *
+ *     sw_pointer p;
+ *     sw_rect r = sw_space(ui, 200, 24, sw_s.pointer(&p));
+ *     if (p.down) s->volume = p.x * 100 / r.w; (keep it in range)
+ *
+ * It works on a div, a label, a button or a drawing: sw_space and sw_custom.
+ * To colour a div by p.over, keep p in your state, as the div's own styles are
+ * chosen before p is filled in. */
+typedef struct sw_pointer {
+	bool over; /* the mouse is on it, or on something in it */
+	/* A button is held, having gone down on it, wherever the mouse is now;
+	 * and once more as it is let go. */
+	bool down, right_down, middle_down;
+	/* Pressed and let go on it; true once per click. Clicks on a button in a
+	 * div are the button's, not the div's. A right or middle click goes to
+	 * the nearest one that has sw_s.pointer. */
+	bool clicked, right_clicked, middle_clicked;
+	bool double_clicked; /* the second of two quick clicks, also clicked */
+	bool dragged; /* the mouse moved while a button was down */
+	bool shift, ctrl, alt; /* held, or were at the click */
+	/* Notches of the wheel turned over it; right and down are positive. In a
+	 * div that scrolls, wheel_y stays 0 and the div scrolls. */
+	float wheel_x, wheel_y;
+	/* Where, from its top left; past its edges in a drag. Follows every
+	 * movement over a drawing, and elsewhere only in a drag. */
+	float x, y;
+	float dx, dy; /* how far the drag moved since the last frame */
+	float w, h; /* its size on screen; 0 on the first frame */
+} sw_pointer;
 
 /* Several styles under one name, to use wherever a style can go:
  *
@@ -192,11 +225,26 @@ struct sw_style {
  *     sw_div(ui, card, sw_s.gap(1)) { ... }
  *
  * Like any local array, the list is gone at the end of the block it is
- * written in, so don't return one from a function or keep it in the state. */
+ * written in, so don't return one from a function or keep it in the state.
+ *
+ * It can also hold none. So a control of your own can take styles just as
+ * sw_btn does, with a macro of the same name after the function:
+ *
+ *     static void pad(sw_ui *ui, int *x, sw_style style) { ... }
+ *     #define pad(ui, x, ...) pad(ui, x, SW_STYLE(__VA_ARGS__))
+ *
+ *     pad(ui, &x);
+ *     pad(ui, &x, sw_s.w_full, sw_s.rounded.xl);
+ *
+ * In pad, pass style on to sw_space or sw_div, after your defaults, because
+ * the last value wins. */
 #define SW_STYLE(...)                                                          \
 	((sw_style){ .kind = SW__BUNDLE,                                       \
-		     .count = sizeof((const sw_style[]){ __VA_ARGS__ }) /      \
-			      sizeof(sw_style),                                \
+		     .count = sizeof((const sw_style[]){                       \
+				      { .kind = SW__BUNDLE_START },            \
+				      __VA_ARGS__ }) /                         \
+				      sizeof(sw_style) -                       \
+			      1,                                               \
 		     .list = (const sw_style[]){ { .kind = SW__BUNDLE_START }, \
 						 __VA_ARGS__ } })
 
@@ -261,6 +309,8 @@ struct sw__styles {
 	 *
 	 *     sw_btn(ui, name[i], sw_s.scroll_into_view(i == current)); */
 	sw_style (*scroll_into_view)(bool condition);
+	/* Ask what the mouse is doing to this widget; see sw_pointer. */
+	sw_style (*pointer)(sw_pointer *p);
 
 	/* Background and text colour. Text inside a background uses that
 	 * background's _content colour unless sw_s.text says otherwise;
@@ -299,14 +349,14 @@ struct sw__styles {
 	sw_style primary, secondary, accent, info, success, warning, error;
 	/* Button variants: a line in the colour, and only text until hovered. */
 	sw_style outline, ghost;
-	/* A disabled button keeps its size, looks muted and ignores hover and
-	 * clicks. */
+	/* A disabled button or range keeps its size, looks muted and ignores
+	 * the mouse. */
 	sw_style (*disabled)(bool condition);
 
 	/* Sizes for buttons, inputs and progress bars; not text, which has
 	 * sw_s.text.sm. A size sets height, padding and text size together.
 	 * Heights in px (small/default/large): buttons and inputs 24/32/40,
-	 * progress 6/8/12. */
+	 * progress 6/8/12, ranges 16/20/24. */
 	sw_style sm, lg;
 
 	/* Focus the first marked input on the initial frame. Later frames
@@ -387,6 +437,13 @@ bool sw_input_submitted(sw_ui *ui);
 /* A bar filled to percent (0 to 100), sw_s.bg for the fill. */
 #define sw_progress(...) SW__CALL2(sw_progress_with, __VA_ARGS__, )
 
+/* A slider for a whole number from 0 to 100: drag it, or click anywhere on it.
+ * Returns true when it changed *value. sw_s.bg for the fill, and
+ * sw_s.disabled works too. 120 px wide unless sized.
+ *
+ *     if (sw_range(ui, &s->volume, sw_s.w_full)) set_volume(s->volume); */
+#define sw_range(...) SW__CALL3(sw_range_at, SW__SITE, __VA_ARGS__, )
+
 /* Ready-made components. */
 
 /* A bar graph of count values (0 to 100), oldest first, sw_s.bg for the
@@ -405,10 +462,14 @@ void sw_battery(sw_ui *ui, int percent, bool charging);
 
 /* Building blocks for your own components. */
 
-/* Claim w x h logical pixels at the next spot in the layout. Returns the
- * space as { 0, 0, w, h }: drawing calls that follow are relative to its
- * top-left corner, until the next widget or container. */
-sw_rect sw_space(sw_ui *ui, int w, int h);
+/* Claim w x h logical pixels at the next spot in the layout, then optional
+ * styles: sw_s.bg and sw_s.rounded draw its background, sw_s.pointer asks about
+ * the mouse, and sizes such as sw_s.w_full win over w and h. Returns the space
+ * as { 0, 0, width, height }: drawing calls that follow are relative to its
+ * top-left corner, until the next widget or container.
+ * A size that depends on what is around it comes from the last frame. When it
+ * changes, swan draws again. */
+#define sw_space(...) SW__SPACE(SW__SITE, __VA_ARGS__, )
 
 /* Fill r with a theme colour. radius rounds the corners; a radius of half the
  * height or more makes a pill. 0 gives square corners. */
@@ -528,6 +589,7 @@ enum sw__style_kind {
 	SW__AUTOFOCUS,
 	SW__TRUNCATE,
 	SW__SCROLL_INTO_VIEW,
+	SW__POINTER,
 };
 
 static inline sw_style sw__style(enum sw__style_kind kind, float value)
@@ -576,6 +638,10 @@ static inline sw_style sw__disabled(bool condition)
 static inline sw_style sw__scroll_into_view(bool condition)
 {
 	return sw__style(SW__SCROLL_INTO_VIEW, condition ? 1 : 0);
+}
+static inline sw_style sw__pointer(sw_pointer *p)
+{
+	return (sw_style){ .kind = SW__POINTER, .pointer = p };
 }
 static inline sw_style sw__cache(uint32_t version)
 {
@@ -637,6 +703,7 @@ static const struct sw__styles sw_s SW__UNUSED = {
 		   .stretch = SW__IS(SW__ITEMS, 4) },
 	.overflow_y_auto = SW__IS(SW__OVERFLOW_Y_AUTO, 1),
 	.scroll_into_view = sw__scroll_into_view,
+	.pointer = sw__pointer,
 	.bg = { SW__ROLE_STYLES(SW__BG) },
 	.bg_color = sw__bg_color,
 	.text_color = sw__text_color,
@@ -698,6 +765,10 @@ bool sw_btn_at(const char *site, sw_ui *ui, const char *text,
 void sw_div_begin_with(sw_ui *ui, const sw_style *styles, int count);
 void sw_label_with(sw_ui *ui, const char *text, const sw_style *styles,
 		   int count);
+bool sw_range_at(const char *site, sw_ui *ui, int *value,
+		 const sw_style *styles, int count);
+sw_rect sw_space_at(const char *site, sw_ui *ui, int w, int h,
+		    const sw_style *styles, int count);
 bool sw_btn_with(sw_ui *ui, const char *text, const sw_style *styles,
 		 int count);
 void sw_progress_with(sw_ui *ui, float percent, const sw_style *styles,
@@ -720,6 +791,8 @@ void sw_waveform_with(sw_ui *ui, const float *samples, int count,
 			1
 #define SW__INPUT(site, ui, text, cap, ...) \
 	sw_input_at((site), (ui), (text), (cap), SW__LIST(__VA_ARGS__))
+#define SW__SPACE(site, ui, w, h, ...) \
+	sw_space_at((site), (ui), (w), (h), SW__LIST(__VA_ARGS__))
 #define SW__FIRST(first, ...) first
 #define SW__CALL2(fn, ui, a, ...) fn((ui), (a), SW__LIST(__VA_ARGS__))
 #define SW__CALL3(fn, ui, a, b, ...) fn((ui), (a), (b), SW__LIST(__VA_ARGS__))
