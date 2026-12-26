@@ -61,6 +61,7 @@ struct orb {
 	unsigned long long size_kib; /* the memory the field shows */
 	float alpha;
 	bool alive;
+	unsigned char history[HISTORY]; /* CPU, in percent */
 };
 
 struct nebula {
@@ -84,7 +85,6 @@ struct nebula {
 
 	/* Selection. */
 	int selected, hovered; /* PIDs, 0 for none */
-	float history[HISTORY];
 
 	/* Camera: the view eases towards the target. */
 	float cx, cy, zoom, tx, ty, tzoom;
@@ -299,16 +299,24 @@ static void sample_processes(struct nebula *n)
 		resize(n, o);
 		if (!n->sampled)
 			o->r = o->target_r;
+		for (int j = 0; n->invented && !n->sampled && j < HISTORY; j++)
+			o->history[j] = (unsigned char)fminf(
+				100,
+				o->target_cpu *
+					(1 +
+					 0.6f * sinf((float)j / 5) *
+						 sinf((float)(j + pid) / 13)));
 	}
 	n->pss_phase = (n->pss_phase + 1) % PSS_INTERVAL;
 	n->sampled = true;
 	n->samples++;
 
-	struct orb *selected = find(n, n->selected);
-	memmove(n->history, n->history + 1, (HISTORY - 1) * sizeof(float));
-	n->history[HISTORY - 1] = selected && selected->alive ?
-					  fminf(100, selected->target_cpu) :
-					  0;
+	for (int i = 0; i < n->count; i++) {
+		struct orb *o = &n->orbs[i];
+		memmove(o->history, o->history + 1, HISTORY - 1);
+		o->history[HISTORY - 1] =
+			o->alive ? (unsigned char)fminf(100, o->target_cpu) : 0;
+	}
 
 	if (n->invented)
 		return;
@@ -385,8 +393,11 @@ static void step(struct nebula *n)
 		o->y += o->vy;
 		o->vx *= 0.6f;
 		o->vy *= 0.6f;
-		if (o->alive || o->alpha > 0.01f)
-			n->orbs[kept++] = *o;
+		if (!o->alive && o->alpha <= 0.01f)
+			continue;
+		if (kept != i)
+			n->orbs[kept] = *o;
+		kept++;
 	}
 	n->count = kept;
 }
@@ -446,8 +457,9 @@ struct field {
 	int by_heat;
 	float x[1024], y[1024], r[1024], heat[1024], alpha[1024];
 	int group[1024]; /* 0 to 255, from the name */
+	int seed[1024]; /* each has a pattern of its own */
 	int first[385];
-	int items[9000];
+	int items[8600];
 };
 enum {
 	COLUMNS = 24,
@@ -480,6 +492,66 @@ SW_SHADER(
 	float clouds(float2 p) {
 		return 0.5 * noise(p) + 0.3 * noise(p * 2.1 + 9.0) +
 		       0.2 * noise(p * 4.3 + 31.0);
+	}
+
+	float marble(float3 p) {
+		float3 i = floor(p), f = p - i;
+		f = f * f * (3.0 - 2.0 * f);
+		float2 a = i.xy + 37.0 * i.z, b = a + 37.0;
+		float2 e = float2(1, 0);
+		float near = lerp(lerp(hash(a), hash(a + e), f.x),
+				  lerp(hash(a + e.yx), hash(a + e.xx), f.x),
+				  f.y);
+		float back = lerp(lerp(hash(b), hash(b + e), f.x),
+				  lerp(hash(b + e.yx), hash(b + e.xx), f.x),
+				  f.y);
+		return lerp(near, back, f.z);
+	}
+
+	/* A ball of polished stone. Only its lightness is shaded, so it keeps
+	 * its hue. normal is towards the viewer, with y down. */
+	float3 stone(float3 own, float3 next, float3 normal, float heat,
+		     float seed, float time, float detail) {
+		// Bands that swirl, tilted, on a ball that turns.
+		float turn = seed + time * (0.05 + 0.25 * heat);
+		float2 tilted = float2(normal.x * 0.94 + normal.y * 0.34,
+				       normal.y * 0.94 - normal.x * 0.34);
+		float3 q = float3(tilted.x * cos(turn) + normal.z * sin(turn),
+				  tilted.y,
+				  normal.z * cos(turn) - tilted.x * sin(turn));
+		float swirl = marble(q * 2.3 + seed);
+		float band = 0.5 + 0.5 * sin(q.y * 7.0 + 7.0 * swirl + seed);
+		float3 color = lerp(own, next, 0.45 * detail * band * swirl);
+		color.x += detail * (0.13 * band - 0.07);
+
+		float light = dot(normal, normalize(float3(-0.5, -0.6, 0.7)));
+		float lit = smoothstep(-0.35, 1.0, light);
+		color.x += 0.46 * lit - 0.38;
+		color.yz *= 0.85 + 0.3 * lit;
+
+		// Busy ones are molten between the bands.
+		float melt = heat * (0.35 + 0.65 * detail * (1.0 - band)) *
+			     normal.z * normal.z;
+		color = lerp(color, float3(0.95, own.yz * 0.7), 0.6 * melt);
+
+		// Polish: a thin film at the rim, a bright sky above and a
+		// low light behind it, and the lamp.
+		float rim = 1.0 - normal.z;
+		rim *= rim * rim;
+		color = lerp(color,
+			     float3(max(own.x, next.x) + 0.1, next.yz * 1.2),
+			     0.65 * rim);
+		float3 seen = float3(2.0 * normal.z * normal.xy,
+				     2.0 * normal.z * normal.z - 1.0);
+		float sky = smoothstep(0.25, 0.75, -seen.y) *
+			    (1.0 - smoothstep(0.5, 1.0, -seen.y));
+		color.x += (0.07 + 0.25 * rim) * sky;
+		float lamp = max(
+			0.0, dot(seen, normalize(float3(-0.62, -0.68, 0.45))));
+		float glint =
+			smoothstep(0.93, 0.985, lamp) + 0.25 * pow(lamp, 12.0);
+		return lerp(color, float3(0.99, own.yz * 0.1),
+			    0.8 * saturate(glint));
 	}
 
 	/* 1 on a line of this half width, and 0 beside it. */
@@ -543,10 +615,21 @@ SW_SHADER(
 			float pixels = d.r[i] * zoom;
 			float aa = 1.5 / max(pixels, 1.0);
 			float hue = float(d.group[i]) / 64.0;
-			float3 own = lerp(hues[int(hue)],
-					  hues[(int(hue) + 1) % 4], frac(hue));
-			if (d.by_heat != 0)
+			float3 a = hues[int(hue)];
+			float3 b = hues[(int(hue) + 1) % 4];
+			float3 own = lerp(a, b, frac(hue));
+			float3 next = frac(hue) < 0.5 ? b : a;
+			if (d.by_heat != 0) {
 				own = toOKLab(t.glow(0.25 + 0.6 * heat * heat));
+				next = hues[1];
+			}
+
+			// Its shadow, on what is behind it.
+			float shade =
+				1.0 -
+				smoothstep(0.8, 1.35,
+					   length(uv - float2(0.22, 0.3)));
+			color.x *= 1.0 - 0.3 * shade * alpha;
 
 			// A halo, and a pulse that quickens with CPU.
 			float halo = (0.1 + 0.75 * heat) *
@@ -558,32 +641,16 @@ SW_SHADER(
 				      line(far - (1.05 + wave * 1.2), aa * 2.0);
 			color = lerp(color, own, pulse * alpha);
 
-			// A lit sphere: shade and light move only its lightness. A
-			// busy one burns from within.
 			float body = 1.0 - smoothstep(1.0 - aa, 1.0, far);
 			if (body > 0.0) {
 				float3 normal = float3(
 					uv, sqrt(max(0.0, 1.0 - far * far)));
-				float light = max(
-					0.0,
-					dot(normal, normalize(float3(-0.5, -0.6,
-								     0.8))));
-				float shine =
-					pow(max(0.0,
-						dot(normal,
-						    normalize(float3(-0.4, -0.5,
-								     1.0)))),
-					    30.0);
-				float edge = far * far * far * far;
-				float3 surface = own;
-				surface.x += 0.3 * light - 0.24 +
-					     0.14 * edge * (1.0 - light);
-				surface = lerp(
-					surface, float3(0.96, own.yz * 0.5),
-					0.75 * heat * exp(-far * far * 3.0));
-				surface = lerp(surface,
-					       float3(0.99, own.yz * 0.1),
-					       0.7 * shine);
+				// Small ones have no room for a pattern.
+				float detail = smoothstep(5.0 * scale,
+							  16.0 * scale, pixels);
+				float3 surface = stone(own, next, normal, heat,
+						       float(d.seed[i]) * 0.37,
+						       d.time, detail);
 				color = lerp(color, surface, body * alpha);
 			}
 
@@ -720,6 +787,7 @@ static void build_field(const struct nebula *n, struct field *f)
 		f->heat[k] = sqrtf(fminf(1, o->cpu / 100));
 		f->alpha[k] = o->alpha * (matches(n, o) ? 1 : 0.12f);
 		f->group[k] = (int)(o->group >> 24);
+		f->seed[k] = o->pid % 1024;
 		if (o->pid == n->selected)
 			f->selected = k;
 		else if (o->pid == n->hovered)
@@ -780,8 +848,6 @@ static int pick(const struct nebula *n, float x, float y)
 
 static void select_pid(struct nebula *n, int pid, bool center)
 {
-	if (pid != n->selected)
-		memset(n->history, 0, sizeof n->history);
 	n->selected = pid;
 	struct orb *o = find(n, pid);
 	if (center && o) {
@@ -898,53 +964,55 @@ static void stat(sw_ui *ui, const char *name, const char *value)
 	}
 }
 
-static void inspector(sw_ui *ui, struct nebula *n)
+/* Always the same rows, so that nothing moves as the pointer goes from orb to
+ * orb. */
+static void inspector(sw_ui *ui, struct nebula *n, bool small)
 {
-	char text[96];
+	char title[32] = "Click an orb, or use the arrows", note[64] = " ";
+	char cpu[16] = "-", pss[24] = "-", rss[24] = "-";
+	float history[HISTORY] = { 0 };
 	int pid = n->hovered ? n->hovered : n->selected;
 	const struct orb *o = find(n, pid);
 
-	sw_div(ui, sw_s.bg.base_200, sw_s.rounded.xl, sw_s.p(3), sw_s.gap(1)) {
-		sw_label(ui,
-			 !o		    ? "Nothing selected" :
-			 pid == n->selected ? "Selected" :
-					      "Under the pointer",
-			 sw_s.text.xs, sw_s.text.muted);
-		if (!o) {
-			sw_label(ui, "Click an orb, or use the arrows",
-				 sw_s.text.sm);
-			continue;
-		}
-		sw_label(ui, o->name, sw_s.text.lg, sw_s.font.bold);
+	if (o) {
 		int siblings = 0;
 		for (int i = 0; i < n->count; i++)
 			siblings += n->orbs[i].alive &&
 				    n->orbs[i].group == o->group;
-		snprintf(text, sizeof text, "PID %d%s", o->pid,
+		snprintf(title, sizeof title, "PID %d%s", o->pid,
 			 o->alive ? "" : " (exited)");
-		sw_label(ui, text, sw_s.text.sm);
-		if (siblings > 1) {
-			snprintf(text, sizeof text, "%d processes named so",
-				 siblings);
-			sw_label(ui, text, sw_s.text.xs, sw_s.text.muted);
-		}
-		snprintf(text, sizeof text, "%.1f%%", o->target_cpu);
-		stat(ui, "CPU", text);
-		if (o->has_pss)
-			memory_text(text, sizeof text, o->pss_kib);
-		stat(ui, "Proportional (PSS)",
-		     o->has_pss ? text : "not readable");
-		memory_text(text, sizeof text, o->rss_kib);
-		stat(ui, "Resident (RSS)", text);
 		if (!o->has_pss && n->measure == BY_PSS && o->rss_kib)
-			sw_label(ui, "Another user's process: sized by RSS",
-				 sw_s.text.xs, sw_s.text.muted);
-		if (pid == n->selected) {
-			swc_graph(ui, n->history, HISTORY, sw_s.bg.primary,
-				  sw_s.w_full, sw_s.h(12));
-			sw_label(ui, "CPU, last minute", sw_s.text.xs,
-				 sw_s.text.muted);
-		}
+			strcpy(note, "Another user's process: sized by RSS");
+		else if (siblings > 1)
+			snprintf(note, sizeof note, "%d processes named so",
+				 siblings);
+		snprintf(cpu, sizeof cpu, "%.1f%%", o->target_cpu);
+		if (o->has_pss)
+			memory_text(pss, sizeof pss, o->pss_kib);
+		else
+			strcpy(pss, "not readable");
+		memory_text(rss, sizeof rss, o->rss_kib);
+		for (int i = 0; i < HISTORY; i++)
+			history[i] = o->history[i];
+	}
+	sw_div(ui, sw_s.bg.base_200, sw_s.rounded.xl, sw_s.p(3), sw_s.gap(1)) {
+		sw_label(ui,
+			 o && pid != n->selected ? "Under the pointer" :
+						   "Selected",
+			 sw_s.text.xs, sw_s.text.muted);
+		sw_label(ui, o ? o->name : "Nothing", sw_s.text.lg,
+			 sw_s.font.bold, sw_s.truncate);
+		sw_label(ui, title, sw_s.text.sm, sw_s.truncate);
+		sw_label(ui, note, sw_s.text.xs, sw_s.text.muted,
+			 sw_s.truncate);
+		stat(ui, "CPU", cpu);
+		stat(ui, "Proportional (PSS)", pss);
+		stat(ui, "Resident (RSS)", rss);
+		if (small)
+			continue;
+		swc_graph(ui, history, HISTORY, sw_s.bg.primary, sw_s.w_full,
+			  sw_s.h(12));
+		sw_label(ui, "CPU, last minute", sw_s.text.xs, sw_s.text.muted);
 	}
 }
 
@@ -989,6 +1057,8 @@ static void leaders(sw_ui *ui, struct nebula *n)
 					   o->pid == n->selected ?
 						   sw_s.outline :
 						   sw_s.ghost,
+					   sw_s.scroll_into_view(o->pid ==
+								 n->selected),
 					   sw_s.text.left, sw_s.flex_1))
 					pick = o->pid;
 				sw_progress(ui, share, sw_s.bg.primary,
@@ -1002,11 +1072,12 @@ static void leaders(sw_ui *ui, struct nebula *n)
 		select_pid(n, pick, true);
 }
 
-static void sidebar(sw_ui *ui, struct nebula *n)
+static void sidebar(sw_ui *ui, struct nebula *n, bool small)
 {
-	inspector(ui, n);
-	leaders(ui, n);
-	sw_spacer(ui);
+	inspector(ui, n, small);
+	/* It scrolls in what is left, rather than make the window's row taller. */
+	sw_div(ui, sw_s.flex_1, sw_s.overflow_y_auto)
+		leaders(ui, n);
 	sw_div(ui, sw_s.flex_row, sw_s.gap(2)) {
 		if (sw_btn(ui, n->heat_colors ? "By name" : "By heat", sw_s.sm,
 			   sw_s.flex_1))
@@ -1108,7 +1179,7 @@ static void draw(sw_ui *ui, void *data)
 
 	header(ui, n, narrow);
 	sw_pointer p;
-	sw_div(ui, sw_s.flex_row, sw_s.grow(1), sw_s.gap(3)) {
+	sw_div(ui, sw_s.flex_row, sw_s.flex_1, sw_s.gap(3)) {
 		sw_div(ui, sw_s.grow(1), sw_s.gap(2)) {
 			sw_shader_data(ui, orbs, &field, sw_s.grow(1),
 				       sw_s.pointer(&p));
@@ -1124,7 +1195,7 @@ static void draw(sw_ui *ui, void *data)
 			}
 			sw_shader_data(ui, heatmap, &ribbon, sw_s.h(18));
 		}
-		uint32_t version = n->samples;
+		uint32_t version = fold(n->samples, small);
 		version = fold(version, (uint32_t)n->selected);
 		version = fold(version, (uint32_t)n->hovered);
 		version = fold(version, n->measure);
@@ -1135,7 +1206,7 @@ static void draw(sw_ui *ui, void *data)
 		if (!narrow)
 			sw_div(ui, sw_s.w(76), sw_s.gap(2),
 			       sw_s.cache(version)) {
-				sidebar(ui, n);
+				sidebar(ui, n, small);
 			}
 	}
 	footer(ui, n, narrow);
@@ -1151,10 +1222,7 @@ int main(void)
 	nebula.follow = true;
 	nebula.invented = getenv("SWAN_SHOT") != NULL;
 	if (nebula.invented) {
-		nebula.selected = 413; /* the browser, with a past to show */
-		for (int i = 0; i < HISTORY; i++)
-			nebula.history[i] = 34 + 20 * sinf((float)i / 5) *
-							 sinf((float)i / 13);
+		nebula.selected = 413; /* the browser */
 	} else {
 		swansys_read_host(&nebula.host);
 	}
