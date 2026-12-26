@@ -35,12 +35,12 @@ PROTOCOL_HEADERS := $(PROTOCOLS:%=$(GEN)/%-client-protocol.h)
 PROTOCOL_OBJECTS := $(PROTOCOLS:%=$(OBJ)/%-protocol.o)
 
 LIB := $(BUILD)/libswan.a
-SOURCES := src/swan.c src/shot.c src/clipboard.c src/ui.c src/edit.c src/layout.c src/themes.c src/canvas.c src/tiny-font.c
+SOURCES := src/swan.c src/shot.c src/clipboard.c src/ui.c src/edit.c src/layout.c src/themes.c src/canvas.c src/path.c src/tiny-font.c
 COMPONENT_HEADERS := $(wildcard components/*.h)
 COMPONENTS := $(wildcard components/*.c)
 SYSTEM_SOURCES := $(wildcard system/*.c)
 SYSTEM_OBJECTS := $(SYSTEM_SOURCES:system/%.c=$(OBJ)/system-%.o)
-PUBLIC_HEADERS := include/swan.h include/swan-system.h
+PUBLIC_HEADERS := include/swan.h include/swan-system.h include/swan-icons.h
 HEADERS := include/swan.h $(wildcard src/*.h) $(COMPONENT_HEADERS)
 SYSTEM_HEADERS := include/swan-system.h $(wildcard system/*.h)
 FONT_SOURCE := $(GEN)/font-default.c
@@ -156,11 +156,11 @@ endif
 DIST_OPT := -O2 -g -fPIC -ffunction-sections -fdata-sections
 DIST ?= $(BUILD)/dist
 AGENTS_GUIDES := $(DIST)/templates/agents-folder.md $(DIST)/templates/agents-project.md
-DIST_FILES := $(DIST)/lib/libswan.a $(DIST)/swan.h $(DIST)/swan-system.h $(DIST)/swan.c \
+DIST_FILES := $(DIST)/lib/libswan.a $(DIST)/swan.h $(DIST)/swan-system.h $(DIST)/swan-icons.h $(DIST)/swan.c \
 	$(DIST)/templates/starter.c $(DIST)/templates/hot-host.c $(AGENTS_GUIDES) \
 	$(CLI_EXAMPLES:%=$(DIST)/examples/%.c) \
 	$(DIST)/licenses/LICENSE $(DIST)/licenses/OFL.txt $(DIST)/licenses/NERD-FONTS-LICENSE.txt \
-	$(DIST)/licenses/THEMES-LICENSES.txt \
+	$(DIST)/licenses/THEMES-LICENSES.txt $(DIST)/licenses/LUCIDE-LICENSE.txt \
 	$(DIST)/VERSION
 dist:
 	@$(MAKE) --no-print-directory BUILD=$(BUILD)/dist-build DIST=$(DIST) OPT="$(DIST_OPT)" dist-files
@@ -201,6 +201,8 @@ $(DIST)/licenses/LICENSE: LICENSE
 	install -Dm644 $< $@
 $(DIST)/licenses/THEMES-LICENSES.txt: third_party/themes/THEMES-LICENSES.txt
 	install -Dm644 $< $@
+$(DIST)/licenses/LUCIDE-LICENSE.txt: third_party/lucide/LICENSE
+	install -Dm644 $< $@
 $(DIST)/licenses/%: fonts/%
 	install -Dm644 $< $@
 # Rewritten only when its contents change, so an unchanged dist stays a no-op.
@@ -210,7 +212,7 @@ $(DIST)/VERSION: FORCE
 	@mkdir -p $(@D)
 	@printf 'version=%s\ncommit=%s\nsource=%s\n' '$(SWAN_VERSION)' \
 		"$$(git describe --always --dirty 2>/dev/null || echo unknown)" \
-		"$$(cat $(SOURCES) $(SYSTEM_SOURCES) $(HEADERS) $(SYSTEM_HEADERS) $(COMPONENTS) fonts/default.tvf | cksum | cut -d' ' -f1)" > $@.tmp
+		"$$(cat $(SOURCES) $(SYSTEM_SOURCES) $(HEADERS) $(SYSTEM_HEADERS) $(COMPONENTS) include/swan-icons.h fonts/default.tvf | cksum | cut -d' ' -f1)" > $@.tmp
 	@if cmp -s $@.tmp $@; then rm $@.tmp; else mv $@.tmp $@; fi
 FORCE:
 
@@ -352,7 +354,7 @@ $(TEST_BIN)/stb.o: tests/stb.c | $(TEST_BIN)
 	$(CC) -O2 -w $(TEST_SANITIZE) -Ithird_party/stb -c -o $@ $<
 
 # ui-test renders whole apps into memory: layout, themes and widgets.
-UI_SOURCES := $(COMPONENTS) src/ui.c src/edit.c src/layout.c src/themes.c src/canvas.c src/tiny-font.c \
+UI_SOURCES := $(COMPONENTS) src/ui.c src/edit.c src/layout.c src/themes.c src/canvas.c src/path.c src/tiny-font.c \
 	$(FONT_SOURCE) tests/golden.c
 UI_TEST_SOURCES := tests/ui-test.c $(UI_SOURCES)
 $(TEST_BIN)/ui-test: $(UI_TEST_SOURCES) $(HEADERS) tests/golden.h $(TEST_BIN)/stb.o | $(TEST_BIN)
@@ -414,7 +416,7 @@ compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(SYSTEM_SOURCES) $(wildcard
 	@echo "wrote $@"
 
 # tiny-font.c keeps mib's formatting so it stays easy to compare with mib.
-FORMAT_FILES := $(SYSTEM_SOURCES) $(wildcard system/*.h) include/swan-system.h src/swan.c src/clipboard.c src/ui.c src/edit.c src/layout.c src/canvas.c cli/templates/starter.c cli/templates/hot-host.c $(wildcard components/*.c) $(COMPONENT_HEADERS) $(filter-out src/tiny-font.h,$(wildcard src/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
+FORMAT_FILES := $(SYSTEM_SOURCES) $(wildcard system/*.h) include/swan-system.h src/swan.c src/clipboard.c src/ui.c src/edit.c src/layout.c src/canvas.c src/path.c cli/templates/starter.c cli/templates/hot-host.c $(wildcard components/*.c) $(COMPONENT_HEADERS) $(filter-out src/tiny-font.h,$(wildcard src/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
 format:
 	$(CLANG_FORMAT) -i $(FORMAT_FILES)
 format-check:

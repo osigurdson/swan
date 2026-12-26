@@ -361,6 +361,9 @@ struct sw__styles {
 	sw_style primary, secondary, accent, info, success, warning, error;
 	/* Button and badge variants: a line in the colour, and only text until hovered. */
 	sw_style outline, ghost;
+	/* A button with an icon from swan-icons.h before its text. With "" as
+	 * its text it is square, with only the icon. */
+	sw_style (*icon)(const char *icon);
 	/* A disabled button, range or sw_space keeps its size and ignores the
 	 * mouse. Buttons and ranges look muted. */
 	sw_style (*disabled)(bool condition);
@@ -516,6 +519,13 @@ bool sw_input_submitted(sw_ui *ui);
  *     swc_stat(ui, "Downloads", "31K", "This month"); */
 #define swc_stat(...) SW__CALL4(swc_stat_with, __VA_ARGS__, )
 
+/* One of the Lucide icons in swan-icons.h, which an app includes too. 20 x 20;
+ * 16 with sw_s.sm, 24 with sw_s.lg, or any sw_s.w and sw_s.h. sw_s.text is for
+ * its colour. An app only has the icons it uses in it.
+ *
+ *     swc_icon(ui, swc_icon_wifi, sw_s.text.success); */
+#define swc_icon(...) SW__CALL2(swc_icon_with, __VA_ARGS__, )
+
 /* sw_progress as a ring, with the percentage in it. Unless sized, 64 x 64;
  * 40 with sw_s.sm, which leaves out the text, and 96 with sw_s.lg. */
 #define swc_radial_progress(...) \
@@ -602,6 +612,15 @@ void sw_arc(sw_ui *ui, sw_rect r, float width, float from, float to,
 	    sw_color color);
 void sw_arc_argb(sw_ui *ui, sw_rect r, float width, float from, float to,
 		 uint32_t argb);
+/* Lines along a path in SVG's notation, the d of its <path>, with round ends
+ * and corners. The path is on a grid of grid x grid, which is made to fit r;
+ * width is in pixels. For a tick in a box of 20 x 20:
+ *
+ *     sw_path(ui, r, "M5 12l5 5L20 7", 24, 2, sw_c.primary); */
+void sw_path(sw_ui *ui, sw_rect r, const char *path, float grid, float width,
+	     sw_color color);
+void sw_path_argb(sw_ui *ui, sw_rect r, const char *path, float grid,
+		  float width, uint32_t argb);
 /* a with some of b: 0 is a and 1 is b. For shades such as a hover. */
 uint32_t sw_mix(uint32_t a, uint32_t b, float amount);
 
@@ -626,6 +645,7 @@ typedef struct sw_look {
 	int text_px; /* or 0 */
 	bool sm, lg, outline, ghost, bold, disabled;
 	bool left, centre, right; /* where text sits, if given */
+	const char *icon; /* or NULL */
 } sw_look;
 sw_look sw_look_of(sw_ui *ui, sw_style style);
 
@@ -744,6 +764,7 @@ enum sw__style_kind {
 	SW__ID,
 	SW__W_AUTO,
 	SW__H_AUTO,
+	SW__ICON, /* id is the path */
 	SW__ARRAY, /* count styles at list[0] */
 };
 
@@ -805,6 +826,10 @@ static inline sw_style sw__press(sw_pointer *p)
 static inline sw_style sw__id(const char *id)
 {
 	return (sw_style){ .kind = SW__ID, .id = id };
+}
+static inline sw_style sw__icon(const char *icon)
+{
+	return (sw_style){ .kind = SW__ICON, .id = icon };
 }
 static inline sw_style sw__array(const sw_style *styles, int count)
 {
@@ -877,6 +902,7 @@ static const struct sw__styles sw_s SW__UNUSED = {
 	.pointer = sw__pointer,
 	.press = sw__press,
 	.id = sw__id,
+	.icon = sw__icon,
 	.bg = { SW__ROLE_STYLES(SW__BG), .transparent = SW__IS(SW__BG, -1) },
 	.bg_color = sw__bg_color,
 	.text_color = sw__text_color,
@@ -967,6 +993,8 @@ bool swc_stepper_at(const char *site, sw_ui *ui, int *value, int min, int max,
 		    int step, const sw_style *styles, int count);
 bool swc_pad_at(const char *site, sw_ui *ui, float *x, float *y,
 		const sw_style *styles, int count);
+void swc_icon_with(sw_ui *ui, const char *icon, const sw_style *styles,
+		   int count);
 void swc_badge_with(sw_ui *ui, const char *text, const sw_style *styles,
 		    int count);
 void swc_alert_with(sw_ui *ui, const char *text, const sw_style *styles,

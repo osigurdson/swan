@@ -1,5 +1,6 @@
 /* Every control and component that comes with swan. */
 #include "swan.h"
+#include "swan-icons.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -15,9 +16,9 @@ struct state {
 static void controls(sw_ui *ui, struct state *s)
 {
 	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-		sw_btn(ui, "Save", sw_s.primary);
+		sw_btn(ui, "Save", sw_s.primary, sw_s.icon(swc_icon_save));
 		sw_btn(ui, "Cancel");
-		sw_btn(ui, "Delete", sw_s.error, sw_s.outline);
+		sw_btn(ui, "", sw_s.icon(swc_icon_trash_2), sw_s.ghost);
 	}
 	sw_checkbox(ui, "Use Wi-Fi", &s->wifi);
 	sw_checkbox(ui, "Update by itself", &s->updates, sw_s.success);
@@ -57,6 +58,8 @@ static void displays(sw_ui *ui, struct state *s)
 		swc_badge(ui, "3");
 		swc_badge(ui, "Beta", sw_s.warning, sw_s.outline);
 		sw_spacer(ui);
+		swc_icon(ui, swc_icon_wifi, sw_s.text.success);
+		swc_icon(ui, swc_icon_bell_off, sw_s.text.muted);
 		swc_battery(ui, 67, false);
 	}
 	swc_alert(ui, "Saved", sw_s.success);

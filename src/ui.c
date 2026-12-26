@@ -6,6 +6,7 @@
  * then whatever comes next. Custom drawing (sw_fill, sw_text, clips) is
  * recorded relative to a node and painted in the same order. */
 #define _GNU_SOURCE
+#include "path.h"
 #include "ui.h"
 #include <errno.h>
 #include "font-default.h"
@@ -117,6 +118,7 @@ enum paint_type {
 	P_BORDER,
 	P_LINE,
 	P_ARC,
+	P_PATH,
 	P_TEXT,
 	P_TEXT_IN,
 	P_CLIP_BEGIN,
@@ -131,6 +133,9 @@ struct paint {
 	uint32_t argb, line;
 	float at[4]; /* P_LINE: x1, y1, x2, y2; P_ARC: from, to */
 	float thickness;
+	/* P_PATH: path_draw, linked only by an app that calls sw_path. */
+	bool (*draw_path)(struct canvas *, const char *, float, float, float,
+			  float, uint32_t);
 	long text_at;
 	unsigned char px, align; /* P_TEXT_IN */
 	bool bold;
@@ -471,6 +476,11 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		break;
 	case SW__ID:
 		n->id = s.id;
+		break;
+	case SW__ICON:
+		if (n->kind != K_SPACE)
+			misuse(call,
+			       "sw_s.icon is for buttons; put a swc_icon next to it");
 		break;
 	case SW__SCROLL_INTO_VIEW:
 		scroll_into_view(ui, id, s.value != 0);
@@ -1330,6 +1340,32 @@ void sw_arc_argb(sw_ui *ui, sw_rect r, float width, float from, float to,
 				      .argb = argb });
 }
 
+void sw_path(sw_ui *ui, sw_rect r, const char *path, float grid, float width,
+	     sw_color color)
+{
+	check_frame(ui, "sw_path");
+	sw_path_argb(ui, r, path, grid, width,
+		     theme_color(ui, (float)color, "sw_path"));
+}
+
+void sw_path_argb(sw_ui *ui, sw_rect r, const char *path, float grid,
+		  float width, uint32_t argb)
+{
+	check_frame(ui, "sw_path");
+	if (!(width > 0) || !isfinite(width) || !(grid > 0) || !isfinite(grid))
+		misuse("sw_path",
+		       "the grid and the width must be above 0, and finite");
+	long at = copy_text(ui, path, "sw_path");
+	add_paint(ui, (struct paint){ .type = P_PATH,
+				      .node = draw_node(ui),
+				      .r = r,
+				      .at = { grid },
+				      .thickness = width,
+				      .draw_path = path_draw,
+				      .argb = argb,
+				      .text_at = at });
+}
+
 uint32_t sw_mix(uint32_t a, uint32_t b, float amount)
 {
 	amount = amount > 0 ? fminf(amount, 1) : 0;
@@ -1390,6 +1426,9 @@ static void look_at(sw_ui *ui, sw_look *look, sw_style s)
 		look->left = s.value == ALIGN_LEFT;
 		look->centre = s.value == ALIGN_CENTER;
 		look->right = s.value == ALIGN_RIGHT;
+		break;
+	case SW__ICON:
+		look->icon = s.id;
 		break;
 	case SW__BOLD:
 		look->bold = true;
@@ -1994,14 +2033,16 @@ static void look_over_drawings(sw_ui *ui)
 		h = hash_int(hash_int(h, p->r.w), p->r.h);
 		h = hash_int(hash_int(h, p->radius), (int)p->argb);
 		h = hash_int(hash_int(h, (int)p->line), p->px + 256 * p->bold);
-		if (p->type == P_LINE || p->type == P_ARC) {
+		if (p->type == P_LINE || p->type == P_ARC ||
+		    p->type == P_PATH) {
 			int bits[5];
 			memcpy(bits, p->at, sizeof p->at);
 			memcpy(bits + 4, &p->thickness, sizeof p->thickness);
 			for (int b = 0; b < 5; b++)
 				h = hash_int(h, bits[b]);
 		}
-		if (p->type == P_TEXT || p->type == P_TEXT_IN) {
+		if (p->type == P_TEXT || p->type == P_TEXT_IN ||
+		    p->type == P_PATH) {
 			for (const char *c = text_at(ui, p->text_at); *c; c++)
 				h = hash_int(h, *c);
 		}
@@ -2143,6 +2184,26 @@ static void paint_text_in(sw_ui *ui, const struct paint *p)
 	ui->canvas = saved;
 }
 
+static void paint_path(sw_ui *ui, const struct paint *p)
+{
+	const char *path = text_at(ui, p->text_at);
+	const struct layout_node *l = &ui->layout[p->node];
+	/* As large as fits, in the middle, and from a whole pixel, so that
+	 * the same icon looks the same everywhere. */
+	float size = (float)(p->r.w < p->r.h ? p->r.w : p->r.h);
+	float x = l->x + (float)p->r.x + ((float)p->r.w - size) / 2;
+	float y = l->y + (float)p->r.y + ((float)p->r.h - size) / 2;
+	if (size <= 0)
+		return;
+	if (!p->draw_path(&ui->canvas, path, (float)iround(scaled(ui, x)),
+			  (float)iround(scaled(ui, y)),
+			  scaled(ui, size) / p->at[0], scaled(ui, p->thickness),
+			  p->argb))
+		misuse("sw_path",
+		       "can't read \"%s\"; pass the d of an SVG path, or an icon from swan-icons.h",
+		       path);
+}
+
 static void paint_all(sw_ui *ui)
 {
 	struct canvas saved = ui->canvas;
@@ -2202,6 +2263,9 @@ static void paint_all(sw_ui *ui)
 			canvas_arc(&ui->canvas, custom_rect(ui, p),
 				   scaled(ui, p->thickness), p->at[0], p->at[1],
 				   p->argb);
+			break;
+		case P_PATH:
+			paint_path(ui, p);
 			break;
 		case P_TEXT_IN:
 			paint_text_in(ui, p);

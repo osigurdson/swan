@@ -30,6 +30,12 @@ int scale_length(int logical, unsigned scale120);
 /* Converts both edges, so rects that touch in logical pixels still touch. */
 struct rect scale_rect(struct rect r, unsigned scale120);
 
+/* The part of r that drawing can change. */
+struct rect canvas_bounds(const struct canvas *canvas, struct rect r);
+/* Paint one pixel, covered from 0 to 1. It must be inside canvas_bounds. */
+void canvas_blend(struct canvas *canvas, int x, int y, uint32_t argb,
+		  float coverage);
+
 /* Colours passed in are straight (not premultiplied) 0xAARRGGBB. */
 void canvas_clear(struct canvas *canvas, uint32_t argb);
 void canvas_fill(struct canvas *canvas, struct rect r, uint32_t argb);

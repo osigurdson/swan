@@ -22,10 +22,14 @@ bool sw_btn_at(const char *site, sw_ui *ui, const char *text,
 			 look.right ? sw_s.text.right :
 				      sw_s.text.center;
 	/* Bold is already in look, so the text needn't read style again. */
-	int width = (look.bold ? sw_text_size(ui, text, type, sw_s.font.bold) :
+	int words = (look.bold ? sw_text_size(ui, text, type, sw_s.font.bold) :
 				 sw_text_size(ui, text, type))
-			    .w +
-		    2 * pad;
+			    .w;
+	int icon = !look.icon ? 0 : look.sm ? 14 : look.lg ? 20 : 16;
+	int gap = icon && text[0] ? (look.sm ? 5 : 8) : 0;
+	int width = icon + gap + words + 2 * pad;
+	if (icon && !text[0])
+		width = narrowest = height;
 
 	sw_pointer p;
 	sw_rect r = sw_space(ui, width < narrowest ? narrowest : width, height,
@@ -78,6 +82,20 @@ bool sw_btn_at(const char *site, sw_ui *ui, const char *text,
 	else if (face)
 		sw_fill_argb(ui, r, radius, face);
 	sw_rect inside = { pad, 0, r.w - 2 * pad, r.h };
+	if (icon) {
+		int spare = r.w - icon - gap - words;
+		int at = !text[0]   ? spare / 2 :
+			 look.left  ? pad :
+			 look.right ? spare - pad :
+				      spare / 2;
+		if (text[0] && at < pad)
+			at = pad;
+		sw_rect box = { at, (r.h - icon) / 2, icon, icon };
+		sw_path_argb(ui, box, look.icon, 24, (float)icon / 12, ink);
+		inside.x = at + icon + gap;
+		inside.w = r.w - inside.x - pad;
+		where = sw_s.text.left;
+	}
 	if (look.bold)
 		sw_text_in_argb(ui, inside, text, ink, type, where,
 				sw_s.font.bold);

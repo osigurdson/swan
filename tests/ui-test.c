@@ -4,6 +4,7 @@
  * tests/golden like text-test. SWAN_UPDATE_GOLDEN=1 rewrites them. */
 #include "ui.h"
 #include "titlebar.h"
+#include "swan-icons.h"
 #include "golden.h"
 #include <math.h>
 #include <signal.h>
@@ -639,6 +640,20 @@ static void remember_twice_draw(sw_ui *ui, void *data)
 	}
 }
 
+static void path_misuse_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_space(ui, 20, 20);
+	sw_path(ui, (sw_rect){ 0, 0, 20, 20 }, "M5 12 oops", 24, 2,
+		sw_c.primary);
+}
+
+static void icon_label_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_label(ui, "one", sw_s.icon(swc_icon_x));
+}
+
 static void stepper_draw(sw_ui *ui, void *data)
 {
 	(void)data;
@@ -658,7 +673,7 @@ static void test_misuse(void)
 	void (*const draws[])(sw_ui *, void *) = {
 		intent_draw,	      sideways_draw,	   truncate_btn_draw,
 		remember_window_draw, remember_twice_draw, stepper_draw,
-		div_color_draw
+		div_color_draw,	      path_misuse_draw,	   icon_label_draw
 	};
 
 	for (size_t i = 0; i < sizeof draws / sizeof *draws; i++) {
@@ -2286,6 +2301,70 @@ static void test_shapes(void)
 	ui_free(&ui);
 }
 
+static void paths_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	/* Every letter a path can have: absolute, then the same relative. */
+	sw_space(ui, 200, 80);
+	const char *paths[] = {
+		"M4 4L20 4H12V12C12 20 20 20 20 12S12 4 4 12Q4 20 12 20T20 20A3 3 0 0 0 20 14Z",
+		"m4 4 16 0h-8v8c0 8 8 8 8 0s-8-8-16 0q0 8 8 8t8 0a3 3 0 000-6z",
+	};
+	for (int i = 0; i < 2; i++) {
+		sw_rect r = { i * 100, 0, 80, 80 };
+		/* See-through, so a line drawn twice would show. */
+		sw_path_argb(ui, r, paths[i], 24, 6, 0x80ffffff);
+	}
+}
+
+static void icons_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+		swc_icon(ui, swc_icon_wifi, sw_s.sm);
+		swc_icon(ui, swc_icon_cloud_rain, sw_s.text.info);
+		swc_icon(ui, swc_icon_battery_charging, sw_s.lg);
+		swc_icon(ui, swc_icon_settings, sw_s.text.muted);
+		swc_icon(ui, swc_icon_arrow_right);
+		swc_icon(ui, swc_icon_music, sw_s.w(12), sw_s.h(12),
+			 sw_s.bg.primary, sw_s.rounded.lg);
+	}
+	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+		sw_btn(ui, "Save", sw_s.icon(swc_icon_save), sw_s.primary);
+		sw_btn(ui, "Delete", sw_s.icon(swc_icon_trash_2), sw_s.sm,
+		       sw_s.error, sw_s.outline);
+		sw_btn(ui, "Next", sw_s.icon(swc_icon_x), sw_s.lg,
+		       sw_s.disabled(true));
+		sw_btn(ui, "", sw_s.icon(swc_icon_search));
+	}
+	sw_btn(ui, "Folder", sw_s.icon(swc_icon_folder), sw_s.w_full,
+	       sw_s.text.left);
+	paths_draw(ui, NULL);
+}
+
+static void test_paths(void)
+{
+	enum { W = 240, H = 100 };
+	sw_app app = { .draw = paths_draw, .width = W, .height = H };
+	sw_ui ui;
+	uint32_t *pixels = malloc(sizeof *pixels * W * H);
+	CHECK(ui_init(&ui, &app));
+	ui_render_settled(&ui, pixels, W, H, NULL);
+	int differ = 0, lit = 0;
+	for (int y = 0; y < H; y++) {
+		for (int x = 8; x < 88; x++) {
+			uint32_t a = pixels[y * W + x];
+			uint32_t b = pixels[y * W + x + 100];
+			/* Rounding may differ in the last bits. */
+			differ += abs((int)(a & 255) - (int)(b & 255)) > 2;
+			lit += (a & 255) > 100;
+		}
+	}
+	CHECK(differ == 0 && lit > 500);
+	free(pixels);
+	ui_free(&ui);
+}
+
 /* All of them, to look at. */
 static void gallery_draw(sw_ui *ui, void *data)
 {
@@ -2400,6 +2479,7 @@ int main(int argc, char **argv)
 	test_controls();
 	test_pad();
 	test_shapes();
+	test_paths();
 	test_cached_btn();
 	test_custom();
 	test_disabled();
@@ -2446,6 +2526,8 @@ int main(int argc, char **argv)
 
 	sw_app dotted_graph = { .draw = dotted_graph_draw };
 	render(&dotted_graph, 144, 96, 180, "dotted-graph", argv[1], argv[2]);
+	sw_app icons = { .draw = icons_draw };
+	render(&icons, 360, 260, 180, "icons", argv[1], argv[2]);
 	sw_app gallery = { .draw = gallery_draw };
 	render(&gallery, 440, 400, 180, "components", argv[1], argv[2]);
 	sw_app waveform = { .draw = waveform_draw };

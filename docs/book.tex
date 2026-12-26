@@ -950,6 +950,24 @@ A dot you can drag both ways, for two values at once. They go from 0 to 1, with 
 
 \step{cmp-pad}{4}
 
+\section{Icons}
+Swan comes with the Lucide icons. They have a header of their own, so add it at the top of your file:
+
+\begin{lstlisting}
+#include "swan-icons.h"
+\end{lstlisting}
+
+Then use them by name:
+
+\step{cmp-icon}{0}
+
+To find one, search \url{https://lucide.dev/icons}. If its name has a \code{-} in it, write \code{\_}. There
+are more than two thousand, but your app only contains the ones you use.
+
+A button can have one too. Leave its text empty for a button with only an icon:
+
+\step[4]{cmp-icon-btn}{3}
+
 \section{Badge}
 A small label for a count or a status:
 
@@ -1423,6 +1441,9 @@ C has no optional arguments, and this line makes up for it. The \code{...} stand
 A line goes from one point to another. An arc is part of a ring that fits in the rectangle. It goes clockwise
 from the top, and 1 is all the way round. The number before the color, or before the two ends of the arc, is how
 thick it is.
+
+For other shapes, \code{sw\_path} takes a path from an SVG file, the part after \code{d=}. That is how the icons
+are drawn.
 
 \section{Remembering something}
 \code{draw} starts from scratch each time, so a variable in your control is gone when it returns. Usually

@@ -22,6 +22,7 @@ SIZES = {}
 # and 240x48@clicks=1 starts from that state. A step can hold whole functions instead;
 # without a draw it gets one that calls it, and +NAME puts another step's first.
 STEP = """#include "swan.h"
+#include "swan-icons.h"
 #include <stdio.h>
 #include <string.h>
 struct counter { int clicks; bool open; int size, volume, bass, picked, tab, guests; float x, y; char name[32]; };
@@ -62,7 +63,7 @@ SOURCES["search"] = ROOT / "examples/search.c"
 (HERE / "figures").mkdir(exist_ok=True)
 subprocess.run(["make", "-s", "-C", str(ROOT), "all"], check=True)
 lib = [HERE / "tutorial/shot.c", *sorted((ROOT / "components").glob("*.c")),
-       *(ROOT / "src" / f"{s}.c" for s in ("ui", "edit", "layout", "themes", "canvas", "tiny-font")),
+       *(ROOT / "src" / f"{s}.c" for s in ("ui", "edit", "layout", "themes", "canvas", "path", "tiny-font")),
        ROOT / ".build/generated/font-default.c"]
 env = {k: v for k, v in os.environ.items() if k != "SWAN_THEME"}
 cc = ["cc", "-std=c11", "-O1", f"-I{ROOT}/include", f"-I{ROOT}/src", f"-I{ROOT}/.build/generated"]

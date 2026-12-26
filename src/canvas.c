@@ -29,7 +29,7 @@ static uint32_t over(uint32_t src, uint32_t dst)
 	return out;
 }
 
-static struct rect bounds(const struct canvas *canvas, struct rect r)
+struct rect canvas_bounds(const struct canvas *canvas, struct rect r)
 {
 	int x0 = r.x < 0 ? 0 : r.x;
 	int y0 = r.y < 0 ? 0 : r.y;
@@ -90,7 +90,7 @@ static float clip_coverage(const struct canvas *canvas, int x, int y)
 }
 
 /* Blend argb over pixel (x, y) at coverage 0..1, inside the clip. */
-static void blend(struct canvas *canvas, int x, int y, uint32_t argb,
+void canvas_blend(struct canvas *canvas, int x, int y, uint32_t argb,
 		  float coverage)
 {
 	coverage *= clip_coverage(canvas, x, y);
@@ -114,8 +114,8 @@ void canvas_line(struct canvas *canvas, float x1, float y1, float x2, float y2,
 	int top = (int)floorf(fminf(y1, y2) - half - 1);
 	int right = (int)ceilf(fmaxf(x1, x2) + half + 1);
 	int bottom = (int)ceilf(fmaxf(y1, y2) + half + 1);
-	struct rect r = bounds(canvas, (struct rect){ left, top, right - left,
-						      bottom - top });
+	struct rect r = canvas_bounds(
+		canvas, (struct rect){ left, top, right - left, bottom - top });
 
 	for (int y = r.y; y < r.y + r.h; y++) {
 		for (int x = r.x; x < r.x + r.w; x++) {
@@ -124,7 +124,8 @@ void canvas_line(struct canvas *canvas, float x1, float y1, float x2, float y2,
 						0;
 			t = fminf(fmaxf(t, 0), 1);
 			float d = hypotf(px - t * dx, py - t * dy);
-			blend(canvas, x, y, argb, fminf(half + 0.5f - d, 1));
+			canvas_blend(canvas, x, y, argb,
+				     fminf(half + 0.5f - d, 1));
 		}
 	}
 }
@@ -137,7 +138,7 @@ void canvas_arc(struct canvas *canvas, struct rect r, float thickness,
 	float radius = (float)(r.w < r.h ? r.w : r.h) / 2 - half;
 	float cx = r.x + r.w / 2.0f, cy = r.y + r.h / 2.0f;
 	bool whole = to - from >= 1;
-	struct rect b = bounds(canvas, r);
+	struct rect b = canvas_bounds(canvas, r);
 
 	if (radius <= 0 || !(to > from))
 		return;
@@ -156,7 +157,8 @@ void canvas_arc(struct canvas *canvas, struct rect r, float thickness,
 					d = fminf(hypotf(px - ax, py - ay),
 						  hypotf(px - bx, py - by));
 			}
-			blend(canvas, x, y, argb, fminf(half + 0.5f - d, 1));
+			canvas_blend(canvas, x, y, argb,
+				     fminf(half + 0.5f - d, 1));
 		}
 	}
 }
@@ -206,7 +208,7 @@ static void fill_run(struct canvas *canvas, int y, int start, int end,
 	uint32_t *row = canvas->pixels + (size_t)y * canvas->width;
 	if (canvas->clipped) {
 		for (int x = start; x < end; x++) {
-			blend(canvas, x, y, argb, 1);
+			canvas_blend(canvas, x, y, argb, 1);
 		}
 	} else if ((src >> 24) == 255) {
 		for (int x = start; x < end; x++) {
@@ -223,7 +225,7 @@ void canvas_fill(struct canvas *canvas, struct rect r, uint32_t argb)
 {
 	uint32_t src = premultiply(argb, 255);
 
-	r = bounds(canvas, r);
+	r = canvas_bounds(canvas, r);
 	for (int y = r.y; y < r.y + r.h; y++) {
 		fill_run(canvas, y, r.x, r.x + r.w, argb, src);
 	}
@@ -248,7 +250,7 @@ void canvas_fill_rounded(struct canvas *canvas, struct rect r, float radius,
 	 * maths there makes big rounded panels cheap. */
 	int corner = (int)ceilf(radius);
 	uint32_t src = premultiply(argb, 255);
-	struct rect c = bounds(canvas, r);
+	struct rect c = canvas_bounds(canvas, r);
 	for (int y = c.y; y < c.y + c.h; y++) {
 		bool band = y < r.y + corner || y >= r.y + r.h - corner;
 		int x = c.x, end = c.x + c.w;
@@ -257,16 +259,16 @@ void canvas_fill_rounded(struct canvas *canvas, struct rect r, float radius,
 			right = end;
 		}
 		for (; band && x < end && x < r.x + corner; x++) {
-			blend(canvas, x, y, argb,
-			      rounded_coverage(r, radius, x, y));
+			canvas_blend(canvas, x, y, argb,
+				     rounded_coverage(r, radius, x, y));
 		}
 		if (x < right) {
 			fill_run(canvas, y, x, right, argb, src);
 			x = right;
 		}
 		for (; x < end; x++) {
-			blend(canvas, x, y, argb,
-			      rounded_coverage(r, radius, x, y));
+			canvas_blend(canvas, x, y, argb,
+				     rounded_coverage(r, radius, x, y));
 		}
 	}
 }
@@ -352,8 +354,8 @@ void canvas_text(struct canvas *canvas, struct tiny_font *font, int x, int y,
 {
 	int advance = tiny_font_metrics(font).advance;
 	uint32_t cp;
-	struct rect area = bounds(canvas, (struct rect){ 0, 0, canvas->width,
-							 canvas->height });
+	struct rect area = canvas_bounds(
+		canvas, (struct rect){ 0, 0, canvas->width, canvas->height });
 
 	while ((cp = utf8_next(&text))) {
 		const struct tiny_glyph *glyph = tiny_font_glyph(font, cp);
@@ -375,8 +377,8 @@ void canvas_text(struct canvas *canvas, struct tiny_font *font, int x, int y,
 					    !alpha[gx]) {
 						continue;
 					}
-					blend(canvas, px, py, argb,
-					      alpha[gx] / 255.0f);
+					canvas_blend(canvas, px, py, argb,
+						     alpha[gx] / 255.0f);
 				}
 			}
 		}

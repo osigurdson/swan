@@ -26,7 +26,9 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
   tests. Golden images are in `tests/golden/`.
 - `tools/amalgamate.py`: joins the library into one `swan.c` for `make dist`, as SQLite does.
   It relies on clang-format's layout: file-scope declarations start in column 0.
-- `fonts/`, `tools/embed-font.py`: the built-in font, compiled in as C data.
+- `fonts/`, `tools/embed-font.py`: the built-in font, compiled in as C data. `tools/subset-font.py`
+  makes it, and says what is in it.
+- `include/swan-icons.h`: the Lucide icons, made by `tools/make-icons.py`. `src/path.c` draws them.
 
 ## Commands
 
