@@ -24,7 +24,7 @@ static void draw(sw_ui *ui, void *data)
 		snprintf(cpu, sizeof cpu, "CPU %.0f%%", r->cpu.percent);
 	if (r->have_ram)
 		snprintf(ram, sizeof ram, "RAM %.0f%%", r->ram.percent);
-	sw_div(ui, sw_s.flex_row, sw_s.w_full, sw_s.justify.between) {
+	sw_div(ui, sw_s.flex_row, sw_s.justify.between) {
 		sw_label(ui, cpu, sw_s.text.primary);
 		sw_label(ui, ram, sw_s.text.accent);
 	}

@@ -1,4 +1,4 @@
-/* Rows put children side by side, columns stack them. Gaps set the space. */
+/* flex_row puts children side by side. Gaps set the space between them. */
 #include "swan.h"
 
 static void draw(sw_ui *ui, void *state)

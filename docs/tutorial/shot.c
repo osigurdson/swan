@@ -1,5 +1,6 @@
 /* Stands in for swan.c: renders a tutorial app to raw pixels, without a
- * compositor, for the screenshots. SHOT_POLLS calls poll that many times. */
+ * compositor, for the screenshots. SHOT_POLLS calls poll that many times.
+ * SHOT_SIZE, such as 680x120, replaces the app's size. */
 #define _POSIX_C_SOURCE 200809L
 #include "ui.h"
 #include <stdio.h>
@@ -20,6 +21,9 @@ int sw_run(const sw_app *app)
 		return 1;
 	}
 	sw__fit(&ui);
+	const char *size = getenv("SHOT_SIZE");
+	if (size && *size)
+		sscanf(size, "%dx%d", &ui.width, &ui.height);
 	ui_set_scale(&ui, 360);
 	int w = ui.width * 3, h = ui.height * 3;
 	uint32_t *px = malloc(sizeof *px * (size_t)w * (size_t)h);

@@ -30,8 +30,8 @@ static void draw(sw_ui *ui, void *data)
 
 	if (r->ready)
 		snprintf(text, sizeof text, "RAM %.0f%%", r->memory.percent);
-	sw_div(ui, sw_s.w_full, sw_s.h_full, sw_s.items.center,
-	       sw_s.justify.center, sw_s.gap(2)) {
+	sw_div(ui, sw_s.h_full, sw_s.items.center, sw_s.justify.center,
+	       sw_s.gap(2)) {
 		sw_label(ui, text, sw_s.text.lg, sw_s.font.bold);
 		sw_progress(ui, r->memory.percent, sw_s.w_px(200));
 	}

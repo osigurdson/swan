@@ -13,8 +13,7 @@ static char message[] =
 static void base(sw_ui *ui, void *data)
 {
 	(void)data;
-	sw_div(ui, sw_s.w_full, sw_s.h_full, sw_s.items.center,
-	       sw_s.justify.center) {
+	sw_div(ui, sw_s.h_full, sw_s.items.center, sw_s.justify.center) {
 		sw_label(ui, "Hello, Swan!");
 		sw_btn(ui, "Clicked 0");
 	}
