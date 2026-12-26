@@ -8,7 +8,8 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
 - `src/`: the library, built into `.build/libswan.a`. `swan.c` is the window, input and poll loop;
   `ui.c` builds the frame tree, `layout.c` does flex layout over a flat node array (no drawing),
   `themes.c` holds the themes, `canvas.c` and `tiny-font.c` draw pixels and glyphs, `shot.c`
-  makes headless PNGs.
+  makes headless PNGs. `surface.c` puts drawings on Wayland surfaces of their own, below the
+  window and seen through holes in it; only apps with shaders link it.
 - `system/`: optional Linux metrics under `swansys_*`. One public function per source file, so
   archive users only link the readers they call.
 - `components/`: the shipped controls and drawings, such as `sw_btn` and `swc_graph`.
@@ -22,6 +23,9 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
 - `cli/`: the `swan` command, and `cli/templates/`. `cli/templates/AGENTS.md` is the guide that
   `swan init` gives app folders. Keep it to what `swan.h` doesn't say. `tools/agents-guide.py`
   generates the folder and `--project` versions.
+- `cli/templates/shaders.py` turns each `SW_SHADER` block into C with slangc, and
+  `shader-runtime.c` and `shader-present.h` run it with Vulkan. They are built into the apps that
+  use them, never into `libswan.a`. `gpu.mk` does the same for `--project` folders.
 - `tests/`: text, canvas and UI tests, plus `shot-test.c`, `system-test.c` and the CLI shell
   tests. Golden images are in `tests/golden/`.
 - `tools/amalgamate.py`: joins the library into one `swan.c` for `make dist`, as SQLite does.
@@ -37,7 +41,8 @@ make               # library and compile_commands.json
 make test          # all tests, with ASan/UBSan and golden images
 make check         # exports match the public headers; swan.c builds with -Werror
 make examples      # builds each example with cli/swan
-make showcase      # builds the showcase apps, skipping daw without libpulse-simple
+make showcase      # builds the showcase apps, skipping those whose libraries are missing
+make test-shaders test-presentation  # if you touched shaders; needs slangc, Vulkan and sway
 make format        # clang-format (make format-check only reports)
 make golden        # rewrite golden images, only after a deliberate visual change
 cd examples && ../cli/swan shot blink  # writes blink.png without Wayland

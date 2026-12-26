@@ -47,3 +47,109 @@ runs silently if no PulseAudio or PipeWire Pulse server is available.
 Screenshots skip audio setup.
 
 [![Four tracks, song sections and the master waveform](../docs/gallery/daw.png)](daw.c)
+
+## [Glow](glow.c)
+
+This experimental shader needs Python 3, Slang and Vulkan development
+headers to build. On Arch, install the tools with
+`sudo pacman -S --needed python shader-slang vulkan-headers vulkan-icd-loader`.
+Running it requires a working Vulkan 1.1 driver with compute support.
+
+From this folder, run `../cli/swan run glow --watch`. Pause the glow and
+use Prev and Next to compare themes at the same point in the pulse.
+Reset returns to the starting radius. The swatches show primary, secondary,
+accent, success, warning and error in that order.
+
+[![Glow and controls in twelve themes](../docs/gallery/glow.png)](glow.c)
+
+## [Shader gallery](shaders.c), [Mandelbrot](fractal.c) and [Sparks](sparks.c)
+
+`../cli/swan run shaders`
+
+A scrolling page of shaders with widgets over them, a Mandelbrot set to explore
+with the mouse or **W A S D**, **Q** and **E**, and 60,000 particles that follow
+the pointer. They need the same tools as Glow.
+
+## [Swan](swan.c)
+
+`../cli/swan run swan`
+
+The logo as a folded glass bird on a lake, traced by one shader. The pointer
+carries a lamp. Drag to walk around the swan, and click or press Space to
+scatter its facets. It needs the same tools as Glow.
+
+[![The logo in glass, reflected in a lake](../docs/gallery/swan.png)](swan.c)
+
+## [Swan monitor](swan-monitor.c)
+
+`../cli/swan run swan-monitor`
+
+The swan as a system monitor. Each facet is a glass gauge: the neck is CPU,
+the wing memory, the body disk, the head temperature, the beak network and the
+tail battery. CPU load raises the waves, traffic falls as rain, heat reddens
+the moon, and each core is a firefly that climbs as it works. A facet turns
+red when it needs attention.
+
+The moon tells the time, if you look for long enough. (The sunlight on it is
+the minute hand, and the bright young crater is the hour.)
+
+The GPU draws the scene, and ordinary Swan widgets float on it: the words, the
+buttons, and the graphs on see-through panels. Point at a facet or a graph,
+and a label drawn by Swan follows the facet as it moves. Click to keep it.
+Drag to turn, and click the water or press Space to scatter the swan.
+Screenshots use invented readings. It needs the same tools as Glow.
+
+[![Facets filled to their readings, with fireflies and rain](../docs/gallery/swan-monitor.png)](swan-monitor.c)
+
+### Shader colours
+
+`f.theme` exposes Swan's sRGB colours in camel case. For example,
+`sw_c.base_100` becomes `f.theme.base100`. The shortcuts `f.primary` and
+`f.accent` still work. Try replacing `f.theme.glow(intensity)` with
+`mixOKLab(f.theme.base100, f.theme.success, intensity)` and saving.
+
+The glow ramp starts at the window background, blends through a halo
+tinted by secondary and primary, then reaches a bright core on dark themes
+or a dark core on light themes. The GPU builds 256 samples when the palette
+changes or the buffer grows. Sampling the ramp clamps intensity to 0–1.
+
+`mixOKLab(a, b, t)` interpolates perceptually. `lighten(rgb, amount)` and
+`darken(rgb, amount)` adjust OKLab lightness. `saturateColor(rgb, 0.2)`
+increases chroma by 20%. Conversion pairs are `toOKLab` / `fromOKLab` and
+`toOKLCH` / `fromOKLCH` (hue in radians). Out-of-gamut colours lose chroma
+at constant lightness and hue to fit sRGB.
+
+To move the shader out of C, cut the entire `float4 main` function into
+`glow.slang` next to `glow.c`. Replace the whole macro invocation with
+`SW_SHADER_FILE(glow, "glow.slang");`. The draw call stays the same.
+Both forms embed the compiled shader in the executable.
+
+### Presentation
+
+Swan places the shader on a Wayland subsurface below the window and
+leaves a hole for it, so scroll views clip it and widgets can cover it.
+Its input region is empty, so the window still handles input.
+Slang writes directly to an RGBA8 swapchain image when supported.
+For BGRA8 swapchains Swan can instead copy the compute result into the
+image on the GPU. Both paths avoid reading shader pixels back to the CPU.
+
+Headless screenshots use the canvas. Swan also uses it inside `sw_clip`,
+over anything but one plain colour, such as a rounded corner, and on systems
+without a compatible presentation queue, compositor or swapchain.
+These paths still require Vulkan compute. Use `SWAN_DEBUG=1` to log
+swapchain creation. To compare paths, set `SWAN_SHADER_PRESENT=transfer`
+to skip storage images or `SWAN_SHADER_PRESENT=canvas` to disable child
+surfaces.
+
+The app requests a redraw every 33 ms via `poll` during playback.
+`sw_shader_at` supplies the same
+elapsed seconds to the shader as the progress meter uses. The ordinary
+`sw_shader` call provides an automatic clock starting at the first shader
+paint. Static apps can omit polling entirely.
+
+From the repository root, `make test-shaders` checks both source forms,
+diagnostics and CPU-only linking. The test also needs ImageMagick.
+`make test-presentation` starts a private headless Sway compositor and
+compares two live regions with a screenshot. It requires Sway, grim,
+ImageMagick and a GPU capable of Vulkan Wayland presentation with BGRA8
+transfer support.

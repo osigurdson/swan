@@ -89,6 +89,10 @@ for themes.
 [Showcase apps](showcase/) combine features in larger projects: a
 [system dashboard](showcase/dashboard.c), a [Linux process monitor](showcase/processes.c),
 a [code editor](showcase/editor.c) and a [four-track sequencer](showcase/daw.c).
+GPU ones include a [scrolling shader gallery](showcase/shaders.c), a
+[Mandelbrot explorer](showcase/fractal.c), [particles](showcase/sparks.c),
+[the swan itself](showcase/swan.c), folded from glass, and
+[a system monitor made of it](showcase/swan-monitor.c).
 
 [![Process monitor with CPU, memory and a sortable table](docs/gallery/processes.png)](showcase/processes.c)
 
@@ -109,7 +113,8 @@ make            # .build/libswan.a and compile_commands.json
 make test       # canvas and text tests, with sanitisers and golden images
 make check      # exports match the headers, and apps leave out unused components
 make examples   # learning examples with sanitizers (examples-release for optimised builds)
-make showcase   # larger apps, skipping daw when libpulse-simple is unavailable
+make showcase   # larger apps, skipping those whose tools or libraries are missing
+make test-shaders test-presentation  # shaders (needs slangc, Vulkan, ImageMagick; the second also Sway and grim)
 make dist       # sources, header and starter for this version, in .build/dist/
 make package    # the release archive and SHA256SUMS in .build/release/
 make install    # the swan command and this version: ~/.local, or /usr/local as root
@@ -118,8 +123,8 @@ make format     # clang-format, using mib's .clang-format
 make gallery    # refresh the screenshots with swan shot (needs libpulse-simple and ImageMagick)
 ```
 
-`make install-cli` links `~/.local/bin/swan` to `cli/swan`, so edits to the script take
-effect at once. With `--watch`, saving a file in `src/`, `system/`, `components/` or
+`make install` copies everything, so run it again after changing `cli/swan`, or use
+`cli/swan` directly. With `--watch`, saving a file in `src/`, `system/`, `components/` or
 `include/` rebuilds both the library and the app.
 
 ## Licences
