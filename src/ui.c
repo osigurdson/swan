@@ -19,6 +19,8 @@ enum {
 	ROOT_PADDING = 8,
 	DEFAULT_GAP = 8,
 	TEXT_PX = 14, /* the default text size */
+	TINY_WIDTH = 256, /* Tailwind's 3xs container */
+	TINY_HEIGHT = 180,
 	NO_TEXT = -1,
 };
 
@@ -965,6 +967,44 @@ sw_rect sw_window_rect(sw_ui *ui)
 	return (sw_rect){ 0, 0, ui->width, ui->height };
 }
 
+bool sw_xs(sw_ui *ui)
+{
+	check_frame(ui, "sw_xs");
+	return ui->width >= 480;
+}
+
+bool sw_sm(sw_ui *ui)
+{
+	check_frame(ui, "sw_sm");
+	return ui->width >= 640;
+}
+
+bool sw_md(sw_ui *ui)
+{
+	check_frame(ui, "sw_md");
+	return ui->width >= 768;
+}
+
+bool sw_lg(sw_ui *ui)
+{
+	check_frame(ui, "sw_lg");
+	return ui->width >= 1024;
+}
+
+/* A side that was sized to fit the content doesn't count, or a small popup
+ * would switch itself to its tiny version. Width is 0 while measuring. */
+static bool too_small(int size, int fitted, int least)
+{
+	return size && size < least && size != fitted;
+}
+
+bool sw_tiny(sw_ui *ui)
+{
+	check_frame(ui, "sw_tiny");
+	return too_small(ui->width, ui->fitted_width, TINY_WIDTH) ||
+	       too_small(ui->height, ui->fitted_height, TINY_HEIGHT);
+}
+
 int sw_text_width(sw_ui *ui, const char *text)
 {
 	check_frame(ui, "sw_text_width");
@@ -1780,9 +1820,11 @@ void sw__fit(sw_ui *ui)
 	ui->autofocus = 0;
 	const struct layout_node *root = &ui->layout[0];
 	if (!ui->width)
-		ui->width = (int)ceilf(fminf(root->natural_w, 16384));
+		ui->width = ui->fitted_width =
+			(int)ceilf(fminf(root->natural_w, 16384));
 	if (!ui->height)
-		ui->height = (int)ceilf(fminf(root->natural_h, 16384));
+		ui->height = ui->fitted_height =
+			(int)ceilf(fminf(root->natural_h, 16384));
 }
 
 void ui_render_cached(sw_ui *ui, uint32_t *pixels, int width, int height,

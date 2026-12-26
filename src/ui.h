@@ -72,6 +72,7 @@ struct sw_ui {
 	struct tiny_font *font;
 	unsigned scale120; /* 120 is 1x, 180 is 1.5x */
 	int width, height; /* the window, in logical pixels */
+	int fitted_width, fitted_height; /* from sw__fit; 0 if the app chose */
 
 	/* Input, set by the window. */
 	bool pointer_inside;

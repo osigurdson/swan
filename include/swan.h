@@ -145,6 +145,23 @@ int sw_run(const sw_app *app);
  * draw runs again with the actual size before painting. */
 sw_rect sw_window_rect(sw_ui *ui);
 
+/* Choose a layout by the window's width, as Tailwind's prefixes do. Each is
+ * true from its size up, so sm:flex-row is
+ *
+ *     sw_div(ui, sw_sm(ui) ? sw_s.flex_row : sw_s.flex_col)
+ *
+ * and sw_sm(ui) is still true in a large window. A window that fits its
+ * content counts as narrow while it is first measured. */
+bool sw_xs(sw_ui *ui); /* 480 px; Swan's own, for small panels */
+bool sw_sm(sw_ui *ui); /* 640 px */
+bool sw_md(sw_ui *ui); /* 768 px */
+bool sw_lg(sw_ui *ui); /* 1024 px */
+
+/* Is the window too small for the normal layout? True under 256 px wide or
+ * 180 px tall, as tiles can be. A side sized to fit its content never counts.
+ * Check it first in draw, show a smaller version and return. */
+bool sw_tiny(sw_ui *ui);
+
 #ifdef SWAN_BACKDROP
 /* Draw the window contents behind a non-interactive overlay. Call first in
  * draw. Input is blocked for this frame. Subsequent sw_fill and sw_text

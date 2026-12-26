@@ -6,9 +6,12 @@
 #include "titlebar.h"
 #include "golden.h"
 #include <math.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 static int failures;
 
@@ -375,6 +378,136 @@ static void widgets_draw(sw_ui *ui, void *data)
 		sw_label(ui, "muted", sw_s.text.muted);
 		sw_label(ui, "accent", sw_s.text.accent);
 	}
+}
+
+/* Styles in bundles, grids and directions, checked through whole frames. */
+static void styles_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	const sw_style box = SW_STYLE(sw_s.p(1), sw_s.h(10), sw_s.bg.base_200);
+	const sw_style big = SW_STYLE(box, sw_s.h(20));
+
+	sw_div(ui, sw_s.grid_cols(2), sw_s.gap(1)) {
+		sw_div(ui, box, sw_s.p(2)) {
+			sw_space(ui, 5, 5);
+		}
+		sw_div(ui, big) {
+		}
+	}
+	sw_div(ui, sw_s.grid_cols(3), sw_s.flex_row) {
+		sw_space(ui, 10, 10);
+		sw_space(ui, 10, 10);
+	}
+}
+
+static void test_bundles(void)
+{
+	sw_app app = { .name = "styles", .draw = styles_draw };
+	sw_ui ui;
+	static uint32_t pixels[220 * 200];
+
+	CHECK(ui_init(&ui, &app));
+	ui.width = 220;
+	ui.height = 200;
+	ui_render(&ui, pixels, 220, 200);
+	const struct layout_node *n = ui.layout;
+	/* window, grid, box, its space, big, row, two spaces */
+	CHECK(ui.count == 8);
+	CHECK(NEAR(n[2].width, 100) && NEAR(n[2].height, 40));
+	CHECK(NEAR(n[3].x - n[2].x, 8)); /* a later style beats the bundle */
+	CHECK(NEAR(n[4].x, 112) && NEAR(n[4].height, 80));
+	CHECK(NEAR(n[7].x - n[6].x, 18)); /* flex_row replaced the grid */
+	ui_free(&ui);
+}
+
+static void intent_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_label(ui, "not a button", sw_s.primary);
+}
+
+static void sideways_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_div(ui, sw_s.flex_row, sw_s.overflow_y_auto) {
+	}
+}
+
+/* Misuse stops the app. Run it in a child, quietly. */
+static void test_misuse(void)
+{
+	void (*const draws[])(sw_ui *, void *) = { intent_draw, sideways_draw };
+
+	for (size_t i = 0; i < sizeof draws / sizeof *draws; i++) {
+		pid_t child = fork();
+		CHECK(child >= 0);
+		if (child == 0) {
+			sw_app app = { .name = "misuse", .draw = draws[i] };
+			sw_ui ui;
+			uint32_t pixel;
+			fclose(stderr);
+			if (ui_init(&ui, &app))
+				ui_render(&ui, &pixel, 1, 1);
+			_exit(0);
+		}
+		int status = 0;
+		CHECK(waitpid(child, &status, 0) == child);
+		CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+	}
+}
+
+/* The window's size, as draw sees it. */
+struct size_seen {
+	bool tiny, xs, sm, md, lg;
+};
+
+static void size_draw(sw_ui *ui, void *data)
+{
+	*(struct size_seen *)data = (struct size_seen){ sw_tiny(ui), sw_xs(ui),
+							sw_sm(ui), sw_md(ui),
+							sw_lg(ui) };
+	sw_label(ui, "size");
+}
+
+static void test_window_sizes(void)
+{
+	static const struct {
+		int w, h;
+		struct size_seen want;
+	} cases[] = {
+		{ 255, 400, { .tiny = true } },
+		{ 256, 180, { 0 } },
+		{ 800, 179, { true, true, true, true, false } },
+		{ 480, 400, { .xs = true } },
+		{ 640, 400, { .xs = true, .sm = true } },
+		{ 768, 400, { .xs = true, .sm = true, .md = true } },
+		{ 1024, 400, { false, true, true, true, true } },
+	};
+	static uint32_t pixels[1024 * 400];
+	struct size_seen seen;
+	sw_app app = { .name = "size", .draw = size_draw, .state = &seen };
+
+	for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+		sw_ui ui;
+		CHECK(ui_init(&ui, &app));
+		ui.width = cases[i].w;
+		ui.height = cases[i].h;
+		ui_render(&ui, pixels, ui.width, ui.height);
+		CHECK(!memcmp(&seen, &cases[i].want, sizeof seen));
+		ui_free(&ui);
+	}
+
+	/* A window that fits its content isn't tiny, until it is resized. */
+	sw_ui ui;
+	CHECK(ui_init(&ui, &app));
+	sw__fit(&ui);
+	CHECK(!seen.tiny && ui.width < 256 && ui.height < 180);
+	ui_render(&ui, pixels, ui.width, ui.height);
+	CHECK(!seen.tiny);
+	ui.width -= 1;
+	ui_render(&ui, pixels, ui.width, ui.height);
+	CHECK(seen.tiny);
+	ui_free(&ui);
 }
 
 /* sw_set_theme switches from the next frame, and refuses unknown names. */
@@ -1218,6 +1351,9 @@ int main(int argc, char **argv)
 	test_centred_clock();
 	test_grid();
 	test_scroll_shrinks();
+	test_bundles();
+	test_misuse();
+	test_window_sizes();
 	const char *slash = strrchr(argv[0], '/');
 	test_default_draw(slash ? slash + 1 : argv[0]);
 	test_theme_switch();
