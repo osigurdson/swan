@@ -668,13 +668,14 @@ $ SWAN_THEME=gruvbox ./helloswan
 \pagebreak[3]
 There are thirty built in:
 \nopagebreak
-\makeatletter\@beginparpenalty=10000 \makeatother
+{\makeatletter\@beginparpenalty=10000 \makeatother
 \begin{description}
 \item[Dark] dark (the default), nord, dracula, catppuccin, gruvbox, solarized, tokyo-night, rose-pine,
 everforest, synthwave, github-dark, one-dark, night-owl, ayu, kanagawa, nightfox, oxocarbon,
 matte-black, vantablack, vague, vesper, miasma, osaka-jade and flexoki.
 \item[Light] light, latte, github-light, flexoki-light, gruvbox-light and rose-pine-dawn.
 \end{description}
+}
 
 \section{Switching themes while the app runs}
 \code{sw\_next\_theme} moves to the next theme in the list. \code{sw\_theme\_name} says which one is in
@@ -689,18 +690,23 @@ switches to a theme by name:
 
 \step[6]{theme-list}{5}
 
-Now for some fun. Paste this into \code{draw} and make the window bigger. Click a name, or use Prev and
-Next to go through them all. \code{h(68)} leaves room for seven names, and the rest scroll. The new calls
-are \code{sw\_prev\_theme}, which goes back one, and \code{sw\_progress}, which draws a bar:
+Now for some fun. Add \code{\#include <string.h>} at the top of your file, paste this into \code{draw} and
+make the window bigger. Click a name, or use Prev and Next to go through them all:
 
 \par\noindent\begin{minipage}{\linewidth}
 \lstinputlisting[firstline=2]{tutorial/steps/theme-browser.c}
 \end{minipage}
 
+\code{strcmp} compares two strings and gives 0 when they match, so \code{on} is true for the theme in use.
+That one gets the \code{primary} color, and \code{sw\_s.scroll\_into\_view} scrolls the list to it, as
+\code{scrollIntoView} does in a browser. \code{h(68)} leaves room for seven names, and \code{sw\_progress}
+draws a bar.
+
 \begin{center}
-\fbox{\includegraphics[width=0.3\linewidth]{figures/step-theme-browser.png}}\hfill
-\fbox{\includegraphics[width=0.3\linewidth]{figures/step-theme-browser-2.png}}\hfill
-\fbox{\includegraphics[width=0.3\linewidth]{figures/step-theme-browser-3.png}}
+\fbox{\includegraphics[width=0.46\linewidth]{figures/step-theme-browser.png}}\hfill
+\fbox{\includegraphics[width=0.46\linewidth]{figures/step-theme-browser-2.png}}\\[10pt]
+\fbox{\includegraphics[width=0.46\linewidth]{figures/step-theme-browser-3.png}}\hfill
+\fbox{\includegraphics[width=0.46\linewidth]{figures/step-theme-browser-4.png}}
 \end{center}
 
 %--------------------------------------------------------------------
@@ -1067,6 +1073,7 @@ Width, height, padding and gaps use Tailwind 4 units of 4\,px each. \code{sw\_s.
 \code{overflow\_y\_auto}            & scroll when the children don't fit \\
 \code{rounded.}                     & corners: \code{none}, \code{xs} to \code{\_4xl}, \code{full}, \code{px(n)} \\
 \code{text.}                        & size, \code{xs} to \code{\_2xl}; \code{left}, \code{center}, \code{right}; or a color role \\
+\code{scroll\_into\_view(on)}       & scroll the list to this item when \code{on} turns true \\
 \code{truncate}                     & end a label with an ellipsis when it doesn't fit \\
 \code{bg.}                          & background, by color role \\
 \code{cache(version)}               & reuse the pixels until the version changes; see the caching chapter \\
