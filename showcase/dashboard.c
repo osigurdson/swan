@@ -315,7 +315,7 @@ static void tile(sw_ui *ui, const struct tile *t)
 		sw_label(ui, t->name, MUTED);
 		sw_label(ui, t->value, sw_s.text.xl, sw_s.font.bold);
 		if (sw_xs(ui))
-			sw_label(ui, t->detail, MUTED);
+			sw_label(ui, t->detail, MUTED, sw_s.truncate);
 		sw_graph(ui, t->minute, 60, sw_s.w_full, sw_s.h(8),
 			 sw_s.bg_color(t->color));
 	}
@@ -496,7 +496,7 @@ static void meter(sw_ui *ui, const char *name, const char *value, float percent,
 {
 	sw_div(ui, sw_s.gap(1.5)) {
 		sw_div(ui, sw_s.flex_row) {
-			sw_label(ui, name, sw_s.text.sm);
+			sw_label(ui, name, sw_s.text.sm, sw_s.truncate);
 			sw_spacer(ui);
 			sw_label(ui, value, MUTED);
 		}

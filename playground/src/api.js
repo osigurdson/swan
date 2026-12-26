@@ -76,6 +76,7 @@ const STYLES = {
 		bold: help(value("bold"), "Bold text, like font-bold"),
 	},
 	overflow_y_auto: help(value("overflow_y_auto"), "Scroll a column that's too tall", false),
+	truncate: help(value("truncate"), "End with an ellipsis when it doesn't fit; labels only", false),
 	autofocus: help(value("autofocus"), "Focus this input first", false),
 	cache: help({ args: 1, make: () => [{ k: "cache", v: 0 }] }, "Repaint only when the version changes", false),
 	p_px: help(pixels("p"), "Padding in pixels", false),

@@ -44,6 +44,7 @@ struct layout_node {
 	unsigned char dir, w_mode, h_mode, justify, items;
 	int columns; /* above 0, a grid of this many equal columns; dir is unused */
 	bool basis_zero; /* grow from 0, but not below min_w or min_h (flex-1) */
+	bool shrinks; /* a leaf that gives up width when short of room */
 	float w, h; /* for LAYOUT_FIXED */
 	float pad[4];
 	float gap, grow;

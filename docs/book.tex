@@ -278,6 +278,7 @@ dash, and it means the same thing. What you learn in one place works in the othe
 \code{text-2xl} & \code{sw\_s.text.\_2xl}, since a C name can't start with a digit \\
 \code{bg-base-200}, \code{text-primary} & \code{sw\_s.bg.base\_200}, \code{sw\_s.text.primary} \\
 \code{overflow-y-auto} & \code{sw\_s.overflow\_y\_auto} \\
+\code{truncate} & \code{sw\_s.truncate}, on a label \\
 \code{sm:flex-row} & \code{sw\_sm(ui) ?\ sw\_s.flex\_row :\ sw\_s.flex\_col} \\
 \end{tabular}
 \end{center}
@@ -314,11 +315,18 @@ different labels, and they match.
 
 As in Tailwind, a \code{flex\_1} box is never smaller than its contents. When an equal share is too
 small for one, it takes what it needs and the others share the rest. A box that scrolls can always
-shrink, and so can text fields, bars and graphs. When a long label in a table row must not move the
-columns after it, shorten the text first.
-
+shrink, and so can text fields, bars and graphs.
 \drawfn{tutorial/src/layout-grow.c}{layout-grow}{9}{39}
 \shot{layout-grow}{\code{layout-grow.c}: \code{grow} shares, \code{flex\_1} equalises}
+
+\section{Text that doesn't fit}
+A label is as wide as its text, so a long name can push everything after it out of place. Add
+\code{sw\_s.truncate} and the label gives up width instead, and ends with an ellipsis. With
+\code{sw\_s.flex\_1} it also takes the spare room, which keeps a table's columns in line. In Tailwind
+you may need \code{min-w-0} on the boxes around it. Swan has no need for one.
+
+\drawfn{tutorial/src/layout-truncate.c}{layout-truncate}{4}{18}
+\shot[0.3]{layout-truncate}{\code{layout-truncate.c}: the second name is cut, and the sizes line up}
 
 \section{Pushing things apart}
 \code{sw\_s.justify} places children along their row: \code{start} is the default, \code{center} and
@@ -815,6 +823,7 @@ Width, height, padding and gaps use Tailwind 4 units of 4\,px each. \code{sw\_s.
 \code{overflow\_y\_auto}            & scroll when the children don't fit \\
 \code{rounded.}                     & corners: \code{none}, \code{xs} to \code{\_4xl}, \code{full}, \code{px(n)} \\
 \code{text.}                        & size, \code{xs} to \code{\_2xl}; \code{left}, \code{center}, \code{right}; or a color role \\
+\code{truncate}                     & end a label with an ellipsis when it doesn't fit \\
 \code{bg.}                          & background, by color role \\
 \code{cache(version)}               & reuse the pixels until the version changes; see the caching chapter \\
 \end{tabular}

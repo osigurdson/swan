@@ -432,6 +432,12 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		if (ui->autofocus == 0)
 			ui->autofocus = id;
 		break;
+	case SW__TRUNCATE:
+		if (n->kind != K_LABEL)
+			misuse(call,
+			       "sw_s.truncate is for labels; put it on the sw_label with the long text");
+		l->shrinks = true;
+		break;
 	case SW__DISABLED:
 		n->disabled = n->kind == K_BUTTON && s.value != 0;
 		break;
@@ -715,6 +721,8 @@ void sw_label_with(sw_ui *ui, const char *text, const sw_style *styles,
 			    l->pad[LAYOUT_LEFT] + l->pad[LAYOUT_RIGHT],
 		    text_height(ui, n->text_px) + l->pad[LAYOUT_TOP] +
 			    l->pad[LAYOUT_BOTTOM]);
+	if (l->shrinks)
+		l->min_w = l->pad[LAYOUT_LEFT] + l->pad[LAYOUT_RIGHT];
 }
 
 bool sw_btn_with(sw_ui *ui, const char *text, const sw_style *styles, int count)
@@ -1083,6 +1091,36 @@ static void paint_text(sw_ui *ui, int x, struct rect r, const char *text,
 	}
 }
 
+/* As many characters as fit in r and an ellipsis. False if the text fits. */
+static bool paint_truncated(sw_ui *ui, const struct node *n, struct rect r)
+{
+	char *text = ui->arena + n->text_at;
+	const char *end = text;
+
+	use_text_size(ui, n->text_px);
+	/* Rounding to buffer pixels can make the box one short. */
+	int room = r.w + 1 - (n->bold ? 1 : 0);
+	int advance = tiny_font_metrics(ui->font).advance;
+	if (canvas_text_width(ui->font, text) <= room) {
+		return false;
+	}
+	int count = room / advance;
+	if (count < 1) {
+		return true; /* no room even for the ellipsis */
+	}
+	for (int i = 1; i < count; i++) {
+		utf8_next(&end);
+	}
+	char *cut = text + (end - text);
+	char saved = *cut;
+	*cut = 0;
+	paint_text(ui, r.x, r, text, n->text_px, n->bold, n->content, false);
+	*cut = saved;
+	paint_text(ui, r.x + (count - 1) * advance, r, "\u2026", n->text_px,
+		   n->bold, n->content, false);
+	return true;
+}
+
 static float view_width(const struct layout_node *l)
 {
 	return l->scroll->max > 0 ? fmaxf(0, l->width - SCROLL_GUTTER) :
@@ -1442,6 +1480,9 @@ static void paint_node(sw_ui *ui, int id)
 			l->height - l->pad[LAYOUT_TOP] - l->pad[LAYOUT_BOTTOM]);
 		const char *text = text_at(ui, n->text_at);
 		int x = inner.x;
+		if (l->shrinks && paint_truncated(ui, n, inner)) {
+			break;
+		}
 		if (n->align == ALIGN_CENTER || n->align == ALIGN_RIGHT) {
 			use_text_size(ui, n->text_px);
 			int width = canvas_text_width(ui->font, text) +
@@ -1604,8 +1645,9 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 			} else if (n->kind == K_SPACE ||
 				   ((n->kind == K_BUTTON ||
 				     n->kind == K_LABEL) &&
-				    (ui->layout[i].natural_w >
-					     ui->layout[i].width ||
+				    ((ui->layout[i].natural_w >
+					      ui->layout[i].width &&
+				      !ui->layout[i].shrinks) ||
 				     ui->layout[i].natural_h >
 					     ui->layout[i].height))) {
 				/* Uncached custom paint and overflowing text can extend outside their layout boxes. */

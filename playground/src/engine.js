@@ -22,7 +22,7 @@ function layoutDefault() {
 	return {
 		scroll: null, parent: NONE, first: NONE, last: NONE, next: NONE,
 		container: false, dir: COL, wMode: AUTO, hMode: AUTO, justify: START,
-		items: START, basisZero: false, w: 0, h: 0, pad: [0, 0, 0, 0], gap: 0,
+		items: START, basisZero: false, shrinks: false, w: 0, h: 0, pad: [0, 0, 0, 0], gap: 0,
 		grow: 0, grid: 0, naturalW: 0, naturalH: 0, minW: 0, minH: 0, x: 0, y: 0, width: 0, height: 0,
 	};
 }
@@ -81,8 +81,8 @@ function measureMin(nodes, n) {
 	let main = n.gap * Math.max(0, kids.length - 1), cross = 0;
 	for (const k of kids) {
 		const mode = row ? k.wMode : k.hMode, crossMode = row ? k.hMode : k.wMode;
-		const squeezed = k.basisZero || mode === FULL || (!row && k.scroll && mode === AUTO);
-		const fills = crossMode === FULL || (crossMode === AUTO && n.items === STRETCH);
+		const squeezed = k.basisZero || mode === FULL || givesWay(k, row);
+		const fills = crossMode === FULL || (crossMode === AUTO && n.items === STRETCH) || (!row && givesWay(k, true));
 		main += row ? (squeezed ? k.minW : k.naturalW) : squeezed ? k.minH : k.naturalH;
 		cross = Math.max(cross, row ? (fills ? k.minH : k.naturalH) : fills ? k.minW : k.naturalW);
 	}
@@ -119,13 +119,15 @@ function layoutMeasure(nodes) {
 	}
 }
 
-// As in CSS, a child that scrolls can be smaller than its contents.
-function shrinkScrolling(nodes, n, missing) {
-	const kids = childrenOf(nodes, n).filter((k) => k.scroll && k.hMode === AUTO);
-	const sum = kids.reduce((t, k) => t + k.height, 0);
+// Does k give up size along its parent's direction when short of room?
+const givesWay = (k, row) => (row ? k.shrinks && k.wMode === AUTO : !!k.scroll && k.hMode === AUTO);
+
+function shrinkChildren(nodes, n, row, missing) {
+	const kids = childrenOf(nodes, n).filter((k) => givesWay(k, row)), side = row ? "width" : "height";
+	const sum = kids.reduce((t, k) => t + k[side], 0);
 	if (sum <= 0) return 0;
 	const taken = Math.min(missing, sum);
-	for (const k of kids) k.height -= (taken * k.height) / sum;
+	for (const k of kids) k[side] -= (taken * k[side]) / sum;
 	return taken;
 }
 
@@ -177,7 +179,7 @@ function arrangeChildren(nodes, i) {
 		n.scroll.offset = Math.min(n.scroll.offset, n.scroll.max);
 		cy -= n.scroll.offset;
 		if (n.scroll.max > 0) contentCross = clamp0(cw - SCROLL_GUTTER);
-	} else if (!row && free < 0) free += shrinkScrolling(nodes, n, -free);
+	} else if (free < 0) free += shrinkChildren(nodes, n, row, -free);
 	if (!kids) return;
 
 	let offset = 0, spacing = n.gap;
@@ -193,7 +195,8 @@ function arrangeChildren(nodes, i) {
 		const main = row ? k.width : k.height;
 		const crossMode = row ? k.hMode : k.wMode;
 		const fill = crossMode === FULL || (crossMode === AUTO && n.items === STRETCH);
-		const cross = fill ? contentCross : row ? k.naturalH : k.naturalW;
+		let cross = fill ? contentCross : row ? k.naturalH : k.naturalW;
+		if (!row && givesWay(k, true)) cross = Math.min(cross, contentCross);
 		const along = n.items === CENTER ? (contentCross - cross) / 2 :
 			n.items === END ? contentCross - cross : 0;
 		if (row) {
@@ -360,6 +363,10 @@ class UI {
 			case "variant": n.variant = v; break;
 			case "align": n.align = v; break;
 			case "disabled": n.disabled = n.kind === "button" && !!v; break;
+			case "truncate":
+				if (n.kind !== "label") throw new SwanError(`${call}: sw_s.truncate is for labels; put it on the sw_label with the long text`, line);
+				l.shrinks = true;
+				break;
 			case "autofocus":
 				if (n.kind !== "input") throw new SwanError(`${call}: sw_s.autofocus needs a sw_input`, line);
 				if (this.autofocus === 0) this.autofocus = id;
@@ -433,6 +440,7 @@ class UI {
 		n.label = text;
 		setNatural(l, this.textWidth(text, n.textPx, n.bold) + l.pad[LEFT] + l.pad[RIGHT],
 			this.textHeight(n.textPx) + l.pad[TOP] + l.pad[BOTTOM]);
+		if (l.shrinks) l.minW = l.pad[LEFT] + l.pad[RIGHT];
 	}
 
 	button(text, styles, line) {
@@ -872,7 +880,14 @@ class UI {
 		if (n.kind === "label") {
 			const inner = this.toBuffer(l.x + l.pad[LEFT], l.y + l.pad[TOP],
 				l.width - l.pad[LEFT] - l.pad[RIGHT], l.height - l.pad[TOP] - l.pad[BOTTOM]);
-			const width = chars(n.label).length * this.metrics(n.textPx).advance + (n.bold ? 1 : 0);
+			const advance = this.metrics(n.textPx).advance, bold = n.bold ? 1 : 0;
+			const width = chars(n.label).length * advance + bold;
+			if (l.shrinks && width > inner.w + 1) {
+				const count = Math.floor((inner.w + 1 - bold) / advance);
+				if (count >= 1)
+					this.paintText(ctx, inner.x, inner, chars(n.label).slice(0, count - 1).join("") + "\u2026", n.textPx, n.bold, n.content, false);
+				return;
+			}
 			const x = inner.x + (n.align === "right" ? inner.w - width : n.align === "center" ? Math.trunc((inner.w - width) / 2) : 0);
 			this.paintText(ctx, x, inner, n.label, n.textPx, n.bold, n.content, false);
 		}

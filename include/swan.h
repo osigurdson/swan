@@ -273,6 +273,9 @@ struct sw__styles {
 	struct {
 		sw_style bold;
 	} font;
+	/* End a label with an ellipsis when it doesn't fit. It gives up width
+	 * when its row is too narrow, even without flex_1. Labels only. */
+	sw_style truncate;
 
 	/* Corners: Tailwind 4 radii, 2 to 32 px, or px(n). full is a pill. */
 	struct {
@@ -508,6 +511,7 @@ enum sw__style_kind {
 	SW__DISABLED,
 	SW__OVERFLOW_Y_AUTO,
 	SW__AUTOFOCUS,
+	SW__TRUNCATE,
 };
 
 static inline sw_style sw__style(enum sw__style_kind kind, float value)
@@ -650,6 +654,7 @@ static const struct sw__styles sw_s SW__UNUSED = {
 	.disabled = sw__disabled,
 	.sm = SW__IS(SW__SIZE, 0),
 	.lg = SW__IS(SW__SIZE, 2),
+	.truncate = SW__IS(SW__TRUNCATE, 1),
 	.autofocus = SW__IS(SW__AUTOFOCUS, 1),
 	.dotted = SW__IS(SW__DOTTED, 1),
 	.filled = SW__IS(SW__FILLED, 1),

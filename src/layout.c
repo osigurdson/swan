@@ -1,7 +1,7 @@
 /* Flex-style layout: see layout.h. Two loops over the node array and no
  * recursion. Overflow is allowed: when children don't fit, they stick out
  * rather than shrink, and sizes never go negative. Children that scroll are
- * the exception: they give up height so that they fit. */
+ * the exception, giving up height, and labels that truncate, giving up width. */
 #include "layout.h"
 
 static float clamp0(float v)
@@ -68,6 +68,14 @@ static float grid_height(const struct layout_node *nodes,
 	return *rows > 1 ? height + n->gap * (float)(*rows - 1) : height;
 }
 
+/* Does k give up size along its parent's direction when short of room? As in
+ * CSS, what scrolls or truncates can be smaller than its contents. */
+static bool gives_way(const struct layout_node *k, bool row)
+{
+	return row ? k->shrinks && k->w_mode == LAYOUT_AUTO :
+		     k->scroll && k->h_mode == LAYOUT_AUTO;
+}
+
 /* Will arrange stretch or squeeze k to fit across its parent n? */
 static bool fills_cross(const struct layout_node *n,
 			const struct layout_node *k, bool row)
@@ -91,8 +99,9 @@ static void measure_min(const struct layout_node *nodes, struct layout_node *n)
 		const struct layout_node *k = &nodes[c];
 		unsigned char mode = row ? k->w_mode : k->h_mode;
 		bool squeezed = k->basis_zero || mode == LAYOUT_FULL ||
-				(!row && k->scroll && mode == LAYOUT_AUTO);
-		bool fills = fills_cross(n, k, row);
+				gives_way(k, row);
+		bool fills = fills_cross(n, k, row) ||
+			     (!row && gives_way(k, true));
 		float m = row ? (squeezed ? k->min_w : k->natural_w) :
 				(squeezed ? k->min_h : k->natural_h);
 		float x = row ? (fills ? k->min_h : k->natural_h) :
@@ -237,17 +246,18 @@ static void arrange_grid(struct layout_node *nodes, int i)
 	}
 }
 
-/* As in CSS, a child that scrolls can be smaller than its contents. Take the
- * missing height from those children, in proportion to their size. */
-static float shrink_scrolling(struct layout_node *nodes,
-			      const struct layout_node *n, float missing)
+/* Children that can be smaller than their contents give up what a row or
+ * column is missing, in proportion to their size. Returns what they gave. */
+static float shrink_children(struct layout_node *nodes,
+			     const struct layout_node *n, bool row,
+			     float missing)
 {
 	float total = 0;
 
 	for (int c = n->first_child; c != LAYOUT_NONE;
 	     c = nodes[c].next_sibling) {
-		if (nodes[c].scroll && nodes[c].h_mode == LAYOUT_AUTO) {
-			total += nodes[c].height;
+		if (gives_way(&nodes[c], row)) {
+			total += row ? nodes[c].width : nodes[c].height;
 		}
 	}
 	if (total <= 0) {
@@ -256,8 +266,10 @@ static float shrink_scrolling(struct layout_node *nodes,
 	float taken = missing < total ? missing : total;
 	for (int c = n->first_child; c != LAYOUT_NONE;
 	     c = nodes[c].next_sibling) {
-		if (nodes[c].scroll && nodes[c].h_mode == LAYOUT_AUTO) {
-			nodes[c].height -= taken * nodes[c].height / total;
+		float *main = row ? &nodes[c].width : &nodes[c].height;
+
+		if (gives_way(&nodes[c], row)) {
+			*main -= taken * *main / total;
 		}
 	}
 	return taken;
@@ -348,8 +360,8 @@ static void arrange_children(struct layout_node *nodes, int i)
 	if (n->scroll) {
 		content_cross = update_scroll(n->scroll, -free, cw);
 		cy -= n->scroll->offset;
-	} else if (!row && free < 0) {
-		free += shrink_scrolling(nodes, n, -free);
+	} else if (free < 0) {
+		free += shrink_children(nodes, n, row, -free);
 	}
 	if (kids == 0) {
 		return;
@@ -383,6 +395,9 @@ static void arrange_children(struct layout_node *nodes, int i)
 		float cross = fills_cross(n, k, row) ? content_cross :
 			      row		     ? k->natural_h :
 						       k->natural_w;
+		if (!row && gives_way(k, true) && cross > content_cross) {
+			cross = content_cross;
+		}
 
 		float along = 0;
 

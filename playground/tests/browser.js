@@ -101,9 +101,10 @@ let fails=0; const EX='sw_div(ui, sw_s.p(4)) {\n    sw_label(ui, "Hello");\n}\n'
   for(let i=R([1,2,3,4]);i>0;i--){const kind=R(['flex_1','flex_1','flex_1','grow','plain','scroll']),inner=R([true,false]);const flex=kind==='flex_1'||kind==='scroll'?'1 1 0px':kind==='grow'?'2 0 auto':'0 0 auto';
    const [id,e]=add(0,d,{container:true,items:STRETCH,dir:inner?ROW:COL,grow:kind==='plain'?0:kind==='grow'?2:1,basisZero:kind==='flex_1'||kind==='scroll',scroll:kind==='scroll'?{offset:0,max:0}:null},`display:flex;flex-direction:${inner?'row':'column'};flex:${flex};${kind==='scroll'?'overflow:hidden;':''}`);
    for(let j=R([1,2]);j>0;j--)leaf(id,e)}
+  for(let i=R([0,1,2]);i>0;i--){const w=R([40,90,300]),grow=R([true,false]);const [,e]=add(0,d,{naturalW:w,naturalH:20,shrinks:true,grow:grow?1:0,basisZero:grow},`flex:${grow?'1 1 0px':'0 1 auto'};overflow:hidden`);const t=document.createElement('div');t.style.cssText=`width:${w}px;height:20px`;e.append(t);if(!row)e.style.flexShrink=0,e.style.minHeight='min-content',nodes.at(-1).minH=20}
   document.body.append(d);layoutMeasure(nodes);layoutArrange(nodes,0,0,row?M:200,row?200:M);
   els.forEach((e,i)=>{const r=e.getBoundingClientRect(),l=nodes[i+1];n++;if([r.x-l.x,r.y-l.y,r.width-l.width,r.height-l.height].some(v=>Math.abs(v)>.1))bad++});d.remove()}return {bad,n}});
- ok('flex_1 matches CSS flexbox ('+flex.n+' boxes)',flex.bad===0,flex);
+ ok('flex_1 and truncate match CSS flexbox ('+flex.n+' boxes)',flex.bad===0,flex);
  // editor: vim + completion
  await pick('Blank'); await p.click('#editor .CodeMirror-lines'); await p.keyboard.press('Escape'); await p.keyboard.type('gg'); await p.keyboard.type('o'); await p.keyboard.type('sw_label(ui, "Hi", sw_s.rou',{delay:5}); await p.waitForTimeout(150);
  ok('completion opens',!!(await p.$('.CodeMirror-hints'))); await p.keyboard.press('Enter'); await p.waitForTimeout(200); ok('completes into the group',await p.$$eval('.CodeMirror-hint',h=>h.map(x=>x.firstChild.textContent).includes('full')));

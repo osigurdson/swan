@@ -490,6 +490,77 @@ static void test_many_views(void)
 	ui_free(&ui);
 }
 
+/* A long name beside two buttons, plainly and as sw_s.truncate has it. */
+struct row_state {
+	const char *name;
+	bool centred, whole;
+};
+
+static void truncate_draw(sw_ui *ui, void *data)
+{
+	const struct row_state *s = data;
+	/* text.left is the default, so it changes nothing. */
+	sw_style cut = s->whole ? sw_s.text.left : sw_s.truncate;
+
+	sw_div(ui, sw_s.flex_row) {
+		sw_label(ui, s->name, cut);
+		sw_btn(ui, "Add");
+	}
+	sw_div(ui, s->centred ? sw_s.items.center : sw_s.items.stretch) {
+		sw_label(ui, s->name, cut, sw_s.font.bold);
+	}
+}
+
+static void test_truncate(void)
+{
+	struct row_state s = { .name = "H\u00e9llo, a long name" };
+	sw_app app = { .name = "truncate", .draw = truncate_draw, .state = &s };
+	enum { W = 160, H = 100 };
+	static uint32_t pixels[W * 2 * H * 2], again[W * 2 * H * 2];
+	sw_ui ui;
+
+	CHECK(ui_init(&ui, &app));
+	ui.width = W;
+	ui.height = H;
+	for (unsigned scale = 120; scale <= 240; scale += 30) {
+		int w = W * (int)scale / 120, h = H * (int)scale / 120;
+		s.centred = scale % 60 == 0;
+		ui_set_scale(&ui, scale);
+		ui_render(&ui, pixels, w, h);
+		/* window, row, label, button, column, label */
+		const struct layout_node *n = ui.layout;
+		CHECK(NEAR(n[2].width, 144 - 8 - n[3].width));
+		CHECK(NEAR(n[3].x + n[3].width, 152));
+		CHECK(NEAR(n[5].width, 144) && n[5].natural_w > 144);
+		/* Nothing is painted between the label and the button. */
+		int from = (int)((n[2].x + n[2].width + 2) * scale / 120);
+		int to = (int)(n[3].x * scale / 120);
+		int y = (int)((n[2].y + 9) * scale / 120);
+		for (int x = from; x < to; x++)
+			CHECK(pixels[y * w + x] == pixels[0]);
+		/* Painting puts the text back as it was. */
+		ui_render(&ui, again, w, h);
+		CHECK(!memcmp(pixels, again, sizeof *pixels * (size_t)(w * h)));
+	}
+
+	/* In a window that just fits, truncate changes nothing at any scale. */
+	s.name = "Hello";
+	for (unsigned scale = 120; scale <= 240; scale += 10) {
+		ui_set_scale(&ui, scale);
+		ui.width = ui.height = 0;
+		sw__fit(&ui);
+		CHECK(ui.width < W && ui.height < H);
+		int w = ui.width * (int)scale / 120;
+		int h = ui.height * (int)scale / 120;
+		s.whole = false;
+		ui_render(&ui, pixels, w, h);
+		s.whole = true;
+		ui_render(&ui, again, w, h);
+		CHECK(!memcmp(pixels, again, sizeof *pixels * (size_t)(w * h)));
+	}
+	ui_free(&ui);
+}
+
 /* Styles in bundles, grids and directions, checked through whole frames. */
 static void styles_draw(sw_ui *ui, void *data)
 {
@@ -543,10 +614,17 @@ static void sideways_draw(sw_ui *ui, void *data)
 	}
 }
 
+static void truncate_btn_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_btn(ui, "not a label", sw_s.truncate);
+}
+
 /* Misuse stops the app. Run it in a child, quietly. */
 static void test_misuse(void)
 {
-	void (*const draws[])(sw_ui *, void *) = { intent_draw, sideways_draw };
+	void (*const draws[])(sw_ui *, void *) = { intent_draw, sideways_draw,
+						   truncate_btn_draw };
 
 	for (size_t i = 0; i < sizeof draws / sizeof *draws; i++) {
 		pid_t child = fork();
@@ -1463,6 +1541,7 @@ int main(int argc, char **argv)
 	test_grid();
 	test_scroll_shrinks();
 	test_many_views();
+	test_truncate();
 	test_bundles();
 	test_misuse();
 	test_window_sizes();
