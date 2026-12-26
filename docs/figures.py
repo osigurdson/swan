@@ -16,11 +16,12 @@ SOURCES = {p.stem: p for d in ("tutorial/src", "listings") for p in (HERE / d).g
 
 SIZES = {}
 
-# The layout chapter's steps: each file is the inside of a draw function, after a
-# comment with the window sizes to draw it at. NAME.c gives step-NAME.png, and a
-# second size step-NAME-2.png.
+# The steps in the layout and color chapters: each file is the inside of a draw
+# function, after a comment with the window sizes to draw it at. NAME.c gives
+# step-NAME.png, and a second size step-NAME-2.png. 240x48:nord draws in that theme.
 STEP = """#include "swan.h"
 #include <stdio.h>
+#include <string.h>
 static void draw(sw_ui *ui, void *data)
 {
 	(void)data;
@@ -28,14 +29,14 @@ static void draw(sw_ui *ui, void *data)
 }
 int main(void)
 {
-	return sw_run(&(sw_app){ .draw = draw });
+	return sw_run(&(sw_app){ .draw = draw, .theme = "%s" });
 }
 """
 STEPS = {}
 for path in sorted((HERE / "tutorial/steps").glob("*.c")):
-    for i, size in enumerate(re.findall(r"\d+x\d+", path.read_text().split("\n", 1)[0])):
+    for i, (size, theme) in enumerate(re.findall(r"(\d+x\d+)(?::([\w-]+))?", path.read_text().split("\n", 1)[0])):
         name = f"step-{path.stem}" + (f"-{i + 1}" if i else "")
-        STEPS[name], SIZES[name] = path, size
+        STEPS[name], SIZES[name] = (path, theme or "dark"), size
 SOURCES["search"] = ROOT / "examples/search.c"
 (HERE / "figures").mkdir(exist_ok=True)
 subprocess.run(["make", "-s", "-C", str(ROOT), "all"], check=True)
@@ -61,9 +62,9 @@ def figure(tmp, objects, name, src):
 
 with tempfile.TemporaryDirectory() as t, ThreadPoolExecutor(os.cpu_count()) as pool:
     tmp = Path(t)
-    for name, path in STEPS.items():
+    for name, step in STEPS.items():
         SOURCES[name] = tmp / f"{name}.c"
-        SOURCES[name].write_text(STEP % path)
+        SOURCES[name].write_text(STEP % step)
     objects = [tmp / f"lib-{src.stem}.o" for src in lib]
     list(pool.map(lambda job: subprocess.run([*cc, "-c", "-o", *job], check=True), zip(objects, lib)))
     for name in pool.map(lambda job: figure(tmp, objects, *job), sorted(SOURCES.items())):

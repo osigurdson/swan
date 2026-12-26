@@ -67,6 +67,10 @@
   \fbox{\includegraphics[width=137pt]{figures/step-#2.png}}
   \end{minipage}\par\vspace{5pt}}
 
+% The theme card in another theme: \themed{size number}{theme}.
+\newcommand{\themed}[2]{\begin{minipage}{112pt}\centering
+  \fbox{\includegraphics[width=104pt]{figures/step-theme-card-#1.png}}\\[2pt]\small\code{#2}\end{minipage}}
+
 \title{\includegraphics[width=0.4\textwidth]{figures/swan-logo.pdf}\\[1.5em]{\Huge\textbf{Swan}}\\[0.6em]\Large Small, fast Wayland apps in plain C}
 \author{}
 \date{}
@@ -576,53 +580,127 @@ temperature, large and in the middle. \code{h\_full} makes the div as tall as th
 %--------------------------------------------------------------------
 \chapter{Color and themes}
 
-Choose colors by their role. Use \code{primary} for the main action
-and \code{muted} for a hint. The three base layers run from
-\code{base\_100} for the window to \code{base\_300} for wells and
-borders. Put a role after \code{sw\_s.bg} for a background and after \code{sw\_s.text} for text:
-\code{sw\_s.bg.base\_200}, \code{sw\_s.text.muted}. The code below builds one of each role, and the figure shows the result.
+In Swan you don't pick a color, such as blue. You say what the color is \emph{for}, and the theme
+decides how it looks. These jobs are called \emph{roles}, and the names come from DaisyUI, a popular
+add-on for Tailwind. As in the last chapter, you can paste each piece into \code{draw} and watch it
+change.
 
-\drawfn{tutorial/src/colour-roles.c}{colour-roles}{8}{29}
-\shot{colour-roles}{\code{colour-roles.c}: the base layers, the action color and the status colors}
+\section{The main action}
+Two buttons with no color look equally important:
 
-Every background has a matching \code{\_content} color for text on it, and swan chooses it for you:
-anything inside \code{sw\_s.bg.primary} automatically gets \code{primary\_content}.
-That is why you never need to think about whether text is readable. Every built-in theme is tested
-for contrast.
+\step{color-none}{0}
 
-When the role is only known at run time, or is an argument to your own function, use the color itself.
-\code{sw\_c.accent} is a value of type \code{sw\_color}, and \code{sw\_s.bg\_color(color)} and
-\code{sw\_s.text\_color(color)} turn one into a style.
+\code{primary} is the role for the main thing to do in a window. Now it is clear which button to press:
 
-There are thirty built-in themes. The dark ones are dark (the default), nord, dracula, catppuccin,
-gruvbox, solarized, tokyo-night, rose-pine, everforest, synthwave, github-dark, one-dark, night-owl,
-ayu, kanagawa, nightfox, oxocarbon, matte-black, vantablack, vague, vesper, miasma, osaka-jade and
-flexoki. The light ones are light, latte, github-light, flexoki-light, gruvbox-light and
-rose-pine-dawn. Pick one in
-\code{sw\_app}, with \code{.theme = "nord"}, or let the user decide without recompiling:
+\step{color-primary}{3}
+
+\code{muted} is for text that matters less, such as a hint or a date:
+
+\step{color-muted}{5}
+
+Buttons take \code{sw\_s.primary} directly. Everywhere else, say which part to color: \code{sw\_s.text}
+for the text, as here, or \code{sw\_s.bg} for the background.
+
+\section{Backgrounds}
+There are three shades for backgrounds. The window itself is \code{base\_100}. Put a card on it with
+\code{base\_200}:
+
+\step{color-card}{2}
+
+\code{base\_300} is one step further, for something inside the card:
+
+\step{color-well}{6}
+
+\section{Text you can always read}
+Give the same card a \code{primary} background, and look at the text:
+
+\step{color-content}{2}
+
+It turned dark, and you didn't ask for that. Every background role comes with a text color that is
+readable on it, and Swan uses it for everything inside. It is a role too, called
+\code{primary\_content}, but you rarely need to write it yourself.
+
+\section{Good news and bad news}
+Four roles tell people how things are going: \code{info}, \code{success}, \code{warning} and
+\code{error}.
+
+\step{color-status}{0}
+
+Three more are there for variety: \code{secondary}, \code{accent} and \code{neutral}.
+
+\section{Choosing a color in code}
+Sometimes the color depends on a value. \code{sw\_c} holds the same roles as plain values, which you can
+keep in a variable. Turn one into a style with \code{sw\_s.text\_color} or \code{sw\_s.bg\_color}:
+
+\step[4]{color-variable}{3}
+
+Here the disk is more than 90\% full, so the text is red. A \code{sw\_color} can also be an argument to
+your own function, which is handy for components.
+
+\section{Themes}
+Here is a small card that uses a few roles:
+
+\step{theme-card}{0}
+
+Because it only names roles, it works in any theme. This is the same code six more times:
+
+\begin{center}
+\themed{2}{nord}\hfill\themed{3}{gruvbox}\hfill\themed{4}{rose-pine}\\[8pt]
+\themed{5}{synthwave}\hfill\themed{6}{latte}\hfill\themed{7}{flexoki-light}
+\end{center}
+
+To choose a theme for your app, name it in \code{main}:
+
+\begin{lstlisting}
+sw_app app = {
+    .theme = "nord",
+    /* ...the rest stays the same... */
+};
+\end{lstlisting}
+
+People who use your app can choose their own without changing the code:
 
 \begin{lstlisting}[language=sh]
 $ SWAN_THEME=gruvbox ./helloswan
 \end{lstlisting}
 
-\section*{Switching themes while the app runs}
-Prev and Next cycle through the built-in themes. Start from
-\code{sw\_theme\_name(ui)} so the first click follows the theme the user
-sees, even after a startup override. \code{sw\_theme\_at} returns
-\code{NULL} at the end of the list. Use the count to wrap in either
-direction. \code{sw\_set\_theme} schedules a redraw with the chosen colors.
-The choice lasts for this run.
+\pagebreak[3]
+There are thirty built in:
+\nopagebreak
+\makeatletter\@beginparpenalty=10000 \makeatother
+\begin{description}
+\item[Dark] dark (the default), nord, dracula, catppuccin, gruvbox, solarized, tokyo-night, rose-pine,
+everforest, synthwave, github-dark, one-dark, night-owl, ayu, kanagawa, nightfox, oxocarbon,
+matte-black, vantablack, vague, vesper, miasma, osaka-jade and flexoki.
+\item[Light] light, latte, github-light, flexoki-light, gruvbox-light and rose-pine-dawn.
+\end{description}
 
-The first part of the example finds the current theme in the list of names. The count wraps at
-each end, so Prev and Next never fall off the list.
+\section{Switching themes while the app runs}
+\code{sw\_next\_theme} moves to the next theme in the list. \code{sw\_theme\_name} says which one is in
+use, so it makes a good label for the button:
 
-\drawfn{tutorial/src/themes.c}{themes-lookup}{15}{21}
+\step{theme-next}{3}
 
-The buttons step through the list. Swan redraws after \code{sw\_set\_theme}, so the next frame
-uses the new colors.
+Click it, and the whole window changes:
 
-\drawfn{tutorial/src/themes.c}{themes-buttons}{35}{43}
-\shot{themes}{\code{themes.c} with the dark theme selected}
+\begin{center}
+\fbox{\includegraphics[width=137pt]{figures/step-theme-next-2.png}}
+\end{center}
+
+With thirty themes, that is a lot of clicking. A list is quicker. \code{sw\_theme\_at(i)} gives the name of
+each theme in turn, and \code{NULL} after the last one, which ends the loop. \code{sw\_set\_theme}
+switches to a theme by name:
+
+\step[6]{theme-list}{5}
+
+Last, show which theme is in use. \code{strcmp} is C's way to compare two strings, and it gives 0 when they
+are the same. The current theme gets a \code{primary} button, and the rest are \code{ghost} buttons,
+which are only text until you point at them. Add \code{\#include <string.h>} at the top of the file for
+\code{strcmp}:
+
+\step[7]{theme-picker}{5}
+
+That is a complete theme picker. The choice lasts until the app closes.
 
 %--------------------------------------------------------------------
 \chapter{Built-in widgets and components}
