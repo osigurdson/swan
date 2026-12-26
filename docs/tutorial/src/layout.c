@@ -19,7 +19,7 @@ static void draw(sw_ui *ui, void *state)
 		sw_div(ui, sw_s.flex_row, sw_s.flex_1, sw_s.justify.end,
 		       sw_s.items.center) {
 			sw_label(ui, "vol 40%", sw_s.text.muted);
-			swc_battery(ui, 76, false);
+			sw_label(ui, "bat 76%");
 		}
 	}
 }

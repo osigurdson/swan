@@ -11,7 +11,7 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
   makes headless PNGs.
 - `system/`: optional Linux metrics under `swansys_*`. One public function per source file, so
   archive users only link the readers they call.
-- `components/`: the shipped controls and drawings, such as `sw_btn` and `swc_battery`.
+- `components/`: the shipped controls and drawings, such as `sw_btn` and `swc_graph`.
   Built with only `include/` visible, like an app. If a control needs something new, make it
   public in `swan.h`, so that an app's own controls can have it too. Labels, divs and text fields
   are in `src/`.

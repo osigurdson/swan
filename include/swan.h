@@ -541,10 +541,6 @@ bool sw_input_submitted(sw_ui *ui);
  * 160 x 48 unless sized. Any length works; it's reduced as it's called. */
 #define swc_waveform(...) SW__CALL3(swc_waveform_with, __VA_ARGS__, )
 
-/* A battery icon filled to percent (0 to 100): success when charging,
- * warning below 30%, error below 15%. */
-void swc_battery(sw_ui *ui, int percent, bool charging);
-
 /* Building blocks for your own components. */
 
 /* Claim w x h logical pixels at the next spot in the layout, then optional

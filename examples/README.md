@@ -17,7 +17,7 @@ only the public Swan header and system headers. From this directory run
 | [packing](packing.c) | Keep a trip list in a fixed header and footer while scrolling the middle. |
 | [controls](controls.c) | Drag a range, and build your own controls with `sw_s.pointer`: dragging, the wheel and every button. |
 | [monitor](monitor.c) | Pause a live CPU and memory panel. |
-| [battery](battery.c) | Combine a battery component and a hand-drawn clock pill. |
+| [battery](battery.c) | Pick a battery icon for the level, and draw a clock pill by hand. |
 | [dashboard](dashboard.c) | Run a café queue. Filter orders, start brewing and serve drinks. |
 
 [![Café order dashboard](../tests/golden/example-dashboard.png)](dashboard.c)

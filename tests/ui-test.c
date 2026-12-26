@@ -413,7 +413,7 @@ static void widgets_draw(sw_ui *ui, void *data)
 		}
 		sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.flex_1,
 		       sw_s.justify.end) {
-			swc_battery(ui, 87, false);
+			swc_icon(ui, swc_icon_battery_full);
 			sw_label(ui, "87%");
 		}
 	}
@@ -433,10 +433,9 @@ static void widgets_draw(sw_ui *ui, void *data)
 	}
 
 	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-		swc_battery(ui, 100, false);
-		swc_battery(ui, 25, false);
-		swc_battery(ui, 10, false);
-		swc_battery(ui, 40, true);
+		swc_icon(ui, swc_icon_battery_medium, sw_s.text.success);
+		swc_icon(ui, swc_icon_battery_low, sw_s.text.warning);
+		swc_icon(ui, swc_icon_battery_warning, sw_s.text.error);
 		sw_label(ui, "muted", sw_s.text.muted);
 		sw_label(ui, "accent", sw_s.text.accent);
 	}

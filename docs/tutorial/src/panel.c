@@ -2,6 +2,7 @@
  * the right. Everything in it comes from the earlier chapters. */
 #define _POSIX_C_SOURCE 200809L
 #include "swan.h"
+#include "swan-icons.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -76,7 +77,11 @@ static void draw(sw_ui *ui, void *data)
 		sw_div(ui, sw_s.flex_row, sw_s.flex_1, sw_s.justify.end,
 		       sw_s.items.center) {
 			if (p->battery >= 0) {
-				swc_battery(ui, p->battery, p->charging);
+				swc_icon(ui, p->charging ?
+						     swc_icon_battery_charging :
+					     p->battery < 30 ?
+						     swc_icon_battery_low :
+						     swc_icon_battery_full);
 			}
 			sw_label(ui, percent);
 		}

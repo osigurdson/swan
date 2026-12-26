@@ -1,9 +1,10 @@
-/* The shipped battery component next to a custom one built in this file.
+/* Two components of this app's own.
  *
- * swc_battery comes with swan. clock_pill below is an app's own component:
- * it claims a space with sw_space and draws in it. The _argb calls take raw colours,
+ * battery_icon picks one of the icons in swan-icons.h, and its colour. clock_pill
+ * claims a space with sw_space and draws in it. The _argb calls take raw colours,
  * for a pill that looks the same in every theme. */
 #include "swan.h"
+#include "swan-icons.h"
 #include "swan-system.h"
 #include <stdio.h>
 #include <string.h>
@@ -36,7 +37,25 @@ static bool poll(void *data)
 	return true;
 }
 
-/* A custom component: the Waybar clock pill. The battery level fills it from
+/* The icon and the colour that suit the level. */
+static void battery_icon(sw_ui *ui, int percent, bool charging)
+{
+	const char *icon = charging	? swc_icon_battery_charging :
+			   percent < 0	? swc_icon_battery :
+			   percent < 15 ? swc_icon_battery_warning :
+			   percent < 40 ? swc_icon_battery_low :
+			   percent < 80 ? swc_icon_battery_medium :
+					  swc_icon_battery_full;
+	sw_style color = charging     ? sw_s.text.success :
+			 percent < 0  ? sw_s.text.muted :
+			 percent < 15 ? sw_s.text.error :
+			 percent < 30 ? sw_s.text.warning :
+					sw_s.text.base_content;
+
+	swc_icon(ui, icon, color);
+}
+
+/* Drawn by hand: the Waybar clock pill. The battery level fills it from
  * the bottom, clipped to the pill's shape, with the time on top. */
 static void clock_pill(sw_ui *ui, const char *text, int percent, bool charging)
 {
@@ -80,17 +99,17 @@ static void draw(sw_ui *ui, void *data)
 
 	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
 		sw_label(ui, "This laptop");
-		swc_battery(ui, b->percent, b->charging);
+		battery_icon(ui, b->percent, b->charging);
 		sw_label(ui, percent);
 	}
 
 	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
 		sw_label(ui, "Levels     ");
-		swc_battery(ui, 100, false);
-		swc_battery(ui, 67, false);
-		swc_battery(ui, 25, false);
-		swc_battery(ui, 10, false);
-		swc_battery(ui, 40, true);
+		battery_icon(ui, 100, false);
+		battery_icon(ui, 67, false);
+		battery_icon(ui, 25, false);
+		battery_icon(ui, 10, false);
+		battery_icon(ui, 40, true);
 	}
 
 	sw_div(ui, sw_s.flex_row, sw_s.items.center) {

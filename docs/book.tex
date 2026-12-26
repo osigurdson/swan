@@ -991,18 +991,16 @@ A stat is one number that matters, with a title above it and a note below. \code
 
 \step[6]{cmp-stat}{5}
 
-\section{Battery, graph and waveform}
+\section{Graph and waveform}
 \begin{itemize}
-  \item \code{swc\_battery} fills to a percentage. It turns green while charging, yellow below
-    30\% and red below 15\%.
   \item \code{swc\_graph} draws percentages as bars, oldest first. Add \code{sw\_s.dotted} for a
     grid of dots.
   \item \code{swc\_waveform} draws audio samples from $-1$ to $1$. Add \code{sw\_s.dotted} for a
     grid of dots and \code{sw\_s.filled} to mirror each column around zero.
 \end{itemize}
 
-\drawfn{tutorial/src/widgets-components.c}{widgets-components}{17}{29}
-\shot{widgets-components}{\code{widgets-components.c}: batteries, a graph and two waveforms}
+\drawfn{tutorial/src/widgets-components.c}{widgets-components}{18}{30}
+\shot{widgets-components}{\code{widgets-components.c}: icons, a graph and two waveforms}
 
 \section{See them all}
 One of the examples in Swan's source has every control in it. Make its window wider and narrower, too:

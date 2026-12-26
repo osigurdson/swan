@@ -1,5 +1,6 @@
-/* Buttons, progress bars and the three shipped components. */
+/* Buttons, progress bars, icons, a graph and waveforms. */
 #include "swan.h"
+#include "swan-icons.h"
 #include <math.h>
 
 #define BARS 24
@@ -26,10 +27,10 @@ static void draw(sw_ui *ui, void *data)
 	sw_progress(ui, 85, sw_s.lg, sw_s.w_full, sw_s.bg.warning);
 
 	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-		swc_battery(ui, 80, false);
-		swc_battery(ui, 22, false);
-		swc_battery(ui, 9, false);
-		swc_battery(ui, 50, true);
+		swc_icon(ui, swc_icon_wifi);
+		swc_icon(ui, swc_icon_battery_full, sw_s.text.success);
+		swc_icon(ui, swc_icon_battery_low, sw_s.text.warning);
+		swc_icon(ui, swc_icon_bell_off, sw_s.text.muted);
 	}
 	sw_div(ui, sw_s.flex_row) {
 		swc_graph(ui, w->history, BARS, sw_s.flex_1, sw_s.h(12));

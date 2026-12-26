@@ -60,7 +60,7 @@ static void displays(sw_ui *ui, struct state *s)
 		sw_spacer(ui);
 		swc_icon(ui, swc_icon_wifi, sw_s.text.success);
 		swc_icon(ui, swc_icon_bell_off, sw_s.text.muted);
-		swc_battery(ui, 67, false);
+		swc_icon(ui, swc_icon_battery_medium);
 	}
 	swc_alert(ui, "Saved", sw_s.success);
 	sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.gap(4)) {

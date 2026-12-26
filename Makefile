@@ -302,14 +302,14 @@ check-gc: dist
 	@set -e; for e in blink battery monitor waveform; do \
 		source=examples/$$e.c; expected=; \
 		case $$e in \
-			battery) expected="swansys_read_battery swc_battery" ;; \
+			battery) expected="swansys_read_battery" ;; \
 			monitor) expected="swansys_read_cpu swansys_read_memory swc_graph_with" ;; \
 			waveform) source=tests/gc-waveform.c; expected=swc_waveform_with ;; \
 		esac; \
 		$(CC) -std=c11 -O2 -I$(DIST) -o $(BUILD)/gc-$$e $$source $(AMALGAMATION_O) \
 			$(WAYLAND_LIBS) -lm -Wl,--gc-sections; \
 		found=$$($(NM) --defined-only $(BUILD)/gc-$$e | \
-			awk '$$3 ~ /^(swc_(battery|graph_with|waveform_with)|swansys_.*)$$/ {print $$3}' | sort | paste -sd ' ' -); \
+			awk '$$3 ~ /^(swc_(graph_with|waveform_with)|swansys_.*)$$/ {print $$3}' | sort | paste -sd ' ' -); \
 		if [ "$$found" != "$$expected" ]; then \
 			echo "check: $$e linked [$$found], expected [$$expected]"; exit 1; \
 		fi; \
