@@ -57,14 +57,16 @@
 
 % The same for a file in tutorial/steps, which holds just the lines to show after a
 % comment: \step[another changed line]{name}{changed line, or 0}.
-\newcommand{\step}[3][0]{%
+% \stepas also names the figure, for code that isn't what draws the window.
+\newcommand{\step}[3][0]{\stepas[#1]{#2}{#3}{#2}}
+\newcommand{\stepas}[4][0]{%
   \par\nopagebreak\vspace{5pt}\noindent
   \begin{minipage}[c]{\dimexpr\linewidth-158pt}
   \def\changedline{#3}\def\otherline{#1}%
   \lstinputlisting[firstline=2,firstnumber=2,numbers=left,numbersep=0pt,numberstyle=\band,aboveskip=0pt,belowskip=0pt]{tutorial/steps/#2.c}
   \end{minipage}\hfill
   \begin{minipage}[c]{148pt}\raggedleft
-  \fbox{\includegraphics[width=137pt]{figures/step-#2.png}}
+  \fbox{\includegraphics[width=137pt]{figures/step-#4.png}}
   \end{minipage}\par\vspace{5pt}}
 
 % The theme card in another theme: \themed{size number}{theme}.
@@ -580,8 +582,8 @@ temperature, large and in the middle. \code{h\_full} makes the div as tall as th
 %--------------------------------------------------------------------
 \chapter{Color and themes}
 
-In Swan you don't pick a color, such as blue. You say what the color is \emph{for}, and the theme
-decides how it looks. These jobs are called \emph{roles}, and the names come from DaisyUI, a popular
+In Swan you usually don't pick a color, such as blue. You say what the color is \emph{for}, and the
+theme decides how it looks. These jobs are called \emph{roles}, and the names come from DaisyUI, a popular
 add-on for Tailwind. As in the last chapter, you can paste each piece into \code{draw} and watch it
 change.
 
@@ -594,12 +596,16 @@ Two buttons with no color look equally important:
 
 \step{color-primary}{3}
 
-\code{muted} is for text that matters less, such as a hint or a date:
+The code never says ``blue''. That came from the theme, so change the theme. This line goes in
+\code{main}, and \code{draw} stays exactly as it was:
 
-\step{color-muted}{5}
+\stepas{color-theme}{3}{color-primary-2}
 
-Buttons take \code{sw\_s.primary} directly. Everywhere else, say which part to color: \code{sw\_s.text}
-for the text, as here, or \code{sw\_s.bg} for the background.
+Save is still the main action, but now it is hot pink, and the rest of the window changed to match.
+Take the line out again if you want your window to look like the pictures that follow.
+
+Buttons take \code{sw\_s.primary} directly. Everywhere else, say which part to color: \code{sw\_s.bg}
+for the background or \code{sw\_s.text} for the text.
 
 \section{Backgrounds}
 There are three shades for backgrounds. The window itself is \code{base\_100}. Put a card on it with
@@ -619,6 +625,10 @@ Give the same card a \code{primary} background, and look at the text:
 It turned dark, and you didn't ask for that. Every background role comes with a text color that is
 readable on it, and Swan uses it for everything inside. It is a role too, called
 \code{primary\_content}, but you rarely need to write it yourself.
+
+When text matters less, such as a hint or a date, use \code{muted} to make it stand back:
+
+\step{color-muted}{6}
 
 \section{Good news and bad news}
 Four roles tell people how things are going: \code{info}, \code{success}, \code{warning} and
@@ -649,16 +659,7 @@ Because it only names roles, it works in any theme. This is the same code six mo
 \themed{5}{synthwave}\hfill\themed{6}{latte}\hfill\themed{7}{flexoki-light}
 \end{center}
 
-To choose a theme for your app, name it in \code{main}:
-
-\begin{lstlisting}
-sw_app app = {
-    .theme = "nord",
-    /* ...the rest stays the same... */
-};
-\end{lstlisting}
-
-People who use your app can choose their own without changing the code:
+You choose your app's theme with \code{.theme}, as you did with the two buttons. People who use your app can choose their own without changing the code:
 
 \begin{lstlisting}[language=sh]
 $ SWAN_THEME=gruvbox ./helloswan
