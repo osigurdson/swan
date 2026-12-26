@@ -1,6 +1,7 @@
 /* Flex-style layout: see layout.h. Two loops over the node array and no
  * recursion. Overflow is allowed: when children don't fit, they stick out
- * rather than shrink, and sizes never go negative. */
+ * rather than shrink, and sizes never go negative. Children that scroll are
+ * the exception: they give up height so that they fit. */
 #include "layout.h"
 
 static float clamp0(float v)
@@ -37,12 +38,59 @@ void layout_append(struct layout_node *nodes, int parent, int child)
 	p->last_child = child;
 }
 
+/* The tallest of the grid row starting at child c. Sets *next to the first
+ * child of the row after it. */
+static float grid_row(const struct layout_node *nodes, int c, int columns,
+		      int *next)
+{
+	float height = 0;
+
+	for (int i = 0; i < columns && c != LAYOUT_NONE; i++) {
+		if (nodes[c].natural_h > height) {
+			height = nodes[c].natural_h;
+		}
+		c = nodes[c].next_sibling;
+	}
+	*next = c;
+	return height;
+}
+
+/* The natural height of a grid's rows and the gaps between them. */
+static float grid_height(const struct layout_node *nodes,
+			 const struct layout_node *n, int *rows)
+{
+	float height = 0;
+
+	*rows = 0;
+	for (int c = n->first_child; c != LAYOUT_NONE; (*rows)++) {
+		height += grid_row(nodes, c, n->columns, &c);
+	}
+	return *rows > 1 ? height + n->gap * (float)(*rows - 1) : height;
+}
+
 void layout_measure(struct layout_node *nodes, int count)
 {
 	for (int i = count - 1; i >= 0; i--) {
 		struct layout_node *n = &nodes[i];
 
-		if (n->container) {
+		if (n->columns > 0) {
+			float widest = 0;
+			int rows;
+
+			for (int c = n->first_child; c != LAYOUT_NONE;
+			     c = nodes[c].next_sibling) {
+				if (nodes[c].natural_w > widest) {
+					widest = nodes[c].natural_w;
+				}
+			}
+			n->natural_w = widest * (float)n->columns +
+				       n->gap * (float)(n->columns - 1) +
+				       n->pad[LAYOUT_LEFT] +
+				       n->pad[LAYOUT_RIGHT];
+			n->natural_h = grid_height(nodes, n, &rows) +
+				       n->pad[LAYOUT_TOP] +
+				       n->pad[LAYOUT_BOTTOM];
+		} else if (n->container) {
 			bool row = n->dir == LAYOUT_ROW;
 			float main = 0, cross = 0;
 			int kids = 0;
@@ -77,6 +125,90 @@ void layout_measure(struct layout_node *nodes, int count)
 			n->natural_h = n->h;
 		}
 	}
+}
+
+/* Keep a scrolling container's offset in range for the room it is short of.
+ * Returns the width left for children beside any scrollbar. */
+static float update_scroll(struct layout_scroll *scroll, float overflow,
+			   float width)
+{
+	scroll->max = clamp0(overflow);
+	if (scroll->offset > scroll->max) {
+		scroll->offset = scroll->max;
+	}
+	return scroll->max > 0 ? clamp0(width - SCROLL_GUTTER) : width;
+}
+
+/* CSS's grid-cols-N: equal columns filled row by row. Each row is as tall as
+ * its tallest child, and spare height is shared between the rows. */
+static void arrange_grid(struct layout_node *nodes, int i)
+{
+	struct layout_node *n = &nodes[i];
+	float cw =
+		clamp0(n->width - n->pad[LAYOUT_LEFT] - n->pad[LAYOUT_RIGHT]);
+	float ch =
+		clamp0(n->height - n->pad[LAYOUT_TOP] - n->pad[LAYOUT_BOTTOM]);
+	float top = n->y + n->pad[LAYOUT_TOP];
+	int rows;
+	float free = ch - grid_height(nodes, n, &rows);
+
+	if (n->scroll) {
+		cw = update_scroll(n->scroll, -free, cw);
+		top -= n->scroll->offset;
+	}
+	float width = clamp0((cw - n->gap * (float)(n->columns - 1)) /
+			     (float)n->columns);
+	for (int c = n->first_child; c != LAYOUT_NONE;) {
+		int next;
+		float height = grid_row(nodes, c, n->columns, &next) +
+			       clamp0(free) / (float)rows;
+		float left = n->x + n->pad[LAYOUT_LEFT];
+
+		for (; c != next; c = nodes[c].next_sibling) {
+			struct layout_node *k = &nodes[c];
+			bool fill = k->h_mode == LAYOUT_FULL ||
+				    (k->h_mode == LAYOUT_AUTO &&
+				     n->items == LAYOUT_STRETCH);
+
+			k->width = k->w_mode == LAYOUT_FIXED ? k->w : width;
+			k->height = fill ? height : k->natural_h;
+			k->x = left;
+			k->y = top;
+			if (n->items == LAYOUT_CENTER) {
+				k->y += (height - k->height) / 2;
+			} else if (n->items == LAYOUT_END) {
+				k->y += height - k->height;
+			}
+			left += width + n->gap;
+		}
+		top += height + n->gap;
+	}
+}
+
+/* As in CSS, a child that scrolls can be smaller than its contents. Take the
+ * missing height from those children, in proportion to their size. */
+static float shrink_scrolling(struct layout_node *nodes,
+			      const struct layout_node *n, float missing)
+{
+	float total = 0;
+
+	for (int c = n->first_child; c != LAYOUT_NONE;
+	     c = nodes[c].next_sibling) {
+		if (nodes[c].scroll && nodes[c].h_mode == LAYOUT_AUTO) {
+			total += nodes[c].height;
+		}
+	}
+	if (total <= 0) {
+		return 0;
+	}
+	float taken = missing < total ? missing : total;
+	for (int c = n->first_child; c != LAYOUT_NONE;
+	     c = nodes[c].next_sibling) {
+		if (nodes[c].scroll && nodes[c].h_mode == LAYOUT_AUTO) {
+			nodes[c].height -= taken * nodes[c].height / total;
+		}
+	}
+	return taken;
 }
 
 /* Size and place the children of container i, whose own rectangle is set. */
@@ -116,12 +248,10 @@ static void arrange_children(struct layout_node *nodes, int i)
 	}
 	float free = content_main - used - (kids ? n->gap * (kids - 1) : 0);
 	if (n->scroll) {
-		n->scroll->max = clamp0(-free);
-		if (n->scroll->offset > n->scroll->max)
-			n->scroll->offset = n->scroll->max;
+		content_cross = update_scroll(n->scroll, -free, cw);
 		cy -= n->scroll->offset;
-		if (n->scroll->max > 0)
-			content_cross = clamp0(cw - SCROLL_GUTTER);
+	} else if (!row && free < 0) {
+		free += shrink_scrolling(nodes, n, -free);
 	}
 	if (kids == 0) {
 		return;
@@ -205,7 +335,9 @@ void layout_arrange(struct layout_node *nodes, int count, float x, float y,
 	nodes[0].width = clamp0(w);
 	nodes[0].height = clamp0(h);
 	for (int i = 0; i < count; i++) {
-		if (nodes[i].container) {
+		if (nodes[i].columns > 0) {
+			arrange_grid(nodes, i);
+		} else if (nodes[i].container) {
 			arrange_children(nodes, i);
 		}
 	}

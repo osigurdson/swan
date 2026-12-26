@@ -194,6 +194,78 @@ static void test_centred_clock(void)
 	CHECK(NEAR(n[left].width, n[right].width));
 }
 
+/* Equal columns filled row by row, as CSS lays out grid-cols-2. */
+static void test_grid(void)
+{
+	struct layout_node n[6];
+	int count = 0;
+	int grid = add_box(n, &count, -1, LAYOUT_COL);
+	n[grid].columns = 2;
+	n[grid].gap = 10;
+	n[grid].items = LAYOUT_STRETCH;
+	for (int side = 0; side < 4; side++) {
+		n[grid].pad[side] = 5;
+	}
+	int a = add(n, &count, grid, 40, 20);
+	int b = add(n, &count, grid, 70, 30);
+	int c = add(n, &count, grid, 10, 50);
+
+	layout_measure(n, count);
+	CHECK(NEAR(n[grid].natural_w, 160) && NEAR(n[grid].natural_h, 100));
+	layout_arrange(n, count, 0, 0, 220, 100);
+	CHECK(NEAR(n[a].x, 5) && NEAR(n[a].y, 5));
+	CHECK(NEAR(n[a].width, 100) && NEAR(n[a].height, 30));
+	CHECK(NEAR(n[b].x, 115) && NEAR(n[b].width, 100));
+	CHECK(NEAR(n[c].x, 5) && NEAR(n[c].y, 45) && NEAR(n[c].height, 50));
+
+	/* Spare height is shared by the rows, and items places children. */
+	n[grid].items = LAYOUT_END;
+	layout_arrange(n, count, 0, 0, 220, 140);
+	CHECK(NEAR(n[a].y, 35) && NEAR(n[a].height, 20));
+	CHECK(NEAR(n[b].y, 25) && NEAR(n[c].y, 85));
+
+	/* Too short: a scrolling grid leaves room for the thumb. */
+	struct layout_scroll scroll = { .offset = 500 };
+	n[grid].scroll = &scroll;
+	layout_arrange(n, count, 0, 0, 220, 60);
+	CHECK(NEAR(scroll.max, 40) && NEAR(scroll.offset, 40));
+	CHECK(NEAR(n[a].width, 94) && NEAR(n[b].x, 109));
+
+	/* An empty grid is only its padding. */
+	count = 1;
+	n[grid].first_child = n[grid].last_child = LAYOUT_NONE;
+	n[grid].scroll = NULL;
+	lay_out(n, count, 220, 60);
+	CHECK(NEAR(n[grid].natural_h, 10) && NEAR(n[grid].natural_w, 20));
+}
+
+/* Tailwind's `grow overflow-y-auto` scrolls: only children that scroll give
+ * up height, and only as much as is missing. */
+static void test_scroll_shrinks(void)
+{
+	struct layout_node n[4];
+	int count = 0;
+	struct layout_scroll scroll = { 0 };
+	int col = add_box(n, &count, -1, LAYOUT_COL);
+	int header = add(n, &count, col, 50, 30);
+	int list = add_box(n, &count, col, LAYOUT_COL);
+	add(n, &count, list, 50, 200);
+	n[list].grow = 1;
+	n[list].scroll = &scroll;
+	lay_out(n, count, 100, 100);
+	CHECK(NEAR(n[header].height, 30));
+	CHECK(NEAR(n[list].height, 70) && NEAR(scroll.max, 130));
+
+	layout_arrange(n, count, 0, 0, 100, 300);
+	CHECK(NEAR(n[list].height, 270) && NEAR(scroll.max, 0));
+
+	/* A height of its own is kept. */
+	n[list].h_mode = LAYOUT_FIXED;
+	n[list].h = 90;
+	lay_out(n, count, 100, 100);
+	CHECK(NEAR(n[list].height, 90) && NEAR(scroll.max, 110));
+}
+
 /* Whole frames. */
 
 /* Render app at width x height logical pixels and scale120. */
@@ -1156,6 +1228,8 @@ int main(int argc, char **argv)
 	test_grow();
 	test_justify();
 	test_centred_clock();
+	test_grid();
+	test_scroll_shrinks();
 	const char *slash = strrchr(argv[0], '/');
 	test_default_draw(slash ? slash + 1 : argv[0]);
 	test_theme_switch();
