@@ -1,4 +1,4 @@
-// The proposed vocabulary: every sw_s style, sw_c role and sw_ call, with
+// The vocabulary: every sw_s style, sw_c role and sw_ call, with
 // its help text. The parser, completion and reference all read these tables.
 // guide: false marks names the field guide doesn't have.
 const unit = (k) => ({ args: 1, make: (n) => [{ k, v: 4 * n }] });

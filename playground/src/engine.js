@@ -99,6 +99,16 @@ function layoutMeasure(nodes) {
 	}
 }
 
+// As in CSS, a child that scrolls can be smaller than its contents.
+function shrinkScrolling(nodes, n, missing) {
+	const kids = childrenOf(nodes, n).filter((k) => k.scroll && k.hMode === AUTO);
+	const sum = kids.reduce((t, k) => t + k.height, 0);
+	if (sum <= 0) return 0;
+	const taken = Math.min(missing, sum);
+	for (const k of kids) k.height -= (taken * k.height) / sum;
+	return taken;
+}
+
 function arrangeChildren(nodes, i) {
 	const n = nodes[i], row = n.dir === ROW;
 	const cx = n.x + n.pad[LEFT];
@@ -125,7 +135,7 @@ function arrangeChildren(nodes, i) {
 		n.scroll.offset = Math.min(n.scroll.offset, n.scroll.max);
 		cy -= n.scroll.offset;
 		if (n.scroll.max > 0) contentCross = clamp0(cw - SCROLL_GUTTER);
-	}
+	} else if (!row && free < 0) free += shrinkScrolling(nodes, n, -free);
 	if (!kids) return;
 
 	if (free > 0 && growTotal > 0) {

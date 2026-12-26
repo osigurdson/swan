@@ -5,7 +5,7 @@ const EXAMPLES = [
 		note: "Page 1 of the field guide, rewritten with sw_div and the Tailwind-style names.",
 		code: String.raw`#include "swan.h"
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
     const sw_style card = SW_STYLE(sw_s.p(6), sw_s.rounded.lg);
     sw_div(ui, card, sw_s.gap(4), sw_s.bg.base_200) {

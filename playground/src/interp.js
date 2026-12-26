@@ -30,7 +30,7 @@ const T = {
 };
 const ptrTo = (to) => ({ k: "ptr", to, size: 8 });
 const structOf = (name, fields) => ({ k: "struct", name, fields });
-const RECT = structOf("swan_rect", ["x", "y", "w", "h"].map((name) => ({ name, t: T.int })));
+const RECT = structOf("sw_rect", ["x", "y", "w", "h"].map((name) => ({ name, t: T.int })));
 const INT_NAMES = "size_t ssize_t int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t time_t".split(" ");
 const BASIC = "void char short int long float double signed unsigned bool _Bool".split(" ");
 const QUALIFIERS = "const static volatile extern inline register restrict".split(" ");
@@ -99,14 +99,14 @@ class Parser {
 	constructor(source) {
 		this.toks = lex(source);
 		this.i = 0;
-		const theme = structOf("swan_theme", [{ name: "name", t: ptrTo(T.char) }, { name: "colors", t: { k: "arr", of: T.int, n: ROLES.length } }, { name: "radius", t: T.int }]);
-		const app = structOf("swan_app", [
+		const theme = structOf("sw_theme", [{ name: "name", t: ptrTo(T.char) }, { name: "colors", t: { k: "arr", of: T.int, n: ROLES.length } }, { name: "radius", t: T.int }]);
+		const app = structOf("sw_app", [
 			{ name: "name", t: ptrTo(T.char) }, { name: "width", t: T.int }, { name: "height", t: T.int },
 			{ name: "state", t: ptrTo(T.void) }, { name: "draw", t: ptrTo(T.void) }, { name: "poll", t: ptrTo(T.void) },
 			{ name: "poll_ms", t: T.int }, { name: "theme", t: ptrTo(T.char) }, { name: "custom_theme", t: ptrTo(theme) },
 		]);
-		this.structs = new Map([["swan_ui", T.ui], ["sw_ui", T.ui], ["swan_app", app], ["sw_app", app], ["swan_rect", RECT], ["sw_rect", RECT], ["swan_theme", theme]]);
-		this.types = new Map([["sw_style", T.style], ["sw_color", T.int], ["sw_rect", RECT], ["sw_ui", T.ui], ["sw_app", app], ...INT_NAMES.map((n) => [n, { k: "int", size: /64|size|time/.test(n) ? 8 : 4 }])]);
+		this.structs = new Map([["sw_ui", T.ui], ["sw_app", app], ["sw_rect", RECT], ["sw_theme", theme]]);
+		this.types = new Map([["sw_style", T.style], ["sw_color", T.int], ["sw_rect", RECT], ["sw_ui", T.ui], ["sw_app", app], ["sw_theme", theme], ...INT_NAMES.map((n) => [n, { k: "int", size: /64|size|time/.test(n) ? 8 : 4 }])]);
 		this.enums = [];
 		this.styleUses = [];
 	}
@@ -504,7 +504,7 @@ class Parser {
 		}
 		const moved = RENAMED_CALLS[tok.v.replace(/^swan_/, "sw_")];
 		if (moved) this.fail(`${tok.v} is now ${moved}`, tok);
-		if (/^(SWAN_|swan_)/.test(tok.v) && tok.v !== "swan_run") {
+		if (/^(SWAN_|swan_)/.test(tok.v)) {
 			const now = { swan_button: "sw_btn", swan_clip_begin: "sw_clip" }[tok.v] || tok.v.replace(/^swan_/, "sw_");
 			this.fail(CALLS[now] ? `${tok.v} is the old name; use ${CALLS[now].sig}` : tok.v.startsWith("SWAN_") ? `${tok.v} is the old style; use sw_s. for styles and sw_c. for colours` : `${tok.v} isn't in the playground, which covers the core API`, tok);
 		}
@@ -610,7 +610,7 @@ class Program {
 				if (!this.app.draw) throw new SwanError("main never calls sw_run with an app that has a draw function", main.v.def.line);
 			} else {
 				const draw = this.globals.get("draw");
-				if (!draw) throw new SwanError("define draw(struct swan_ui *ui, void *data), or write just its statements", body[0]?.line || 1);
+				if (!draw) throw new SwanError("define draw(sw_ui *ui, void *data), or write just its statements", body[0]?.line || 1);
 				this.app.draw = this.callback(draw.v);
 			}
 		});
@@ -630,7 +630,7 @@ class Program {
 	}
 	run(app, line) {
 		const struct = app instanceof Ptr && app.cells[app.i]?.v;
-		if (!(struct instanceof Struct) || struct.t.name !== "swan_app") throw new SwanError("sw_run takes a pointer to an app: sw_run(&app)", line);
+		if (!(struct instanceof Struct) || struct.t.name !== "sw_app") throw new SwanError("sw_run takes a pointer to an app: sw_run(&app)", line);
 		const get = (name) => struct.f[name].v;
 		if (!(get("draw") instanceof Fn)) throw new SwanError("the app has no .draw function", line);
 		const poll = get("poll"), theme = get("theme");
@@ -1057,7 +1057,7 @@ class Program {
 		return Math.trunc(num(v));
 	}
 	rect(v, line) {
-		if (!(v instanceof Struct) || v.t.name !== "swan_rect") throw new SwanError("this argument should be a sw_rect", line);
+		if (!(v instanceof Struct) || v.t.name !== "sw_rect") throw new SwanError("this argument should be a sw_rect", line);
 		return { x: v.f.x.v, y: v.f.y.v, w: v.f.w.v, h: v.f.h.v };
 	}
 	styles(values, call, line) {
@@ -1079,7 +1079,7 @@ class Program {
 		}
 		const args = e.args.map((a) => this.eval(a));
 		this.line = line;
-		if (name === "sw_run" || name === "swan_run") return this.run(args[0], line);
+		if (name === "sw_run") return this.run(args[0], line);
 		if (name === "sw_theme_at") return THEMES[this.int(args[0], line)]?.name || 0;
 		if (CALLS[name]) return this.swan(name, this.ui(args[0], e), args.slice(1), line);
 		if (MATH[name] || MATH[`${name}f`]) return new Flt((MATH[name] || MATH[`${name}f`])(...args.map(num)));
