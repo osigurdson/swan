@@ -27,16 +27,16 @@ int sw_run(const sw_app *app)
 	ui_set_scale(&ui, 360);
 	int w = ui.width * 3, h = ui.height * 3;
 	uint32_t *px = malloc(sizeof *px * (size_t)w * (size_t)h);
-	ui_render(&ui, px, w, h);
+	ui_render_settled(&ui, px, w, h, NULL);
 	/* Replay the book's search exercise using the real edit queue. */
 	const char *search = getenv("SHOT_SEARCH");
 	if (search && *search) {
 		for (const char *p = "cal"; *p; p++)
 			ui_edit(&ui, (struct edit_event){ .op = EDIT_INSERT,
 							  .text = { *p } });
-		ui_render(&ui, px, w, h);
+		ui_render_settled(&ui, px, w, h, NULL);
 		ui_edit(&ui, (struct edit_event){ .op = EDIT_SUBMIT });
-		ui_render(&ui, px, w, h);
+		ui_render_settled(&ui, px, w, h, NULL);
 	}
 	FILE *f = fopen(getenv("SHOT_OUT"), "wb");
 	fprintf(f, "%d %d\n", w, h);

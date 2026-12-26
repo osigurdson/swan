@@ -69,6 +69,13 @@
   \fbox{\includegraphics[width=137pt]{figures/step-#4.png}}
   \end{minipage}\par\vspace{5pt}}
 
+% What a step looks like next, such as after a click: \after{text}{figure}.
+\newcommand{\after}[2]{\par\nopagebreak\vspace{3pt}\noindent
+  \begin{minipage}[c]{\dimexpr\linewidth-158pt}#1\end{minipage}\hfill
+  \begin{minipage}[c]{148pt}\raggedleft
+  \fbox{\includegraphics[width=137pt]{figures/step-#2.png}}
+  \end{minipage}\par\vspace{5pt}}
+
 % The theme card in another theme: \themed{size number}{theme}.
 \newcommand{\themed}[2]{\begin{minipage}{112pt}\centering
   \fbox{\includegraphics[width=104pt]{figures/step-theme-card-#1.png}}\\[2pt]\small\code{#2}\end{minipage}}
@@ -710,14 +717,219 @@ draws a bar.
 \end{center}
 
 %--------------------------------------------------------------------
+\chapter{Interacting with controls}\label{chap:interacting}
+
+A control is something people can use, such as a button. This chapter shows how your app finds out that
+someone used one, and how to make controls of your own.
+
+The examples need a few more things to remember. Add them to the struct at the top of your file, and give
+them a starting value in \code{main}:
+
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}
+struct counter {
+    int clicks;
+    bool open;
+    int volume;
+    int bass;
+    float x, y;
+};
+
+/* ...and in main: */
+struct counter counter = {.volume = 40, .bass = 70, .x = 0.3, .y = 0.6};
+\end{lstlisting}
+\end{minipage}
+
+\section{Was it clicked?}
+\code{sw\_btn} does two jobs. It draws the button, and it tells you whether the button was just clicked. So
+you can read the \code{if} below as ``draw this button, and if it was clicked, add one'':
+
+\step[9]{act-click}{8}
+
+\after{Click it, and the number goes up:}{act-click-2}
+
+\pagebreak[4]
+If you know HTML, notice what is missing. There is no \code{onclick}, and no code that updates the label.
+Here is what happens instead:
+
+\begin{enumerate}
+\item You click, and Swan calls \code{draw}.
+\item The label is drawn. It still says 0.
+\item \code{sw\_btn} returns true, just this once, so \code{clicks} becomes 1.
+\item Swan knows a button was used, so it calls \code{draw} again straight away. This time
+  \code{sw\_btn} returns false, and the label says 1.
+\end{enumerate}
+
+So you never have to change what is on the screen. Change your data, and \code{draw} shows it.
+
+\section{Showing and hiding}
+The same idea makes things appear. The button flips \code{open}, and the label is only drawn when
+\code{open} is true:
+
+\step[5]{act-open}{4}
+
+\after{Click it, and the label appears. The text on the button depends on \code{open} too, but it is
+still the same button.}{act-open-2}
+
+\section{Showing progress}
+\code{sw\_progress} draws a bar that is filled from 0 to 100. It only shows a number, so you can't click it
+or drag it:
+
+\step{act-progress}{4}
+
+To let people change the number, put a button next to it:
+
+\step[6]{act-progress-btn}{5}
+
+At 100 the bar is full, but the button would keep adding. \code{sw\_s.disabled} turns a button off when
+something is true. It goes gray and ignores clicks:
+
+\step{act-disabled}{6}
+
+\section{Dragging}
+\code{sw\_range} is a slider. Drag it, and the number follows:
+
+\step{act-range}{8}
+
+\code{\&c->volume} tells the slider where your number is kept, so that it can change it. Like
+\code{sw\_btn}, it returns true when it was used, so \code{if (sw\_range(...))} is the place to do
+something with the new number.
+
+\section{Making your own control}
+A control of your own is a function that uses other controls. This one puts a bar between two buttons:
+
+\step{act-stepper}{0}
+
+\code{int *value} means ``where the number is kept'', which is what \code{\&c->volume} gives it.
+\code{*value} is the number that is there.
+
+Now it works like any other control, and you can use it as often as you like. Each one changes its own
+number:
+
+\step[7]{act-two}{5}
+
+\section{Clicking on anything}
+Buttons aren't the only things you can click. Add \code{sw\_s.pointer} to anything, and Swan tells you
+what the mouse is doing to it. Here that is a whole card:
+
+\step[5]{act-card}{3}
+
+\after{Click it, and it changes color.}{act-card-2}
+
+\code{card} is a small struct that Swan fills in. You give it a name, pass its address, and read it
+afterwards.
+
+It knows more than \code{clicked}. A right click is one more \code{if}:
+
+\step{act-right}{0}
+
+These are the parts you'll use most:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\code{over} & the mouse is on it \\
+\code{down} & the left button is held on it \\
+\code{clicked}, \code{double\_clicked} & the left button \\
+\code{right\_clicked}, \code{middle\_clicked} & the other buttons \\
+\code{wheel\_y} & how far the wheel turned; down is positive \\
+\code{shift}, \code{ctrl}, \code{alt} & these keys were held \\
+\code{x}, \code{y} & where the mouse is, from its top left \\
+\end{tabular}
+\end{center}
+
+\section{Drawing a control you can drag}
+That is all you need to make a slider of your own. \code{sw\_space} sets aside some room, and
+\code{sw\_fill} draws in it:
+
+\step[5]{act-bars}{8}
+
+While the mouse is down, \code{p.x} says how far along it is, and that becomes the value. A drag can go past
+either end, so the next two lines keep the value between 0 and 100.
+
+It returns true when the value changed, just as \code{sw\_btn} returns true when it was clicked. So you use
+it in the same way:
+
+\step[7]{act-bars-use}{6}
+
+That is the whole pattern. A control shows a value, changes it when someone uses it, and tells you that it
+did.
+
+\section{A pad with two values}
+A slider goes one way. A pad goes both ways, so it has two values, \code{x} and \code{y}. Here they go
+from 0 to 1, with 0,~0 at the lower left, as on a graph:
+
+\step[16]{act-pad}{15}
+
+There are three new ideas in it:
+
+\begin{itemize}
+\item \code{sw\_space} takes styles, so it can draw the background. You only draw the dot.
+\item The dot is 16 wide, so it has 16 less than the pad's width to move in. That is \code{across}, and
+  \code{down} is the same for the height. \code{unit} keeps the result between 0 and 1 when a drag goes
+  past the edge.
+\item The mouse and \code{sw\_fill} measure \code{y} from the top. \code{1 -} turns it over, once on
+  the way in and once on the way out.
+\end{itemize}
+
+Now use it, and show the numbers:
+
+\step[7]{act-pad-use}{6}
+
+\code{x} and \code{y} are fractions, not pixels, so the dot keeps its place when the pad gets bigger.
+
+\pagebreak[4]
+\section{Letting your control take styles}
+You can write \code{sw\_btn(ui, "Save")} or \code{sw\_btn(ui, "Save", sw\_s.primary, sw\_s.lg)}. For
+your own control to work like that, change two things. Take a style and pass it to \code{sw\_space}, last,
+so that it wins over your own:
+
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}
+static void pad(sw_ui *ui, float *x, float *y, sw_style style) {
+    ...
+    sw_rect r = sw_space(ui, 220, 96, sw_s.pointer(&p),
+                         sw_s.bg.base_300, sw_s.rounded.lg, style);
+\end{lstlisting}
+\end{minipage}
+
+Then add this below the function:
+
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}
+#define pad(ui, x, y, ...) pad(ui, x, y, SW_STYLE(__VA_ARGS__))
+\end{lstlisting}
+\end{minipage}
+
+C has no optional arguments, and this line makes up for it. The \code{...} stands for everything after
+\code{y}, even if that is nothing, and \code{SW\_STYLE} packs it into one style. Now both of these work:
+
+\step[7]{act-pad-looks}{6}
+
+\section{What Swan's own controls are made of}
+\code{sw\_btn}, \code{sw\_progress} and \code{sw\_range} are built this way too. They use nothing that
+your app can't. You can read them in \code{components/} in Swan's source, and copy one as a start. They use
+a few more calls that you may want later:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\code{sw\_look\_of(ui, style)} & the color, size and so on that were asked for \\
+\code{sw\_remember(ui, type)} & something to keep between frames \\
+\code{sw\_s.press(\&p)} & like \code{pointer}, with less redrawing \\
+\code{sw\_text\_in(ui, r, text, ...)} & text in the middle of a rectangle \\
+\code{sw\_mix(a, b, 0.2)} & a color with some of another, for a hover \\
+\end{tabular}
+\end{center}
+
+The comments in \code{swan.h} explain each one.
+
+%--------------------------------------------------------------------
 \chapter{Built-in widgets and components}
 
-The core vocabulary is deliberately small: labels, buttons, text fields, progress bars, divs
-and spacers. Three components ship with the library on top of that: \code{sw\_battery},
-\code{sw\_graph} and \code{sw\_waveform}.
+The core of Swan is deliberately small: divs, labels, text fields, spacers, and the means to draw. The
+rest are components made from it: \code{sw\_btn}, \code{sw\_progress}, \code{sw\_range},
+\code{sw\_battery}, \code{sw\_graph} and \code{sw\_waveform}.
 
-Everything before this chapter was core Swan. The components are the first part that sits outside it,
-and you only carry the ones you call. When \code{swan build} links your app, it leaves out every
+You only carry the components you call. When \code{swan build} links your app, it leaves out every
 component the app never calls, so an app with no graph has no graph code in it. Swan Sys, in
 Chapter~\ref{chap:system}, works the same way.
 
@@ -821,21 +1033,22 @@ zero for the first match. Later matches draw normally.
 %--------------------------------------------------------------------
 \chapter{Drawing your own components}
 
-When the vocabulary is not enough, you draw. There are two ways, depending on whether the component
-has a fixed size or should stretch with the layout.
+When the vocabulary is not enough, you draw. There are two ways. \code{sw\_space} is the one to start with,
+as in Chapter~\ref{chap:interacting}. \code{sw\_custom} is for drawings that need every pixel of a
+high-resolution screen, such as a graph.
 
-\section{Fixed size: sw\_space}
+\section{Drawing in the layout: sw\_space}
 Claim some logical pixels with \code{sw\_space}. It reserves a spot in the layout and returns a
 rectangle whose origin is its top-left corner. Everything you draw after that (\code{sw\_fill},
 \code{sw\_text}, \code{sw\_clip}) is relative to that rectangle, until the next widget or
-container.
+container. With a style such as \code{sw\_s.w\_full} it stretches, and the rectangle has the size it got.
 
 \code{sw\_fill} and \code{sw\_text} take a theme color, so your component follows the theme like the
 built-in ones. If it needs a color no theme has, \code{sw\_fill\_argb} and \code{sw\_text\_argb} take a
 raw one.
 
-\section{Any size: sw\_custom}
-For something that grows with the layout, fill in a \code{sw\_drawing}: a natural size, a
+\section{Exact pixels: sw\_custom}
+Fill in a \code{sw\_drawing}: a natural size, a
 paint callback, and optionally some bytes of data that swan copies immediately (so a local variable
 is fine). After layout, swan calls your callback with the final size, in \emph{physical} pixels. The
 callback should have no side effects, because swan may skip or repeat it.

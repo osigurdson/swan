@@ -18,25 +18,46 @@ SIZES = {}
 
 # The steps in the layout and color chapters: each file is the inside of a draw
 # function, after a comment with the window sizes to draw it at. NAME.c gives
-# step-NAME.png, and a second size step-NAME-2.png. 240x48:nord draws in that theme.
+# step-NAME.png, and a second size step-NAME-2.png. 240x48:nord draws in that theme,
+# and 240x48@clicks=1 starts from that state. A step can hold whole functions instead;
+# without a draw it gets one that calls it, and +NAME puts another step's first.
 STEP = """#include "swan.h"
 #include <stdio.h>
 #include <string.h>
-static void draw(sw_ui *ui, void *data)
-{
-	(void)data;
-#include "%s"
-}
+struct counter { int clicks; bool open; int volume, bass; float x, y; };
+%s
 int main(void)
 {
-	return sw_run(&(sw_app){ .draw = draw, .theme = "%s" });
+	struct counter counter = { %s };
+	return sw_run(&(sw_app){ .draw = draw, .state = &counter, .theme = "%s" });
 }
 """
+BODY = "static void draw(sw_ui *ui, void *data)\n{\n\t(void)data;\n%s}\n"
+
+
+def program(path, theme, state):
+    head, code = path.read_text().split("\n", 1)
+    if not code.startswith("static "):
+        code = BODY % code
+    for name in re.findall(r"\+([\w-]+)", head):
+        first = path.with_name(name + ".c").read_text().split("\n", 1)[1]
+        code = first.split("static void draw(")[0] + code
+    if "void draw(" not in code:
+        fields = ("x", "y") if "float *x" in code else ("volume",)
+        call = re.findall(r"^static \w+ (\w+)", code, re.M)[-1]
+        args = ", ".join(f"&((struct counter *)data)->{f}" for f in fields)
+        code += BODY % f"\t{call}(ui, {args});\n"
+    start = {"volume": "40", "bass": "70", "x": "0.3", "y": "0.6", **dict(s.split("=") for s in state.split(",") if s)}
+    return STEP % (code, ", ".join(f".{k} = {v}" for k, v in start.items()), theme or "dark")
+
+
 STEPS = {}
 for path in sorted((HERE / "tutorial/steps").glob("*.c")):
-    for i, (size, theme) in enumerate(re.findall(r"(\d+x\d+)(?::([\w-]+))?", path.read_text().split("\n", 1)[0])):
+    head = path.read_text().split("\n", 1)[0]
+    for i, (size, theme, state) in enumerate(
+            re.findall(r"(\d+x\d+)(?::([\w-]+))?(?:@([\w=,.]+))?", head)):
         name = f"step-{path.stem}" + (f"-{i + 1}" if i else "")
-        STEPS[name], SIZES[name] = (path, theme or "dark"), size
+        STEPS[name], SIZES[name] = program(path, theme, state), size
 SOURCES["search"] = ROOT / "examples/search.c"
 (HERE / "figures").mkdir(exist_ok=True)
 subprocess.run(["make", "-s", "-C", str(ROOT), "all"], check=True)
@@ -62,9 +83,9 @@ def figure(tmp, objects, name, src):
 
 with tempfile.TemporaryDirectory() as t, ThreadPoolExecutor(os.cpu_count()) as pool:
     tmp = Path(t)
-    for name, step in STEPS.items():
+    for name, code in STEPS.items():
         SOURCES[name] = tmp / f"{name}.c"
-        SOURCES[name].write_text(STEP % step)
+        SOURCES[name].write_text(code)
     objects = [tmp / f"lib-{src.stem}.o" for src in lib]
     list(pool.map(lambda job: subprocess.run([*cc, "-c", "-o", *job], check=True), zip(objects, lib)))
     for name in pool.map(lambda job: figure(tmp, objects, *job), sorted(SOURCES.items())):
