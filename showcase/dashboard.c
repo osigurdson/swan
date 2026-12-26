@@ -52,7 +52,6 @@ struct state {
 
 	int temp; /* package temperature in °C, or -1 */
 	char sensor[256];
-	int tab; /* the group shown when the window is too small for all */
 };
 
 /* Reading the system. */
@@ -278,10 +277,8 @@ static float nice_max(float v)
 /* Drawing. Every chart is a stock sw_graph (values 0 to 100) and every
  * meter a sw_progress. */
 
-/* A raised panel. */
-#define CARD(ui, ...)                                                \
-	sw_div(ui, sw_s.p_px(16), sw_s.gap_px(10), sw_s.bg.base_200, \
-	       sw_s.rounded.px(12), __VA_ARGS__)
+/* A raised panel's styles. A macro, so every card can share them. */
+#define CARD sw_s.p(4), sw_s.gap(2.5), sw_s.bg.base_200, sw_s.rounded.xl
 
 #define MUTED sw_s.text.muted, sw_s.text.sm
 
@@ -304,37 +301,6 @@ static float net_max(const struct state *s, int from)
 	return nice_max(max);
 }
 
-/* The layout follows the window. Wide puts the cards three across, medium
- * two, narrow one. In narrow or short windows the cards under the tiles
- * become tabs. Small windows also drop the tiles' graphs, since the cards
- * show the same history. */
-enum width { NARROW, MEDIUM, WIDE };
-enum tab { TAB_CPU, TAB_NETWORK, TAB_STORAGE, TABS };
-
-static const char *const tab_names[TABS] = { "CPU", "Network", "Storage" };
-
-struct layout {
-	enum width width;
-	int tile_columns; /* 4 in one row, or 2 in two */
-	bool tabs, tile_graphs;
-};
-
-static struct layout layout_for(sw_ui *ui)
-{
-	sw_rect r = sw_window_rect(ui);
-	struct layout l = {
-		.width = r.w >= 1000 ? WIDE :
-			 r.w >= 640  ? MEDIUM :
-				       NARROW,
-		.tile_columns = r.w >= 900 ? 4 : 2,
-	};
-	/* Roughly the height everything needs, from the renders. */
-	int full = l.width == WIDE ? 680 : l.tile_columns == 4 ? 900 : 1080;
-	l.tabs = l.width == NARROW || r.h < full;
-	l.tile_graphs = !l.tabs || r.h >= 900;
-	return l;
-}
-
 /* A headline number with a one-minute graph under it. */
 struct tile {
 	const char *name;
@@ -343,57 +309,47 @@ struct tile {
 	sw_color color;
 };
 
-static void tile(sw_ui *ui, const struct tile *t, bool graph)
+static void tile(sw_ui *ui, const struct tile *t)
 {
-	CARD(ui, sw_s.flex_1, sw_s.gap_px(4))
-	{
+	sw_div(ui, CARD, sw_s.gap(1)) {
 		sw_label(ui, t->name, MUTED);
 		sw_label(ui, t->value, sw_s.text.xl, sw_s.font.bold);
-		sw_label(ui, t->detail, MUTED);
-		if (graph) {
-			sw_graph(ui, t->minute, 60, sw_s.w_full, sw_s.h_px(32),
-				 sw_s.bg_color(t->color));
-		}
+		if (sw_xs(ui))
+			sw_label(ui, t->detail, MUTED);
+		sw_graph(ui, t->minute, 60, sw_s.w_full, sw_s.h(8),
+			 sw_s.bg_color(t->color));
 	}
 }
 
-/* Narrow windows put the system line under the header, not beside it. */
-static void header(sw_ui *ui, struct state *s, const struct layout *l)
+static void header(sw_ui *ui, struct state *s)
 {
-	bool narrow = l->width == NARROW;
 	char sub[160];
 
 	snprintf(sub, sizeof sub, "%s  \u00b7  %s  \u00b7  %d threads",
 		 s->kernel, s->uptime, s->online);
-	sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.px_px(4),
-	       sw_s.gap_px(12)) {
-		sw_div(ui, sw_s.gap_px(2)) {
+	sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.px(1), sw_s.gap(3)) {
+		sw_div(ui, sw_s.gap(0.5)) {
 			sw_label(ui, s->host, sw_s.text.xl, sw_s.font.bold);
-			if (!narrow) {
+			if (sw_sm(ui))
 				sw_label(ui, sub, MUTED);
-			}
 		}
 		sw_spacer(ui);
-		sw_div(ui, sw_s.flex_row, sw_s.gap_px(6), sw_s.px_px(12),
-		       sw_s.py_px(6), sw_s.items.center, sw_s.bg.base_200,
-		       sw_s.rounded.full) {
-			sw_label(ui, "\uf111", sw_s.text.success, sw_s.text.sm);
-			sw_label(ui, "Live", sw_s.text.sm);
+		if (sw_xs(ui)) {
+			sw_div(ui, sw_s.flex_row, sw_s.gap(1.5), sw_s.px(3),
+			       sw_s.py(1.5), sw_s.items.center,
+			       sw_s.bg.base_200, sw_s.rounded.full) {
+				sw_label(ui, "\uf111", sw_s.text.success);
+				sw_label(ui, "Live");
+			}
 		}
 		sw_label(ui, s->clock, sw_s.text.lg, sw_s.font.bold);
 		if (sw_btn(ui, sw_theme_name(ui), sw_s.sm, sw_s.outline,
-			   sw_s.w_px(110))) {
+			   sw_s.w_px(110)))
 			sw_next_theme(ui);
-		}
-	}
-	if (narrow) {
-		sw_div(ui, sw_s.flex_row, sw_s.px_px(4)) {
-			sw_label(ui, sub, MUTED);
-		}
 	}
 }
 
-static void tiles(sw_ui *ui, struct state *s, const struct layout *l)
+static void tiles(sw_ui *ui, struct state *s)
 {
 	const int last = HISTORY - 1, minute = HISTORY - 60;
 	struct tile t[4] = {
@@ -414,18 +370,18 @@ static void tiles(sw_ui *ui, struct state *s, const struct layout *l)
 		strcpy(t[0].detail, "All logical CPUs");
 	memcpy(t[0].minute, s->busy + minute, sizeof t[0].minute);
 
-	format_gib(a, sizeof a, (double)s->mem_used);
 	format_gib(b, sizeof b, (double)s->mem_total);
 	snprintf(t[1].value, sizeof t[1].value, "%.0f%%", s->mem[last]);
-	snprintf(t[1].detail, sizeof t[1].detail, "%s of %s", a, b);
+	snprintf(t[1].detail, sizeof t[1].detail, "%.1f of %s",
+		 (double)s->mem_used / (1024.0 * 1024.0), b);
 	memcpy(t[1].minute, s->mem + minute, sizeof t[1].minute);
 
-	format_bytes(t[2].value, sizeof t[2].value, s->rx[last], "/s");
+	format_bytes(a, sizeof a, s->rx[last], "/s");
+	snprintf(t[2].value, sizeof t[2].value, "\u2193 %s", a);
 	if (!s->network_ready)
 		strcpy(t[2].value, "--");
 	format_bytes(a, sizeof a, s->tx[last], "/s");
-	snprintf(t[2].detail, sizeof t[2].detail,
-		 "\u2193 down  \u00b7  \u2191 %s up", a);
+	snprintf(t[2].detail, sizeof t[2].detail, "\u2191 %s up", a);
 	scale(t[2].minute, s->rx + minute, 60, net_max(s, minute));
 
 	snprintf(t[3].value, sizeof t[3].value, "%.2f", s->load[0]);
@@ -434,19 +390,10 @@ static void tiles(sw_ui *ui, struct state *s, const struct layout *l)
 	scale(t[3].minute, s->load_history + minute, 60,
 	      nice_max((float)(s->cores_count ? s->cores_count : 1)));
 
-	if (l->tile_columns == 4) {
-		sw_div(ui, sw_s.flex_row, sw_s.gap_px(12)) {
-			for (int i = 0; i < 4; i++) {
-				tile(ui, &t[i], l->tile_graphs);
-			}
-		}
-		return;
-	}
-	for (int pair = 0; pair < 4; pair += 2) {
-		sw_div(ui, sw_s.flex_row, sw_s.gap_px(12)) {
-			tile(ui, &t[pair], l->tile_graphs);
-			tile(ui, &t[pair + 1], l->tile_graphs);
-		}
+	/* grid-cols-2 md:grid-cols-4 */
+	sw_div(ui, sw_s.grid_cols(sw_md(ui) ? 4 : 2), sw_s.gap(3)) {
+		for (int i = 0; i < 4; i++)
+			tile(ui, &t[i]);
 	}
 }
 
@@ -460,12 +407,13 @@ static void title(sw_ui *ui, const char *name, const char *note)
 	}
 }
 
-/* A labelled graph: the scale's top and bottom down the left. */
+/* A labelled graph: the scale's top and bottom down the left. The height is
+ * the least it takes: it grows when the window has room. */
 static void chart(sw_ui *ui, const float *values, int count, const char *top,
 		  sw_color color)
 {
-	sw_div(ui, sw_s.flex_row, sw_s.grow(1), sw_s.gap_px(8)) {
-		sw_div(ui, sw_s.justify.between, sw_s.w_px(56)) {
+	sw_div(ui, sw_s.flex_row, sw_s.h(16), sw_s.grow(1)) {
+		sw_div(ui, sw_s.justify.between, sw_s.w(17)) {
 			sw_label(ui, top, MUTED, sw_s.text.right, sw_s.w_full);
 			sw_label(ui, "0", MUTED, sw_s.text.right, sw_s.w_full);
 		}
@@ -477,7 +425,7 @@ static void chart(sw_ui *ui, const float *values, int count, const char *top,
 static void time_axis(sw_ui *ui)
 {
 	sw_div(ui, sw_s.flex_row) {
-		sw_label(ui, "", sw_s.w_px(56));
+		sw_label(ui, "", sw_s.w(17));
 		sw_label(ui, "2 min ago", MUTED);
 		sw_spacer(ui);
 		sw_label(ui, "now", MUTED);
@@ -489,8 +437,7 @@ static void cpu_card(sw_ui *ui, struct state *s, int grow)
 	char note[48];
 
 	snprintf(note, sizeof note, "All logical CPUs");
-	CARD(ui, sw_s.grow(grow))
-	{
+	sw_div(ui, CARD, sw_s.grow(grow)) {
 		title(ui, "CPU usage", note);
 		chart(ui, s->busy, HISTORY, "100%", sw_c.primary);
 		time_axis(ui);
@@ -508,11 +455,10 @@ static void cores_card(sw_ui *ui, struct state *s, int grow)
 	}
 	snprintf(note, sizeof note, "%d of %d over 50%%", busy, s->cores_count);
 	snprintf(busiest, sizeof busiest, "cpu%d at %.0f%%", top, s->core[top]);
-	CARD(ui, sw_s.grow(grow))
-	{
+	sw_div(ui, CARD, sw_s.grow(grow)) {
 		title(ui, "Per core", note);
-		sw_graph(ui, s->core, s->cores_count, sw_s.w_full, sw_s.flex_1,
-			 sw_s.bg.primary);
+		sw_graph(ui, s->core, s->cores_count, sw_s.w_full, sw_s.h(16),
+			 sw_s.grow(1), sw_s.bg.primary);
 		sw_div(ui, sw_s.flex_row) {
 			sw_label(ui, "Busiest", MUTED);
 			sw_spacer(ui);
@@ -534,8 +480,7 @@ static void network_card(sw_ui *ui, struct state *s, int grow)
 	format_bytes(rate, sizeof rate, s->tx[HISTORY - 1], "/s");
 	snprintf(up, sizeof up, "\u2191 Up  %s", rate);
 
-	CARD(ui, sw_s.grow(grow))
-	{
+	sw_div(ui, CARD, sw_s.grow(grow)) {
 		title(ui, "Network", "one scale for both");
 		sw_label(ui, down, sw_s.text.sm);
 		chart(ui, rx, HISTORY, top, sw_c.accent);
@@ -549,24 +494,23 @@ static void network_card(sw_ui *ui, struct state *s, int grow)
 static void meter(sw_ui *ui, const char *name, const char *value, float percent,
 		  sw_color color)
 {
-	sw_div(ui, sw_s.gap_px(6)) {
+	sw_div(ui, sw_s.gap(1.5)) {
 		sw_div(ui, sw_s.flex_row) {
 			sw_label(ui, name, sw_s.text.sm);
 			sw_spacer(ui);
 			sw_label(ui, value, MUTED);
 		}
-		sw_progress(ui, percent, sw_s.w_full, sw_s.h_px(6),
+		sw_progress(ui, percent, sw_s.w_full, sw_s.h(1.5),
 			    sw_s.bg_color(color));
 	}
 }
 
-static void memory_card(sw_ui *ui, struct state *s, int grow)
+static void memory_card(sw_ui *ui, struct state *s)
 {
 	double total = s->mem_total ? (double)s->mem_total : 1;
 	char a[24], b[24], value[64];
 
-	CARD(ui, sw_s.grow(grow), sw_s.gap_px(14))
-	{
+	sw_div(ui, CARD, sw_s.flex_1, sw_s.gap(3.5)) {
 		format_gib(a, sizeof a, total);
 		title(ui, "Memory", a);
 
@@ -587,13 +531,12 @@ static void memory_card(sw_ui *ui, struct state *s, int grow)
 	}
 }
 
-static void disks_card(sw_ui *ui, struct state *s, int grow)
+static void disks_card(sw_ui *ui, struct state *s)
 {
 	char note[16];
 
 	snprintf(note, sizeof note, "%d mounted", s->disk_count);
-	CARD(ui, sw_s.grow(grow), sw_s.gap_px(14))
-	{
+	sw_div(ui, CARD, sw_s.flex_1, sw_s.gap(3.5)) {
 		title(ui, "Disks", note);
 		for (int i = 0; i < s->disk_count; i++) {
 			const struct disk *d = &s->disks[i];
@@ -611,76 +554,46 @@ static void disks_card(sw_ui *ui, struct state *s, int grow)
 	}
 }
 
-/* A segmented control for the tabs. */
-static void tab_bar(sw_ui *ui, struct state *s)
+/* A tile in a tiling compositor can be very small: show what matters. */
+static void draw_tiny(sw_ui *ui, const struct state *s)
 {
-	sw_div(ui, sw_s.flex_row, sw_s.p_px(4), sw_s.gap_px(4),
-	       sw_s.bg.base_200, sw_s.rounded.px(10)) {
-		for (int i = 0; i < TABS; i++) {
-			if (sw_btn(ui, tab_names[i], sw_s.sm, sw_s.flex_1,
-				   i == s->tab ? sw_s.primary : sw_s.ghost)) {
-				s->tab = i;
-			}
-		}
+	char cpu[16];
+
+	snprintf(cpu, sizeof cpu, "%.0f%%", s->busy[HISTORY - 1]);
+	sw_div(ui, sw_s.grow(1), sw_s.gap(0), sw_s.items.center,
+	       sw_s.justify.center) {
+		sw_label(ui, s->cpu.ready ? cpu : "--", sw_s.text.xl,
+			 sw_s.font.bold);
+		sw_label(ui, "CPU", sw_s.text.muted, sw_s.text.xs);
 	}
 }
 
-/* The CPU cards: side by side, or stacked in a narrow window. */
-static void cpu_group(sw_ui *ui, struct state *s, const struct layout *l)
-{
-	if (l->width == NARROW) {
-		cpu_card(ui, s, 1);
-		cores_card(ui, s, 1);
-		return;
-	}
-	sw_div(ui, sw_s.flex_row, sw_s.grow(1), sw_s.gap_px(12)) {
-		cpu_card(ui, s, 2);
-		cores_card(ui, s, 1);
-	}
-}
-
-/* Side by side even when narrow: stacked, they're too tall to fit. */
-static void storage_group(sw_ui *ui, struct state *s)
-{
-	sw_div(ui, sw_s.flex_row, sw_s.gap_px(12)) {
-		memory_card(ui, s, 1);
-		disks_card(ui, s, 1);
-	}
-}
-
+/* Each card is written once, and the window's width picks the direction of
+ * the rows around them. When the cards don't fit, they scroll. */
 static void draw(sw_ui *ui, void *data)
 {
 	struct state *s = data;
-	struct layout l = layout_for(ui);
 
-	sw_div(ui, sw_s.grow(1), sw_s.p_px(8), sw_s.gap_px(12)) {
-		header(ui, s, &l);
-		tiles(ui, s, &l);
-		if (l.tabs) {
-			tab_bar(ui, s);
-			switch (s->tab) {
-			case TAB_CPU:
-				cpu_group(ui, s, &l);
-				break;
-			case TAB_NETWORK:
-				network_card(ui, s, 1);
-				break;
-			default:
-				storage_group(ui, s);
-				break;
-			}
-		} else if (l.width == WIDE) {
-			cpu_group(ui, s, &l);
-			sw_div(ui, sw_s.flex_row, sw_s.grow(1),
-			       sw_s.gap_px(12)) {
-				network_card(ui, s, 2);
-				memory_card(ui, s, 1);
-				disks_card(ui, s, 1);
-			}
-		} else {
-			cpu_group(ui, s, &l);
+	if (sw_tiny(ui)) {
+		draw_tiny(ui, s);
+		return;
+	}
+	header(ui, s);
+	sw_div(ui, sw_s.flex_1, sw_s.gap(3), sw_s.overflow_y_auto) {
+		tiles(ui, s);
+		sw_div(ui, sw_sm(ui) ? sw_s.flex_row : sw_s.flex_col,
+		       sw_s.grow(1), sw_s.gap(3)) {
+			cpu_card(ui, s, 2);
+			cores_card(ui, s, 1);
+		}
+		sw_div(ui, sw_lg(ui) ? sw_s.flex_row : sw_s.flex_col,
+		       sw_s.grow(1), sw_s.gap(3)) {
 			network_card(ui, s, 1);
-			storage_group(ui, s);
+			sw_div(ui, sw_sm(ui) ? sw_s.flex_row : sw_s.flex_col,
+			       sw_s.grow(1), sw_s.gap(3)) {
+				memory_card(ui, s);
+				disks_card(ui, s);
+			}
 		}
 	}
 }

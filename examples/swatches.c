@@ -16,18 +16,14 @@ static void draw(sw_ui *ui, void *data)
 		for (int i = 0; i < 6; i++)
 			sw_fill(ui, sw_space(ui, 50, 28), 6, roles[i]);
 	}
-	for (int r = 0; r < 2; r++) {
-		sw_div(ui, sw_s.flex_row) {
-			for (int c = 0; c < 3; c++) {
-				int id = s->start + 3 * r + c;
-				const char *name = sw_theme_at(id);
-				if (!name)
-					continue;
-				sw_key(ui, id) {
-					if (sw_btn(ui, name, sw_s.flex_1,
-						   sw_s.sm, sw_s.outline))
-						sw_set_theme(ui, name);
-				}
+	sw_div(ui, sw_s.grid_cols(3)) {
+		for (int id = s->start; id < s->start + 6; id++) {
+			const char *name = sw_theme_at(id);
+			if (!name)
+				break;
+			sw_key(ui, id) {
+				if (sw_btn(ui, name, sw_s.sm, sw_s.outline))
+					sw_set_theme(ui, name);
 			}
 		}
 	}

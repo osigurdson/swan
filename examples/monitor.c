@@ -48,7 +48,7 @@ static bool poll(void *data)
 static void meter(sw_ui *ui, const char *name, float percent, const char *value)
 {
 	sw_div(ui, sw_s.flex_1, sw_s.p(3), sw_s.bg.base_200, sw_s.rounded.lg) {
-		sw_div(ui, sw_s.flex_row, sw_s.w_full, sw_s.justify.between) {
+		sw_div(ui, sw_s.flex_row, sw_s.justify.between) {
 			sw_label(ui, name, sw_s.font.bold);
 			sw_label(ui, value, sw_s.text.muted);
 		}
@@ -61,7 +61,7 @@ static void draw(sw_ui *ui, void *data)
 {
 	struct monitor *m = data;
 
-	sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.w_full) {
+	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
 		sw_label(ui, "System", sw_s.text.lg, sw_s.font.bold);
 		sw_spacer(ui);
 		if (sw_btn(ui, m->paused ? "Resume" : "Pause", sw_s.ghost,
@@ -70,13 +70,12 @@ static void draw(sw_ui *ui, void *data)
 		}
 	}
 
-	sw_div(ui, sw_s.flex_row, sw_s.w_full) {
+	sw_div(ui, sw_s.flex_row) {
 		meter(ui, "CPU", m->cpu, m->cpu_text);
 		meter(ui, "Memory", m->mem, m->mem_text);
 	}
 
-	sw_div(ui, sw_s.w_full, sw_s.grow(1), sw_s.p(3), sw_s.bg.base_200,
-	       sw_s.rounded.lg) {
+	sw_div(ui, sw_s.grow(1), sw_s.p(3), sw_s.bg.base_200, sw_s.rounded.lg) {
 		sw_label(ui, "CPU, last minute", sw_s.text.muted, sw_s.text.xs);
 		sw_graph(ui, m->history, HISTORY, sw_s.w_full, sw_s.grow(1),
 			 sw_s.bg.primary);

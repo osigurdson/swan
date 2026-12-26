@@ -10,7 +10,8 @@ For smaller examples of individual features, see [Learn Swan](../examples/).
 
 Watch CPU, memory, network and load history alongside per-core usage and
 local disk space. The dashboard shows CPU temperature when it finds a
-supported sensor. Compact windows use tabs for the detail cards.
+supported sensor. The cards rearrange to suit the window's width and scroll
+when they don't fit. A very small window shows only the CPU load.
 
 ## [Process monitor](processes.c)
 
