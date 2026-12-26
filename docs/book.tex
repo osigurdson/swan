@@ -517,6 +517,20 @@ draws the card, or a macro that lists the styles:
 #define CARD sw_s.p(2), sw_s.bg.base_200, sw_s.rounded.lg
 \end{lstlisting}
 
+\section{Scrolling}
+When there is more to show than the window has room for, the rest runs off the bottom. This inbox has
+twenty messages:
+
+\step{scroll-none}{0}
+
+\code{sw\_s.overflow\_y\_auto} makes a div scroll when its children don't fit. Give it
+\code{sw\_s.flex\_1} as well, so that it takes the height that is left in the window:
+
+\step{scroll}{3}
+
+Now the wheel, the touchpad and the scroll bar all work. The title is outside the scrolling div, so it
+stays put while the messages move.
+
 \section{Fitting the window}\label{sec:responsive}
 When someone resizes your app's window, one layout doesn't always suit every size. Two boxes that look
 good side by side in a wide window get squashed in a narrow one. A UI that changes its layout to suit
@@ -546,29 +560,18 @@ wide window and two in a narrow one:
 sw_div(ui, sw_s.grid_cols(sw_md(ui) ? 4 : 2)) {
 \end{lstlisting}
 
+\code{showcase/dashboard.c} puts these pieces together in a larger app.
+
 Some windows are too small for any version of the normal layout. \code{sw\_tiny(ui)} is true under
-256\,px wide or 180\,px tall. Check it first, draw the one thing that matters, and return:
+256\,px wide or 180\,px tall. It isn't in Tailwind. It is Swan's own, because a desktop window can be
+made far smaller than a web page usually is. GNOME's libadwaita has something similar: you can write a
+breakpoint for a small width or height, but you choose the sizes yourself.
+
+Check it first, draw the one thing that matters, and return. A weather app might show just the
+temperature, large and in the middle. \code{h\_full} makes the div as tall as the window, so that
+\code{justify.center} has room to center it from top to bottom:
 
 \step{window-tiny}{2}
-
-This one isn't in Tailwind. It is Swan's own, because a desktop window can be made far smaller than a
-web page usually is. GNOME's libadwaita has something similar: you can write a breakpoint for a small
-width or height, but you choose the sizes yourself.
-
-When the width suits but the height runs out, let the content scroll. Keep the header outside the
-scrolling div so that it stays put:
-
-\begin{lstlisting}
-header(ui);
-sw_div(ui, sw_s.flex_1, sw_s.overflow_y_auto) {
-    cards(ui);
-}
-\end{lstlisting}
-
-\code{showcase/dashboard.c} puts all of this together.
-
-For the rest of the styles, and how sizes, scrolling and early returns work, see
-Appendix~\ref{app:layout}, \emph{Layout Reference}.
 
 %--------------------------------------------------------------------
 \chapter{Color and themes}

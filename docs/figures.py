@@ -20,6 +20,7 @@ SIZES = {}
 # comment with the window sizes to draw it at. NAME.c gives step-NAME.png, and a
 # second size step-NAME-2.png.
 STEP = """#include "swan.h"
+#include <stdio.h>
 static void draw(sw_ui *ui, void *data)
 {
 	(void)data;
