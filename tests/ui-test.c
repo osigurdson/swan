@@ -1862,6 +1862,45 @@ static void test_code(void)
 	DO(.op = EDIT_HOME);
 	CHECK(NEAR(ui->last_hits[1].inset, 12));
 
+	/* Held still past an edge, a drag goes on, faster from further out. */
+	strcpy(t.code.text, "");
+	for (int i = 0; i < 40; i++)
+		strcat(t.code.text, "0123456789\n");
+	t.code.focus = t.code.select = true;
+	t.code.from = t.code.to = 0;
+	ui_render(ui, t.pixels, 208, 170);
+	h = ui->last_hits[1];
+	ui->pointer_x = (int)(h.x + h.inset);
+	ui->pointer_y = (int)(ui->layout[2].y + 40);
+	CHECK(!ui_drag_text(ui));
+	ui_render(ui, t.pixels, 208, 170);
+	ui->pointer_y = (int)(ui->layout[2].y + ui->layout[2].height) + 1;
+	size_t seen[4] = { ui->editor.cursor };
+	for (int i = 1; i < 4; i++) {
+		CHECK(ui_drag_text(ui));
+		ui_render(ui, t.pixels, 208, 170);
+		seen[i] = ui->editor.cursor;
+	}
+	CHECK(seen[2] == seen[1] + 11 && seen[3] == seen[2] + 11);
+	CHECK(ui->editor.anchor == 0 && ui->layout[2].scroll->offset > 20);
+	ui->pointer_y += 2000;
+	CHECK(ui_drag_text(ui));
+	ui_render(ui, t.pixels, 208, 170);
+	size_t far = (ui->editor.cursor - seen[3]) / 11;
+	CHECK(far >= 5 && far <= 11);
+	for (int i = 0; i < 10; i++) {
+		ui_drag_text(ui);
+		ui_render(ui, t.pixels, 208, 170);
+	}
+	CHECK(ui->editor.cursor == 440);
+	ui->pointer_y = -2000;
+	for (int i = 0; i < 10; i++) {
+		CHECK(ui_drag_text(ui));
+		ui_render(ui, t.pixels, 208, 170);
+	}
+	CHECK(ui->editor.cursor == 0);
+	CHECK(NEAR(ui->layout[2].scroll->offset, 0));
+
 	/* Colours: past the end of the text is fine. */
 	code_text(&t, "ab cd\nef", 0, 0);
 	uint32_t red = ui->theme->colors[SW_ERROR];

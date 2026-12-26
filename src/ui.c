@@ -2036,6 +2036,33 @@ static bool in_views(const sw_ui *ui, int id, float x, float y)
 	return true;
 }
 
+bool ui_drag_text(sw_ui *ui)
+{
+	const struct hit *h = NULL;
+
+	for (int i = 0; i < ui->last_hit_count && !h; i++)
+		if (ui->last_hits[i].id == ui->focus)
+			h = &ui->last_hits[i];
+	if (!h || !h->advance)
+		return false;
+	/* What is in sight of it. */
+	float left = h->x, top = h->y, right = left + h->w, bottom = top + h->h;
+	for (int v = ui->nodes[h->node].viewport; v;
+	     v = ui->nodes[v].viewport) {
+		const struct layout_node *l = &ui->layout[v];
+		left = fmaxf(left, l->x);
+		top = fmaxf(top, l->y);
+		right = fminf(right, l->x + view_width(l));
+		bottom = fminf(bottom, l->y + l->height);
+	}
+	/* The further out, the faster, up to 10 lines at a time. */
+	float x = (float)ui->pointer_x, y = (float)ui->pointer_y;
+	float across = 20 * h->advance, down = 10 * h->line;
+	ui_point(ui, h->id, (int)fminf(right + across, fmaxf(left - across, x)),
+		 (int)fminf(bottom + down, fmaxf(top - down, y)), true);
+	return x < left || x >= right || (h->many && (y < top || y >= bottom));
+}
+
 static bool move_view(struct layout_scroll *scroll, float delta)
 {
 	float old = scroll->offset;

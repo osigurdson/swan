@@ -226,6 +226,9 @@ void ui_press(sw_ui *ui, uint64_t id);
 void ui_leave(sw_ui *ui);
 void ui_edit(sw_ui *ui, struct edit_event event);
 void ui_point(sw_ui *ui, uint64_t id, int x, int y, bool drag);
+/* Select up to the pointer, as the left button is held. True if it is past an
+ * edge, so that the text goes on scrolling while the pointer is still. */
+bool ui_drag_text(sw_ui *ui);
 /* Does what has the focus take more than one line? */
 bool ui_many_lines(const sw_ui *ui);
 /* And does the Tab key indent there? */

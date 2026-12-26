@@ -61,6 +61,8 @@ struct window {
 	int repeat_rate, repeat_delay;
 	xkb_keycode_t repeat_key;
 	int64_t repeat_at, blink_at;
+	int64_t drag_at; /* when to select more, past the edge of a text */
+	size_t drag_cursor;
 	struct xdg_wm_base *wm_base;
 	struct wp_cursor_shape_manager_v1 *cursor_manager;
 	struct wp_cursor_shape_device_v1 *cursor_device;
@@ -721,6 +723,34 @@ static void pointer_leave(void *data, struct wl_pointer *pointer,
 	request_redraw(win, CAUSE_POINTER);
 }
 
+enum { DRAG_MS = 60 };
+
+static bool selecting(const struct window *win)
+{
+	return win->ui.pressed && win->ui.pressed == win->ui.focus;
+}
+
+/* The pointer is held still past the edge of a text. */
+static void keep_selecting(struct window *win)
+{
+	if (!win->drag_at || now_ms() < win->drag_at)
+		return;
+	if (!selecting(win)) {
+		win->drag_at = 0;
+		return;
+	}
+	win->drag_at = now_ms() + DRAG_MS;
+	if (win->ui.event_count) /* the last one isn't drawn yet */
+		return;
+	size_t cursor = win->ui.editor.cursor;
+	bool stuck = cursor == win->drag_cursor;
+	win->drag_cursor = cursor;
+	if (stuck || !ui_drag_text(&win->ui))
+		win->drag_at = 0; /* until the pointer moves */
+	if (!stuck)
+		request_redraw(win, CAUSE_POINTER);
+}
+
 static void pointer_motion(void *data, struct wl_pointer *pointer,
 			   uint32_t time, wl_fixed_t x, wl_fixed_t y)
 {
@@ -735,10 +765,15 @@ static void pointer_motion(void *data, struct wl_pointer *pointer,
 	 * button or over empty space doesn't need a frame. */
 	uint64_t hover =
 		ui_widget_at(&win->ui, win->ui.pointer_x, win->ui.pointer_y);
-	if (win->ui.pressed && win->ui.pressed == win->ui.focus) {
-		ui_point(&win->ui, win->ui.focus, win->ui.pointer_x,
-			 win->ui.pointer_y, true);
+	/* Once past an edge, the timer sets the pace, not the mouse. */
+	if (selecting(win) && !win->drag_at) {
+		if (ui_drag_text(&win->ui)) {
+			win->drag_at = now_ms() + DRAG_MS;
+			win->drag_cursor = SIZE_MAX;
+		}
 		request_redraw(win, CAUSE_POINTER);
+	} else if (win->drag_at) {
+		win->drag_cursor = SIZE_MAX; /* there may be more now */
 	}
 	if (hover != win->hover) {
 		win->hover = hover;
@@ -779,6 +814,9 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
 			 false);
 	} else {
 		win->ui.drag_view = 0;
+		if (win->drag_at && selecting(win))
+			ui_drag_text(&win->ui); /* where it was let go */
+		win->drag_at = 0;
 		ui_release(&win->ui, id, time);
 	}
 	request_redraw(win, CAUSE_BUTTON);
@@ -1568,6 +1606,11 @@ static bool wait_and_dispatch(struct window *win)
 		if (wake < 0 || left < wake)
 			wake = left < 0 ? 0 : left;
 	}
+	if (win->drag_at) {
+		int64_t left = win->drag_at - now_ms();
+		if (wake < 0 || left < wake)
+			wake = left < 0 ? 0 : left;
+	}
 	int timeout = (int)wake;
 
 	struct pollfd fds[2] = {
@@ -1593,6 +1636,7 @@ static bool wait_and_dispatch(struct window *win)
 		return false;
 	}
 
+	keep_selecting(win);
 	if (win->keyboard_active && win->ui.focus) {
 		int64_t now = now_ms();
 		if (win->repeat_at && now >= win->repeat_at) {
