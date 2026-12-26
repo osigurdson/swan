@@ -16,7 +16,7 @@ def styles(kind,depth):
     if kind=='col' and r()<.25: s+=['sw_s.overflow_y_auto','sw_s.h(14)']
     if kind=='label':
         if r()<.4: s.append(f'sw_s.text.px({random.choice([11,12,17,24])})')
-        if r()<.3: s.append('sw_s.bold')
+        if r()<.3: s.append('sw_s.font.bold')
         if r()<.2: s.append('sw_s.p(1)')
     if kind=='btn' and r()<.4: s.append(random.choice(['sw_s.sm','sw_s.lg']))
     return ''.join(', '+x for x in s)

@@ -75,6 +75,10 @@ ol li { padding: 0 16px; white-space: pre-wrap; }
 #log li:empty { display: none; }
 #reference { padding: 4px 16px 16px; }
 #reference p { color: var(--muted); margin: 10px 0 0; }
+#reference details { margin: 12px 0 0; padding: 8px 12px; background: var(--base_200); border-radius: 6px; font-size: 13px; line-height: 1.55; max-width: 80ch; }
+#reference summary { cursor: pointer; font-weight: 600; }
+#reference pre { margin: 8px 0; font: 12.5px/1.5 var(--mono); font-variant-ligatures: none; }
+#reference ul { margin: 0; padding-left: 18px; }
 #reference h2 { font-size: 13px; margin: 16px 0 4px; }
 .names { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 0 20px; }
 .names button {

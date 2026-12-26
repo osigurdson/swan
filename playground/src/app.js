@@ -506,7 +506,16 @@ function reference() {
 		styles(Object.fromEntries(Object.entries(s).filter(([, v]) => !v.role)), `${path}.${name}`));
 	const p = document.createElement("p");
 	p.append("Click a name to insert it. ", Object.assign(document.createElement("span"), { textContent: "*", style: "color:var(--warning)" }), " marks names the field guide doesn't have: they follow Tailwind, or carry over what Swan can do today.");
-	$("reference").replaceChildren(p,
+	const guides = GUIDES.map((g) => {
+		const el = (tag, props, ...kids) => {
+			const e = Object.assign(document.createElement(tag), props);
+			e.append(...kids);
+			return e;
+		};
+		return el("details", {}, el("summary", {}, g.title), el("p", {}, g.intro), el("pre", {}, g.code),
+			el("ul", {}, ...g.points.map((text) => el("li", {}, text))));
+	});
+	$("reference").replaceChildren(p, ...guides,
 		...section("Calls", Object.entries(CALLS).map(([name, c]) => ({ label: c.sig, code: c.insert || c.sig.replace(/, \.\.\./, ""), text: c.text, guide: c.guide }))),
 		...section("Styles", [{ label: "SW_STYLE(...)", code: "const sw_style card = SW_STYLE(sw_s.p(4));", text: "Bundle styles; later ones win" },
 			{ label: "sw_s.bg.primary", code: "sw_s.bg.primary", text: "Background, with matching text; any theme colour" },

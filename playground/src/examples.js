@@ -9,7 +9,7 @@ static void draw(struct swan_ui *ui, void *data)
 {
     const sw_style card = SW_STYLE(sw_s.p(6), sw_s.rounded.lg);
     sw_div(ui, card, sw_s.gap(4), sw_s.bg.base_200) {
-        sw_label(ui, "Settings", sw_s.bold, sw_s.text._2xl);
+        sw_label(ui, "Settings", sw_s.font.bold, sw_s.text._2xl);
         sw_div(ui, sw_s.flex_row, sw_s.gap(2), sw_s.items.center) {
             if (sw_btn(ui, "Cancel", sw_s.ghost)) cancel();
             if (sw_btn(ui, "Save", sw_s.primary)) save_settings();
@@ -22,7 +22,7 @@ static void draw(struct swan_ui *ui, void *data)
 		name: "Notifications",
 		note: "Page 3 of the guide. With no draw function, the code is the body of draw. Drag the window wider.",
 		code: String.raw`sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.gap(3), sw_s.p(4)) {
-    sw_label(ui, "Notifications", sw_s.bold);
+    sw_label(ui, "Notifications", sw_s.font.bold);
     sw_spacer(ui);
     sw_btn(ui, "Enable", sw_s.primary);
 }
@@ -78,7 +78,7 @@ struct state {
 static void draw(sw_ui *ui, void *data)
 {
     struct state *s = data;
-    sw_label(ui, "Theme studio", sw_s.text._2xl, sw_s.bold);
+    sw_label(ui, "Theme studio", sw_s.text._2xl, sw_s.font.bold);
 
     sw_div(ui, sw_s.flex_row) {
         sw_color roles[] = { sw_c.primary, sw_c.secondary, sw_c.accent,
@@ -167,7 +167,7 @@ static void task_row(sw_ui *ui, struct task *t)
 static void draw(sw_ui *ui, void *data)
 {
     struct state *s = data;
-    sw_label(ui, "Tasks", sw_s.bold, sw_s.text.xl);
+    sw_label(ui, "Tasks", sw_s.font.bold, sw_s.text.xl);
     sw_div(ui, sw_s.flex_row, sw_s.items.center) {
         sw_input(ui, s->draft, sizeof s->draft, sw_s.flex_1, sw_s.autofocus);
         bool entered = sw_input_submitted(ui);
@@ -250,7 +250,7 @@ static void tile(sw_ui *ui, const char *name, const char *value)
 {
     sw_div(ui, sw_s.p(3), sw_s.gap(1), sw_s.bg.base_200, sw_s.rounded.lg) {
         sw_label(ui, name, sw_s.text.muted, sw_s.text.xs);
-        sw_label(ui, value, sw_s.text.xl, sw_s.bold);
+        sw_label(ui, value, sw_s.text.xl, sw_s.font.bold);
     }
 }
 
@@ -262,7 +262,7 @@ static void disk(sw_ui *ui, const char *name, const char *used,
         // Hide what doesn't fit, with a plain if.
         if (sw_sm(ui))
             sw_label(ui, size, sw_s.text.muted);
-        sw_label(ui, used, sw_s.bold);
+        sw_label(ui, used, sw_s.font.bold);
     }
 }
 
@@ -282,12 +282,12 @@ static void draw(sw_ui *ui, void *data)
     // flex-col xs:flex-row
     sw_div(ui, sw_xs(ui) ? sw_s.flex_row : sw_s.flex_col, sw_s.grow(1)) {
         sw_div(ui, card) {
-            sw_label(ui, "Disks", sw_s.bold);
+            sw_label(ui, "Disks", sw_s.font.bold);
             disk(ui, "/", "61%", "512 GB");
             disk(ui, "/home", "84%", "2 TB");
         }
         sw_div(ui, card) {
-            sw_label(ui, "Updates", sw_s.bold);
+            sw_label(ui, "Updates", sw_s.font.bold);
             sw_label(ui, "12 packages", sw_s.text.muted);
             sw_spacer(ui);
             sw_btn(ui, "Install", sw_s.primary);
@@ -308,6 +308,174 @@ int main(void)
 `,
 	},
 	{
+		name: "Dashboard",
+		note: "The layout of showcase/dashboard.c, with made-up numbers. Try it wide, narrow, short and tiny; below the header it scrolls.",
+		fill: true,
+		code: String.raw`#include "swan.h"
+#include <stdio.h>
+
+struct disk {
+    const char *mount, *size;
+    int used;
+};
+
+struct state {
+    int cpu[24], core[8], down[24];
+    struct disk disks[3];
+};
+
+// A chart from plain containers: each bar grows in proportion to its value.
+static void chart(sw_ui *ui, const int *values, int count, int color) {
+    sw_div(ui, sw_s.flex_row, sw_s.gap_px(2), sw_s.h(20), sw_s.grow(1)) {
+        for (int i = 0; i < count; i++) {
+            sw_div(ui, sw_s.flex_1, sw_s.gap(0)) {
+                sw_div(ui, sw_s.grow(100 - values[i])) {
+                }
+                sw_div(ui, sw_s.grow(values[i]), sw_s.bg_color(color),
+                       sw_s.rounded.px(2)) {
+                }
+            }
+        }
+    }
+}
+
+static void meter(sw_ui *ui, const char *name, const char *value, int percent) {
+    sw_div(ui, sw_s.gap(1)) {
+        sw_div(ui, sw_s.flex_row, sw_s.justify.between) {
+            sw_label(ui, name);
+            sw_label(ui, value, sw_s.text.muted);
+        }
+        sw_div(ui, sw_s.flex_row, sw_s.gap(0), sw_s.h_px(6), sw_s.bg.base_300,
+               sw_s.rounded.full) {
+            sw_div(ui, sw_s.grow(percent), sw_s.rounded.full,
+                   sw_s.bg_color(percent >= 85 ? sw_c.warning : sw_c.primary)) {
+            }
+            sw_div(ui, sw_s.grow(100 - percent)) {
+            }
+        }
+    }
+}
+
+static void title(sw_ui *ui, const char *name, const char *note) {
+    sw_div(ui, sw_s.flex_row, sw_s.justify.between) {
+        sw_label(ui, name, sw_s.font.bold);
+        sw_label(ui, note, sw_s.text.muted);
+    }
+}
+
+static void tile(sw_ui *ui, const char *name, const char *value,
+                 const char *detail) {
+    sw_div(ui, sw_s.p(3), sw_s.gap(1), sw_s.bg.base_200, sw_s.rounded.xl) {
+        sw_label(ui, name, sw_s.text.muted);
+        sw_label(ui, value, sw_s.text.xl, sw_s.font.bold);
+        if (sw_xs(ui)) {
+            sw_label(ui, detail, sw_s.text.muted, sw_s.text.xs);
+        }
+    }
+}
+
+static void header(sw_ui *ui) {
+    sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+        sw_label(ui, "atlas", sw_s.text.xl, sw_s.font.bold);
+        if (sw_sm(ui)) {
+            sw_label(ui, "Linux 7.3 · up 4 days", sw_s.text.muted);
+        }
+        sw_spacer(ui);
+        sw_label(ui, "14:32", sw_s.text.lg, sw_s.font.bold);
+        if (sw_btn(ui, sw_theme_name(ui), sw_s.sm, sw_s.outline)) {
+            sw_next_theme(ui);
+        }
+    }
+}
+
+static void draw_tiny(sw_ui *ui) {
+    sw_div(ui, sw_s.grow(1), sw_s.gap(0), sw_s.items.center,
+           sw_s.justify.center) {
+        sw_label(ui, "37%", sw_s.text.xl, sw_s.font.bold);
+        sw_label(ui, "CPU", sw_s.text.muted, sw_s.text.xs);
+    }
+}
+
+static void draw(sw_ui *ui, void *data) {
+    struct state *s = data;
+    const sw_style card =
+        SW_STYLE(sw_s.p(4), sw_s.bg.base_200, sw_s.rounded.xl);
+
+    if (sw_tiny(ui)) {
+        draw_tiny(ui);
+        return;
+    }
+
+    header(ui);
+    // Everything below the header scrolls when it doesn't fit.
+    sw_div(ui, sw_s.flex_1, sw_s.gap(3), sw_s.overflow_y_auto) {
+        sw_div(ui, sw_s.grid_cols(sw_md(ui) ? 4 : 2), sw_s.gap(3)) {
+            tile(ui, "CPU", "37%", "54 C package");
+            tile(ui, "Memory", "58%", "18.1 of 31.2 GiB");
+            tile(ui, "Network", "2.4 MB/s", "310 kB/s up");
+            tile(ui, "Load", "1.08", "5m 0.94, 15m 0.81");
+        }
+
+        sw_div(ui, sw_sm(ui) ? sw_s.flex_row : sw_s.flex_col, sw_s.gap(3),
+               sw_s.grow(1)) {
+            sw_div(ui, card, sw_s.grow(2)) {
+                title(ui, "CPU usage", "2 min");
+                chart(ui, s->cpu, 24, sw_c.primary);
+            }
+            sw_div(ui, card, sw_s.grow(1)) {
+                title(ui, "Per core", "2 over 50%");
+                chart(ui, s->core, 8, sw_c.primary);
+            }
+        }
+
+        sw_div(ui, sw_lg(ui) ? sw_s.flex_row : sw_s.flex_col, sw_s.gap(3),
+               sw_s.grow(1)) {
+            sw_div(ui, card, sw_s.grow(1)) {
+                title(ui, "Network", "down");
+                chart(ui, s->down, 24, sw_c.accent);
+            }
+            sw_div(ui, sw_xs(ui) ? sw_s.flex_row : sw_s.flex_col, sw_s.gap(3),
+                   sw_s.grow(1)) {
+                sw_div(ui, card, sw_s.flex_1) {
+                    title(ui, "Memory", "31.2 GiB");
+                    meter(ui, "Used", "18.1 GiB", 58);
+                    meter(ui, "Swap", "0.4 GiB", 5);
+                }
+                sw_div(ui, card, sw_s.flex_1) {
+                    title(ui, "Disks", "3 mounted");
+                    for (int i = 0; i < 3; i++) {
+                        const struct disk *d = &s->disks[i];
+                        meter(ui, d->mount, d->size, d->used);
+                    }
+                }
+            }
+        }
+    }
+}
+
+int main(void) {
+    struct state state = {
+        .cpu = {22, 25, 31, 28, 24, 35, 48, 62, 71, 66, 52, 44,
+                38, 33, 41, 57, 63, 49, 36, 30, 27, 34, 40, 37},
+        .core = {42, 18, 71, 25, 33, 58, 12, 37},
+        .down = {5, 8, 6,  12, 30, 55, 72, 80, 64, 40, 22, 15,
+                 9, 7, 11, 26, 48, 61, 58, 35, 20, 14, 18, 24},
+        .disks = {{"/", "512 GB", 61},
+                  {"/home", "2 TB", 87},
+                  {"/boot", "1 GB", 23}},
+    };
+    sw_app app = {
+        .name = "dashboard",
+        .width = 1080,
+        .height = 720,
+        .state = &state,
+        .draw = draw,
+    };
+    return sw_run(&app);
+}
+`,
+	},
+	{
 		name: "Tiny window",
 		note: "Make the window very small: under 256 px wide or 180 px tall, it shows only the number that matters.",
 		fill: true,
@@ -317,7 +485,7 @@ int main(void)
 static void draw_tiny(sw_ui *ui) {
     sw_div(ui, sw_s.grow(1), sw_s.gap(0), sw_s.items.center,
            sw_s.justify.center) {
-        sw_label(ui, "61%", sw_s.text.xl, sw_s.bold);
+        sw_label(ui, "61%", sw_s.text.xl, sw_s.font.bold);
         sw_label(ui, "CPU", sw_s.text.muted, sw_s.text.xs);
     }
 }
@@ -325,7 +493,7 @@ static void draw_tiny(sw_ui *ui) {
 static void tile(sw_ui *ui, const char *name, const char *value) {
     sw_div(ui, sw_s.p(3), sw_s.gap(1), sw_s.bg.base_200, sw_s.rounded.lg) {
         sw_label(ui, name, sw_s.text.muted, sw_s.text.xs);
-        sw_label(ui, value, sw_s.text.xl, sw_s.bold);
+        sw_label(ui, value, sw_s.text.xl, sw_s.font.bold);
     }
 }
 
@@ -358,9 +526,9 @@ int main(void) {
 		name: "Labels",
 		note: "What a label can do: colours, text, padding, corners, and where it sits.",
 		code: String.raw`const sw_style badge = SW_STYLE(sw_s.px(2), sw_s.py(0.5), sw_s.rounded.full,
-                                sw_s.text.xs, sw_s.bold);
+                                sw_s.text.xs, sw_s.font.bold);
 
-sw_label(ui, "Deployments", sw_s.text._2xl, sw_s.bold);
+sw_label(ui, "Deployments", sw_s.text._2xl, sw_s.font.bold);
 sw_label(ui, "Muted text for the details", sw_s.text.muted);
 
 // Side by side, each label is as wide as its text.
@@ -410,7 +578,7 @@ sw_div(ui, sw_s.flex_row, box, sw_s.justify.between, sw_s.items.center) {
 sw_label(ui, "a sidebar and equal columns", sw_s.text.muted, sw_s.text.xs);
 sw_div(ui, sw_s.flex_row, sw_s.h(28)) {
     sw_div(ui, box, sw_s.w(24)) {
-        sw_label(ui, "Sidebar", sw_s.bold);
+        sw_label(ui, "Sidebar", sw_s.font.bold);
         sw_spacer(ui);
         sw_label(ui, "v0.1", sw_s.text.muted);
     }

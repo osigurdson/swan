@@ -72,7 +72,9 @@ const STYLES = {
 		full: help(value("rounded", 9999), "Pill shape"),
 		px: help(pixels("rounded"), "Any corner radius, in pixels", false),
 	},
-	bold: help(value("bold"), "Bold text"),
+	font: {
+		bold: help(value("bold"), "Bold text, like font-bold"),
+	},
 	overflow_y_auto: help(value("overflow_y_auto"), "Scroll a column that's too tall", false),
 	autofocus: help(value("autofocus"), "Focus this input first", false),
 	cache: help({ args: 1, make: () => [{ k: "cache", v: 0 }] }, "Repaint only when the version changes", false),
@@ -88,6 +90,7 @@ const STYLES = {
 const RENAMED = {
 	size: "in sw_s.text: sw_s.text.xl, or sw_s.text.px(n)",
 	center: "sw_s.items.center",
+	bold: "sw_s.font.bold",
 	color: "in sw_s.text: sw_s.text.muted, or sw_s.text_color(role)",
 	align: "in sw_s.text: sw_s.text.left, .center or .right",
 	text_2xl: "sw_s.text._2xl",
@@ -134,6 +137,28 @@ const CALLS = {
 	sw_run: { sig: "sw_run(&app)", min: 1, max: 1, noUi: true, text: "Open the window", guide: false },
 };
 
+// Longer notes at the top of the reference.
+const GUIDES = [{
+	title: "Grids: sw_s.grid_cols(n)",
+	intro: "Puts children in n equal columns. They fill the first row from left to right, then start the next one.",
+	code: `sw_div(ui, sw_s.grid_cols(3)) {
+    sw_btn(ui, "1");
+    sw_btn(ui, "2");
+    sw_btn(ui, "3");
+    sw_btn(ui, "4");
+}`,
+	points: [
+		"The columns are always equal, so children don't need sw_s.flex_1 or sw_s.grow(1).",
+		"Swan adds rows as you add children. You only choose the columns.",
+		"Each child fills its cell, and a row is as tall as its tallest child.",
+		"The gap goes between columns and between rows: 8 px unless you set sw_s.gap(n).",
+		"A last row that isn't full leaves its empty cells at the end.",
+		"n can be any whole number from 1, including one your code works out from the window's width.",
+		"Use sw_s.flex_row instead for a single row, or when children should have different widths. It never wraps.",
+		"In Tailwind: grid grid-cols-3 gap-2.",
+	],
+}];
+
 // The closest name, for "did you mean".
 function nearest(name, names) {
 	const distance = (a, b) => {
@@ -153,3 +178,6 @@ const didYouMean = (name, names, prefix = "") => {
 	const n = nearest(name, names);
 	return n ? `; did you mean ${prefix}${n}?` : "";
 };
+// The same for a style that's inside a group, such as sw_s.blod.
+const inGroup = (name) => Object.entries(STYLES).filter(([, s]) => !s.make)
+	.map(([group, s]) => didYouMean(name, Object.keys(s), `sw_s.${group}.`)).find(Boolean) || "";

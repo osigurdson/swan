@@ -519,7 +519,8 @@ class Parser {
 			this.need(".");
 			const name = this.name("a style");
 			if (at === STYLES && RENAMED[name]) this.fail(`sw_s.${name} is now ${RENAMED[name]}`, tok);
-			if (!Object.hasOwn(at, name)) this.fail(`${path} has no ${name}${didYouMean(name, Object.keys(at), `${path}.`)}`, tok);
+			if (at === STYLES.text && name === "bold") this.fail("bold is a font weight, so it's sw_s.font.bold", tok);
+			if (!Object.hasOwn(at, name)) this.fail(`${path} has no ${name}${didYouMean(name, Object.keys(at), `${path}.`) || (at === STYLES ? inGroup(name) : "")}`, tok);
 			at = at[name];
 			path += `.${name}`;
 		} while (!at.make && this.is("."));
@@ -888,6 +889,9 @@ class Program {
 	}
 	declare(d) {
 		const scope = this.scope[this.scope.length - 1];
+		const other = this.scope.length === 1 && scope.get(d.name)?.v;
+		if (other instanceof Fn)
+			throw new SwanError(`${d.name} is both a variable and a function; rename one of them`, Math.max(d.line, other.def.line));
 		if (scope.has(d.name) && this.scope.length > 1) throw new SwanError(`${d.name} is already declared here`, d.line);
 		if (d.isStatic && this.statics.has(d)) {
 			scope.set(d.name, this.statics.get(d));
@@ -1071,6 +1075,7 @@ class Program {
 		for (let i = this.scope.length - 1; i >= 0; i--) {
 			const cell = this.scope[i].get(name);
 			if (cell?.v instanceof Fn) return this.call(cell.v, e.args.map((a) => this.eval(a)), line);
+			if (cell) throw new SwanError(`${name} is a variable here, so it can't be called`, line);
 		}
 		const args = e.args.map((a) => this.eval(a));
 		this.line = line;
