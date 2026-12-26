@@ -797,8 +797,9 @@ void sw_canvas_blit(const sw_canvas *canvas, const uint32_t *pixels);
  *     struct view { float x, y, zoom; int steps; };
  *     SW_SHADER(map, float4 main(SwanFragment f, view v) { ... });
  *     sw_shader_data(ui, map, &view, sw_s.grow(1));
- * Fields are float, int or uint32_t, or arrays of them, up to 112 bytes. Swan
- * copies the struct, and runs the shader again when it changes. f.time stays 0:
+ * Fields are float, int or uint32_t, or arrays of them, up to 64 KB; up to 112
+ * bytes costs the least. Swan copies the struct, and runs the shader again when
+ * it changes. f.time stays 0:
  * put a clock in the struct if the shader needs one. */
 #define SW_SHADER(name, ...)                                                 \
 	void sw_shader_##name##_draw(sw_ui *, float, uint32_t, const void *, \

@@ -25,8 +25,10 @@ def field(role):
 
 
 # App data follows the 16 bytes of Inputs in the 128 bytes of push constants
-# that every Vulkan driver has. The generated code checks this against C.
-DATA_LIMIT = 112
+# that every Vulkan driver has. A larger struct goes in a buffer, filled by
+# vkCmdUpdateBuffer, which takes up to 64 KB. Keep both in step with the runtime.
+PUSH_LIMIT = 112
+DATA_LIMIT = 65536
 DATA_TYPES = {"float": "float", "int": "int", "int32_t": "int",
               "unsigned": "uint", "unsigned int": "uint", "uint32_t": "uint"}
 DATA_MAIN = re.compile(r"\bfloat4\s+main\s*\(\s*SwanFragment\s+\w+\s*,\s*(\w+)\s+\w+\s*\)")
@@ -56,6 +58,8 @@ def data_struct(path, name):
         sys.exit(f"{path}: struct {name} is {size} bytes. Shader data can be 4 to {DATA_LIMIT}")
     return f"struct {name} {{\n{fields}}};\n", size
 
+
+DATA_BUFFER = "[[vk::binding(4,0)]] StructuredBuffer<%s> swanData;\n"
 
 INPUTS = """
 struct Inputs { uint width, height; float time; uint present; %s };
@@ -344,15 +348,18 @@ def generate(out, sources, folder, cache):
                 sys.exit(f"{path}: {name}: step and main take different structs")
             data = types.pop() if types else None
             struct_text, size = data_struct(Path(source), data) if data else ("", 0)
+            pushed = size <= PUSH_LIMIT
+            argument = ", inputs.data" if pushed else ", swanData[0]"
             kernel = KERNEL.replace("SWAN_LIGHT", PARTICLE_LIGHT if count else "")
             if count:
                 kernel = '\n#line 1 "swan-particles"' + PARTICLE_KERNEL.replace(
                     "SWAN_COUNT", f"{count}u").replace(
-                    " SWAN_STEP_DATA", ", inputs.data" if step[1] else "") + kernel
-            text = (struct_text + INPUTS % (f"{data} data;" if data else "") + PRELUDE +
+                    " SWAN_STEP_DATA", argument if step[1] else "") + kernel
+            text = (struct_text + INPUTS % (f"{data} data;" if data and pushed else "") +
+                    ("" if pushed else DATA_BUFFER % data) + PRELUDE +
                     (PARTICLE_PRELUDE if count else "") +
                     f'#line {line} {json.dumps(str(path))}\n' + body +
-                    kernel.replace(" SWAN_DATA", ", inputs.data" if main else ""))
+                    kernel.replace(" SWAN_DATA", argument if main else ""))
             entries = ["swanKernel", "swanImage", "swanRamp"]
             if count:
                 entries += ["swanStart", "swanStep", "swanSplat"]

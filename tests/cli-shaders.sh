@@ -106,6 +106,23 @@ for theme in dark light; do
     magick data.png -crop 200x100+16+132 +repage rgb:cpu.rgb
     cmp cpu.rgb shader.rgb
 done
+# The same with more than fits in push constants: 64 KB, the most there can be.
+# A second drawing of the shader keeps its own.
+sed 's/e\[3\];/e[3], more[16376];/
+s/p.d == 4000000000u/& \&\& p.more[16375] == 9 \&\& p.more[8000] == 0/
+s/{1, 2, 3}}/{1, 2, 3}, {0}}/
+s/^    struct probe p = .*/&\
+    p.more[16375] = 9;/
+s/^    sw_div.*sw_s.bg.success.*/&\
+    p.more[16375] = 8;\
+    sw_shader_data(ui, data, \&p, sw_s.w_px(100), sw_s.h_px(50));/' data.c >large.c
+"$swan" build large
+SWAN_THEME=dark SWAN_SHOT_SCALE=2 SWAN_SHOT=large.png ./large
+magick large.png -crop 200x100+16+16 +repage rgb:shader.rgb
+magick large.png -crop 200x100+16+132 +repage rgb:cpu.rgb
+cmp cpu.rgb shader.rgb
+magick large.png -crop 200x100+16+248 +repage rgb:shader.rgb
+if cmp -s cpu.rgb shader.rgb; then echo 'the drawings shared their data'; exit 1; fi
 # Mistakes are explained, not drawn.
 refuse() {
     if "$swan" build wrong >log 2>&1; then echo "built: $1"; exit 1; fi
@@ -113,8 +130,8 @@ refuse() {
 }
 sed 's/float a,/double a,/' data.c >wrong.c
 refuse "'double a, b[2]' can't be shader data"
-sed 's/e\[3\];/e[30];/' data.c >wrong.c
-refuse 'struct probe is 140 bytes'
+sed 's/e\[3\];/e[20000];/' data.c >wrong.c
+refuse 'struct probe is 80020 bytes'
 sed 's/struct probe {/struct other {/' data.c >wrong.c
 refuse 'define struct probe in this file'
 sed 's/sw_shader_data(ui, data, &p,/sw_shader(ui, data,/; s/struct probe p = .*//' data.c >undrawn.c

@@ -37,18 +37,21 @@ struct shader_inputs {
 	float time;
 	/* 0 for the canvas, or the opaque colour to blend over. */
 	uint32_t present;
-	unsigned char data[112];
+	unsigned char data[112]; /* the app's struct, if it fits */
 };
 /* The least push constant space a Vulkan driver may have. */
 _Static_assert(sizeof(struct shader_inputs) == 128, "push constant layout");
 
+/* What swan keeps for each drawing. The app's struct follows it. */
 struct shader_frame {
 	struct shader_code *code;
 	uint32_t colors[SW_COLOR_COUNT];
 	float seconds;
 	uint32_t steps;
-	unsigned char data[112]; /* zero past the program's data_bytes */
 };
+/* A larger struct than fits in shader_inputs is copied to a buffer. This is the
+ * most that vkCmdUpdateBuffer takes. */
+enum { DATA_LIMIT = 65536 };
 
 /* One storage buffer holds the glow and band tables, packed theme roles and
  * output.
@@ -77,6 +80,7 @@ static struct {
 	VkPipelineLayout pipeline_layout;
 	VkPipeline ramp;
 	struct shader_program *programs;
+	struct shader_buffer data; /* for structs that don't fit in inputs */
 	VkBuffer buffer;
 	VkDeviceMemory memory;
 	uint32_t *pixels;
@@ -112,6 +116,7 @@ static void shutdown_gpu(void)
 		vkDeviceWaitIdle(d);
 		vkDestroyFence(d, gpu.fence, NULL);
 		free_buffer();
+		free_shader_buffer(&gpu.data);
 		for (struct shader_program *p = gpu.programs, *next; p;
 		     p = next) {
 			next = p->next;
@@ -274,16 +279,18 @@ static bool init_gpu(struct wl_display *display)
 		{ 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
 		  VK_SHADER_STAGE_COMPUTE_BIT, NULL },
 		{ 3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
+		  VK_SHADER_STAGE_COMPUTE_BIT, NULL },
+		{ 4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
 		  VK_SHADER_STAGE_COMPUTE_BIT, NULL }
 	};
 	VkDescriptorSetLayoutCreateInfo layout = {
 		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-		.bindingCount = 4,
+		.bindingCount = 5,
 		.pBindings = bindings
 	};
 	VK_CHECK(vkCreateDescriptorSetLayout(d, &layout, NULL, &gpu.layout));
 	VkDescriptorPoolSize sizes[] = {
-		{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 },
+		{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 },
 		{ VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1 }
 	};
 	VkDescriptorPoolCreateInfo descriptors = {
@@ -452,16 +459,27 @@ static void sync_shader_writes(VkPipelineStageFlags stage, VkAccessFlags access)
 			     0, 1, &barrier, 0, NULL, 0, NULL);
 }
 
+static bool data_fits(const struct shader_code *code)
+{
+	return code->data_bytes <= sizeof((struct shader_inputs *)0)->data;
+}
+
+static void push_inputs(const struct shader_code *code,
+			const struct shader_inputs *inputs)
+{
+	vkCmdPushConstants(gpu.cmd, gpu.pipeline_layout,
+			   VK_SHADER_STAGE_COMPUTE_BIT, 0,
+			   offsetof(struct shader_inputs, data) +
+				   (data_fits(code) ? code->data_bytes : 0),
+			   inputs);
+}
+
 static void simulate(const struct shader_program *program, int stage,
 		     struct shader_inputs *inputs)
 {
 	vkCmdBindPipeline(gpu.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
 			  program->simulate[stage]);
-	vkCmdPushConstants(gpu.cmd, gpu.pipeline_layout,
-			   VK_SHADER_STAGE_COMPUTE_BIT, 0,
-			   offsetof(struct shader_inputs, data) +
-				   program->code->data_bytes,
-			   inputs);
+	push_inputs(program->code, inputs);
 	vkCmdDispatch(gpu.cmd, (program->code->particles + 63) / 64, 1, 1);
 	sync_shader_writes(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
 			   VK_ACCESS_SHADER_WRITE_BIT);
@@ -509,9 +527,12 @@ static struct shader_program *program_of(struct shader_code *code)
 	return code->program;
 }
 
-static bool dispatch(const struct shader_frame *frame,
+static bool dispatch(const struct shader_frame *frame, const void *data,
 		     struct shader_inputs inputs, struct shader_window *window)
 {
+	bool pushed = data_fits(frame->code);
+	if (pushed && frame->code->data_bytes)
+		memcpy(inputs.data, data, frame->code->data_bytes);
 	if (!gpu.device && !init_gpu(NULL))
 		return false;
 	struct shader_program *program = program_of(frame->code);
@@ -539,6 +560,9 @@ static bool dispatch(const struct shader_frame *frame,
 	     !prepare_shader_buffer(&program->light,
 				    (VkDeviceSize)inputs.width * inputs.height *
 					    8)))
+		return false;
+	if (!pushed &&
+	    !prepare_shader_buffer(&gpu.data, program->code->data_bytes))
 		return false;
 	VK_CHECK(vkResetCommandPool(gpu.device, gpu.pool, 0));
 	VkDescriptorBufferInfo buffer = { gpu.buffer, 0, bytes };
@@ -573,6 +597,16 @@ static bool dispatch(const struct shader_frame *frame,
 		write.pBufferInfo = buffers;
 		vkUpdateDescriptorSets(gpu.device, 1, &write, 0, NULL);
 	}
+	if (!pushed) {
+		VkDescriptorBufferInfo app = { gpu.data.buffer, 0,
+					       program->code->data_bytes };
+		write.dstBinding = 4;
+		write.descriptorCount = 1;
+		write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+		write.pImageInfo = NULL;
+		write.pBufferInfo = &app;
+		vkUpdateDescriptorSets(gpu.device, 1, &write, 0, NULL);
+	}
 	VkCommandBuffer cmd = gpu.cmd;
 	VkCommandBufferBeginInfo begin = {
 		.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
@@ -583,6 +617,13 @@ static bool dispatch(const struct shader_frame *frame,
 		transition_image(window, true);
 	vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
 				gpu.pipeline_layout, 0, 1, &gpu.set, 0, NULL);
+	/* The last frame, which read the buffer, has finished: see the fence. */
+	if (!pushed) {
+		vkCmdUpdateBuffer(cmd, gpu.data.buffer, 0,
+				  program->code->data_bytes, data);
+		sync_shader_writes(VK_PIPELINE_STAGE_TRANSFER_BIT,
+				   VK_ACCESS_TRANSFER_WRITE_BIT);
+	}
 	/* The submission fence protects the coherent palette mapping. */
 	uint32_t *colors = gpu.pixels + COLORS_AT;
 	if (!gpu.palette_valid ||
@@ -605,11 +646,7 @@ static bool dispatch(const struct shader_frame *frame,
 		run_particles(program, frame->steps, inputs);
 	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
 			  program->pipeline[direct]);
-	vkCmdPushConstants(cmd, gpu.pipeline_layout,
-			   VK_SHADER_STAGE_COMPUTE_BIT, 0,
-			   offsetof(struct shader_inputs, data) +
-				   program->code->data_bytes,
-			   &inputs);
+	push_inputs(program->code, &inputs);
 	vkCmdDispatch(cmd, (inputs.width + 7) / 8, (inputs.height + 7) / 8, 1);
 	if (window) {
 		if (!direct)
@@ -680,7 +717,7 @@ static bool presentation_available(struct wl_display *display)
 
 static bool present_shader(sw_surface *target, const void *data, size_t bytes)
 {
-	(void)bytes;
+	(void)bytes; /* sizeof(struct shader_frame) and the app's struct */
 	if (!target->state && !open_surface(target)) {
 		gpu.wsi = false;
 		if (gpu.debug)
@@ -695,17 +732,28 @@ static bool present_shader(sw_surface *target, const void *data, size_t bytes)
 							    frame.seconds,
 					target->background,
 					{ 0 } };
-	memcpy(inputs.data, frame.data, sizeof inputs.data);
+	const unsigned char *app = (const unsigned char *)data + sizeof frame;
+	size_t app_bytes = frame.code->data_bytes;
 	struct shader_window *w = target->state;
 	if (w->chain && w->extent.width == inputs.width &&
 	    w->extent.height == inputs.height && w->last.code == frame.code &&
 	    w->last.steps == frame.steps && w->last.seconds == inputs.time &&
 	    w->background == target->background &&
-	    !memcmp(w->last.data, frame.data, sizeof frame.data) &&
+	    (!app_bytes || !memcmp(w->last_data, app, app_bytes)) &&
 	    !memcmp(w->last.colors, frame.colors, sizeof frame.colors))
 		return true;
-	if (!dispatch(&frame, inputs, w))
+	if (app_bytes && w->last.code != frame.code) {
+		void *space = realloc(w->last_data, app_bytes);
+		if (!space)
+			return false;
+		w->last_data = space;
+	}
+	/* Not the last frame's until it is drawn. */
+	w->last.code = NULL;
+	if (!dispatch(&frame, app, inputs, w))
 		return false;
+	if (app_bytes)
+		memcpy(w->last_data, app, app_bytes);
 	w->last = frame;
 	w->last.seconds = inputs.time;
 	w->background = target->background;
@@ -734,8 +782,8 @@ static void paint_shader(const sw_canvas *canvas, const void *data,
 							    frame.seconds,
 					0,
 					{ 0 } };
-	memcpy(inputs.data, frame.data, sizeof inputs.data);
-	if (!dispatch(&frame, inputs, NULL)) {
+	if (!dispatch(&frame, (const unsigned char *)data + sizeof frame,
+		      inputs, NULL)) {
 		fprintf(stderr,
 			"swan: shader rendering failed (requires Vulkan 1.1 compute)\n");
 		exit(EXIT_FAILURE);
@@ -761,10 +809,14 @@ void sw__draw_shader(sw_ui *ui, struct shader_code *code, float seconds,
 	struct shader_frame frame = { .code = code,
 				      .seconds = seconds,
 				      .steps = steps };
-	if (bytes)
-		memcpy(frame.data, data, bytes);
 	for (int i = 0; i < SW_COLOR_COUNT; i++)
 		frame.colors[i] = sw_argb(ui, i);
-	sw_drawing drawing = { 0, 0, paint_shader, &frame, sizeof frame };
+	/* swan copies this at once. */
+	static unsigned char packed[sizeof frame + DATA_LIMIT];
+	memcpy(packed, &frame, sizeof frame);
+	if (bytes)
+		memcpy(packed + sizeof frame, data, bytes);
+	sw_drawing drawing = { 0, 0, paint_shader, packed,
+			       sizeof frame + bytes };
 	sw_surface_with(ui, &drawing, &shader_backend, styles, count);
 }

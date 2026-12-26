@@ -3,6 +3,7 @@
 struct shader_window {
 	sw_surface *target;
 	struct shader_frame last;
+	void *last_data; /* the app's struct */
 	uint32_t background;
 	VkSurfaceKHR surface;
 	VkSwapchainKHR chain;
@@ -39,6 +40,7 @@ static void release_window(sw_surface *target)
 	drop_chain(w);
 	vkDestroySemaphore(gpu.device, w->acquire, NULL);
 	vkDestroySurfaceKHR(gpu.instance, w->surface, NULL);
+	free(w->last_data);
 	free(w);
 	target->state = NULL;
 	target->release = NULL;
