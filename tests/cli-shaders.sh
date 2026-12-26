@@ -1,0 +1,242 @@
+#!/bin/sh
+# Optional end-to-end test. Requires slangc, Vulkan 1.1 and ImageMagick.
+set -eu
+root=$PWD
+swan=$root/cli/swan
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+cd "$dir"
+printf '%s\n' "$root" >.swan-local
+unset SWAN_SHOT_SCALE SWAN_THEME
+export CFLAGS="-Werror -Wpedantic"
+cp "$root/showcase/glow.c" inline.c
+"$swan" build inline
+SWAN_SHOT=inline.png ./inline
+# Compare the centre and edge, so a missing shader cannot pass by matching
+# another blank frame.
+test "$(magick inline.png -format '%[pixel:p{120,120}]' info:)" != \
+     "$(magick inline.png -format '%[pixel:p{10,10}]' info:)"
+sed -n '/float4 main/,/^[[:space:]]*}/p' inline.c >glow.slang
+sed '/^SW_SHADER(/,/^);/c\
+SW_SHADER_FILE(glow, "glow.slang");' inline.c >external.c
+"$swan" build external
+rm glow.slang
+SWAN_SHOT=external.png ./external
+cmp inline.png external.png
+# Compare shader output to Swan canvas colours, including both legacy aliases,
+# ramp origin and perceptual conversions. A plain sw_shader uses its own clock.
+cat >roles.c <<'EOF'
+#include "swan.h"
+SW_SHADER(strip,
+    float4 main(SwanFragment f) {
+        float3 color = f.theme.glow(-1.0);
+        if (f.uv.x > 0.2) color = fromOKLCH(toOKLCH(f.primary));
+        if (f.uv.x > 0.4) color = mixOKLab(f.primary, f.accent, 1.0);
+        if (f.uv.x > 0.6) color = f.theme.warningContent;
+        if (f.uv.x > 0.8) color = f.theme.muted;
+        return float4(color, 1);
+    }
+);
+static void draw(sw_ui *ui, void *state)
+{
+    (void)state;
+    sw_shader(ui, strip, sw_s.w_px(100), sw_s.h_px(16));
+    sw_color roles[] = {SW_BASE_100, SW_PRIMARY, SW_ACCENT,
+                               SW_WARNING_CONTENT, SW_MUTED};
+    sw_space(ui, 100, 16);
+    for (int i = 0; i < 5; ++i)
+        sw_fill(ui, (sw_rect){20*i, 0, 20, 16}, 0, roles[i]);
+}
+int main(void)
+{
+    sw_app app = { .draw = draw };
+    return sw_run(&app);
+}
+EOF
+"$swan" build roles
+for theme in $(sed -n 's/.*\.name = "\([^"]*\)".*/\1/p' "$root/src/themes.c"); do
+    SWAN_THEME=$theme SWAN_SHOT=roles.png ./roles
+    magick roles.png -crop 100x16+8+8 +repage rgb:shader.rgb
+    magick roles.png -crop 100x16+8+32 +repage rgb:cpu.rgb
+    cmp cpu.rgb shader.rgb
+done
+# App data: every field type and an array arrive intact, f.size is physical
+# pixels, and a shader without a size of its own fills the space it is given.
+cat >data.c <<'EOF'
+#include "swan.h"
+struct probe {
+    float a, b[2]; // comments; are skipped
+    int c; /* so { are } these */
+    unsigned d;
+    uint32_t e[3];
+};
+SW_SHADER(data,
+    float4 main(SwanFragment f, probe p) {
+        bool ok = p.a == 0.5 && p.b[0] == -2.0 && p.b[1] == 3.0 && p.c == -7 &&
+                  p.d == 4000000000u && p.e[0] == 1 && p.e[2] == 3 &&
+                  f.size.x == 200.0 && f.size.y == 100.0 && f.time == 0.0;
+        // The bands loop without a seam, and pass through the theme's hues.
+        float3 a = f.theme.bands(1.0 / 6.0), hue = toOKLCH(f.primary);
+        ok = ok && all(f.theme.bands(-0.75) == f.theme.bands(0.25)) &&
+             distance(f.theme.bands(0.9999), f.theme.bands(0.0)) < 0.01 &&
+             distance(a, f.theme.bands(0.0)) > 0.1 &&
+             abs(toOKLCH(a).z - hue.z) < 0.05;
+        return float4(ok ? f.theme.success : f.theme.error, 1);
+    }
+);
+static void draw(sw_ui *ui, void *state)
+{
+    (void)state;
+    struct probe p = {0.5f, {-2, 3}, -7, 4000000000u, {1, 2, 3}};
+    sw_div(ui, sw_s.flex_row, sw_s.w_px(100), sw_s.h_px(50)) {
+        sw_shader_data(ui, data, &p, sw_s.grow(1));
+    }
+    sw_div(ui, sw_s.flex_row, sw_s.w_px(100), sw_s.h_px(50), sw_s.bg.success) { }
+}
+int main(void)
+{
+    sw_app app = { .draw = draw };
+    return sw_run(&app);
+}
+EOF
+"$swan" build data
+for theme in dark light; do
+    SWAN_THEME=$theme SWAN_SHOT_SCALE=2 SWAN_SHOT=data.png ./data
+    magick data.png -crop 200x100+16+16 +repage rgb:shader.rgb
+    magick data.png -crop 200x100+16+132 +repage rgb:cpu.rgb
+    cmp cpu.rgb shader.rgb
+done
+# Mistakes are explained, not drawn.
+refuse() {
+    if "$swan" build wrong >log 2>&1; then echo "built: $1"; exit 1; fi
+    grep -F "$1" log
+}
+sed 's/float a,/double a,/' data.c >wrong.c
+refuse "'double a, b[2]' can't be shader data"
+sed 's/e\[3\];/e[30];/' data.c >wrong.c
+refuse 'struct probe is 140 bytes'
+sed 's/struct probe {/struct other {/' data.c >wrong.c
+refuse 'define struct probe in this file'
+sed 's/sw_shader_data(ui, data, &p,/sw_shader(ui, data,/; s/struct probe p = .*//' data.c >undrawn.c
+"$swan" build undrawn
+if SWAN_SHOT=no.png ./undrawn 2>log; then exit 1; fi
+grep -F 'shader data takes 32 bytes of data, but was drawn with 0' log
+# Particles: two start apart and move right by an exact amount each step.
+cat >dots.c <<'EOF'
+#include "swan.h"
+struct push { float by; };
+SW_SHADER_PARTICLES(dots, 2,
+    struct Particle { float2 at; float mark; }; // 12 bytes, padded to 16
+    Particle start(SwanStep s) {
+        return { float2(-0.75, s.index == 0 ? -0.5 : 0.5), s.index };
+    }
+    void step(inout Particle p, SwanStep s, push w) {
+        p.at.x += s.count == 2 && s.aspect == 1.0 && s.step < 100 ? w.by : 9.0;
+    }
+    SwanSpot spot(Particle p) { return { p.at, 0.2, 4.0, p.mark }; }
+    float4 main(SwanFragment f) {
+        if (f.light == 0.0) return float4(f.theme.base100, 1);
+        return float4(f.tint > 0.5 ? f.theme.success : f.theme.error, 1);
+    }
+);
+static bool tick(void *state) { ++*(uint32_t *)state; return true; }
+static void draw(sw_ui *ui, void *state)
+{
+    struct push push = { 0.25f };
+    uint32_t steps = *(uint32_t *)state;
+    sw_shader_particles(ui, dots, steps, &push, sw_s.w_px(80), sw_s.h_px(80));
+    sw_fill(ui, (sw_rect){ 0, 100, 8, 8 }, 0, SW_ERROR);
+    sw_fill(ui, (sw_rect){ 8, 100, 8, 8 }, 0, SW_SUCCESS);
+    sw_fill(ui, (sw_rect){ 16, 100, 8, 8 }, 0, SW_BASE_100);
+}
+int main(void)
+{
+    uint32_t steps = 0;
+    sw_app app = { .width = 96, .height = 130, .draw = draw,
+                            .poll = tick, .poll_ms = 10, .state = &steps };
+    return sw_run(&app);
+}
+EOF
+"$swan" build dots
+pixel() { magick dots.png -format "%[pixel:p{$1,$2}]" info:; }
+for n in 1 4; do
+    SWAN_SHOT_POLLS=$n SWAN_SHOT=dots.png ./dots
+    x=$((8 + 10 + 10 * n)) # -0.75 is 10 px in, and a step is 10 px
+    y=$(magick dots.png -format '%[fx:h]' info:)
+    test "$y" = 130
+    test "$(pixel $x 28)" = "$(pixel 4 104)"
+    test "$(pixel $x 68)" = "$(pixel 12 104)"
+    test "$(pixel $((x - 12)) 28)" = "$(pixel 20 104)"
+done
+cp dots.png again.png
+SWAN_SHOT_POLLS=4 SWAN_SHOT=dots.png ./dots
+cmp dots.png again.png
+sed 's/void step(/void move(/' dots.c >wrong.c
+refuse 'dots needs void step(inout Particle p, SwanStep s)'
+sed 's/(dots, 2,/(dots, COUNT,/' dots.c >wrong.c
+refuse 'needs a number of particles'
+sed 's/w\.by/w.missing/' dots.c >wrong.c
+refuse "wrong.c:$(grep -n w.missing wrong.c | cut -d: -f1):"
+# Only shaders that changed are compiled again.
+mkdir -p count parts
+cat >count/slangc <<EOF
+#!/bin/sh
+echo run >>"$dir/count/runs"
+exec "$(command -v slangc)" "\$@"
+EOF
+chmod +x count/slangc
+compiled() { # compiled N: build two, with N shaders compiled
+    : >count/runs
+    PATH="$dir/count:$PATH" "$swan" build two >log 2>&1 || { cat log; exit 1; }
+    test "$(wc -l <count/runs)" = "$1" || { echo "compiled $(wc -l <count/runs) shaders, not $1"; exit 1; }
+    SWAN_SHOT=two.png ./two
+}
+printf 'public float3 paint() { return float3(1, 0, 0); }\n' >parts/paint.slang
+cat >two.c <<'EOF'
+#include "swan.h"
+SW_SHADER(left,
+    import parts.paint;
+    float4 main(SwanFragment f) { return float4(paint(), 1); }
+);
+SW_SHADER(right,
+    float4 main(SwanFragment f) { int odd = 1; return float4(0, 0, odd ? 1.0 : 0.5, 1); }
+);
+static void draw(sw_ui *ui, void *state)
+{
+    (void)state;
+    sw_shader(ui, left, sw_s.w_px(20), sw_s.h_px(20));
+    sw_shader(ui, right, sw_s.w_px(20), sw_s.h_px(20));
+}
+int main(void) { return sw_run(&(sw_app){ .draw = draw }); }
+EOF
+color() { magick two.png -format "%[pixel:p{12,$1}]" info:; }
+compiled 2
+test "$(color 12)" = 'srgb(255,0,0)'
+grep -q 'two.c:7' log
+compiled 0
+grep -q 'two.c:7' log
+# Moved down a line: only the one with a warning, whose line number changed.
+sed -i '1a\
+' two.c
+compiled 1
+grep -q 'two.c:8' log
+sed -i 's/float4(0, 0, odd/float4(0, 1, odd/' two.c
+compiled 1
+test "$(color 40)" = 'srgb(0,255,255)'
+sed -i 's/float3(1, 0, 0)/float3(0, 1, 0)/' parts/paint.slang
+compiled 1
+test "$(color 12)" = 'srgb(0,255,0)'
+# So is swan's own part, but only when it changes.
+runtime=$(ls .build/shader-runtime-*.o)
+built=$(stat -c %Y%i "$runtime")
+compiled 0
+test "$(stat -c %Y%i "$runtime")" = "$built"
+grep -q shader-present.h "$runtime.key"
+sed 's/f.theme.glow/f.missing/' inline.c >bad.c
+if "$swan" build bad >log 2>&1; then exit 1; fi
+line=$(grep -n f.missing bad.c | cut -d: -f1)
+grep -F "bad.c:$line:" log
+cp "$root/examples/blink.c" cpu.c
+echo '/* SW_SHADER(ignore, invalid) */' >>cpu.c
+"$swan" build cpu
+if readelf -d cpu | grep -q libvulkan; then exit 1; fi

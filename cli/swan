@@ -56,8 +56,10 @@ Existing apps are kept.'
 		args=' [DIR]'
 		examples='  swan init panels
   swan init stats --example monitor
-  swan init myapp --project'
+  swan init myapp --project
+  swan init myapp --project --gpu'
 		flags='      --example NAME   Start with a bundled example
+      --gpu            Include the shader build files with --project
       --no-agents      Skip creating AGENTS.md
       --no-git         Skip Git setup with --project
       --project        Include the library and a standalone Makefile'
@@ -546,6 +548,30 @@ source_pkgs() {
 	IFS=$old_ifs
 }
 
+# The Vulkan code behind SW_SHADER, compiled once for each kind of build in
+# compile, whose $flags it uses. Sets RUNTIME.
+build_shader_runtime() {
+	RUNTIME=$ROOT/.build/shader-runtime-$mode-$kind.o
+	runtime_key=$(
+		echo "${CC:-cc} $flags ${CFLAGS:-} $pc_cflags"
+		# By name: compile has wildcards turned off.
+		cksum "$INC/swan.h" "$LIB/templates/shader-runtime.c" \
+			"$LIB/templates/shader-runtime.h" "$LIB/templates/shader-present.h"
+	)
+	if [ -f "$RUNTIME" ] && [ "$runtime_key" = "$(cat "$RUNTIME.key" 2>/dev/null)" ]; then
+		return 0
+	fi
+	rm -f "$RUNTIME.key"
+	# shellcheck disable=SC2086
+	${CC:-cc} ${flags% -s} $color ${CFLAGS:-} $pc_cflags -DSWAN_SHADER_RUNTIME_OBJECT \
+		-c -o "$RUNTIME.$$" "$LIB/templates/shader-runtime.c" >&2 || {
+		rm -f "$RUNTIME.$$"
+		return 1
+	}
+	mv "$RUNTIME.$$" "$RUNTIME"
+	printf '%s\n' "$runtime_key" >"$RUNTIME.key"
+}
+
 # compile MODE OUT: build $SOURCES into OUT. MODE is debug, debug-nosan or
 # release. Prints warnings, and errors made readable. Nonzero on failure.
 compile() {
@@ -593,9 +619,44 @@ compile() {
 	if [ "$kind" = hot ]; then
 		set -- -include "$HOT_DIR/main.h"
 	fi
+	# Only shader apps compile the Vulkan runtime. The scanner can find
+	# that every marker was inside a comment and emit an empty file.
+	shaders=''
 	for s in $SOURCES; do
 		set -- "$@" "$s"
+		if grep -q SW_SHADER "$s"; then
+			shaders=1
+		fi
 	done
+	if [ -n "$shaders" ]; then
+		generated=$(mktemp "$ROOT/.build/shader.XXXXXX.c") || {
+			set +f
+			IFS=$old_ifs
+			return 1
+		}
+		if ! python3 "$LIB/templates/shaders.py" "$generated" $SOURCES >"$log" 2>&1; then
+			cat "$log" >&2
+			rm -f "$generated"
+			set +f
+			IFS=$old_ifs
+			return 1
+		fi
+		cat "$log" >&2
+		if [ -s "$generated" ]; then
+			if [ -f "$LIB/templates/shader-runtime.c" ]; then
+				IFS=$old_ifs
+				if ! build_shader_runtime; then
+					rm -f "$generated"
+					set +f
+					return 1
+				fi
+				IFS=$NL
+				set -- "$@" -DSWAN_SHADER_RUNTIME_OBJECT "$RUNTIME"
+			fi
+			set -- "$@" -I"$LIB/templates" "$generated"
+			pc_libs="$pc_libs -lvulkan"
+		fi
+	fi
 	IFS=$old_ifs
 	rc=0
 	# Built to a new file and then moved into place, so a running copy is
@@ -603,6 +664,7 @@ compile() {
 	# shellcheck disable=SC2086
 	${CC:-cc} $flags $color $(error_limit) ${CFLAGS:-} $pc_cflags -o "$out.new" "$@" \
 		$pc_libs ${LDFLAGS:-} >"$log" 2>&1 || rc=$?
+	[ -z "$shaders" ] || rm -f "$generated"
 	set +f
 
 	if [ "$rc" -eq 0 ]; then
@@ -699,12 +761,12 @@ signature() {
 	# Keep the checkout checksum separate so app-only edits skip make dist.
 	if [ -n "$LINKED" ]; then
 		find "$LINKED/src" "$LINKED/system" "$LINKED/components" "$LINKED/include" \
-			"$LINKED/fonts" "$LINKED/Makefile" "$LINKED/cli/templates/hot-host.c" \
+			"$LINKED/fonts" "$LINKED/Makefile" "$LINKED/cli/templates" \
 			-type f -printf '%T@ %s %p\n' 2>/dev/null | sort | cksum
 	fi
 	{
 		find "$ROOT" \( -name .build -o -name .git \) -prune -o -type f \
-			\( -name '*.h' -o -name swan.c -o -name .swan-version -o -name .swan-local \
+			\( -name '*.h' -o -name '*.slang' -o -name swan.c -o -name .swan-version -o -name .swan-local \
 			-o -path "$ROOT/fonts/*" \) -printf '%T@ %s %p\n'
 		printf '%s' "$SOURCES" | while IFS= read -r src; do
 			find "$src" -maxdepth 0 -printf '%T@ %s %p\n'
@@ -1242,10 +1304,11 @@ add_ui() {
 }
 
 cmd_init() {
-	dir='' example='' project='' no_git='' no_agents=''
+	dir='' example='' project='' gpu='' no_git='' no_agents=''
 	while [ $# -gt 0 ]; do
 		case $1 in
 		--project) project=1 ;;
+		--gpu) gpu=1 ;;
 		--no-git) no_git=1 ;;
 		--no-agents) no_agents=1 ;;
 		--example)
@@ -1267,6 +1330,8 @@ cmd_init() {
 	done
 	dir=${dir:-.}
 	[ -z "$no_git" ] || [ -n "$project" ] || die "--no-git goes with --project"
+	[ -z "$gpu" ] || [ -n "$project" ] ||
+		die "--gpu goes with --project. Without --project, swan build adds GPU support to any app that uses SW_SHADER"
 
 	mkdir -p "$dir"
 	ROOT=$(cd "$dir" && pwd -P)
@@ -1384,6 +1449,8 @@ package_for() {
 		wayland-client | wayland-scanner) echo wayland ;;
 		wayland-protocols) echo wayland-protocols ;;
 		inotifywait) echo inotify-tools ;;
+		slangc) echo shader-slang ;;
+		vulkan) echo vulkan-headers vulkan-icd-loader ;;
 		python3) echo python ;;
 		esac
 		;;
@@ -1396,6 +1463,7 @@ package_for() {
 		wayland-scanner) echo libwayland-bin ;;
 		wayland-protocols) echo wayland-protocols ;;
 		inotifywait) echo inotify-tools ;;
+		vulkan) echo libvulkan-dev ;;
 		python3) echo python3 ;;
 		esac
 		;;
@@ -1409,6 +1477,7 @@ package_for() {
 		wayland-client | wayland-scanner) echo wayland-devel ;;
 		wayland-protocols) echo wayland-protocols-devel ;;
 		inotifywait) echo inotify-tools ;;
+		vulkan) echo vulkan-headers vulkan-loader-devel ;;
 		python3) echo python3 ;;
 		esac
 		;;
@@ -1464,10 +1533,41 @@ check_basics() {
 	fi
 }
 
+# What SW_SHADER needs. $1 is check_missing or check_optional.
+check_gpu() {
+	if command -v slangc >/dev/null 2>&1; then
+		check_ok "slangc, the shader compiler"
+	else
+		"$1" slangc "slangc: not found; it compiles shaders. Without a package: https://github.com/shader-slang/slang/releases"
+	fi
+	# shellcheck disable=SC2046,SC2086
+	if v=$(pkg-config --modversion vulkan 2>/dev/null) &&
+		echo '#include <vulkan/vulkan.h>' |
+		${CC:-cc} $(pkg-config --cflags vulkan) -E -x c - >/dev/null 2>&1; then
+		check_ok "Vulkan $v"
+	else
+		"$1" vulkan "Vulkan: headers or loader not found"
+	fi
+	if command -v python3 >/dev/null 2>&1; then
+		check_ok "python3, which turns SW_SHADER blocks into C"
+	else
+		"$1" python3 "python3: not found; it turns SW_SHADER blocks into C"
+	fi
+}
+
+# Does the project at $1 use shaders? A project's own swan.c doesn't count.
+uses_gpu() {
+	[ -d "$1/swan-gpu" ] ||
+		find "$1" -maxdepth 1 -name '*.c' ! -name swan.c -exec grep -l SW_SHADER {} + | grep -q .
+}
+
 # swan init runs the basic checks, and only speaks up if something's missing.
 basics_check() {
 	PROBLEMS=0 PACKAGES='' OPTIONAL=''
-	report=$(check_basics)
+	report=$(
+		check_basics
+		[ -z "$gpu" ] || check_gpu check_missing
+	)
 	if [ "$PROBLEMS" -gt 0 ] || printf '%s' "$report" | grep -q '✗'; then
 		say "$report"
 		warn "something swan needs is missing; builds will fail until it's installed. Details: swan doctor"
@@ -1523,6 +1623,14 @@ cmd_doctor() {
 		fi
 	else
 		note "  not a swan project; start one with: swan init"
+	fi
+
+	if uses_gpu "$ROOT"; then
+		say "Shaders (this project uses them):"
+		check_gpu check_missing >&2
+	else
+		say "Shaders (optional, for SW_SHADER):"
+		check_gpu check_optional >&2
 	fi
 
 	say "Nice to have:"
@@ -1605,6 +1713,9 @@ clean:
 @TAB@rm -f $(SWAN_OBJ) $(APP_FLAGS_FILE) $(APPS)
 
 .PHONY: all install clean FORCE
+
+# Shaders. To add them to this project: swan init --project --gpu
+-include swan-gpu/gpu.mk
 EOF
 }
 
@@ -1646,6 +1757,28 @@ EOF
 	mv "$ROOT/Makefile.new" "$ROOT/Makefile"
 }
 
+# The shader build for a project's Makefile: swan-gpu/, whose runtime has to
+# match the project's swan.h. Adds to $created.
+init_gpu() {
+	if [ -e "$ROOT/swan-gpu" ]; then
+		note "kept your existing swan-gpu folder (delete it and run this again to update it)"
+	else
+		[ -n "$LIB" ] || not_installed
+		[ -f "$LIB/templates/gpu.mk" ] || die "$(pretty "$LIB") has no GPU support; update swan"
+		cmp -s "$LIB/swan.h" "$ROOT/swan.h" ||
+			die "this project's swan.h is from another version of swan, and the GPU files must match it. Delete swan.c, swan.h and swan-system.h and run this again to update them"
+		rm -rf "$ROOT/swan-gpu.new"
+		mkdir "$ROOT/swan-gpu.new"
+		for f in gpu.mk shaders.py colors.slang shader-runtime.c shader-runtime.h shader-present.h; do
+			cp "$LIB/templates/$f" "$ROOT/swan-gpu.new/"
+		done
+		mv "$ROOT/swan-gpu.new" "$ROOT/swan-gpu"
+		created="$created swan-gpu/"
+	fi
+	grep -qs 'swan-gpu/gpu.mk' "$ROOT/Makefile" "$ROOT/makefile" "$ROOT/GNUmakefile" ||
+		warn "your Makefile doesn't build shaders yet. Add this as its last line: -include swan-gpu/gpu.mk"
+}
+
 # The project part of swan init --project. Keeps anything already there, so
 # running it again only fills in what's missing; to update the library,
 # delete swan.c and its headers and run it again. Adds to $created.
@@ -1675,6 +1808,11 @@ init_project() {
 	else
 		write_project_makefile
 		created="$created Makefile"
+	fi
+	if [ -n "$gpu" ]; then
+		init_gpu
+	elif [ ! -d "$ROOT/swan-gpu" ] && uses_gpu "$ROOT"; then
+		warn "an app here uses SW_SHADER, which make can't build without the GPU files. Add them with: swan init --project --gpu"
 	fi
 	# clangd reads compile_flags.txt when it finds no compile_commands.json.
 	if [ ! -e "$ROOT/compile_flags.txt" ]; then

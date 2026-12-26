@@ -58,7 +58,7 @@ SWAN_CLI := cli/swan
 # Tests run with AddressSanitizer and UBSan; TEST_SANITIZE= turns them off.
 TEST_SANITIZE ?= -fsanitize=address,undefined -fno-omit-frame-pointer
 
-.PHONY: all examples examples-release showcase gallery check check-gc dist dist-files install uninstall install-cli package print-version FORCE \
+.PHONY: all test-shaders test-presentation examples examples-release showcase gallery check check-gc dist dist-files install uninstall package print-version FORCE \
 	test golden compile-commands format format-check clean
 .SECONDARY:
 all: $(LIB) compile-commands
@@ -117,9 +117,24 @@ examples:
 examples-release:
 	@cd examples && $(CURDIR)/$(SWAN_CLI) build
 
-# Keep the audio development package optional for the rest of the checkout.
+# These need slangc and a working Vulkan device, unlike the CPU test suite, and
+# test-presentation needs sway too. Try make -j4 test-presentation.
+SHADER_TESTS := cli-shaders cli-project-shaders
+WAYLAND_TESTS := wayland-shaders wayland-layers wayland-pointer wayland-fps
+.PHONY: $(SHADER_TESTS) $(WAYLAND_TESTS)
+test-shaders: $(SHADER_TESTS)
+test-presentation: $(WAYLAND_TESTS)
+$(SHADER_TESTS): dist
+	@sh tests/$@.sh
+$(WAYLAND_TESTS): dist
+	@timeout 60 sh tests/$@.sh
+
+# Keep the audio and shader tools optional for the rest of the checkout.
 showcase:
 	@set -e; cd showcase; for app in $(SHOWCASE); do \
+		if grep -q SW_SHADER "$$app.c" && ! (command -v slangc >/dev/null && $(PKG_CONFIG) --exists vulkan); then \
+			echo "skipping $$app (Slang or Vulkan unavailable)"; continue; \
+		fi; \
 		if [ "$$app" = daw ] && ! $(PKG_CONFIG) --exists libpulse-simple; then \
 			echo "skipping daw (libpulse-simple unavailable)"; continue; \
 		fi; \
@@ -161,6 +176,8 @@ DIST_OPT := -O2 -g -fPIC -ffunction-sections -fdata-sections
 DIST ?= $(BUILD)/dist
 AGENTS_GUIDES := $(DIST)/templates/agents-folder.md $(DIST)/templates/agents-project.md
 DIST_FILES := $(DIST)/lib/libswan.a $(DIST)/swan.h $(DIST)/swan-system.h $(DIST)/swan-icons.h $(DIST)/swan.c \
+	$(DIST)/templates/gpu.mk $(DIST)/templates/shaders.py $(DIST)/templates/colors.slang \
+	$(DIST)/templates/shader-runtime.c $(DIST)/templates/shader-runtime.h $(DIST)/templates/shader-present.h \
 	$(DIST)/templates/starter.c $(DIST)/templates/hot-host.c $(AGENTS_GUIDES) \
 	$(CLI_EXAMPLES:%=$(DIST)/examples/%.c) \
 	$(DIST)/licenses/LICENSE $(DIST)/licenses/OFL.txt $(DIST)/licenses/NERD-FONTS-LICENSE.txt \
@@ -270,12 +287,6 @@ package:
 # The version a build here gets, for scripts.
 print-version:
 	@echo $(SWAN_VERSION)
-
-# For working on the swan command: links it rather than copying it, so edits to
-# cli/swan take effect at once. make install still provides the library.
-install-cli:
-	mkdir -p $(HOME)/.local/bin
-	ln -sf $(CURDIR)/cli/swan $(HOME)/.local/bin/swan
 
 # swan.c as users get it: it must compile warning-free with -Werror, export only
 # what the public headers declare, and let apps drop the components they don't use.
@@ -389,6 +400,7 @@ test: $(TEST_BIN)/system-test $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_B
 	@sh tests/cli-help.sh
 	@sh tests/hot-reload.sh
 	@sh tests/cli-install.sh
+	@sh tests/cli-project.sh
 	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; cd "$$dir" && $(abspath $(TEST_BIN))/system-test
 	$(TEST_BIN)/shot-test $(TEST_BIN)/shot.png
 	$(TEST_BIN)/text-test tests/golden $(TEST_BIN)
@@ -421,7 +433,7 @@ compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(SYSTEM_SOURCES) $(wildcard
 	@echo "wrote $@"
 
 # tiny-font.c keeps mib's formatting so it stays easy to compare with mib.
-FORMAT_FILES := $(SYSTEM_SOURCES) $(wildcard system/*.h) include/swan-system.h src/swan.c src/surface.c src/clipboard.c src/ui.c src/edit.c src/layout.c src/canvas.c src/path.c cli/templates/starter.c cli/templates/hot-host.c $(wildcard components/*.c) $(COMPONENT_HEADERS) $(filter-out src/tiny-font.h,$(wildcard src/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
+FORMAT_FILES := $(SYSTEM_SOURCES) $(wildcard system/*.h) include/swan-system.h src/swan.c src/surface.c src/clipboard.c src/ui.c src/edit.c src/layout.c src/canvas.c src/path.c cli/templates/starter.c cli/templates/hot-host.c cli/templates/shader-runtime.c cli/templates/shader-runtime.h cli/templates/shader-present.h $(wildcard components/*.c) $(COMPONENT_HEADERS) $(filter-out src/tiny-font.h,$(wildcard src/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
 format:
 	$(CLANG_FORMAT) -i $(FORMAT_FILES)
 format-check:
