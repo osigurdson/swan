@@ -23,6 +23,19 @@ the reading is unavailable. Add names to compare totals across processes.
 The comparison list is stored in `~/.swan-monitor-compare`. This app reads
 live data from `/proc`, so the gallery omits its screenshot.
 
+## [Code editor](editor.c)
+
+`../cli/swan build editor && ./editor ../src`
+
+Open files from a folder, with colours for C, Python, JavaScript, Rust, Go,
+shell and CSS, line numbers, and undo for each file. It is one `sw_textarea`
+with `sw_highlight`, beside a label with the numbers. **Ctrl+S** saves,
+**Ctrl+F** finds, **F3** goes to the next match, **Ctrl+Tab** changes file,
+**Ctrl+W** closes it and **Ctrl+B** hides the list. If you close the window
+before saving, your text is kept beside the file, in `NAME.unsaved`.
+
+[![A C file with its keywords coloured, beside a list of files](../docs/gallery/editor.png)](editor.c)
+
 ## [Four-track sequencer](daw.c)
 
 `../cli/swan run daw`

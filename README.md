@@ -87,8 +87,8 @@ for text input, [packing](examples/packing.c) for scrolling and [swatches](examp
 for themes.
 
 [Showcase apps](showcase/) combine features in larger projects: a
-[system dashboard](showcase/dashboard.c), a [Linux process monitor](showcase/processes.c)
-and a [four-track sequencer](showcase/daw.c).
+[system dashboard](showcase/dashboard.c), a [Linux process monitor](showcase/processes.c),
+a [code editor](showcase/editor.c) and a [four-track sequencer](showcase/daw.c).
 
 [![Process monitor with CPU, memory and a sortable table](docs/gallery/processes.png)](showcase/processes.c)
 
