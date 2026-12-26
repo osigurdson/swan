@@ -428,12 +428,19 @@ A \code{flex\_1} box is never smaller than its contents. When an equal share is 
 takes what it needs and the others share the rest.
 
 \section{Text that doesn't fit}
-A label is as wide as its text, so a long name pushes everything after it out of the window. There is a
-size after this one, but you can't see it:
+A label that is too long for its window goes on to the next line:
 
-\step{long}{3}
+\step{long}{0}
 
-Add \code{sw\_s.truncate} and the label gives up some width instead. It ends with an ellipsis:
+Lines break at a space or after a hyphen, never inside a word. To start a new line yourself, put
+\code{\textbackslash n} in the text.
+
+That is what you want for a message, but not in a list, where every row should be one line:
+
+\step{long-row}{0}
+
+Add \code{sw\_s.truncate} and the label stays on one line, and gives up some width. It ends with an
+ellipsis:
 
 \step{long-truncate}{4}
 
@@ -978,8 +985,6 @@ A message that people should notice. Say what kind of news it is with a color:
 
 \step{cmp-alert}{7}
 
-It is one line, so keep it short.
-
 \section{Divider}
 A line between two parts. Pass \code{""} to leave out the text:
 
@@ -1235,7 +1240,8 @@ Width, height, padding and gaps use Tailwind 4 units of 4\,px each. \code{sw\_s.
 \code{rounded.}                     & corners: \code{none}, \code{xs} to \code{\_4xl}, \code{full}, \code{px(n)} \\
 \code{text.}                        & size, \code{xs} to \code{\_2xl}; \code{left}, \code{center}, \code{right}; or a color role \\
 \code{scroll\_into\_view(on)}       & scroll the list to this item when \code{on} turns true \\
-\code{truncate}                     & end a label with an ellipsis when it doesn't fit \\
+\code{truncate}                     & keep a label on one line, ending with an ellipsis when it doesn't fit \\
+\code{whitespace\_nowrap}           & keep a label on one line, at its full width \\
 \code{bg.}                          & background, by color role \\
 \code{cache(version)}               & reuse the pixels until the version changes; see the caching chapter \\
 \end{tabular}

@@ -179,6 +179,7 @@ bool ui_edit_buffer(sw_ui *ui, uint64_t id, char *text, size_t capacity);
  * and returns false if it can't. */
 bool ui_init(sw_ui *ui, const sw_app *app);
 void sw__fit(sw_ui *ui);
+bool sw__fit_again(sw_ui *ui);
 bool sw__shot(sw_ui *ui, const char *path);
 void ui_free(sw_ui *ui);
 void ui_set_scale(sw_ui *ui, unsigned scale120);

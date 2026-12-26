@@ -1,7 +1,8 @@
 /* Flex-style layout: see layout.h. Two loops over the node array and no
  * recursion. Overflow is allowed: when children don't fit, they stick out
  * rather than shrink, and sizes never go negative. Children that scroll are
- * the exception, giving up height, and labels that truncate, giving up width. */
+ * the exception, giving up height, and labels that wrap or truncate and divs
+ * with one inside, giving up width. */
 #include "layout.h"
 
 static float clamp0(float v)
@@ -69,10 +70,12 @@ static float grid_height(const struct layout_node *nodes,
 }
 
 /* Does k give up size along its parent's direction when short of room? As in
- * CSS, what scrolls or truncates can be smaller than its contents. */
+ * CSS, it goes down to its minimum: 0 for what scrolls, the longest word of a
+ * label that wraps. */
 static bool gives_way(const struct layout_node *k, bool row)
 {
-	return row ? k->shrinks && k->w_mode == LAYOUT_AUTO :
+	return row ? (k->shrinks || k->container) && k->w_mode == LAYOUT_AUTO &&
+			       k->min_w < k->natural_w :
 		     k->scroll && k->h_mode == LAYOUT_AUTO;
 }
 
@@ -247,32 +250,56 @@ static void arrange_grid(struct layout_node *nodes, int i)
 }
 
 /* Children that can be smaller than their contents give up what a row or
- * column is missing, in proportion to their size. Returns what they gave. */
+ * column is missing, in proportion to their size. One that reaches its minimum
+ * stays there, and the others give the rest. Returns what they gave. */
+static float shrink_some(struct layout_node *nodes, const struct layout_node *n,
+			 bool row, float missing, bool first)
+{
+	float given = 0;
+
+	for (bool settled = true; settled && missing - given > 0.001f;) {
+		float total = 0, left = missing - given;
+
+		settled = false;
+		for (int c = n->first_child; c != LAYOUT_NONE;
+		     c = nodes[c].next_sibling) {
+			const struct layout_node *k = &nodes[c];
+			float main = row ? k->width : k->height;
+
+			if (k->shrinks_first == first && gives_way(k, row) &&
+			    main > (row ? k->min_w : k->min_h))
+				total += main;
+		}
+		for (int c = n->first_child; total > 0 && c != LAYOUT_NONE;
+		     c = nodes[c].next_sibling) {
+			struct layout_node *k = &nodes[c];
+			float *main = row ? &k->width : &k->height;
+			float min = row ? k->min_w : k->min_h;
+
+			if (k->shrinks_first != first || !gives_way(k, row) ||
+			    *main <= min)
+				continue;
+			float want = left * *main / total;
+			if (want >= *main - min) {
+				want = *main - min;
+				settled = true; /* share the rest again */
+			}
+			*main = want == *main - min ? min : *main - want;
+			given += want;
+		}
+	}
+	return given;
+}
+
+/* Labels that truncate go first, so that a short text beside one, such as a
+ * size, isn't wrapped. In CSS that takes a shrink-0 on the size. */
 static float shrink_children(struct layout_node *nodes,
 			     const struct layout_node *n, bool row,
 			     float missing)
 {
-	float total = 0;
+	float given = shrink_some(nodes, n, row, missing, true);
 
-	for (int c = n->first_child; c != LAYOUT_NONE;
-	     c = nodes[c].next_sibling) {
-		if (gives_way(&nodes[c], row)) {
-			total += row ? nodes[c].width : nodes[c].height;
-		}
-	}
-	if (total <= 0) {
-		return 0;
-	}
-	float taken = missing < total ? missing : total;
-	for (int c = n->first_child; c != LAYOUT_NONE;
-	     c = nodes[c].next_sibling) {
-		float *main = row ? &nodes[c].width : &nodes[c].height;
-
-		if (gives_way(&nodes[c], row)) {
-			*main -= taken * *main / total;
-		}
-	}
-	return taken;
+	return given + shrink_some(nodes, n, row, missing - given, false);
 }
 
 /* Share out the free space among the children that grow. As in CSS, one that
@@ -395,8 +422,10 @@ static void arrange_children(struct layout_node *nodes, int i)
 		float cross = fills_cross(n, k, row) ? content_cross :
 			      row		     ? k->natural_h :
 						       k->natural_w;
-		if (!row && gives_way(k, true) && cross > content_cross) {
-			cross = content_cross;
+		if (!row && !fills_cross(n, k, row) && gives_way(k, true) &&
+		    cross > content_cross) {
+			cross = k->min_w > content_cross ? k->min_w :
+							   content_cross;
 		}
 
 		float along = 0;

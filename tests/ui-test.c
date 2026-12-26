@@ -368,7 +368,8 @@ static void meter(sw_ui *ui, const char *name, float pct, const char *value)
 	sw_div(ui, sw_s.flex_1, sw_s.p(3), sw_s.bg.base_200, sw_s.rounded.lg) {
 		sw_div(ui, sw_s.flex_row, sw_s.w_full, sw_s.justify.between) {
 			sw_label(ui, name, sw_s.font.bold);
-			sw_label(ui, value, sw_s.text.muted);
+			sw_label(ui, value, sw_s.text.muted,
+				 sw_s.whitespace_nowrap);
 		}
 		sw_progress(ui, pct, sw_s.w_full,
 			    pct > 85 ? sw_s.bg.error : sw_s.bg.primary);
@@ -558,6 +559,134 @@ static void test_truncate(void)
 		ui_render(&ui, again, w, h);
 		CHECK(!memcmp(pixels, again, sizeof *pixels * (size_t)(w * h)));
 	}
+	ui_free(&ui);
+}
+
+/* Labels that wrap. */
+static void wrap_draw(sw_ui *ui, void *data)
+{
+	const char *text = data;
+
+	sw_label(ui, text); /* 1 */
+	sw_div(ui, sw_s.flex_row) { /* 2 */
+		sw_label(ui, "A name that is cut", sw_s.truncate);
+		sw_label(ui, "2 GB");
+	}
+	sw_div(ui, sw_s.flex_row) { /* 5 */
+		sw_div(ui) { /* 6 */
+			sw_label(ui, text);
+		}
+		sw_btn(ui, "Retry");
+	}
+	sw_div(ui, sw_s.items.start) { /* 9 */
+		sw_label(ui, text);
+	}
+	sw_div(ui, sw_s.grid_cols(2)) { /* 11 */
+		sw_label(ui, text);
+		sw_label(ui, "x");
+	}
+	sw_label(ui, "one\ntwo", sw_s.whitespace_nowrap); /* 14 */
+	sw_div(ui, sw_s.flex_row, sw_s.gap(0)) { /* 15 */
+		sw_label(ui, text, sw_s.flex_1);
+		sw_label(ui, "unbreakable", sw_s.flex_1);
+	}
+}
+
+static void test_wrap(void)
+{
+	sw_app app = { .draw = wrap_draw,
+		       .state = "Swan could not reach the server. Try again." };
+	sw_ui ui;
+	enum { W = 200, H = 900 };
+	static uint32_t pixels[W * 2 * H * 2], again[W * 2 * H * 2];
+
+	CHECK(ui_init(&ui, &app));
+	for (unsigned scale = 120; scale <= 240; scale += 30) {
+		ui_set_scale(&ui, scale);
+		ui.width = W;
+		ui.height = H;
+		int w = W * (int)scale / 120, h = H * (int)scale / 120;
+		/* Settled, as the button learns its height. */
+		ui_render_settled(&ui, pixels, w, h, NULL);
+		const struct layout_node *n = ui.layout;
+		float line = n[14].height; /* always one */
+		CHECK(n[1].height > 1.9f * line);
+		CHECK(NEAR(n[2].y, n[1].y + n[1].height + 8));
+		/* The size keeps its line, and the name gives way. */
+		CHECK(NEAR(n[4].height, line));
+		CHECK(NEAR(n[4].x + n[4].width, W - 8));
+		/* A div around a label gives way for it. */
+		CHECK(NEAR(n[8].x + n[8].width, W - 8));
+		CHECK(n[6].height > 1.9f * line);
+		CHECK(NEAR(n[5].height, n[6].height));
+		CHECK(NEAR(n[10].width, W - 16));
+		CHECK(NEAR(n[12].width, 88) && n[12].height > 3 * line);
+		CHECK(NEAR(n[13].height, n[12].height));
+		CHECK(n[17].width >= n[17].natural_w - 0.01f);
+		CHECK(NEAR(n[16].width + n[17].width, W - 16));
+		/* Painting puts the text back as it was. */
+		ui_render(&ui, again, w, h);
+		CHECK(!memcmp(pixels, again, sizeof *pixels * (size_t)(w * h)));
+	}
+
+	/* A window with only its width set is as tall as the wrapped text, and
+	 * one with neither fits the text on one line. */
+	ui_set_scale(&ui, 120);
+	ui.width = W;
+	ui.height = 0;
+	sw__fit(&ui);
+	int fitted = ui.height;
+	ui_render(&ui, pixels, W, fitted);
+	int last = ui.layout[0].last_child;
+	CHECK(NEAR(ceilf(ui.layout[last].y + ui.layout[last].height + 8),
+		   (float)fitted));
+	ui.width = ui.height = 0;
+	sw__fit(&ui);
+	CHECK(ui.width > 2 * W && ui.height < fitted);
+	/* Text is wider at some scales. A window that fits follows, so its
+	 * labels stay on one line; one that was resized is left alone. */
+	int narrow = ui.width;
+	for (unsigned scale = 240; scale >= 120; scale -= 30) {
+		ui_set_scale(&ui, scale);
+		CHECK(sw__fit_again(&ui));
+		CHECK(scale != 240 || ui.width > narrow);
+		ui_render(&ui, pixels, ui.width * (int)scale / 120,
+			  ui.height * (int)scale / 120);
+		CHECK(NEAR(ui.layout[1].height, ui.layout[14].height));
+	}
+	/* A compositor's least height doesn't stop the width. */
+	ui.height += 20;
+	ui_set_scale(&ui, 240);
+	CHECK(sw__fit_again(&ui) && ui.width > narrow);
+	ui.width += 10;
+	CHECK(!sw__fit_again(&ui));
+	ui_free(&ui);
+}
+
+/* The bar that appears once the text wraps takes some of its width. */
+static void wrap_scroll_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_div(ui, sw_s.overflow_y_auto, sw_s.h(20)) {
+		for (int i = 0; i < 4; i++)
+			sw_label(ui, "Some words that need two lines");
+	}
+}
+
+static void test_wrap_scroll(void)
+{
+	sw_app app = { .draw = wrap_scroll_draw };
+	sw_ui ui;
+	static uint32_t pixels[180 * 100];
+
+	CHECK(ui_init(&ui, &app));
+	ui.width = 180;
+	ui.height = 100;
+	ui_render(&ui, pixels, 180, 100);
+	const struct layout_node *n = ui.layout;
+	CHECK(NEAR(n[2].width, 180 - 16 - SCROLL_GUTTER));
+	CHECK(NEAR(n[1].scroll->max,
+		   n[5].y + n[5].height - n[1].y - n[1].height));
 	ui_free(&ui);
 }
 
@@ -2393,6 +2522,8 @@ static void gallery_draw(sw_ui *ui, void *data)
 			swc_divider(ui, "or");
 			swc_divider(ui, "");
 			swc_alert(ui, "Low battery", sw_s.warning);
+			swc_alert(ui, "Swan could not reach the server.",
+				  sw_s.error, sw_s.outline, sw_s.sm);
 			sw_div(ui, sw_s.flex_row, sw_s.items.center) {
 				swc_badge(ui, "9");
 				swc_badge(ui, "New", sw_s.primary, sw_s.sm);
@@ -2497,6 +2628,8 @@ int main(int argc, char **argv)
 	test_scroll_shrinks();
 	test_many_views();
 	test_truncate();
+	test_wrap();
+	test_wrap_scroll();
 	test_bundles();
 	test_misuse();
 	test_window_sizes();

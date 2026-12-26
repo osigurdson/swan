@@ -50,7 +50,8 @@ static void meter(sw_ui *ui, const char *name, float percent, const char *value)
 	sw_div(ui, sw_s.flex_1, sw_s.p(3), sw_s.bg.base_200, sw_s.rounded.lg) {
 		sw_div(ui, sw_s.flex_row, sw_s.justify.between) {
 			sw_label(ui, name, sw_s.font.bold);
-			sw_label(ui, value, sw_s.text.muted);
+			sw_label(ui, value, sw_s.text.muted,
+				 sw_s.whitespace_nowrap);
 		}
 		sw_progress(ui, percent, sw_s.w_full,
 			    percent > 85 ? sw_s.bg.error : sw_s.bg.primary);

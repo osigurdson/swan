@@ -183,6 +183,61 @@ static void test_languages(struct tiny_font *font, const char *golden_dir,
 	CHECK(tiny_font_set_size(font, 14 * 64));
 }
 
+/* The lines text breaks into, joined with |. */
+static const char *broken(struct tiny_font *font, const char *text, int chars)
+{
+	static char out[256];
+	int advance = tiny_font_metrics(font).advance;
+	size_t used = 0;
+
+	while (text) {
+		struct text_line line =
+			canvas_next_line(font, &text, chars * advance);
+		size_t n = (size_t)(line.end - line.start);
+		memcpy(out + used, line.start, n);
+		out[used += n] = 0;
+		CHECK(canvas_text_width(font, out + used - n) == line.width);
+		if (text)
+			out[used++] = '|';
+	}
+	out[used] = 0;
+	return out;
+}
+
+static void test_lines(struct tiny_font *font)
+{
+	const struct {
+		const char *text;
+		int chars;
+		const char *lines;
+	} cases[] = {
+		{ "", 5, "" },
+		{ "one", 5, "one" },
+		{ "one two six", 7, "one two|six" },
+		{ "one two six", 6, "one|two|six" },
+		{ "one   two", 4, "one|two" }, /* a break takes the spaces */
+		{ "one   two", 9, "one   two" }, /* others are kept */
+		{ "one   ", 3, "one   " },
+		{ "  one", 5, "  one" },
+		{ "a longword b", 4, "a|longword|b" }, /* never inside a word */
+		{ "a longword b", 0, "a|longword|b" },
+		{ "well-known", 6, "well-|known" },
+		{ "well-known", 4, "well-|known" },
+		{ "at -5 or 1-2", 4, "at|-5|or|1-2" },
+		{ "one\ntwo six", 7, "one|two six" },
+		{ "one\n\ntwo\n", 7, "one||two" },
+		{ "h\u00e9llo w\u00f6rld", 5, "h\u00e9llo|w\u00f6rld" },
+	};
+	for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+		const char *lines = broken(font, cases[i].text, cases[i].chars);
+		if (strcmp(lines, cases[i].lines)) {
+			fprintf(stderr, "\"%s\" in %d: %s\n", cases[i].text,
+				cases[i].chars, lines);
+			CHECK(!"text breaks where it should");
+		}
+	}
+}
+
 /* A damaged font is refused, or drawn without reading outside it. */
 static void test_damaged_font(void)
 {
@@ -381,6 +436,7 @@ int main(int argc, char **argv)
 	CHECK(!tiny_font_open(broken, sizeof broken));
 	CHECK(!tiny_font_open(NULL, 0));
 
+	test_lines(font);
 	test_damaged_font();
 	test_languages(font, argv[1], argv[2]);
 

@@ -58,6 +58,17 @@ void canvas_arc(struct canvas *canvas, struct rect r, float thickness,
  * decode as U+FFFD, one byte at a time. Returns 0 at the end of the string. */
 uint32_t utf8_next(const char **text);
 
+/* One line of text that has to fit in room pixels. */
+struct text_line {
+	const char *start, *end; /* without the spaces it broke at */
+	int width;
+};
+/* Take a line off text. It ends at a \n, or as in a browser after a space or a
+ * hyphen inside a word. A word too long for the room sticks out. text becomes
+ * NULL after the last line. */
+struct text_line canvas_next_line(const struct tiny_font *font,
+				  const char **text, int room);
+
 /* Text at the font's current size. y is the baseline. */
 int canvas_text_width(const struct tiny_font *font, const char *text);
 void canvas_text(struct canvas *canvas, struct tiny_font *font, int x, int y,

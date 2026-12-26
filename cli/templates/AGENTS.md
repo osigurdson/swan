@@ -48,8 +48,9 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
 - Use theme colours (`sw_s.bg.base_200`, `sw_s.text.muted`), not raw ones. `sw_s.primary` and
   `sw_s.error` are for buttons only, like `btn-primary`.
 - `sw_s.sm` and `sw_s.lg` are control sizes. For text, use `sw_s.text.lg`.
-- For text that may not fit, such as a name in a table row, add `sw_s.truncate` to the
-  `sw_label`. It needs no `min-w-0`, and works on labels only.
+- Labels wrap, as in a browser. For one line, such as a name in a table row, add
+  `sw_s.truncate` to the `sw_label`. It needs no `min-w-0`, and works on labels only. For a
+  short value that must stay whole, such as "2 GB", use `sw_s.whitespace_nowrap`.
 - For a scrolling list, use `sw_div(ui, sw_s.overflow_y_auto, sw_s.flex_1)` inside a
   height-limited div or window. Keep headers and footers outside the list.
 - Quit with `exit(0)`.

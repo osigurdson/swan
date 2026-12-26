@@ -82,6 +82,7 @@ struct window {
 
 	/* The window's logical size and scale are in win. */
 	int want_width, want_height; /* the size we ask for */
+	bool rescaled; /* and not drawn since */
 	/* SWAN_SIZE_FILE, set by swan run --watch: the window's size is kept
 	 * there, so a restarted app opens at the size the user last gave it. */
 	const char *size_file;
@@ -396,6 +397,12 @@ static void update_keyboard(struct window *win);
 
 static void redraw(struct window *win)
 {
+	if (win->rescaled && !win->maximized && !win->fullscreen &&
+	    sw__fit_again(&win->ui)) {
+		win->want_width = win->ui.width;
+		win->want_height = win->ui.height;
+	}
+	win->rescaled = false;
 	struct buffer *buffer = next_buffer(win);
 
 	if (!buffer) {
@@ -1310,6 +1317,7 @@ static void set_scale(struct window *win, unsigned scale120)
 		return;
 	}
 	ui_set_scale(&win->ui, scale120);
+	win->rescaled = true;
 	if (win->debug) {
 		fprintf(stderr, "swan: scale %.3fx\n", scale120 / 120.0);
 	}

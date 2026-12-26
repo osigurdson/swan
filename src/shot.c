@@ -97,7 +97,7 @@ bool sw__shot(sw_ui *ui, const char *path)
 		for (int i = 0; i < polls; i++)
 			app->poll(app->state);
 
-	/* Measure at 1x like a new window, then scale its backing buffer. */
+	ui_set_scale(ui, 120 * scale);
 	sw__fit(ui);
 	if (ui->width > 16384 / scale || ui->height > 16384 / scale) {
 		fprintf(stderr,
@@ -105,7 +105,6 @@ bool sw__shot(sw_ui *ui, const char *path)
 		return false;
 	}
 	int w = ui->width * scale, h = ui->height * scale;
-	ui_set_scale(ui, 120 * scale);
 	uint32_t *pixels = malloc((size_t)w * h * sizeof *pixels);
 	unsigned char *row = malloc(6 + 3 * w);
 	bool ok = false;

@@ -10,6 +10,7 @@
 #include "ui.h"
 #include <errno.h>
 #include "font-default.h"
+#include <limits.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -99,6 +100,10 @@ struct node {
 	unsigned char kind, size, variant, text_px;
 	unsigned char align; /* ALIGN_*, or ALIGN_DEFAULT for the kind's own */
 	bool bold, has_bg, text_px_set, has_text, disabled;
+	bool one_line, truncate; /* a label that doesn't wrap */
+	/* A label as it would like to be, padding included, and its longest
+	 * word: what it needs at least. */
+	float full_w, full_h, least_w;
 	uint32_t bg, bg_content; /* bg_content: text colour on bg */
 	uint32_t text; /* from sw_s.text */
 	uint32_t content; /* the text colour here, and for children */
@@ -288,6 +293,11 @@ static void use_text_size(sw_ui *ui, int px)
 static float to_logical(const sw_ui *ui, int buffer_px)
 {
 	return (float)buffer_px * 120 / (float)ui->scale120;
+}
+
+static float scaled(const sw_ui *ui, float logical)
+{
+	return logical * (float)ui->scale120 / 120;
 }
 
 static float text_width(sw_ui *ui, const char *text, int px, bool bold)
@@ -541,7 +551,13 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		if (n->kind != K_LABEL)
 			misuse(call,
 			       "sw_s.truncate is for labels; put it on the sw_label with the long text");
-		l->shrinks = true;
+		n->one_line = n->truncate = true;
+		break;
+	case SW__NOWRAP:
+		if (n->kind != K_LABEL)
+			misuse(call,
+			       "sw_s.whitespace_nowrap is for labels; other text is always one line");
+		n->one_line = true;
 		break;
 	case SW__DISABLED:
 		n->disabled = n->kind == K_SPACE && s.value != 0;
@@ -591,11 +607,12 @@ static void apply_styles(sw_ui *ui, int id, const sw_style *styles, int count,
 		misuse(call,
 		       "sw_s.overflow_y_auto scrolls children that stack, so it can't go with sw_s.flex_row");
 	}
-	if (n->has_bg) {
+	bool edge = n->kind == K_DIV && n->variant == VARIANT_OUTLINE;
+	if (n->has_bg && !edge) {
 		n->surface = n->bg;
 	}
 	n->content = n->has_text ? n->text :
-		     n->has_bg	 ? n->bg_content :
+		     n->has_bg	 ? (edge ? n->bg : n->bg_content) :
 				   n->parent_content;
 	/* The kinds with a call site of their own do this themselves. */
 	if (n->pointer_count && n->kind != K_DIV && n->kind != K_SPACE) {
@@ -820,6 +837,84 @@ static void set_natural_fixed(sw_ui *ui, int id, float w, float h)
 	}
 }
 
+/* The lines of a label in room buffer pixels, and how wide the widest is. */
+static int count_lines(sw_ui *ui, int id, int room, int *widest)
+{
+	const struct node *n = &ui->nodes[id];
+	const char *text = text_at(ui, n->text_at);
+	int lines = 0;
+
+	*widest = 0;
+	use_text_size(ui, n->text_px);
+	while (text) {
+		struct text_line line = canvas_next_line(ui->font, &text, room);
+		int width = line.width + (n->bold ? 1 : 0);
+		*widest = width > *widest ? width : *widest;
+		lines++;
+	}
+	return lines;
+}
+
+static float label_height(sw_ui *ui, int id, int lines)
+{
+	const struct layout_node *l = &ui->layout[id];
+	return text_height(ui, ui->nodes[id].text_px) * (float)lines +
+	       l->pad[LAYOUT_TOP] + l->pad[LAYOUT_BOTTOM];
+}
+
+/* The buffer pixels a label's lines have to fit in. */
+static int label_room(const sw_ui *ui, int id)
+{
+	const struct layout_node *l = &ui->layout[id];
+	/* The half is for rounding. */
+	return (int)floorf(scaled(ui, l->width - l->pad[LAYOUT_LEFT] -
+					      l->pad[LAYOUT_RIGHT]) +
+			   0.5f) -
+	       (ui->nodes[id].bold ? 1 : 0);
+}
+
+/* Lay the frame out. How tall a label is depends on how wide it turns out to
+ * be, so when one wraps, do it again with the new heights. That can make a list
+ * scroll, whose bar then takes some width, so it may take a few turns. */
+static void arrange(sw_ui *ui)
+{
+	const struct layout_node *root = &ui->layout[0];
+
+	for (int turn = 0; turn < 4; turn++) {
+		bool changed = false;
+		layout_arrange(ui->layout, ui->count, 0, 0,
+			       ui->width ? (float)ui->width : root->natural_w,
+			       ui->height ? (float)ui->height :
+					    root->natural_h);
+		for (int id = 1; id < ui->count; id++) {
+			const struct node *n = &ui->nodes[id];
+			struct layout_node *l = &ui->layout[id];
+			if (n->kind != K_LABEL || n->one_line ||
+			    l->h_mode == LAYOUT_FIXED)
+				continue;
+			int widest;
+			float h =
+				l->width >= n->full_w ?
+					n->full_h :
+					label_height(
+						ui, id,
+						count_lines(ui, id,
+							    label_room(ui, id),
+							    &widest));
+			if (h != l->natural_h) {
+				l->natural_h = l->min_h = h;
+				changed = true;
+			}
+		}
+		if (!changed)
+			return;
+		layout_measure(ui->layout, ui->count);
+	}
+	layout_arrange(ui->layout, ui->count, 0, 0,
+		       ui->width ? (float)ui->width : root->natural_w,
+		       ui->height ? (float)ui->height : root->natural_h);
+}
+
 void sw_label_with(sw_ui *ui, const char *text, const sw_style *styles,
 		   int count)
 {
@@ -830,14 +925,27 @@ void sw_label_with(sw_ui *ui, const char *text, const sw_style *styles,
 
 	struct node *n = &ui->nodes[id];
 	struct layout_node *l = &ui->layout[id];
+	float across = l->pad[LAYOUT_LEFT] + l->pad[LAYOUT_RIGHT];
 	n->text_at = at;
-	set_natural(ui, id,
-		    text_width(ui, text, n->text_px, n->bold) +
-			    l->pad[LAYOUT_LEFT] + l->pad[LAYOUT_RIGHT],
-		    text_height(ui, n->text_px) + l->pad[LAYOUT_TOP] +
-			    l->pad[LAYOUT_BOTTOM]);
-	if (l->shrinks)
-		l->min_w = l->pad[LAYOUT_LEFT] + l->pad[LAYOUT_RIGHT];
+	if (n->one_line) {
+		/* As a browser has it, a line break is then a space. */
+		for (char *c = ui->arena + at; *c; c++)
+			*c = *c == '\n' ? ' ' : *c;
+		n->full_w = across + text_width(ui, text_at(ui, at), n->text_px,
+						n->bold);
+		n->least_w = n->truncate ? across : n->full_w;
+		n->full_h = label_height(ui, id, 1);
+	} else {
+		int widest, lines = count_lines(ui, id, INT_MAX, &widest);
+		n->full_w = across + to_logical(ui, widest);
+		n->full_h = label_height(ui, id, lines);
+		count_lines(ui, id, 0, &widest);
+		n->least_w = across + to_logical(ui, widest);
+	}
+	set_natural(ui, id, n->full_w, n->full_h);
+	l->min_w = n->least_w;
+	l->shrinks = n->least_w < n->full_w;
+	l->shrinks_first = n->truncate;
 }
 
 bool sw_input_at(const char *site, sw_ui *ui, char *text, size_t capacity,
@@ -1560,11 +1668,6 @@ static struct rect node_rect(const sw_ui *ui, int id)
 	return to_buffer(ui, l->x, l->y, l->width, l->height);
 }
 
-static float scaled(const sw_ui *ui, float logical)
-{
-	return logical * (float)ui->scale120 / 120;
-}
-
 /* Text from x: at the top of r, as in CSS, or centred in it (buttons). */
 static void paint_text(sw_ui *ui, int x, struct rect r, const char *text,
 		       int px, bool bold, uint32_t argb, bool centre)
@@ -1607,6 +1710,39 @@ static bool paint_truncated(sw_ui *ui, const struct node *n, struct rect r)
 	paint_text(ui, r.x + (count - 1) * advance, r, "\u2026", n->text_px,
 		   n->bold, n->content, false);
 	return true;
+}
+
+/* A label that may wrap. */
+static void paint_lines(sw_ui *ui, int id, struct rect r)
+{
+	const struct node *n = &ui->nodes[id];
+	int room = label_room(ui, id);
+	const char *text = text_at(ui, n->text_at);
+
+	use_text_size(ui, n->text_px);
+	struct tiny_font_metrics m = tiny_font_metrics(ui->font);
+	while (text) {
+		struct text_line line = canvas_next_line(ui->font, &text, room);
+		int width = line.width + (n->bold ? 1 : 0);
+		int x = n->align == ALIGN_RIGHT	 ? r.x + r.w - width :
+			n->align == ALIGN_CENTER ? r.x + (r.w - width) / 2 :
+						   r.x;
+		/* Skip what is scrolled out of sight. */
+		struct rect seen = canvas_bounds(
+			&ui->canvas,
+			(struct rect){ 0, r.y - (m.ascender - m.descender),
+				       ui->canvas.width,
+				       3 * (m.ascender - m.descender) });
+		if (seen.h > 0) {
+			char *end = ui->arena + (line.end - ui->arena);
+			char saved = *end;
+			*end = 0;
+			paint_text(ui, x, r, line.start, n->text_px, n->bold,
+				   n->content, false);
+			*end = saved;
+		}
+		r.y += m.ascender - m.descender;
+	}
 }
 
 static float view_width(const struct layout_node *l)
@@ -1844,12 +1980,27 @@ void sw_canvas_fill(const sw_canvas *canvas, sw_rect r, uint32_t argb)
 		    argb);
 }
 
+/* A line one logical pixel wide along the inside of r, around inner. */
+static void paint_edge(sw_ui *ui, struct rect r, float radius, uint32_t argb,
+		       uint32_t inner)
+{
+	int line = iround(scaled(ui, 1));
+	line = line < 1 ? 1 : line;
+	canvas_fill_rounded(&ui->canvas, r, radius, argb);
+	r = (struct rect){ r.x + line, r.y + line, r.w - 2 * line,
+			   r.h - 2 * line };
+	canvas_fill_rounded(&ui->canvas, r, radius - (float)line, inner);
+}
+
 static void paint_node(sw_ui *ui, int id)
 {
 	const struct node *n = &ui->nodes[id];
 	struct rect r = node_rect(ui, id);
 
-	if (n->has_bg && n->kind != K_INPUT && n->kind != K_CUSTOM) {
+	if (n->has_bg && n->kind == K_DIV && n->variant == VARIANT_OUTLINE) {
+		paint_edge(ui, r, scaled(ui, n->radius > 0 ? n->radius : 0),
+			   n->bg, n->surface);
+	} else if (n->has_bg && n->kind != K_INPUT && n->kind != K_CUSTOM) {
 		canvas_fill_rounded(&ui->canvas, r,
 				    scaled(ui, n->radius > 0 ? n->radius : 0),
 				    n->bg);
@@ -1873,7 +2024,11 @@ static void paint_node(sw_ui *ui, int id)
 			l->height - l->pad[LAYOUT_TOP] - l->pad[LAYOUT_BOTTOM]);
 		const char *text = text_at(ui, n->text_at);
 		int x = inner.x;
-		if (l->shrinks && paint_truncated(ui, n, inner)) {
+		if (!n->one_line) {
+			paint_lines(ui, id, inner);
+			break;
+		}
+		if (n->truncate && paint_truncated(ui, n, inner)) {
 			break;
 		}
 		if (n->align == ALIGN_CENTER || n->align == ALIGN_RIGHT) {
@@ -2115,9 +2270,9 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 				}
 			} else if ((n->kind == K_SPACE && n->spills) ||
 				   (n->kind == K_LABEL &&
-				    ((ui->layout[i].natural_w >
-					      ui->layout[i].width &&
-				      !ui->layout[i].shrinks) ||
+				    ((!n->truncate &&
+				      n->least_w >
+					      ui->layout[i].width + 0.01f) ||
 				     ui->layout[i].natural_h >
 					     ui->layout[i].height))) {
 				/* Uncached custom paint and overflowing text can extend outside their layout boxes. */
@@ -2240,14 +2395,8 @@ static void paint_all(sw_ui *ui)
 			break;
 		case P_BORDER: {
 			struct rect r = custom_rect(ui, p);
-			float radius = scaled(ui, (float)p->radius);
-			int line = iround(scaled(ui, 1));
-			line = line < 1 ? 1 : line;
-			canvas_fill_rounded(&ui->canvas, r, radius, p->line);
-			r = (struct rect){ r.x + line, r.y + line,
-					   r.w - 2 * line, r.h - 2 * line };
-			canvas_fill_rounded(&ui->canvas, r,
-					    radius - (float)line, p->argb);
+			paint_edge(ui, r, scaled(ui, (float)p->radius), p->line,
+				   p->argb);
 			break;
 		}
 		case P_LINE: {
@@ -2487,6 +2636,11 @@ void sw__fit(sw_ui *ui)
 	if (ui->width && ui->height)
 		return;
 	build_frame(ui);
+	int asked = ui->width;
+	if (!ui->width)
+		ui->width = (int)ceilf(fminf(ui->layout[0].natural_w, 16384));
+	arrange(ui);
+	ui->width = asked;
 	/* The measured tree may differ from the first visible frame. */
 	ui->autofocus = 0;
 	const struct layout_node *root = &ui->layout[0];
@@ -2498,6 +2652,27 @@ void sw__fit(sw_ui *ui)
 			(int)ceilf(fminf(root->natural_h, 16384));
 }
 
+/* Letters are a whole number of pixels wide, so text is a little wider or
+ * narrower at another scale. If the window still has the width or height that
+ * fitted, fit it again, or a label could wrap in a window without room for a
+ * second line. The other may differ: compositors have a least size. */
+bool sw__fit_again(sw_ui *ui)
+{
+	bool width = ui->fitted_width && ui->width == ui->fitted_width;
+	bool height = ui->fitted_height && ui->height == ui->fitted_height;
+	int autofocus = ui->autofocus;
+
+	if (!width && !height)
+		return false;
+	if (width)
+		ui->width = 0;
+	if (height)
+		ui->height = 0;
+	sw__fit(ui);
+	ui->autofocus = autofocus;
+	return true;
+}
+
 /* Run the app's draw function and lay out what it asked for. */
 static void prepare_frame(sw_ui *ui, uint32_t *pixels, int width, int height)
 {
@@ -2505,8 +2680,7 @@ static void prepare_frame(sw_ui *ui, uint32_t *pixels, int width, int height)
 	ui->canvas = (struct canvas){ .pixels = pixels,
 				      .width = width,
 				      .height = height };
-	layout_arrange(ui->layout, ui->count, 0, 0, (float)ui->width,
-		       (float)ui->height);
+	arrange(ui);
 	if (ui->autofocus > 0) {
 		int id = ui->autofocus;
 		const struct node *n = &ui->nodes[id];

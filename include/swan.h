@@ -346,9 +346,12 @@ struct sw__styles {
 	struct {
 		sw_style bold;
 	} font;
-	/* End a label with an ellipsis when it doesn't fit. It gives up width
-	 * when its row is too narrow, even without flex_1. Labels only. */
+	/* Keep a label on one line, and end it with an ellipsis when it doesn't
+	 * fit. It gives up width when its row is too narrow, even without
+	 * flex_1. Labels only. */
 	sw_style truncate;
+	/* Keep a label on one line, at its full width. Labels only. */
+	sw_style whitespace_nowrap;
 
 	/* Corners: Tailwind 4 radii, 2 to 32 px, or px(n). full is a pill. */
 	struct {
@@ -359,7 +362,9 @@ struct sw__styles {
 	/* Colours for buttons and other controls, like DaisyUI's btn-primary.
 	 * On a div or a label, use sw_s.bg.primary or sw_s.text.primary. */
 	sw_style primary, secondary, accent, info, success, warning, error;
-	/* Button and badge variants: a line in the colour, and only text until hovered. */
+	/* Button and badge variants: a line in the colour, and only text until
+	 * hovered. On a div, outline draws the edge of its sw_s.bg, and text
+	 * inside is in that colour. */
 	sw_style outline, ghost;
 	/* A button with an icon from swan-icons.h before its text. With "" as
 	 * its text it is square, with only the icon. */
@@ -433,7 +438,9 @@ void sw_spacer(sw_ui *ui);
 
 /* Widgets. */
 
-/* A line of UTF-8 text. */
+/* UTF-8 text. When it doesn't fit it goes on to the next line, at a space or a
+ * hyphen; sw_s.truncate and sw_s.whitespace_nowrap keep it on one. "\n" starts a
+ * new line. */
 #define sw_label(...) SW__CALL2(sw_label_with, __VA_ARGS__, )
 
 /* A button labelled with text. Returns true on the frame after it was clicked.
@@ -507,7 +514,7 @@ bool sw_input_submitted(sw_ui *ui);
 /* A small pill of text, for a count or a status. sw_s.outline works too. */
 #define swc_badge(...) SW__CALL2(swc_badge_with, __VA_ARGS__, )
 
-/* A message across the div, such as "Saved" with sw_s.success. One line. */
+/* A message across the div, such as "Saved" with sw_s.success. */
 #define swc_alert(...) SW__CALL2(swc_alert_with, __VA_ARGS__, )
 
 /* A line across the div, with text in its middle, or "" for only a line. */
@@ -754,6 +761,7 @@ enum sw__style_kind {
 	SW__OVERFLOW_Y_AUTO,
 	SW__AUTOFOCUS,
 	SW__TRUNCATE,
+	SW__NOWRAP,
 	SW__SCROLL_INTO_VIEW,
 	SW__POINTER,
 	SW__PRESS,
@@ -938,6 +946,7 @@ static const struct sw__styles sw_s SW__UNUSED = {
 	.sm = SW__IS(SW__SIZE, 0),
 	.lg = SW__IS(SW__SIZE, 2),
 	.truncate = SW__IS(SW__TRUNCATE, 1),
+	.whitespace_nowrap = SW__IS(SW__NOWRAP, 1),
 	.autofocus = SW__IS(SW__AUTOFOCUS, 1),
 	.dotted = SW__IS(SW__DOTTED, 1),
 	.filled = SW__IS(SW__FILLED, 1),

@@ -349,6 +349,52 @@ int canvas_text_width(const struct tiny_font *font, const char *text)
 	return width;
 }
 
+static bool in_word(uint32_t c, bool digits)
+{
+	return c >= 0x80 || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+	       (digits && c >= '0' && c <= '9');
+}
+
+struct text_line canvas_next_line(const struct tiny_font *font,
+				  const char **text, int room)
+{
+	int advance = tiny_font_metrics(font).advance;
+	const char *p = *text, *resume = NULL; /* where to go on from a break */
+	struct text_line line = { .start = p }, broken = { 0 };
+	uint32_t before = ' ', c;
+
+	for (;; before = c) {
+		const char *at = p;
+		c = utf8_next(&p);
+		if (!c || c == '\n') {
+			line.end = at;
+			*text = c && *p ? p : NULL;
+			return line;
+		}
+		if (c == ' ') {
+			if (before != ' ') {
+				broken = line;
+				broken.end = at;
+			}
+			if (broken.end)
+				resume = p;
+			line.width += advance;
+			continue;
+		}
+		if (line.width + advance > room && broken.end) {
+			*text = resume;
+			return broken;
+		}
+		line.width += advance;
+		const char *after = p;
+		if (c == '-' && in_word(before, true) &&
+		    in_word(utf8_next(&after), false)) {
+			broken = line;
+			broken.end = resume = p;
+		}
+	}
+}
+
 void canvas_text(struct canvas *canvas, struct tiny_font *font, int x, int y,
 		 const char *text, uint32_t argb)
 {
