@@ -624,12 +624,13 @@ static void master(sw_ui *ui, const struct daw *daw)
 	       sw_s.gap(1.5), sw_s.bg.base_200, sw_s.rounded.lg) {
 		sw_label(ui, "Master", sw_s.font.bold);
 		sw_div(ui, sw_s.flex_row, sw_s.gap(0)) {
-			sw_waveform(ui, bar, played, sw_s.w(0),
-				    sw_s.grow(played), sw_s.h(17.5),
-				    sw_s.dotted, sw_s.filled, sw_s.bg.primary);
-			sw_waveform(ui, bar + played, count - played, sw_s.w(0),
-				    sw_s.grow(count - played), sw_s.h(17.5),
-				    sw_s.dotted, sw_s.filled, sw_s.bg.neutral);
+			swc_waveform(ui, bar, played, sw_s.w(0),
+				     sw_s.grow(played), sw_s.h(17.5),
+				     sw_s.dotted, sw_s.filled, sw_s.bg.primary);
+			swc_waveform(ui, bar + played, count - played,
+				     sw_s.w(0), sw_s.grow(count - played),
+				     sw_s.h(17.5), sw_s.dotted, sw_s.filled,
+				     sw_s.bg.neutral);
 		}
 	}
 }

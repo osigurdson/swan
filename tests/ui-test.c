@@ -392,8 +392,8 @@ static void monitor_draw(sw_ui *ui, void *data)
 	sw_div(ui, sw_s.w_full, sw_s.grow(1), sw_s.p(3), sw_s.bg.base_200,
 	       sw_s.rounded.lg) {
 		sw_label(ui, "CPU, last minute", sw_s.text.muted, sw_s.text.xs);
-		sw_graph(ui, m->history, 60, sw_s.w_full, sw_s.grow(1),
-			 sw_s.bg.primary);
+		swc_graph(ui, m->history, 60, sw_s.w_full, sw_s.grow(1),
+			  sw_s.bg.primary);
 	}
 }
 
@@ -412,7 +412,7 @@ static void widgets_draw(sw_ui *ui, void *data)
 		}
 		sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.flex_1,
 		       sw_s.justify.end) {
-			sw_battery(ui, 87, false);
+			swc_battery(ui, 87, false);
 			sw_label(ui, "87%");
 		}
 	}
@@ -432,10 +432,10 @@ static void widgets_draw(sw_ui *ui, void *data)
 	}
 
 	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-		sw_battery(ui, 100, false);
-		sw_battery(ui, 25, false);
-		sw_battery(ui, 10, false);
-		sw_battery(ui, 40, true);
+		swc_battery(ui, 100, false);
+		swc_battery(ui, 25, false);
+		swc_battery(ui, 10, false);
+		swc_battery(ui, 40, true);
 		sw_label(ui, "muted", sw_s.text.muted);
 		sw_label(ui, "accent", sw_s.text.accent);
 	}
@@ -906,11 +906,11 @@ static void dotted_graph_draw(sw_ui *ui, void *data)
 	float dense[128] = { 0 };
 	dense[1] = 100;
 	dense[127] = 50;
-	sw_graph(ui, sparse, 7, sw_s.dotted, sw_s.bg.accent, sw_s.w_full,
-		 sw_s.h(6));
-	sw_graph(ui, dense, 128, sw_s.dotted, sw_s.w_full, sw_s.h(6));
-	sw_graph(ui, NULL, 0, sw_s.dotted, sw_s.h_px(1));
-	sw_graph(ui, dense + 1, 1, sw_s.dotted, sw_s.w_px(1), sw_s.h_px(1));
+	swc_graph(ui, sparse, 7, sw_s.dotted, sw_s.bg.accent, sw_s.w_full,
+		  sw_s.h(6));
+	swc_graph(ui, dense, 128, sw_s.dotted, sw_s.w_full, sw_s.h(6));
+	swc_graph(ui, NULL, 0, sw_s.dotted, sw_s.h_px(1));
+	swc_graph(ui, dense + 1, 1, sw_s.dotted, sw_s.w_px(1), sw_s.h_px(1));
 }
 
 /* A long decaying tone (reduced to min/max pairs), and a short one (fewer
@@ -926,12 +926,12 @@ static void waveform_draw(sw_ui *ui, void *data)
 		few[i] = (float)((i % 8) - 4) / 4;
 	}
 	sw_div(ui, sw_s.p(2), sw_s.bg.base_200, sw_s.rounded.lg) {
-		sw_waveform(ui, tone, 20000, sw_s.w_full, sw_s.h(15));
-		sw_waveform(ui, few, 40, sw_s.bg.accent);
-		sw_waveform(ui, few, 40, sw_s.dotted, sw_s.bg.accent);
-		sw_waveform(ui, few, 40, sw_s.filled, sw_s.bg.accent);
-		sw_waveform(ui, few, 40, sw_s.dotted, sw_s.filled,
-			    sw_s.bg.accent);
+		swc_waveform(ui, tone, 20000, sw_s.w_full, sw_s.h(15));
+		swc_waveform(ui, few, 40, sw_s.bg.accent);
+		swc_waveform(ui, few, 40, sw_s.dotted, sw_s.bg.accent);
+		swc_waveform(ui, few, 40, sw_s.filled, sw_s.bg.accent);
+		swc_waveform(ui, few, 40, sw_s.dotted, sw_s.filled,
+			     sw_s.bg.accent);
 	}
 }
 

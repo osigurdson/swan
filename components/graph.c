@@ -66,12 +66,12 @@ static void paint_graph(const sw_canvas *canvas, const void *data, size_t bytes)
 	}
 }
 
-void sw_graph_with(sw_ui *ui, const float *values, int count,
-		   const sw_style *styles, int style_count)
+void swc_graph_with(sw_ui *ui, const float *values, int count,
+		    const sw_style *styles, int style_count)
 {
 	if (count < 0 || (count && !values) ||
 	    (size_t)count > SIZE_MAX / sizeof *values) {
-		fputs("sw_graph: pass an array and its length\n", stderr);
+		fputs("swc_graph: pass an array and its length\n", stderr);
 		abort();
 	}
 	sw_drawing drawing = { 160, 48, paint_graph, values,

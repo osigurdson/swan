@@ -929,7 +929,7 @@ explain each call.
 
 The core of Swan is deliberately small: divs, labels, text fields, spacers, and the means to draw. The
 rest are components made from it: \code{sw\_btn}, \code{sw\_progress}, \code{sw\_range},
-\code{sw\_battery}, \code{sw\_graph} and \code{sw\_waveform}.
+\code{swc\_battery}, \code{swc\_graph} and \code{swc\_waveform}.
 
 You only carry the components you call. When \code{swan build} links your app, it leaves out every
 component the app never calls, so an app with no graph has no graph code in it. Swan Sys, in
@@ -960,11 +960,11 @@ as muted and stops it responding. Here, Down is disabled at zero.
 
 \section{Battery, graph and waveform}
 \begin{itemize}
-  \item \code{sw\_battery} fills to a percentage. It turns green while charging, yellow below
+  \item \code{swc\_battery} fills to a percentage. It turns green while charging, yellow below
     30\% and red below 15\%.
-  \item \code{sw\_graph} draws percentages as bars, oldest first. Add \code{sw\_s.dotted} for a
+  \item \code{swc\_graph} draws percentages as bars, oldest first. Add \code{sw\_s.dotted} for a
     grid of dots.
-  \item \code{sw\_waveform} draws audio samples from $-1$ to $1$. Add \code{sw\_s.dotted} for a
+  \item \code{swc\_waveform} draws audio samples from $-1$ to $1$. Add \code{sw\_s.dotted} for a
     grid of dots and \code{sw\_s.filled} to mirror each column around zero.
 \end{itemize}
 

@@ -11,7 +11,7 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
   makes headless PNGs.
 - `system/`: optional Linux metrics under `swansys_*`. One public function per source file, so
   archive users only link the readers they call.
-- `components/`: the shipped controls and drawings, such as `sw_btn`, `sw_range` and `sw_battery`.
+- `components/`: the shipped controls and drawings, such as `sw_btn` and `swc_battery`.
   Built with only `include/` visible, like an app. If a control needs something new, make it
   public in `swan.h`, so that an app's own controls can have it too. Labels, divs and text fields
   are in `src/`.
@@ -55,7 +55,10 @@ Before calling a change done, run `make test && make check && make examples`. Th
   `sw_s.items.center` to rows that mix labels, buttons and icons. Colours are theme roles
   (`sw_s.bg.primary`, `sw_c.primary`), never hex. Text picks the `_content` colour of the
   background it sits on. Choose layouts by window width with `sw_sm(ui)` and its siblings.
-- C names use `sw_` and `SW_`. Environment variables, build flags, `swan.h` and Swan Sys
+- **The browser draws the line between `sw_` and `swc_`.** What HTML gives you is `sw_`: divs,
+  labels, buttons and form controls such as `sw_range`, plus what you need to make your own. What a
+  component library adds, such as `swc_graph`, is `swc_`, with DaisyUI's name if it has one.
+- C names use `sw_`, `swc_` and `SW_`. Environment variables, build flags, `swan.h` and Swan Sys
   (`swansys_`) keep the full name.
 - Add to the core vocabulary only when an app needs it and can't be written well without it.
 - **Keep the library and the apps separate.** Apps include `swan.h` (and optionally

@@ -1,6 +1,6 @@
 /* The shipped battery component next to a custom one built in this file.
  *
- * sw_battery comes with swan. clock_pill below is an app's own component:
+ * swc_battery comes with swan. clock_pill below is an app's own component:
  * it claims a space with sw_space and draws in it. The _argb calls take raw colours,
  * for a pill that looks the same in every theme. */
 #include "swan.h"
@@ -80,17 +80,17 @@ static void draw(sw_ui *ui, void *data)
 
 	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
 		sw_label(ui, "This laptop");
-		sw_battery(ui, b->percent, b->charging);
+		swc_battery(ui, b->percent, b->charging);
 		sw_label(ui, percent);
 	}
 
 	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
 		sw_label(ui, "Levels     ");
-		sw_battery(ui, 100, false);
-		sw_battery(ui, 67, false);
-		sw_battery(ui, 25, false);
-		sw_battery(ui, 10, false);
-		sw_battery(ui, 40, true);
+		swc_battery(ui, 100, false);
+		swc_battery(ui, 67, false);
+		swc_battery(ui, 25, false);
+		swc_battery(ui, 10, false);
+		swc_battery(ui, 40, true);
 	}
 
 	sw_div(ui, sw_s.flex_row, sw_s.items.center) {

@@ -459,16 +459,16 @@ bool sw_input_submitted(sw_ui *ui);
 /* A bar graph of count values (0 to 100), oldest first, sw_s.bg for the
  * bars. sw_s.dotted draws levels on a grid of dots, using the peak when
  * samples share a column. 160 x 48 unless sized. */
-#define sw_graph(...) SW__CALL3(sw_graph_with, __VA_ARGS__, )
+#define swc_graph(...) SW__CALL3(swc_graph_with, __VA_ARGS__, )
 
 /* A waveform of count audio samples (-1 to 1) around a centre line, each
  * column spanning its samples' min to max. sw_s.bg for the wave.
  * 160 x 48 unless sized. Any length works; it's reduced as it's called. */
-#define sw_waveform(...) SW__CALL3(sw_waveform_with, __VA_ARGS__, )
+#define swc_waveform(...) SW__CALL3(swc_waveform_with, __VA_ARGS__, )
 
 /* A battery icon filled to percent (0 to 100): success when charging,
  * warning below 30%, error below 15%. */
-void sw_battery(sw_ui *ui, int percent, bool charging);
+void swc_battery(sw_ui *ui, int percent, bool charging);
 
 /* Building blocks for your own components. */
 
@@ -876,10 +876,10 @@ void sw_progress_with(sw_ui *ui, float percent, const sw_style *styles,
 		      int count);
 void sw_custom_with(sw_ui *ui, const sw_drawing *drawing,
 		    const sw_style *styles, int count);
-void sw_graph_with(sw_ui *ui, const float *values, int count,
-		   const sw_style *styles, int style_count);
-void sw_waveform_with(sw_ui *ui, const float *samples, int count,
-		      const sw_style *styles, int style_count);
+void swc_graph_with(sw_ui *ui, const float *values, int count,
+		    const sw_style *styles, int style_count);
+void swc_waveform_with(sw_ui *ui, const float *samples, int count,
+		       const sw_style *styles, int style_count);
 
 /* The styles as an array and a count. The leading { .kind = SW__END } lets
  * the list be empty in strict C11; the extra comma from SW__CALL is fine

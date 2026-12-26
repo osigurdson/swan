@@ -538,8 +538,8 @@ static void chart(sw_ui *ui, const char *name, const struct metric *m,
 			sw_label(ui, m->value, sw_s.text._2xl, sw_s.font.bold,
 				 sw_s.text_color(color));
 		}
-		sw_graph(ui, m->history, SAMPLES, sw_s.dotted, sw_s.w_full,
-			 sw_s.flex_1, sw_s.bg_color(color));
+		swc_graph(ui, m->history, SAMPLES, sw_s.dotted, sw_s.w_full,
+			  sw_s.flex_1, sw_s.bg_color(color));
 	}
 }
 

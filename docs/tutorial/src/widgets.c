@@ -26,17 +26,17 @@ static void draw(sw_ui *ui, void *data)
 	sw_progress(ui, 85, sw_s.lg, sw_s.w_full, sw_s.bg.warning);
 
 	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-		sw_battery(ui, 80, false);
-		sw_battery(ui, 22, false);
-		sw_battery(ui, 9, false);
-		sw_battery(ui, 50, true);
+		swc_battery(ui, 80, false);
+		swc_battery(ui, 22, false);
+		swc_battery(ui, 9, false);
+		swc_battery(ui, 50, true);
 	}
 	sw_div(ui, sw_s.flex_row) {
-		sw_graph(ui, w->history, BARS, sw_s.flex_1, sw_s.h(12));
-		sw_waveform(ui, w->wave, SAMPLES, sw_s.flex_1, sw_s.h(12),
+		swc_graph(ui, w->history, BARS, sw_s.flex_1, sw_s.h(12));
+		swc_waveform(ui, w->wave, SAMPLES, sw_s.flex_1, sw_s.h(12),
 			    sw_s.bg.accent);
 	}
-	sw_waveform(ui, w->wave, SAMPLES, sw_s.dotted, sw_s.filled, sw_s.w_full,
+	swc_waveform(ui, w->wave, SAMPLES, sw_s.dotted, sw_s.filled, sw_s.w_full,
 		    sw_s.h(12));
 }
 

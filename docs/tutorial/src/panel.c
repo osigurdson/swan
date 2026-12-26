@@ -68,7 +68,7 @@ static void draw(sw_ui *ui, void *data)
 	sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.px(2),
 	       sw_s.bg.base_200, sw_s.rounded.lg, sw_s.h_full) {
 		sw_div(ui, sw_s.flex_row, sw_s.flex_1, sw_s.items.center) {
-			sw_graph(ui, p->load, HISTORY, sw_s.w(22.5), sw_s.h(5));
+			swc_graph(ui, p->load, HISTORY, sw_s.w(22.5), sw_s.h(5));
 			sw_label(ui, p->load_text, sw_s.text.muted,
 				 sw_s.text.xs);
 		}
@@ -76,7 +76,7 @@ static void draw(sw_ui *ui, void *data)
 		sw_div(ui, sw_s.flex_row, sw_s.flex_1, sw_s.justify.end,
 		       sw_s.items.center) {
 			if (p->battery >= 0) {
-				sw_battery(ui, p->battery, p->charging);
+				swc_battery(ui, p->battery, p->charging);
 			}
 			sw_label(ui, percent);
 		}

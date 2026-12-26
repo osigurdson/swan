@@ -3,7 +3,7 @@
  * public API and doubles as an example of building your own. */
 #include "swan.h"
 
-void sw_battery(sw_ui *ui, int percent, bool charging)
+void swc_battery(sw_ui *ui, int percent, bool charging)
 {
 	enum {
 		WIDTH = 30,
