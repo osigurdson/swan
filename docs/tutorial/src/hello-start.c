@@ -12,7 +12,7 @@ static void draw(sw_ui *ui, void *data)
 
 	snprintf(btn_text, sizeof btn_text, "Clicked %d", c->clicks);
 	sw_div(ui, sw_s.items.start) {
-		sw_label(ui, "Hello, Swan!");
+		sw_label(ui, "Hello, watch mode!");
 		if (sw_btn(ui, btn_text)) {
 			c->clicks++;
 		}

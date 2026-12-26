@@ -5,7 +5,8 @@
 #include "../../cli/templates/hot-host.c"
 #undef main
 
-/* The compiler's first error for a float initialised from a string. */
+/* The compiler's first error for hello-error.c, which the book shows beside
+ * this figure. That file must not compile, so it isn't in src/. */
 static char message[] =
 	"!helloswan.c:16:27: error: incompatible types when initializing "
 	"type 'float' using type 'char *'";
@@ -13,8 +14,8 @@ static char message[] =
 static void base(sw_ui *ui, void *data)
 {
 	(void)data;
-	sw_div(ui, sw_s.items.center) {
-		sw_label(ui, "Hello, Swan!");
+	sw_div(ui, sw_s.items.start) {
+		sw_label(ui, "Hello, watch mode!");
 		sw_btn(ui, "Clicked 0");
 	}
 }
@@ -29,7 +30,7 @@ static void draw(sw_ui *ui, void *data)
 int main(void)
 {
 	sw_app app = {
-		.width = 400,
+		.width = 240,
 		.height = 160,
 		.draw = draw,
 	};
