@@ -289,9 +289,11 @@ argument, and labels and buttons take them too.
 
 \shot[0.4]{layout-block}{\code{layout-block.c}: the two labels with a 4\,px gap}
 
-\section{Coming from Tailwind, and going back}
+\section{Coming from Tailwind}
+Tailwind is a popular way to style web pages with short class names, and Swan borrows its vocabulary.
 A style has the same name as its Tailwind class, with a dot or an underscore where Tailwind has a
-dash, and it means the same thing. What you learn in one place works in the other.
+dash, and it means the same thing. If you haven't used Tailwind, don't worry: the rest of this chapter
+explains the layout styles one at a time.
 
 \begin{center}\small
 \begin{tabular}{ll}
@@ -311,9 +313,9 @@ dash, and it means the same thing. What you learn in one place works in the othe
 \end{tabular}
 \end{center}
 
-There are two differences to remember when you go back to HTML. A \code{sw\_div} is always a flex or
-grid container, so in Tailwind add \code{flex} yourself, and \code{flex-col} to stack. And a
-\code{sw\_div} starts with an 8\,px gap, where Tailwind starts with none.
+There are two small differences to remember compared to HTML. A \code{sw\_div} is always a flex or
+grid container, so you never write \code{flex} itself. And a \code{sw\_div} starts with an 8\,px gap
+between its children, where an HTML div starts with none.
 
 \section{Stacking and gaps}
 Every div puts space between its children. The default is 8\,px. \code{sw\_s.gap(n)} sets it in
