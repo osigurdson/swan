@@ -42,14 +42,14 @@
 \newcommand{\band}[1]{\ifnum\value{lstnumber}=\changedline\relax
   \rlap{\color{band}\rule[-0.32\baselineskip]{\linewidth}{\baselineskip}}\fi}
 \newcommand{\edit}[5]{%
-  \par\smallskip\noindent
-  \begin{minipage}[c]{\dimexpr\linewidth-172pt}
+  \par\noindent
+  \begin{minipage}[c]{\dimexpr\linewidth-158pt}
   \def\changedline{#4}%
   \lstinputlisting[firstline=#2,lastline=#3,firstnumber=#2,gobble=1,numbers=left,numbersep=0pt,numberstyle=\band,aboveskip=0pt,belowskip=0pt]{#1}
   \end{minipage}\hfill
-  \begin{minipage}[c]{162pt}\raggedleft
-  \fbox{\includegraphics[scale=0.21]{figures/#5.png}}
-  \end{minipage}\par\medskip}
+  \begin{minipage}[c]{148pt}\raggedleft
+  \fbox{\includegraphics[scale=0.19]{figures/#5.png}}
+  \end{minipage}\par}
 
 \title{\includegraphics[width=0.4\textwidth]{figures/swan-logo.pdf}\\[1.5em]{\Huge\textbf{Swan}}\\[0.6em]\Large Small, fast Wayland apps in plain C}
 \author{}
@@ -252,13 +252,18 @@ Change \code{center} to \code{start} and save. The label and the button move to 
 
 \edit{tutorial/src/hello-start.c}{14}{19}{14}{hello-start}
 
-\subsection*{3. Make a mistake}
-Now break it on purpose. Add a line that tries to store text in a number, and save.
+\subsection*{3. Dealing with errors}
+Everyone makes typos. In watch mode you don't have to go looking for them: when your code doesn't
+compile, the compiler's message appears right in the app's window.
+
+To see this for yourself, break the app on purpose. Add the highlighted line, which tries to store
+text in a number, and save.
 
 \edit{tutorial/hello-error.c}{14}{20}{16}{hello-error}
 
-The compiler's message appears in the window, on top of the last version that worked. It starts with
-the place to look: line 16 of helloswan.c. Delete the line and save again, and your app is back.
+The message starts with the place to look, line 16 of helloswan.c, and then says what is wrong. The
+last version that worked is still there behind it. Delete the line and save again, and the message
+goes away.
 
 %--------------------------------------------------------------------
 \chapter{Layout Basics}\label{chap:layout}
