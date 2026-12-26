@@ -375,6 +375,11 @@ class UI {
 				if (!l.container) throw new SwanError(`${call}: sw_s.overflow_y_auto needs a sw_div`, line);
 				n.overflow = true;
 				break;
+			case "scroll_into_view": { // every item takes a turn, true or not
+				const item = this.identity("", "current");
+				if (v && n.view) Object.assign(this.layout[n.view].scroll, { current: id, currentId: item });
+				break;
+			}
 			case "cache": // only changes how often Swan repaints
 				if (!l.container) throw new SwanError(`${call}: sw_s.cache needs a sw_div`, line);
 				break;
@@ -408,6 +413,8 @@ class UI {
 			l.scroll = this.views.get(scope) || { offset: 0, max: 0 };
 			this.nextViews.set(scope, l.scroll);
 			l.scroll.id = scope;
+			l.scroll.current = 0;
+			l.scroll.currentId = null;
 		}
 		this.stack.push({ node: id, scope, kind, line });
 	}
@@ -631,6 +638,14 @@ class UI {
 			}
 		}
 		this.autofocus = -1;
+		for (const i of this.scrollNodes()) {
+			const scroll = this.layout[i].scroll;
+			if (scroll.current && scroll.currentId !== scroll.shownId) {
+				this.reveal(scroll.current);
+				layoutArrange(this.layout, 0, 0, this.width, this.height);
+			}
+			scroll.shownId = scroll.currentId;
+		}
 		this.hits = [];
 		this.nodes.forEach((n, node) => {
 			if (n.disabled || (n.kind !== "button" && n.kind !== "input")) return;

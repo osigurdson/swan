@@ -76,6 +76,7 @@ const STYLES = {
 		bold: help(value("bold"), "Bold text, like font-bold"),
 	},
 	overflow_y_auto: help(value("overflow_y_auto"), "Scroll a column that's too tall", false),
+	scroll_into_view: help({ args: 1, make: (on) => [{ k: "scroll_into_view", v: on ? 1 : 0 }] }, "Scroll the list to this item when the condition turns true", false),
 	truncate: help(value("truncate"), "End with an ellipsis when it doesn't fit; labels only", false),
 	autofocus: help(value("autofocus"), "Focus this input first", false),
 	cache: help({ args: 1, make: () => [{ k: "cache", v: 0 }] }, "Repaint only when the version changes", false),

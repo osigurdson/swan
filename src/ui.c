@@ -59,6 +59,8 @@ struct viewport {
 	uint64_t identity;
 	int node;
 	struct layout_scroll scroll;
+	int current; /* node with sw_s.scroll_into_view(true), or 0 */
+	uint64_t current_id, shown_id; /* shown_id: the last one scrolled to */
 };
 
 struct node {
@@ -320,6 +322,26 @@ static float style_number(sw_style s, const char *call, const char *what)
 	return s.value;
 }
 
+static uint64_t next_identity(sw_ui *ui, uint64_t base, bool keyed);
+static uint64_t mix_id(uint64_t x);
+
+/* Every item with the style takes a turn, whether its condition holds or not,
+ * so items keep their identities as the current one moves. Labels have no
+ * identity of their own. */
+static void scroll_into_view(sw_ui *ui, int id, bool condition)
+{
+	uint64_t base = ui->scope[ui->depth - 1] ^ SW__SCROLL_INTO_VIEW;
+	uint64_t item = next_identity(ui, mix_id(base), false);
+	if (!condition)
+		return;
+	for (struct viewport *v = ui->views; v; v = v->next) {
+		if (v->node == ui->nodes[id].viewport) {
+			v->current = id;
+			v->current_id = item;
+		}
+	}
+}
+
 /* One style, or each of a bundle's in turn. */
 static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 {
@@ -382,6 +404,9 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		if (!l->container)
 			misuse(call, "sw_s.overflow_y_auto needs a sw_div");
 		n->overflow_y = true;
+		break;
+	case SW__SCROLL_INTO_VIEW:
+		scroll_into_view(ui, id, s.value != 0);
 		break;
 	case SW__CACHE:
 		if (!l->container) {
@@ -590,6 +615,8 @@ static void begin_view(sw_ui *ui, int id, uint64_t key)
 		view->identity = key;
 	}
 	view->node = id;
+	view->current = 0;
+	view->current_id = 0;
 	view->next = ui->views;
 	ui->views = view;
 	ui->layout[id].scroll = &view->scroll;
@@ -1924,6 +1951,14 @@ void ui_render_cached(sw_ui *ui, uint32_t *pixels, int width, int height,
 		}
 	}
 	ui->autofocus = -1;
+	for (struct viewport *v = ui->views; v; v = v->next) {
+		if (v->current && v->current_id != v->shown_id) {
+			sw__reveal(ui, v->current);
+			layout_arrange(ui->layout, ui->count, 0, 0,
+				       (float)ui->width, (float)ui->height);
+		}
+		v->shown_id = v->current_id;
+	}
 	if (ui->debug_layout) {
 		dump_layout(ui);
 	}

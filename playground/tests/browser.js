@@ -20,6 +20,10 @@ let fails=0; const EX='sw_div(ui, sw_s.p(4)) {\n    sw_label(ui, "Hello");\n}\n'
  await pick('Counter'); await click('Down'); await click('Up'); await click('Up'); await click('Up'); await click('Down');
  ok('counter counts; disabled ignored',(await tree()).some(t=>t.includes('Value: 2')),await tree());
  await p.selectOption('#zoom','2'); await click('Up'); ok('clicks at 2x zoom',(await tree()).some(t=>t.includes('Value: 3'))); await p.selectOption('#zoom','1');
+ await set('sw_div(ui, sw_s.h(20), sw_s.overflow_y_auto) {\n    for (int i = 0; sw_theme_at(i); i++) {\n        bool on = !strcmp(sw_theme_at(i), sw_theme_name(ui));\n        sw_label(ui, sw_theme_at(i), sw_s.scroll_into_view(on));\n    }\n}\nif (sw_btn(ui, "Prev")) sw_prev_theme(ui);\n');
+ const offset=()=>p.evaluate(()=>ui.layout.find(l=>l.scroll).scroll.offset);
+ const start=await offset(); await click('Prev'); ok('prev wraps and scrolls into view',start===0&&await offset()>0,await offset()); await click('Prev'); 
+ await p.evaluate(()=>{ui.moveView(ui.layout.find(l=>l.scroll).scroll,-9999)}); await p.mouse.move(5,5); await p.waitForTimeout(100); ok('scrolling away stays',await offset()===0,await offset());
  await pick('Theme studio'); await click('^nord$'); ok('set_theme',await p.evaluate(()=>ui.theme.name)==='nord'); ok('page follows',await p.inputValue('#theme')==='nord');
  await click('Next page'); ok('next page',(await tree()).some(t=>t.includes('gruvbox')));
  await pick('Task list'); await p.focus('#canvas'); await p.keyboard.type('Buy milk ');await p.evaluate(()=>canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'é',bubbles:true}))); await p.keyboard.press('Enter');

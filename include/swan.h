@@ -254,6 +254,13 @@ struct sw__styles {
 	 * to page. The offset follows the div's identity. Change its sw_key to
 	 * start at the top. */
 	sw_style overflow_y_auto;
+	/* Keep a list's current item in sight: scroll the div around this
+	 * widget, no further than needed, when the condition turns true, like
+	 * scrollIntoView({ block: "nearest" }) in a browser. Then the user can
+	 * scroll away. Put it on every item, true for one of them:
+	 *
+	 *     sw_btn(ui, name[i], sw_s.scroll_into_view(i == current)); */
+	sw_style (*scroll_into_view)(bool condition);
 
 	/* Background and text colour. Text inside a background uses that
 	 * background's _content colour unless sw_s.text says otherwise;
@@ -520,6 +527,7 @@ enum sw__style_kind {
 	SW__OVERFLOW_Y_AUTO,
 	SW__AUTOFOCUS,
 	SW__TRUNCATE,
+	SW__SCROLL_INTO_VIEW,
 };
 
 static inline sw_style sw__style(enum sw__style_kind kind, float value)
@@ -564,6 +572,10 @@ static inline sw_style sw__text_color(sw_color color)
 static inline sw_style sw__disabled(bool condition)
 {
 	return sw__style(SW__DISABLED, condition ? 1 : 0);
+}
+static inline sw_style sw__scroll_into_view(bool condition)
+{
+	return sw__style(SW__SCROLL_INTO_VIEW, condition ? 1 : 0);
 }
 static inline sw_style sw__cache(uint32_t version)
 {
@@ -624,6 +636,7 @@ static const struct sw__styles sw_s SW__UNUSED = {
 		   .end = SW__IS(SW__ITEMS, 2),
 		   .stretch = SW__IS(SW__ITEMS, 4) },
 	.overflow_y_auto = SW__IS(SW__OVERFLOW_Y_AUTO, 1),
+	.scroll_into_view = sw__scroll_into_view,
 	.bg = { SW__ROLE_STYLES(SW__BG) },
 	.bg_color = sw__bg_color,
 	.text_color = sw__text_color,

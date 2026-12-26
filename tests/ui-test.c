@@ -1515,6 +1515,85 @@ static void test_nested_scroll(void)
 	ui_free(&ui);
 }
 
+struct current_state {
+	int current;
+	bool labels;
+};
+
+static void current_draw(sw_ui *ui, void *data)
+{
+	struct current_state *s = data;
+	sw_div(ui, sw_s.overflow_y_auto, sw_s.h(20), sw_s.gap(0)) {
+		for (int i = 0; i < 10; i++) {
+			sw_style on = sw_s.scroll_into_view(i == s->current);
+			if (s->labels)
+				sw_label(ui, "item", sw_s.h(5), on);
+			else
+				sw_btn(ui, "item", sw_s.h(5), on);
+		}
+	}
+}
+
+/* Rows are 20 px in an 80 px list, whose top is at 8. */
+static void check_scroll_into_view(bool labels)
+{
+	struct current_state s = { .current = 6, .labels = labels };
+	sw_app app = {
+		.draw = current_draw, .state = &s, .width = 144, .height = 96
+	};
+	sw_ui ui;
+	CHECK(ui_init(&ui, &app));
+	uint32_t pixels[144 * 96];
+	ui.pointer_inside = true;
+	ui.pointer_x = ui.pointer_y = 16;
+
+	/* The first frame opens at the current item, just far enough down. */
+	ui_render(&ui, pixels, 144, 96);
+	CHECK(NEAR(ui.layout[2].y, 8 - 60));
+	/* The user can scroll away, and it stays there. */
+	CHECK(sw__scroll(&ui, -60));
+	ui_render(&ui, pixels, 144, 96);
+	CHECK(NEAR(ui.layout[2].y, 8));
+	/* A visible item doesn't move the list; one below or above does. */
+	s.current = 1;
+	ui_render(&ui, pixels, 144, 96);
+	CHECK(NEAR(ui.layout[2].y, 8));
+	s.current = 9;
+	ui_render(&ui, pixels, 144, 96);
+	CHECK(NEAR(ui.layout[2].y, 8 - 120));
+	s.current = 2;
+	ui_render(&ui, pixels, 144, 96);
+	CHECK(NEAR(ui.layout[2].y, 8 - 40));
+	/* None, then the same one again, counts as a change. */
+	s.current = -1;
+	CHECK(sw__scroll(&ui, 80));
+	ui_render(&ui, pixels, 144, 96);
+	CHECK(NEAR(ui.layout[2].y, 8 - 120));
+	s.current = 2;
+	ui_render(&ui, pixels, 144, 96);
+	CHECK(NEAR(ui.layout[2].y, 8 - 40));
+	ui_free(&ui);
+}
+
+static void outside_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_label(ui, "nothing scrolls here", sw_s.scroll_into_view(true));
+}
+
+static void test_scroll_into_view(void)
+{
+	check_scroll_into_view(false);
+	check_scroll_into_view(true);
+
+	sw_app app = { .draw = outside_draw, .width = 40, .height = 30 };
+	sw_ui ui;
+	uint32_t pixels[40 * 30];
+	CHECK(ui_init(&ui, &app));
+	ui_render(&ui, pixels, 40, 30);
+	ui_free(&ui);
+}
+
 static void test_titlebar(void)
 {
 	CHECK(title_hit(200, 103, -16) == TITLE_DRAG);
@@ -1540,6 +1619,7 @@ int main(int argc, char **argv)
 	test_titlebar();
 	test_scroll();
 	test_nested_scroll();
+	test_scroll_into_view();
 	test_custom();
 	test_disabled();
 	test_identity();

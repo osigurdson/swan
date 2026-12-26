@@ -19605,6 +19605,11 @@ class UI {
 				if (!l.container) throw new SwanError(`${call}: sw_s.overflow_y_auto needs a sw_div`, line);
 				n.overflow = true;
 				break;
+			case "scroll_into_view": { // every item takes a turn, true or not
+				const item = this.identity("", "current");
+				if (v && n.view) Object.assign(this.layout[n.view].scroll, { current: id, currentId: item });
+				break;
+			}
 			case "cache": // only changes how often Swan repaints
 				if (!l.container) throw new SwanError(`${call}: sw_s.cache needs a sw_div`, line);
 				break;
@@ -19638,6 +19643,8 @@ class UI {
 			l.scroll = this.views.get(scope) || { offset: 0, max: 0 };
 			this.nextViews.set(scope, l.scroll);
 			l.scroll.id = scope;
+			l.scroll.current = 0;
+			l.scroll.currentId = null;
 		}
 		this.stack.push({ node: id, scope, kind, line });
 	}
@@ -19861,6 +19868,14 @@ class UI {
 			}
 		}
 		this.autofocus = -1;
+		for (const i of this.scrollNodes()) {
+			const scroll = this.layout[i].scroll;
+			if (scroll.current && scroll.currentId !== scroll.shownId) {
+				this.reveal(scroll.current);
+				layoutArrange(this.layout, 0, 0, this.width, this.height);
+			}
+			scroll.shownId = scroll.currentId;
+		}
 		this.hits = [];
 		this.nodes.forEach((n, node) => {
 			if (n.disabled || (n.kind !== "button" && n.kind !== "input")) return;
@@ -20253,6 +20268,7 @@ const STYLES = {
 		bold: help(value("bold"), "Bold text, like font-bold"),
 	},
 	overflow_y_auto: help(value("overflow_y_auto"), "Scroll a column that's too tall", false),
+	scroll_into_view: help({ args: 1, make: (on) => [{ k: "scroll_into_view", v: on ? 1 : 0 }] }, "Scroll the list to this item when the condition turns true", false),
 	truncate: help(value("truncate"), "End with an ellipsis when it doesn't fit; labels only", false),
 	autofocus: help(value("autofocus"), "Focus this input first", false),
 	cache: help({ args: 1, make: () => [{ k: "cache", v: 0 }] }, "Repaint only when the version changes", false),
