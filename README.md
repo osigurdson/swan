@@ -12,12 +12,12 @@ Build native Wayland desktop applications in plain C.
 
 # A taste of Swan
 ```c
-swan_row(ui, SWAN_ITEMS_CENTER) {
-    if (swan_button(ui, "Up")) {
+sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+    if (sw_btn(ui, "Up")) {
         state->count++;
     }
-    
-    if (swan_button(ui, "Down")) {
+
+    if (sw_btn(ui, "Down")) {
         state->count--;
     }
 }

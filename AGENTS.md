@@ -4,14 +4,14 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
 
 ## Layout
 
-- `include/`: the public API. `swan.h` (UI, `struct swan_ui` is opaque) and `swan-system.h`.
+- `include/`: the public API. `swan.h` (UI, `sw_ui` is opaque) and `swan-system.h`.
 - `src/`: the library, built into `.build/libswan.a`. `swan.c` is the window, input and poll loop;
   `ui.c` builds the frame tree, `layout.c` does flex layout over a flat node array (no drawing),
   `themes.c` holds the themes, `canvas.c` and `tiny-font.c` draw pixels and glyphs, `shot.c`
   makes headless PNGs.
 - `system/`: optional Linux metrics under `swansys_*`. One public function per source file, so
   archive users only link the readers they call.
-- `components/`: shipped components such as `swan_battery`. Built with only `include/` visible,
+- `components/`: shipped components such as `sw_battery`. Built with only `include/` visible,
   like an app.
 - `examples/`: a swan project of teaching UIs, one `.c` file each, built by the CLI against this
   checkout (`.swan-local` points at `..`). List them in `EXAMPLES` in the Makefile. Only
@@ -44,20 +44,23 @@ Before calling a change done, run `make test && make check && make examples`. Th
 
 ## Rules
 
-- **Layout is Tailwind-flavoured, colour is DaisyUI-flavoured.** Containers are blocks:
-  `swan_row(ui, ...) { }` and `swan_col(ui, ...) { }`, with optional `SWAN_*` styles. Before
-  leaving a block early with `return`, `break` or `goto`, call `swan_row_end` or `swan_col_end`,
-  or the close is skipped. W, H, P, PX, PY and GAP use Tailwind 4 units (4 logical px each);
-  append `_PX` for pixels. Containers default to an 8 px gap and items stretch, as with
-  `items-stretch`. Add `SWAN_ITEMS_CENTER` to rows that mix labels, buttons and icons.
-  Colours are theme roles (`SWAN_BG(SWAN_PRIMARY)`), never hex. Text picks the `_CONTENT`
-  colour of the background it sits on.
+- **Layout is Tailwind-flavoured, colour is DaisyUI-flavoured.** There is one container, a block:
+  `sw_div(ui, ...) { }`. It stacks its children; `sw_s.flex_row` and `sw_s.grid_cols(n)` change
+  that. Before leaving a block early with `return`, `break` or `goto`, call `sw_div_end`, or the
+  close is skipped. Styles are members of `sw_s`, and a name means what it means in Tailwind.
+  w, h, p, px, py and gap use Tailwind 4 units (4 logical px each); append `_px` for pixels.
+  Containers default to an 8 px gap and items stretch, as with `items-stretch`. Add
+  `sw_s.items.center` to rows that mix labels, buttons and icons. Colours are theme roles
+  (`sw_s.bg.primary`, `sw_c.primary`), never hex. Text picks the `_content` colour of the
+  background it sits on. Choose layouts by window width with `sw_sm(ui)` and its siblings.
+- C names use `sw_` and `SW_`. Environment variables, build flags, `swan.h` and Swan Sys
+  (`swansys_`) keep the full name.
 - Add to the core vocabulary only when an app needs it and can't be written well without it.
 - **Keep the library and the apps separate.** Apps include `swan.h` (and optionally
   `swan-system.h`) and link `libswan.a`. Don't put app-specific sizes, colours or behaviour in
-  `src/`. If an app needs something swan can't do, add a public `swan_*` call. Don't work around
+  `src/`. If an app needs something swan can't do, add a public `sw_*` call. Don't work around
   it with a special case.
-- Internal functions are `static` or use the `swan__` prefix, and never appear in `swan.h`.
+- Internal functions are `static` or use the `sw__` prefix, and never appear in `swan.h`.
 - `draw` only shows state. Reading the system belongs in `poll`.
 - Keep release binaries small. Check the size of anything that adds weight; the README gives the
   expected size of an optimised example.
