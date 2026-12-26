@@ -274,7 +274,10 @@ static bool process_row(sw_ui *ui, struct state *s,
 	int cpu_width = narrow ? 56 : 84, pss_width = narrow ? 80 : 102,
 	    action = narrow ? 38 : 72;
 	bool clicked = false;
-	char pss[32] = "--", cpu[32] = "--";
+	char pss[32] = "--", cpu[32] = "--", name[64] = "Process";
+	/* A longer name would push the columns after it out of line. */
+	if (p)
+		snprintf(name, sizeof name, "%.*s", narrow ? 11 : 63, p->name);
 	if (p && p->cpu >= 0)
 		snprintf(cpu, sizeof cpu, "%.1f", displayed_cpu(s, p->cpu));
 	if (p && p->has_pss)
@@ -287,7 +290,7 @@ static bool process_row(sw_ui *ui, struct state *s,
 					"PID",
 			 sw_s.w_px(narrow ? 46 : 66), sw_s.text.xs,
 			 sw_s.text_color(color));
-		sw_label(ui, p ? p->name : "Process", sw_s.flex_1, sw_s.text.xs,
+		sw_label(ui, name, sw_s.flex_1, sw_s.text.xs,
 			 sw_s.text_color(color));
 		if (p) {
 			sw_label(ui, cpu, sw_s.w_px(cpu_width), sw_s.text.right,

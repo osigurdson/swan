@@ -68,6 +68,48 @@ static float grid_height(const struct layout_node *nodes,
 	return *rows > 1 ? height + n->gap * (float)(*rows - 1) : height;
 }
 
+/* Will arrange stretch or squeeze k to fit across its parent n? */
+static bool fills_cross(const struct layout_node *n,
+			const struct layout_node *k, bool row)
+{
+	unsigned char mode = row ? k->h_mode : k->w_mode;
+
+	return mode == LAYOUT_FULL ||
+	       (mode == LAYOUT_AUTO && n->items == LAYOUT_STRETCH);
+}
+
+/* The least a row or column can be: the minimum of each child that arrange
+ * can make smaller, and the natural size of the rest. */
+static void measure_min(const struct layout_node *nodes, struct layout_node *n)
+{
+	bool row = n->dir == LAYOUT_ROW;
+	float main = 0, cross = 0;
+	int kids = 0;
+
+	for (int c = n->first_child; c != LAYOUT_NONE;
+	     c = nodes[c].next_sibling) {
+		const struct layout_node *k = &nodes[c];
+		unsigned char mode = row ? k->w_mode : k->h_mode;
+		bool squeezed = k->basis_zero || mode == LAYOUT_FULL ||
+				(!row && k->scroll && mode == LAYOUT_AUTO);
+		bool fills = fills_cross(n, k, row);
+		float m = row ? (squeezed ? k->min_w : k->natural_w) :
+				(squeezed ? k->min_h : k->natural_h);
+		float x = row ? (fills ? k->min_h : k->natural_h) :
+				(fills ? k->min_w : k->natural_w);
+		main += m;
+		cross = x > cross ? x : cross;
+		kids++;
+	}
+	if (kids > 1) {
+		main += n->gap * (float)(kids - 1);
+	}
+	n->min_w = (row ? main : cross) + n->pad[LAYOUT_LEFT] +
+		   n->pad[LAYOUT_RIGHT];
+	n->min_h = (row ? cross : main) + n->pad[LAYOUT_TOP] +
+		   n->pad[LAYOUT_BOTTOM];
+}
+
 void layout_measure(struct layout_node *nodes, int count)
 {
 	for (int i = count - 1; i >= 0; i--) {
@@ -90,6 +132,10 @@ void layout_measure(struct layout_node *nodes, int count)
 			n->natural_h = grid_height(nodes, n, &rows) +
 				       n->pad[LAYOUT_TOP] +
 				       n->pad[LAYOUT_BOTTOM];
+			/* Columns stay equal however narrow, as in Tailwind. */
+			n->min_w = n->gap * (float)(n->columns - 1) +
+				   n->pad[LAYOUT_LEFT] + n->pad[LAYOUT_RIGHT];
+			n->min_h = n->natural_h;
 		} else if (n->container) {
 			bool row = n->dir == LAYOUT_ROW;
 			float main = 0, cross = 0;
@@ -114,15 +160,21 @@ void layout_measure(struct layout_node *nodes, int count)
 			n->natural_h = (row ? cross : main) +
 				       n->pad[LAYOUT_TOP] +
 				       n->pad[LAYOUT_BOTTOM];
+			measure_min(nodes, n);
+		}
+		if (n->scroll) {
+			n->min_w = n->min_h = 0;
 		}
 		if (n->scroll && n->h_mode == LAYOUT_FIXED &&
 		    n->natural_h > n->h)
 			n->natural_w += SCROLL_GUTTER;
 		if (n->w_mode == LAYOUT_FIXED) {
 			n->natural_w = n->w;
+			n->min_w = n->min_w < n->w ? n->min_w : n->w;
 		}
 		if (n->h_mode == LAYOUT_FIXED) {
 			n->natural_h = n->h;
+			n->min_h = n->min_h < n->h ? n->min_h : n->h;
 		}
 	}
 }
@@ -211,6 +263,49 @@ static float shrink_scrolling(struct layout_node *nodes,
 	return taken;
 }
 
+/* Share out the free space among the children that grow. As in CSS, one that
+ * grows from 0 is never smaller than its contents: those whose share is too
+ * small get their minimum, and the others share what is left. Returns the
+ * space nobody took, below 0 if the children don't fit. */
+static float grow_children(struct layout_node *nodes,
+			   const struct layout_node *n, bool row, float free,
+			   float grow_total)
+{
+	/* A child growing from 0 is settled once its size isn't 0. */
+	for (bool settled = true; settled;) {
+		float share = free > 0 && grow_total > 0 ? free / grow_total :
+							   0;
+		settled = false;
+		for (int c = n->first_child; c != LAYOUT_NONE;
+		     c = nodes[c].next_sibling) {
+			struct layout_node *k = &nodes[c];
+			float *main = row ? &k->width : &k->height;
+			float min = row ? k->min_w : k->min_h;
+
+			if (k->basis_zero && *main <= 0 &&
+			    min > share * k->grow) {
+				*main = min;
+				free -= min;
+				grow_total -= k->grow;
+				settled = true;
+			}
+		}
+	}
+	if (free <= 0 || grow_total <= 0) {
+		return free;
+	}
+	for (int c = n->first_child; c != LAYOUT_NONE;
+	     c = nodes[c].next_sibling) {
+		struct layout_node *k = &nodes[c];
+		float *main = row ? &k->width : &k->height;
+
+		if (!k->basis_zero || *main <= 0) {
+			*main += free * k->grow / grow_total;
+		}
+	}
+	return 0;
+}
+
 /* Size and place the children of container i, whose own rectangle is set. */
 static void arrange_children(struct layout_node *nodes, int i)
 {
@@ -247,6 +342,9 @@ static void arrange_children(struct layout_node *nodes, int i)
 		kids++;
 	}
 	float free = content_main - used - (kids ? n->gap * (kids - 1) : 0);
+	if (grow_total > 0) {
+		free = grow_children(nodes, n, row, free, grow_total);
+	}
 	if (n->scroll) {
 		content_cross = update_scroll(n->scroll, -free, cw);
 		cy -= n->scroll->offset;
@@ -257,21 +355,7 @@ static void arrange_children(struct layout_node *nodes, int i)
 		return;
 	}
 
-	/* Grow shares out the free space; what's left goes to justify. */
-	if (free > 0 && grow_total > 0) {
-		for (int c = n->first_child; c != LAYOUT_NONE;
-		     c = nodes[c].next_sibling) {
-			struct layout_node *k = &nodes[c];
-			float extra = free * k->grow / grow_total;
-			if (row) {
-				k->width += extra;
-			} else {
-				k->height += extra;
-			}
-		}
-		free = 0;
-	}
-
+	/* What nobody grew into goes to justify. */
 	float offset = 0, spacing = n->gap;
 	if (free > 0) {
 		switch (n->justify) {
@@ -296,13 +380,9 @@ static void arrange_children(struct layout_node *nodes, int i)
 	     c = nodes[c].next_sibling) {
 		struct layout_node *k = &nodes[c];
 		float main = row ? k->width : k->height;
-		unsigned char cross_mode = row ? k->h_mode : k->w_mode;
-		bool fill_cross = cross_mode == LAYOUT_FULL ||
-				  (cross_mode == LAYOUT_AUTO &&
-				   n->items == LAYOUT_STRETCH);
-		float cross = fill_cross ? content_cross :
-			      row	 ? k->natural_h :
-					   k->natural_w;
+		float cross = fills_cross(n, k, row) ? content_cross :
+			      row		     ? k->natural_h :
+						       k->natural_w;
 
 		float along = 0;
 

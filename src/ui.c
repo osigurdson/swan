@@ -677,8 +677,8 @@ static const char *text_at(const sw_ui *ui, long at)
 /* A widget's natural size, unless a style set its own. */
 static void set_natural(sw_ui *ui, int id, float w, float h)
 {
-	ui->layout[id].natural_w = w;
-	ui->layout[id].natural_h = h;
+	ui->layout[id].natural_w = ui->layout[id].min_w = w;
+	ui->layout[id].natural_h = ui->layout[id].min_h = h;
 }
 
 /* For widgets with a size of their own (bars, graphs, custom spaces): the
@@ -769,6 +769,7 @@ bool sw_input_at(const char *site, sw_ui *ui, char *text, size_t capacity,
 	if (!n->text_px_set)
 		n->text_px = (unsigned char)sizes[n->size].text_px;
 	set_natural(ui, id, 180, (float)sizes[n->size].height);
+	ui->layout[id].min_w = 0; /* long text scrolls inside it */
 	n->identity = identity(ui, site, K_INPUT);
 	ui->has_inputs = true;
 	bool changed = ui_edit_buffer(ui, n->identity, text, capacity);
@@ -802,6 +803,7 @@ void sw_progress_with(sw_ui *ui, float percent, const sw_style *styles,
 	n->value = isfinite(percent) ? percent : 0;
 	n->value = n->value < 0 ? 0 : n->value > 100 ? 100 : n->value;
 	set_natural_fixed(ui, id, 120, (float)sizes[n->size].bar);
+	ui->layout[id].min_w = ui->layout[id].min_h = 0;
 }
 
 void sw_custom_with(sw_ui *ui, const sw_drawing *drawing,
@@ -823,6 +825,8 @@ void sw_custom_with(sw_ui *ui, const sw_drawing *drawing,
 	}
 	set_natural_fixed(ui, id, (float)drawing->width,
 			  (float)drawing->height);
+	/* paint is given the size it gets, so it never spills. */
+	ui->layout[id].min_w = ui->layout[id].min_h = 0;
 }
 
 /* Building blocks. */

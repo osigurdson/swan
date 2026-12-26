@@ -22,7 +22,7 @@ const STYLES = {
 	w_full: help(value("w_full"), "Fill the available width"),
 	h_full: help(value("h_full"), "Fill the available height", false),
 	grow: help(pixels("grow"), "Share the spare room in proportion to n", false),
-	flex_1: help(value("flex_1"), "Equal shares, ignoring natural size", false),
+	flex_1: help(value("flex_1"), "Equal shares, but never smaller than the contents", false),
 	justify: {
 		start: help(value("justify", START), "Pack at the main axis start", false),
 		center: help(value("justify", CENTER), "Pack in the middle of the main axis", false),

@@ -23,7 +23,7 @@ function layoutDefault() {
 		scroll: null, parent: NONE, first: NONE, last: NONE, next: NONE,
 		container: false, dir: COL, wMode: AUTO, hMode: AUTO, justify: START,
 		items: START, basisZero: false, w: 0, h: 0, pad: [0, 0, 0, 0], gap: 0,
-		grow: 0, grid: 0, naturalW: 0, naturalH: 0, x: 0, y: 0, width: 0, height: 0,
+		grow: 0, grid: 0, naturalW: 0, naturalH: 0, minW: 0, minH: 0, x: 0, y: 0, width: 0, height: 0,
 	};
 }
 
@@ -48,7 +48,7 @@ const gridRows = (kids, cols) => {
 };
 const total = (sizes, gap) => sizes.reduce((a, b) => a + b, 0) + gap * Math.max(0, sizes.length - 1);
 
-// Grids aren't in layout.c yet. These follow CSS: n equal columns, each row
+// Grids follow CSS: n equal columns, each row
 // as tall as its tallest child, and spare height shared between the rows.
 function arrangeGrid(nodes, n) {
 	const kids = childrenOf(nodes, n), rows = gridRows(kids, n.grid);
@@ -74,6 +74,22 @@ function arrangeGrid(nodes, n) {
 	});
 }
 
+// The least a row or column can be: the minimum of each child that arranging
+// can make smaller, and the natural size of the rest.
+function measureMin(nodes, n) {
+	const row = n.dir === ROW, kids = childrenOf(nodes, n);
+	let main = n.gap * Math.max(0, kids.length - 1), cross = 0;
+	for (const k of kids) {
+		const mode = row ? k.wMode : k.hMode, crossMode = row ? k.hMode : k.wMode;
+		const squeezed = k.basisZero || mode === FULL || (!row && k.scroll && mode === AUTO);
+		const fills = crossMode === FULL || (crossMode === AUTO && n.items === STRETCH);
+		main += row ? (squeezed ? k.minW : k.naturalW) : squeezed ? k.minH : k.naturalH;
+		cross = Math.max(cross, row ? (fills ? k.minH : k.naturalH) : fills ? k.minW : k.naturalW);
+	}
+	n.minW = (row ? main : cross) + n.pad[LEFT] + n.pad[RIGHT];
+	n.minH = (row ? cross : main) + n.pad[TOP] + n.pad[BOTTOM];
+}
+
 function layoutMeasure(nodes) {
 	for (let i = nodes.length - 1; i >= 0; i--) {
 		const n = nodes[i];
@@ -81,6 +97,8 @@ function layoutMeasure(nodes) {
 			const kids = childrenOf(nodes, n);
 			n.naturalW = n.grid * Math.max(0, ...kids.map((k) => k.naturalW)) + n.gap * (n.grid - 1) + n.pad[LEFT] + n.pad[RIGHT];
 			n.naturalH = total(gridRows(kids, n.grid), n.gap) + n.pad[TOP] + n.pad[BOTTOM];
+			n.minW = n.gap * (n.grid - 1) + n.pad[LEFT] + n.pad[RIGHT];
+			n.minH = n.naturalH;
 		} else if (n.container) {
 			const row = n.dir === ROW;
 			let main = 0, cross = 0, kids = 0;
@@ -92,10 +110,12 @@ function layoutMeasure(nodes) {
 			if (kids > 1) main += n.gap * (kids - 1);
 			n.naturalW = (row ? main : cross) + n.pad[LEFT] + n.pad[RIGHT];
 			n.naturalH = (row ? cross : main) + n.pad[TOP] + n.pad[BOTTOM];
+			measureMin(nodes, n);
 		}
+		if (n.scroll) n.minW = n.minH = 0;
 		if (n.scroll && n.hMode === FIXED && n.naturalH > n.h) n.naturalW += SCROLL_GUTTER;
-		if (n.wMode === FIXED) n.naturalW = n.w;
-		if (n.hMode === FIXED) n.naturalH = n.h;
+		if (n.wMode === FIXED) { n.naturalW = n.w; n.minW = Math.min(n.minW, n.w); }
+		if (n.hMode === FIXED) { n.naturalH = n.h; n.minH = Math.min(n.minH, n.h); }
 	}
 }
 
@@ -107,6 +127,27 @@ function shrinkScrolling(nodes, n, missing) {
 	const taken = Math.min(missing, sum);
 	for (const k of kids) k.height -= (taken * k.height) / sum;
 	return taken;
+}
+
+// Share out the free space among the children that grow. As in CSS, one that
+// grows from 0 is never smaller than its contents. Returns the space left.
+function growChildren(nodes, n, row, free, growTotal) {
+	const kids = childrenOf(nodes, n), side = row ? "width" : "height", least = row ? "minW" : "minH";
+	const open = (k) => k.basisZero && k[side] <= 0;
+	for (let settled = true; settled; ) {
+		const share = free > 0 && growTotal > 0 ? free / growTotal : 0;
+		settled = false;
+		for (const k of kids)
+			if (open(k) && k[least] > share * k.grow) {
+				k[side] = k[least];
+				free -= k[least];
+				growTotal -= k.grow;
+				settled = true;
+			}
+	}
+	if (free <= 0 || growTotal <= 0) return free;
+	for (const k of kids) if (!k.basisZero || open(k)) k[side] += (free * k.grow) / growTotal;
+	return 0;
 }
 
 function arrangeChildren(nodes, i) {
@@ -130,6 +171,7 @@ function arrangeChildren(nodes, i) {
 		kids++;
 	}
 	let free = contentMain - used - (kids ? n.gap * (kids - 1) : 0);
+	if (growTotal > 0) free = growChildren(nodes, n, row, free, growTotal);
 	if (n.scroll) {
 		n.scroll.max = clamp0(-free);
 		n.scroll.offset = Math.min(n.scroll.offset, n.scroll.max);
@@ -137,15 +179,6 @@ function arrangeChildren(nodes, i) {
 		if (n.scroll.max > 0) contentCross = clamp0(cw - SCROLL_GUTTER);
 	} else if (!row && free < 0) free += shrinkScrolling(nodes, n, -free);
 	if (!kids) return;
-
-	if (free > 0 && growTotal > 0) {
-		for (let c = n.first; c !== NONE; c = nodes[c].next) {
-			const extra = (free * nodes[c].grow) / growTotal;
-			if (row) nodes[c].width += extra;
-			else nodes[c].height += extra;
-		}
-		free = 0;
-	}
 
 	let offset = 0, spacing = n.gap;
 	if (free > 0) {
@@ -175,6 +208,9 @@ function arrangeChildren(nodes, i) {
 		pos += main + spacing;
 	}
 }
+
+// A leaf's natural size, which is also its least: its text needs it.
+const setNatural = (l, w, h) => { l.naturalW = l.minW = w; l.naturalH = l.minH = h; };
 
 function layoutArrange(nodes, x, y, w, h) {
 	if (!nodes.length) return;
@@ -395,8 +431,8 @@ class UI {
 		const id = this.addNode("label", line), n = this.nodes[id], l = this.layout[id];
 		this.applyStyles(id, styles, "sw_label", line);
 		n.label = text;
-		l.naturalW = this.textWidth(text, n.textPx, n.bold) + l.pad[LEFT] + l.pad[RIGHT];
-		l.naturalH = this.textHeight(n.textPx) + l.pad[TOP] + l.pad[BOTTOM];
+		setNatural(l, this.textWidth(text, n.textPx, n.bold) + l.pad[LEFT] + l.pad[RIGHT],
+			this.textHeight(n.textPx) + l.pad[TOP] + l.pad[BOTTOM]);
 	}
 
 	button(text, styles, line) {
@@ -405,8 +441,7 @@ class UI {
 		const size = SIZES[n.size];
 		if (!n.textPxSet) n.textPx = size.text;
 		n.label = text;
-		l.naturalW = Math.max(size.min, this.textWidth(text, n.textPx, n.bold) + 2 * size.padding);
-		l.naturalH = size.height;
+		setNatural(l, Math.max(size.min, this.textWidth(text, n.textPx, n.bold) + 2 * size.padding), size.height);
 		n.id = this.identity(line, "button");
 		if (!n.disabled && this.released === n.id) {
 			this.released = null;
@@ -422,8 +457,8 @@ class UI {
 		this.applyStyles(id, styles, "sw_input", line);
 		const size = SIZES[n.size];
 		if (!n.textPxSet) n.textPx = size.text;
-		l.naturalW = 180;
-		l.naturalH = size.height;
+		setNatural(l, 180, size.height);
+		l.minW = 0; // long text scrolls inside it
 		n.id = this.identity(line, "input");
 		const changed = this.editBuffer(n.id, buffer, capacity);
 		n.label = buffer.get();

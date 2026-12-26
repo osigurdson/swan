@@ -92,6 +92,18 @@ let fails=0; const EX='sw_div(ui, sw_s.p(4)) {\n    sw_label(ui, "Hello");\n}\n'
   kids.forEach(k=>{const c=document.createElement('div');c.style.cssText=k.fixed?`width:${k.w}px;height:${k.h}px`:'';if(!k.fixed){const i=document.createElement('div');i.style.cssText=`width:${k.w}px;height:${k.h}px`;c.append(i)}d.append(c)});document.body.append(d);
   if(Math.abs(d.getBoundingClientRect().height-height)>.1)bad++;[...d.children].forEach((c,i)=>{const r=c.getBoundingClientRect(),l=nodes[i+1];n++;if([r.x-l.x,r.y-l.y,r.width-l.width,r.height-l.height].some(v=>Math.abs(v)>.1))bad++});d.remove()}return {bad,n}});
  ok('grid matches CSS grid ('+grid.n+' boxes)',grid.bad===0,grid); if(!grid.bad)console.log('      grid boxes checked against CSS:',grid.n);
+ // flex_1 and grow against the browser's own flexbox: rows and columns, some too small, some nested, some scrolling.
+ const flex=await p.evaluate(()=>{let bad=0,n=0;const R=(a)=>a[Math.floor(Math.random()*a.length)];for(let t=0;t<400;t++){const row=R([true,false]),gap=R([0,4,9]),M=R([60,150,300,600]);
+  const nodes=[layoutDefault()],els=[],d=document.createElement('div');Object.assign(nodes[0],{container:true,dir:row?ROW:COL,gap,items:STRETCH});
+  d.style.cssText=`position:fixed;left:0;top:0;display:flex;flex-direction:${row?'row':'column'};gap:${gap}px;width:${row?M:200}px;height:${row?200:M}px`;
+  const add=(parent,el,props,css)=>{const e=document.createElement('div');e.style.cssText='box-sizing:border-box;'+css;el.append(e);nodes.push(Object.assign(layoutDefault(),props));layoutAppend(nodes,parent,nodes.length-1);els.push(e);return [nodes.length-1,e]};
+  const leaf=(parent,el)=>{const w=R([10,40,90,140]),h=R([10,33,60,120]);add(parent,el,{naturalW:w,minW:w,naturalH:h,minH:h,wMode:FIXED,hMode:FIXED,w,h},`flex:none;width:${w}px;height:${h}px`)};
+  for(let i=R([1,2,3,4]);i>0;i--){const kind=R(['flex_1','flex_1','flex_1','grow','plain','scroll']),inner=R([true,false]);const flex=kind==='flex_1'||kind==='scroll'?'1 1 0px':kind==='grow'?'2 0 auto':'0 0 auto';
+   const [id,e]=add(0,d,{container:true,items:STRETCH,dir:inner?ROW:COL,grow:kind==='plain'?0:kind==='grow'?2:1,basisZero:kind==='flex_1'||kind==='scroll',scroll:kind==='scroll'?{offset:0,max:0}:null},`display:flex;flex-direction:${inner?'row':'column'};flex:${flex};${kind==='scroll'?'overflow:hidden;':''}`);
+   for(let j=R([1,2]);j>0;j--)leaf(id,e)}
+  document.body.append(d);layoutMeasure(nodes);layoutArrange(nodes,0,0,row?M:200,row?200:M);
+  els.forEach((e,i)=>{const r=e.getBoundingClientRect(),l=nodes[i+1];n++;if([r.x-l.x,r.y-l.y,r.width-l.width,r.height-l.height].some(v=>Math.abs(v)>.1))bad++});d.remove()}return {bad,n}});
+ ok('flex_1 matches CSS flexbox ('+flex.n+' boxes)',flex.bad===0,flex);
  // editor: vim + completion
  await pick('Blank'); await p.click('#editor .CodeMirror-lines'); await p.keyboard.press('Escape'); await p.keyboard.type('gg'); await p.keyboard.type('o'); await p.keyboard.type('sw_label(ui, "Hi", sw_s.rou',{delay:5}); await p.waitForTimeout(150);
  ok('completion opens',!!(await p.$('.CodeMirror-hints'))); await p.keyboard.press('Enter'); await p.waitForTimeout(200); ok('completes into the group',await p.$$eval('.CodeMirror-hint',h=>h.map(x=>x.firstChild.textContent).includes('full')));

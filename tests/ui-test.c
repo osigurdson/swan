@@ -54,8 +54,8 @@ static int add(struct layout_node *nodes, int *count, int parent, float w,
 {
 	int id = (*count)++;
 	nodes[id] = layout_default();
-	nodes[id].natural_w = w;
-	nodes[id].natural_h = h;
+	nodes[id].natural_w = nodes[id].min_w = w;
+	nodes[id].natural_h = nodes[id].min_h = h;
 	if (parent >= 0) {
 		layout_append(nodes, parent, id);
 	}
@@ -195,6 +195,67 @@ static void test_centred_clock(void)
 	lay_out(n, count, 800, 32);
 	CHECK(NEAR(n[clock].x + n[clock].width / 2, 400));
 	CHECK(NEAR(n[left].width, n[right].width));
+}
+
+/* flex_1 children are equal until one needs more for its contents. */
+static void test_flex_minimum(void)
+{
+	struct layout_node n[8];
+	int count = 0;
+	int col = add_box(n, &count, -1, LAYOUT_COL);
+	n[col].gap = 10;
+	n[col].items = LAYOUT_STRETCH;
+	int tall = add_box(n, &count, col, LAYOUT_COL);
+	add(n, &count, tall, 50, 150);
+	int low = add_box(n, &count, col, LAYOUT_COL);
+	add(n, &count, low, 50, 40);
+	int bar = add(n, &count, col, 50, 30); /* draws at any height */
+	n[bar].min_h = 0;
+	n[tall].grow = n[low].grow = n[bar].grow = 1;
+	n[tall].basis_zero = n[low].basis_zero = n[bar].basis_zero = true;
+
+	lay_out(n, count, 100, 620); /* room for equal shares */
+	CHECK(NEAR(n[tall].height, 200) && NEAR(n[low].height, 200));
+	lay_out(n, count, 100, 270); /* the others share what's left */
+	CHECK(NEAR(n[tall].height, 150) && NEAR(n[low].height, 50));
+	CHECK(NEAR(n[low].y, 160) && NEAR(n[bar].height, 50));
+	lay_out(n, count, 100, 230); /* a second one reaches its minimum */
+	CHECK(NEAR(n[low].height, 40) && NEAR(n[bar].height, 20));
+	lay_out(n, count, 100, 100); /* too short: spill, but never overlap */
+	CHECK(NEAR(n[tall].height, 150) && NEAR(n[low].y, 160));
+	CHECK(NEAR(n[low].height, 40) && NEAR(n[bar].height, 0));
+
+	/* A child that scrolls gives way, even inside another box. */
+	struct layout_scroll scroll = { 0 };
+	n[tall].scroll = &scroll;
+	lay_out(n, count, 100, 170);
+	CHECK(NEAR(n[tall].height, 50) && NEAR(scroll.max, 100));
+	n[tall].scroll = NULL;
+	count = 0;
+	col = add_box(n, &count, -1, LAYOUT_COL);
+	int card = add_box(n, &count, col, LAYOUT_COL);
+	int title = add(n, &count, card, 50, 20);
+	int list = add_box(n, &count, card, LAYOUT_COL);
+	add(n, &count, list, 50, 500);
+	n[card].grow = n[list].grow = 1;
+	n[card].basis_zero = n[list].basis_zero = true;
+	n[list].scroll = &scroll;
+	lay_out(n, count, 100, 100);
+	CHECK(NEAR(n[card].height, 100) && NEAR(n[title].height, 20));
+	CHECK(NEAR(n[list].height, 80) && NEAR(scroll.max, 420));
+
+	/* In a scrolling parent, minimums are what overflows. */
+	count = 0;
+	scroll = (struct layout_scroll){ 0 };
+	col = add_box(n, &count, -1, LAYOUT_COL);
+	n[col].scroll = &scroll;
+	for (int i = 0; i < 2; i++) {
+		int box = add(n, &count, col, 50, 80);
+		n[box].grow = 1;
+		n[box].basis_zero = true;
+	}
+	lay_out(n, count, 100, 100);
+	CHECK(NEAR(n[2].y, 80) && NEAR(scroll.max, 60));
 }
 
 /* Equal columns filled row by row, as CSS lays out grid-cols-2. */
@@ -1398,6 +1459,7 @@ int main(int argc, char **argv)
 	test_grow();
 	test_justify();
 	test_centred_clock();
+	test_flex_minimum();
 	test_grid();
 	test_scroll_shrinks();
 	test_many_views();

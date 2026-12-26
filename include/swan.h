@@ -224,7 +224,8 @@ struct sw__styles {
 	sw_style (*gap)(float n), (*gap_px)(float n);
 
 	/* grow shares a div's spare room in proportion to n. flex_1 starts
-	 * from zero and grows by 1, so flex_1 siblings get equal sizes. A div
+	 * from zero and grows by 1, so flex_1 siblings get equal sizes, unless
+	 * one needs more for its contents. A child that scrolls never does. A div
 	 * only has spare room when it is bigger than its contents: give it a
 	 * size, w_full or grow in its own parent. */
 	sw_style (*grow)(float n);

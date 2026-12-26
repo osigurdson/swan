@@ -43,13 +43,16 @@ struct layout_node {
 	bool container;
 	unsigned char dir, w_mode, h_mode, justify, items;
 	int columns; /* above 0, a grid of this many equal columns; dir is unused */
-	bool basis_zero; /* grow from 0 rather than the natural size (flex-1) */
+	bool basis_zero; /* grow from 0, but not below min_w or min_h (flex-1) */
 	float w, h; /* for LAYOUT_FIXED */
 	float pad[4];
 	float gap, grow;
 	/* Leaves: set by the caller before layout_measure. Containers: set by
 	 * layout_measure. Includes padding. */
 	float natural_w, natural_h;
+	/* The least it can be without its contents spilling out. Set along with
+	 * the natural size; 0 for a leaf that draws at any size. */
+	float min_w, min_h;
 	/* Result of layout_arrange, in logical pixels from the window's
 	 * top-left. */
 	float x, y, width, height;

@@ -7,7 +7,7 @@ static void draw(sw_ui *ui, void *state)
 
 	sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.p(1),
 	       sw_s.bg.base_200, sw_s.rounded.lg) {
-		/* The two flex_1 sides are always the same width... */
+		/* The two flex_1 sides are the same width... */
 		sw_div(ui, sw_s.flex_row, sw_s.flex_1, sw_s.gap(1),
 		       sw_s.items.center) {
 			sw_btn(ui, "1", sw_s.sm, sw_s.primary);

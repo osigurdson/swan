@@ -309,8 +309,13 @@ child a share of that room in proportion to \code{n}. In the first row, the fixe
 the other two split what is left in a one-to-two ratio.
 
 \code{sw\_s.flex\_1} starts every sibling from zero instead of from its content, so siblings come out
-the same width however long their labels are. The second row has two \code{sw\_s.flex\_1} boxes with
+the same width even when their labels differ. The second row has two \code{sw\_s.flex\_1} boxes with
 different labels, and they match.
+
+As in Tailwind, a \code{flex\_1} box is never smaller than its contents. When an equal share is too
+small for one, it takes what it needs and the others share the rest. A box that scrolls can always
+shrink, and so can text fields, bars and graphs. When a long label in a table row must not move the
+columns after it, shorten the text first.
 
 \drawfn{tutorial/src/layout-grow.c}{layout-grow}{9}{39}
 \shot{layout-grow}{\code{layout-grow.c}: \code{grow} shares, \code{flex\_1} equalises}
@@ -335,7 +340,8 @@ pixels and in units. For sizes in pixels, append \code{\_px}.
 \section{A truly centred middle}
 The classic panel problem: a left group, a clock exactly in the middle, and a right group. If the
 left group is wider than the right, a simple spacer layout pushes the clock off centre. The fix is to
-give both outer groups \code{sw\_s.flex\_1}, so they are always the same width.
+give both outer groups \code{sw\_s.flex\_1}, so they are the same width whenever
+there is room.
 
 \drawfn{tutorial/src/layout.c}{layout}{8}{24}
 \shot{layout}{\code{layout.c}: the clock stays centred}
@@ -803,7 +809,7 @@ Width, height, padding and gaps use Tailwind 4 units of 4\,px each. \code{sw\_s.
 \code{p(n)}, \code{px(n)}, \code{py(n)} & padding: all sides, left and right, top and bottom \\
 \code{gap(n)}                       & space between children (8\,px by default) \\
 \code{grow(n)}                      & take a share of the spare room, in proportion to \code{n} \\
-\code{flex\_1}                      & grow from zero, so siblings get equal sizes \\
+\code{flex\_1}                      & grow from zero, so siblings get equal sizes, but never smaller than the contents \\
 \code{justify.}                     & along the direction: \code{start}, \code{center}, \code{end}, \code{between} \\
 \code{items.}                       & across it: \code{start}, \code{center}, \code{end}, \code{stretch} \\
 \code{overflow\_y\_auto}            & scroll when the children don't fit \\
