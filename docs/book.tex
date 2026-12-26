@@ -662,7 +662,7 @@ Two rules keep it correct:
 
 \begin{lstlisting}[language={},columns=fixed,basewidth=0.5em]
 $ swan install add blink
-installed ~/.local/bin/blink (124 KB)
+installed ~/.local/bin/blink (132 KB)
 added ~/.local/share/applications/swan-blink.desktop to the app menu
 To start it with your session, add it to your compositor's config. For Hyprland:
   exec-once = blink
@@ -758,7 +758,7 @@ Hyprland, that is \code{exec-once = NAME}. Other compositors have a similar sett
 
 \section*{How much memory does a small app use?}
 A file size tells you how much space an executable takes on disk. On one
-Linux build the six release examples ranged from 104 to 112\,KiB.
+Linux build the release examples ranged from 131 to 140\,KiB.
 The running app also needs space for its data, libraries and pixels.
 
 In a headless Sway session, \code{blink} used about 390\,KiB of private memory.
@@ -925,8 +925,8 @@ and list the system functions in the binary with \code{nm -{}-defined-only} and 
 already set these flags.
 
 \section{How much it adds}
-A stripped release binary that calls all 13 readers is about 8\,KiB bigger than the same app without
-them: 134,696 bytes against 126,344. A single reader adds about 1\,KB of code. Its file size can barely
+A stripped release binary that calls all 13 readers is about 12\,KiB bigger than the same app without
+them: 146,992 bytes against 134,544. A single reader adds about 1\,KB of code. Its file size can barely
 move, because the linker pads sections to page boundaries, so compare the section sizes if the
 difference matters. These figures come from test programs compiled the way \code{swan build}
 compiles them.
@@ -984,7 +984,7 @@ command installed.
     by default. Unlike \code{swan install add}, it adds no icon or menu entry.
 \end{description}
 
-The result is the same as with \code{swan build}: the starter app is 126,344 bytes either way. For a
+The result is the same as with \code{swan build}: the starter app is 134,544 bytes either way. For a
 screenshot without Wayland, run the app with \code{SWAN\_SHOT} set, as in
 \code{SWAN\_SHOT=shot.png ./myapp}. If you do have the \code{swan} command, it sees the folder's own
 \code{swan.c} and builds with it.
