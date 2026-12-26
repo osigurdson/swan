@@ -58,7 +58,7 @@ apps need to build. To pin a version, set `SWAN_VERSION=0.1.0` before `sh`.
 swan init myapp           # myapp/ with myapp.c, editor setup and an agent guide
 cd myapp
 swan run myapp --watch    # rebuilds and restarts when myapp.c is saved
-swan build                # every UI, optimised, about 100 KB each
+swan build                # every UI, optimised, about 200 KB each
 ```
 
 ## The `swan` command

@@ -887,7 +887,7 @@ button on the frame when you press Enter.
 Clipboard transfers handle up to 4096 bytes on Linux. Paste takes as much
 of the first line as fits, keeping UTF-8 code points intact. The editor moves
 by code point, so a letter and a combining accent can take two steps.
-The built-in font covers a subset of Unicode. Compose sequences and input
+The built-in font has the letters of European languages (Latin, Greek and Cyrillic) and of Vietnamese. Compose sequences and input
 methods are still future work.
 \endgroup
 
@@ -1070,7 +1070,7 @@ Two rules keep it correct:
 
 \begin{lstlisting}[language={},columns=fixed,basewidth=0.5em]
 $ swan install add blink
-installed ~/.local/bin/blink (136 KB)
+installed ~/.local/bin/blink (200 KB)
 added ~/.local/share/applications/swan-blink.desktop to the app menu
 To start it with your session, add it to your compositor's config. For Hyprland:
   exec-once = blink
@@ -1536,7 +1536,7 @@ already set these flags.
 
 \section{How much it adds}
 A stripped release binary that calls all 13 readers is about 8\,KiB bigger than the same app without
-them: 146,992 bytes against 138,640. A single reader adds about 1\,KB of code. Its file size can barely
+them. A single reader adds about 1\,KB of code. Its file size can barely
 move, because the linker pads sections to page boundaries, so compare the section sizes if the
 difference matters. These figures come from test programs compiled the way \code{swan build}
 compiles them.
@@ -1594,7 +1594,7 @@ command installed.
     by default. Unlike \code{swan install add}, it adds no icon or menu entry.
 \end{description}
 
-The result is the same as with \code{swan build}: the starter app is 138,640 bytes either way. For a
+The result is the same as with \code{swan build}: the starter app is about 200\,KB either way. For a
 screenshot without Wayland, run the app with \code{SWAN\_SHOT} set, as in
 \code{SWAN\_SHOT=shot.png ./myapp}. If you do have the \code{swan} command, it sees the folder's own
 \code{swan.c} and builds with it.

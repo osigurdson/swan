@@ -4,12 +4,13 @@ Usage: agents-guide.py folder|project TEMPLATE.md FONT.json OUTPUT.md
 
 The template has parts for one kind of folder only, between a line
 <!-- folder --> or <!-- project --> and the next such line or <!-- end -->;
-this keeps the kind asked for. @GLYPHS@ becomes the font's non-ASCII text
-characters, so the list matches the font that ships.
+this keeps the kind asked for. @GLYPHS@ becomes the font's symbols and
+punctuation outside ASCII, so the list matches the font that ships.
 """
 import json
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 kind = sys.argv[1]
@@ -29,9 +30,10 @@ for line in template.read_text().splitlines():
 text = []
 for g in json.loads(font.read_text())["glyphs"]:
     c = int(g["codepoint"][2:], 16)
-    # ASCII is said in words. Nerd Font icons (private use) aren't listed:
+    # ASCII and letters are said in words. Nerd Font icons (private use) aren't listed:
     # there are too few to plan a UI around.
-    if c >= 0x80 and c not in (0xA0, 0xFFFD) and not 0xE000 <= c <= 0xF8FF:
+    kind_of = unicodedata.category(chr(c))
+    if c >= 0x80 and c != 0xFFFD and kind_of[0] in "PSN" and kind_of != "Sk":
         text.append(chr(c))
 glyphs = " ".join(text)
 out = "\n".join(lines) + "\n"

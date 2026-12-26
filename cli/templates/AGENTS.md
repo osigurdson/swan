@@ -53,7 +53,8 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
 - For a scrolling list, use `sw_div(ui, sw_s.overflow_y_auto, sw_s.flex_1)` inside a
   height-limited div or window. Keep headers and footers outside the list.
 - Quit with `exit(0)`.
-- The font has only ASCII and @GLYPHS@. Anything else, emoji and icons included, shows as a box.
+- The font has ASCII, the letters of European languages (Latin, Greek and Cyrillic) and of
+  Vietnamese, and @GLYPHS@. Anything else, emoji and most icons included, shows as a box.
 
 ## Not available
 

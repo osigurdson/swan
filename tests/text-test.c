@@ -129,6 +129,92 @@ static void golden(const struct canvas *canvas, const char *name,
 	free(rgba);
 }
 
+/* A sentence with most of the letters of each language the font is for. */
+static const char *const languages[] = {
+	"Příliš žluťoučký kůň úpěl ďábelské ódy ŇŘŠŤŮÝŽ", /* Czech */
+	"Zażółć gęślą jaźń ŁŚŹ", /* Polish */
+	"Vypätá dcéra grófa s ŕĺôľ", /* Slovak */
+	"Árvíztűrő tükörfúrógép", /* Hungarian */
+	"Falsches Üben von Xylophonmusik quält jeden größeren Zwerg ẞ",
+	"Dès Noël où un zéphyr haï me vêt de glaçons œuf ÿ", /* French */
+	"El pingüino ¿Wenceslao? ¡Ñandú!", /* Spanish */
+	"À noite, vovô Kowalsky vê o ímã cair no pé, bênção", /* Portuguese */
+	"Høj bly gom vandt fræk sexquiz på wc", /* Danish */
+	"Sævör grét áðan því úlpan var ónýt", /* Icelandic */
+	"Pijamalı hasta yağız şoföre çabucak güvendi İ", /* Turkish */
+	"Gheorghe, obezul, a reușit să obțină jucându-se", /* Romanian */
+	"Įlinkdama fechtuotojo špaga sublykčiojusi ėųū", /* Lithuanian */
+	"Ξεσκεπάζω την ψυχοφθόρα βδελυγμία ΐΰς", /* Greek */
+	"Съешь же ещё этих мягких французских булок", /* Russian */
+	"Чуєш їх, доцю, га? Кумедна ж ти, прощайся без ґольфів", /* Ukrainian */
+	"Љубазни фењерџија чађавог лица ђћ", /* Serbian */
+	"Do bạch kim rất quý nên sẽ dùng để lắp vô xương ừởẵ", /* Vietnamese */
+	"“Curly” ‘quotes’ – € ₴ ₽ ₫ … ← ↑ → ↓ · × °",
+};
+#define LANGUAGES (int)(sizeof languages / sizeof *languages)
+
+static void test_languages(struct tiny_font *font, const char *golden_dir,
+			   const char *out_dir)
+{
+	enum { W = 600, LINE = 22, H = 10 + LANGUAGES * LINE };
+	uint32_t *pixels = malloc(sizeof *pixels * W * H);
+	struct canvas canvas = { .pixels = pixels, .width = W, .height = H };
+	CHECK(tiny_font_set_size(font, 16 * 64));
+	const struct tiny_glyph *missing;
+
+	canvas_clear(&canvas, 0xff1e1e22);
+	for (int i = 0; i < LANGUAGES; i++) {
+		const char *text = languages[i];
+		uint32_t c;
+		while ((c = utf8_next(&text))) {
+			/* A character the font lacks gets the same drawing. */
+			missing = tiny_font_glyph(font, 0xfffd);
+			if (tiny_font_glyph(font, c) == missing) {
+				fprintf(stderr, "no U+%04X, in: %s\n",
+					(unsigned)c, languages[i]);
+				failures++;
+			}
+		}
+		canvas_text(&canvas, font, 8, 21 + i * LINE, languages[i],
+			    0xffe4e4e8);
+	}
+	golden(&canvas, "languages", golden_dir, out_dir);
+	free(pixels);
+	CHECK(tiny_font_set_size(font, 14 * 64));
+}
+
+/* A damaged font is refused, or drawn without reading outside it. */
+static void test_damaged_font(void)
+{
+	unsigned char *copy = malloc(font_default_size);
+	uint32_t random = 1;
+	int refused = 0;
+	for (int i = 0; i < 300; i++) {
+		memcpy(copy, font_default_data, font_default_size);
+		for (int j = 0; j < 3; j++) {
+			random = random * 1664525 + 1013904223;
+			/* Half of them in the header and the records. */
+			size_t in = j || i % 2 ? font_default_size : 5000;
+			copy[(random >> 8) % in] ^= 1 << (random >> 29);
+		}
+		struct tiny_font *font =
+			tiny_font_open(copy, font_default_size);
+		if (!font) {
+			refused++;
+			continue;
+		}
+		tiny_font_set_size(font, 20 * 64);
+		for (uint32_t c = 32; c < 0x500; c++)
+			tiny_font_glyph(font, c);
+		tiny_font_close(font);
+	}
+	CHECK(refused > 100);
+	free(copy);
+	/* Cut short. */
+	for (size_t size = 0; size < 200; size++)
+		CHECK(!tiny_font_open(font_default_data, size));
+}
+
 static void test_scale(void)
 {
 	CHECK(scale_length(8, 120) == 8);
@@ -291,9 +377,12 @@ int main(int argc, char **argv)
 	CHECK(tiny_font_set_size(font, 14 * 64));
 
 	/* Corrupt data is refused, not trusted. */
-	unsigned char broken[64] = "TVF1";
+	unsigned char broken[64] = "TVF2";
 	CHECK(!tiny_font_open(broken, sizeof broken));
 	CHECK(!tiny_font_open(NULL, 0));
+
+	test_damaged_font();
+	test_languages(font, argv[1], argv[2]);
 
 	test_utf8();
 	test_fill();
