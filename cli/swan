@@ -277,7 +277,7 @@ build_library() {
 	if [ -f "$ARCHIVE" ] && cmp -s "$1/VERSION" "$out/VERSION"; then
 		return 0
 	fi
-	note "building swan $v (once per version) ..."
+	note "setting up swan $v for first use (takes a few seconds) ..."
 	tmp=$out.tmp.$$
 	rm -rf "$tmp"
 	mkdir -p "$tmp"
