@@ -350,7 +350,8 @@ struct sw__styles {
 	 * fit. It gives up width when its row is too narrow, even without
 	 * flex_1. Labels only. */
 	sw_style truncate;
-	/* Keep a label on one line, at its full width. Labels only. */
+	/* Keep a label on one line, at its full width. In a sw_textarea, long
+	 * lines don't wrap, and it scrolls sideways. */
 	sw_style whitespace_nowrap;
 
 	/* Corners: Tailwind 4 radii, 2 to 32 px, or px(n). full is a pill. */
@@ -363,7 +364,7 @@ struct sw__styles {
 	 * On a div or a label, use sw_s.bg.primary or sw_s.text.primary. */
 	sw_style primary, secondary, accent, info, success, warning, error;
 	/* Button and badge variants: a line in the colour, and only text until
-	 * hovered. On a div, outline draws the edge of its sw_s.bg, and text
+	 * hovered. A ghost text field has no box at all. On a div, outline draws the edge of its sw_s.bg, and text
 	 * inside is in that colour. */
 	sw_style outline, ghost;
 	/* A button with an icon from swan-icons.h before its text. With "" as
@@ -382,6 +383,14 @@ struct sw__styles {
 	/* Focus the first marked input on the initial frame. Later frames
 	 * leave focus to the user, even after Escape clears it. */
 	sw_style autofocus;
+
+	/* For a sw_textarea. field_sizing_content: as tall as its text, to
+	 * scroll along with what is beside it in a sw_div. tab_size(n): the Tab
+	 * key indents, with the tabs or spaces the text has already, and a tab
+	 * is n letters wide instead of 8. Enter keeps the indent. Escape, then
+	 * Tab, leaves the field. */
+	sw_style field_sizing_content;
+	sw_style (*tab_size)(int n);
 
 	/* Graphs and waveforms: draw a grid of dots. For waveforms, filled
 	 * mirrors each column's peak about zero. Combine them for a dotted
@@ -461,6 +470,31 @@ void sw_spacer(sw_ui *ui);
 /* Did Enter land in the most recent sw_input this frame? Or Ctrl+Enter in the
  * most recent sw_textarea? */
 bool sw_input_submitted(sw_ui *ui);
+
+/* What is selected in the most recent text field, in bytes from the start of
+ * its text. caret is where typing goes: at start or at end. */
+typedef struct sw_selection {
+	size_t start, end, caret;
+	bool focused;
+} sw_selection;
+sw_selection sw_input_selection(sw_ui *ui);
+/* Select from start to end in the most recent text field, and scroll there.
+ * With both the same, that is where the caret goes. */
+void sw_input_select(sw_ui *ui, size_t start, size_t end);
+/* Give the most recent text field the focus. */
+void sw_input_focus(sw_ui *ui);
+
+/* Colour the most recent sw_textarea's text, from one byte up to another, as
+ * for keywords in code. Go from the start of the text to its end.
+ *
+ *     sw_highlight(ui, 0, 4, sw_c.primary); */
+void sw_highlight(sw_ui *ui, size_t from, size_t to, sw_color color);
+
+/* Was this pressed? "ctrl+s", "ctrl+shift+f", "alt+1", "f5", "escape". Also
+ * enter, space, tab, backspace, delete, insert, home, end, page_up, page_down,
+ * up, down, left and right. A text field with the focus keeps the keys it uses,
+ * such as letters and ctrl+c. */
+bool sw_shortcut(sw_ui *ui, const char *keys);
 
 /* A bar filled to percent (0 to 100), sw_s.bg for the fill. */
 #define sw_progress(...) SW__CALL2(sw_progress_with, __VA_ARGS__, )
@@ -768,6 +802,8 @@ enum sw__style_kind {
 	SW__AUTOFOCUS,
 	SW__TRUNCATE,
 	SW__NOWRAP,
+	SW__FIELD_SIZING,
+	SW__TAB_SIZE,
 	SW__SCROLL_INTO_VIEW,
 	SW__POINTER,
 	SW__PRESS,
@@ -832,6 +868,10 @@ static inline sw_style sw__pointer(sw_pointer *p)
 static inline sw_style sw__press(sw_pointer *p)
 {
 	return (sw_style){ .kind = SW__PRESS, .pointer = p };
+}
+static inline sw_style sw__tab_size(int n)
+{
+	return sw__style(SW__TAB_SIZE, (float)n);
 }
 static inline sw_style sw__id(const char *id)
 {
@@ -954,6 +994,8 @@ static const struct sw__styles sw_s SW__UNUSED = {
 	.truncate = SW__IS(SW__TRUNCATE, 1),
 	.whitespace_nowrap = SW__IS(SW__NOWRAP, 1),
 	.autofocus = SW__IS(SW__AUTOFOCUS, 1),
+	.field_sizing_content = SW__IS(SW__FIELD_SIZING, 1),
+	.tab_size = sw__tab_size,
 	.dotted = SW__IS(SW__DOTTED, 1),
 	.filled = SW__IS(SW__FILLED, 1),
 	.cache = sw__cache,

@@ -185,7 +185,7 @@ static void test_languages(struct tiny_font *font, const char *golden_dir,
 
 /* The lines text breaks into, joined with |. */
 static const char *broken(struct tiny_font *font, const char *text, int chars,
-			  bool edited)
+			  int tab)
 {
 	static char out[256];
 	int advance = tiny_font_metrics(font).advance;
@@ -193,11 +193,13 @@ static const char *broken(struct tiny_font *font, const char *text, int chars,
 
 	while (text) {
 		struct text_line line =
-			canvas_next_line(font, &text, chars * advance, edited);
+			canvas_next_line(font, &text, chars * advance, tab);
 		size_t n = (size_t)(line.end - line.start);
 		memcpy(out + used, line.start, n);
 		out[used += n] = 0;
-		CHECK(canvas_text_width(font, out + used - n) == line.width);
+		if (!memchr(line.start, '\t', n))
+			CHECK(canvas_text_width(font, out + used - n) ==
+			      line.width);
 		if (text)
 			out[used++] = '|';
 	}
@@ -231,7 +233,7 @@ static void test_lines(struct tiny_font *font)
 	};
 	for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
 		const char *lines =
-			broken(font, cases[i].text, cases[i].chars, false);
+			broken(font, cases[i].text, cases[i].chars, 0);
 		if (strcmp(lines, cases[i].lines)) {
 			fprintf(stderr, "\"%s\" in %d: %s\n", cases[i].text,
 				cases[i].chars, lines);
@@ -239,10 +241,16 @@ static void test_lines(struct tiny_font *font)
 		}
 	}
 	/* While it is edited, long words break and a last line may be empty. */
-	CHECK(!strcmp(broken(font, "a longword b", 4, true), "a|long|word|b"));
-	CHECK(!strcmp(broken(font, "one\ntwo\n", 9, true), "one|two|"));
-	CHECK(!strcmp(broken(font, "", 9, true), ""));
-	CHECK(!strcmp(broken(font, "ab", 0, true), "a|b"));
+	CHECK(!strcmp(broken(font, "a longword b", 4, 8), "a|long|word|b"));
+	CHECK(!strcmp(broken(font, "one\ntwo\n", 9, 8), "one|two|"));
+	CHECK(!strcmp(broken(font, "", 9, 8), ""));
+	CHECK(!strcmp(broken(font, "ab", 0, 8), "a|b"));
+	/* A tab reaches to the next stop, and is a place to break. */
+	CHECK(!strcmp(broken(font, "a\tb c", 6, 4), "a\tb|c"));
+	CHECK(!strcmp(broken(font, "a\tb", 4, 4), "a|b"));
+	CHECK(canvas_next_column('\t', 5, 4) == 8);
+	CHECK(canvas_next_column('\t', 4, 4) == 8);
+	CHECK(canvas_next_column('a', 4, 4) == 5);
 }
 
 /* A damaged font is refused, or drawn without reading outside it. */

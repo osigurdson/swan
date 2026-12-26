@@ -797,7 +797,9 @@ static void pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time,
 	float notches = win->notches[down] ? (float)win->notches[down] :
 					     distance / 15;
 	win->notches[down] = 0;
-	if ((down && sw__scroll(&win->ui, distance)) ||
+	bool side = !down || win->ui.mods & UI_SHIFT;
+	if ((side && sw__scroll_side(&win->ui, distance)) ||
+	    (down && sw__scroll(&win->ui, distance)) ||
 	    ui_wheel(&win->ui, down ? 0 : notches, down ? notches : 0))
 		request_redraw(win, CAUSE_POINTER);
 }
@@ -916,14 +918,71 @@ static bool modifier(struct window *win, const char *name)
 					    XKB_STATE_MODS_EFFECTIVE) > 0;
 }
 
+/* For sw_shortcut. */
+static void report_key(struct window *win, xkb_keysym_t sym)
+{
+	static const struct {
+		xkb_keysym_t sym;
+		const char *name;
+	} names[] = {
+		{ XKB_KEY_Return, "enter" },
+		{ XKB_KEY_KP_Enter, "enter" },
+		{ XKB_KEY_space, "space" },
+		{ XKB_KEY_ISO_Left_Tab, "tab" },
+		{ XKB_KEY_Page_Up, "page_up" },
+		{ XKB_KEY_Page_Down, "page_down" },
+	};
+	char name[32] = "";
+	unsigned mods = (modifier(win, XKB_MOD_NAME_SHIFT) ? UI_SHIFT : 0) |
+			(modifier(win, XKB_MOD_NAME_CTRL) ? UI_CTRL : 0) |
+			(modifier(win, XKB_MOD_NAME_ALT) ? UI_ALT : 0);
+	if (sym > 32 && sym < 127)
+		name[0] = (char)sym;
+	else
+		xkb_keysym_get_name(sym, name, sizeof name);
+	for (size_t i = 0; i < sizeof names / sizeof *names; i++)
+		if (names[i].sym == sym)
+			snprintf(name, sizeof name, "%s", names[i].name);
+	ui_key(&win->ui, mods, name);
+}
+
+/* With Ctrl or Alt, a key means its Latin letter. If this layout has none
+ * there, as with Russian, take it from another one. */
+static xkb_keysym_t latin(struct window *win, xkb_keycode_t key,
+			  xkb_keysym_t sym)
+{
+	struct xkb_keymap *map = xkb_state_get_keymap(win->keys);
+	/* Keys without a letter, such as F1, are from 0xfe00 to 0xffff. */
+	if (sym < 0x80 || (sym >= 0xfe00 && sym <= 0xffff))
+		return sym;
+	for (xkb_layout_index_t i = 0;
+	     i < xkb_keymap_num_layouts_for_key(map, key); i++) {
+		const xkb_keysym_t *syms;
+		if (xkb_keymap_key_get_syms_by_level(map, key, i, 0, &syms) ==
+			    1 &&
+		    syms[0] > 32 && syms[0] < 127)
+			return syms[0];
+	}
+	return sym;
+}
+
 static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
 {
 	sw_ui *ui = &win->ui;
 	xkb_keysym_t sym = xkb_state_key_get_one_sym(win->keys, key);
 	struct edit_event ev = { .shift = modifier(win, XKB_MOD_NAME_SHIFT) };
-	if (modifier(win, XKB_MOD_NAME_LOGO) || modifier(win, XKB_MOD_NAME_ALT))
+	bool alt = modifier(win, XKB_MOD_NAME_ALT);
+	if (modifier(win, XKB_MOD_NAME_LOGO))
 		return false;
 	ev.far = modifier(win, XKB_MOD_NAME_CTRL);
+	if (ev.far || alt)
+		sym = latin(win, key, sym);
+	bool tab = !ev.far && ui->has_inputs &&
+		   (sym == XKB_KEY_Tab || sym == XKB_KEY_ISO_Left_Tab);
+	if (alt || (!ui->focus && !tab)) {
+		report_key(win, sym);
+		return false;
+	}
 	if (ev.far) {
 		switch (xkb_keysym_to_lower(sym)) {
 		case XKB_KEY_a:
@@ -939,22 +998,37 @@ static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
 			clipboard_paste(&win->clipboard, ui->focus,
 					ui_many_lines(ui));
 			return false;
+		case XKB_KEY_z:
+			ev.op = ev.shift ? EDIT_REDO : EDIT_UNDO;
+			break;
+		case XKB_KEY_y:
+			ev.op = EDIT_REDO;
+			break;
 		default:
 			ev.op = EDIT_POINT;
 		}
 		if (ev.op != EDIT_POINT) {
 			ev.serial = serial;
 			ui_edit(ui, ev);
-			return false;
+			return ev.op == EDIT_UNDO || ev.op == EDIT_REDO;
 		}
 	}
 	switch (sym) {
 	case XKB_KEY_Tab:
 	case XKB_KEY_ISO_Left_Tab:
+		if (ev.far) {
+			report_key(win, sym);
+			return false;
+		}
+		if (ui_indents(ui)) {
+			ev.op = EDIT_TAB;
+			break;
+		}
 		ui_tab(ui, ev.shift);
 		return false;
 	case XKB_KEY_Escape:
 		ui->focus = UI_NO_WIDGET;
+		report_key(win, sym);
 		return false;
 	case XKB_KEY_Return:
 	case XKB_KEY_KP_Enter:
@@ -999,13 +1073,17 @@ static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
 		ev.op = EDIT_DELETE;
 		break;
 	default: {
-		if (ev.far)
+		if (ev.far) {
+			report_key(win, sym);
 			return false;
+		}
 		int n = xkb_state_key_get_utf8(win->keys, key, ev.text,
 					       sizeof ev.text);
 		if (n <= 0 || n >= (int)sizeof ev.text ||
-		    (unsigned char)ev.text[0] < 32 || ev.text[0] == 127)
+		    (unsigned char)ev.text[0] < 32 || ev.text[0] == 127) {
+			report_key(win, sym); /* such as F5 */
 			return false;
+		}
 		ev.op = EDIT_INSERT;
 	}
 	}
@@ -1026,7 +1104,8 @@ static void keyboard_key(void *data, struct wl_keyboard *keyboard,
 			win->repeat_at = 0;
 		return;
 	}
-	if (!win->keys || !win->keyboard_active || !win->ui.has_inputs)
+	if (!win->keys || !win->keyboard_active ||
+	    !(win->ui.has_inputs || win->ui.wants_keys))
 		return;
 	win->repeat_at = 0;
 	bool repeat = type_key(win, key, serial);
@@ -1101,7 +1180,9 @@ static void update_keyboard(struct window *win)
 {
 	if (!win->keyboard_available)
 		release_keyboard(win);
-	else if ((win->ui.has_inputs || win->ui.wants_mods) && !win->keyboard) {
+	else if ((win->ui.has_inputs || win->ui.wants_mods ||
+		  win->ui.wants_keys) &&
+		 !win->keyboard) {
 		win->keyboard = wl_seat_get_keyboard(win->seat);
 		wl_keyboard_add_listener(win->keyboard, &keyboard_listener,
 					 win);

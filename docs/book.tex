@@ -844,7 +844,7 @@ To do something when Enter is pressed, ask right after the field:
 
 \step[7]{act-submit}{6}
 
-Swan takes care of the cursor, selecting, scrolling and the clipboard. People can also move between fields with
+Swan takes care of the cursor, selecting, scrolling, undo and the clipboard. People can also move between fields with
 Tab.
 
 For longer text, use \code{sw\_textarea}. It works the same way, but Enter starts a new line, and long lines
@@ -855,6 +855,15 @@ wrap:
 It scrolls when the text is taller than the box. Set \code{sw\_s.h} for another height, or give it
 \code{sw\_s.flex\_1} to fill the window. Since Enter is taken, \code{sw\_input\_submitted} tells you about
 Ctrl+Enter here.
+
+\section{Keyboard shortcuts}
+\code{sw\_shortcut} is true when someone presses the keys you name:
+
+\step[5]{act-shortcut}{4}
+
+Others are written like \code{"ctrl+shift+f"}, \code{"f5"} and \code{"escape"}. A text field someone is typing in
+keeps the keys it needs, such as letters and Ctrl+C. \code{showcase/editor.c} is a whole code editor made with a
+text area and shortcuts.
 
 \section{Controls in a list}
 Controls can go in a loop. Here each town is a button:

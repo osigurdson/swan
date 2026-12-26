@@ -61,6 +61,8 @@ struct viewport {
 	float wanted; /* the offset before arrange */
 	int current; /* node with sw_s.scroll_into_view(true), or 0 */
 	uint64_t current_id, shown_id; /* shown_id: the last one scrolled to */
+	/* A sw_textarea with long lines, scrolled sideways. */
+	float side, side_max;
 };
 
 /* What sw_remember keeps for a control. */
@@ -105,6 +107,9 @@ struct node {
 	/* A sw_textarea is a div that scrolls, with field, around an input as
 	 * tall as its text, with many. */
 	bool field, many;
+	bool sized_by_text, indents;
+	unsigned char tab; /* letters wide */
+	int marks, mark_count; /* sw_highlight, in ui->marks */
 	/* A label as it would like to be, padding included, and its longest
 	 * word: what it needs at least. */
 	float full_w, full_h, least_w;
@@ -563,10 +568,25 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		n->one_line = n->truncate = true;
 		break;
 	case SW__NOWRAP:
-		if (n->kind != K_LABEL)
+		if (n->kind != K_LABEL && !n->field)
 			misuse(call,
-			       "sw_s.whitespace_nowrap is for labels; other text is always one line");
+			       "sw_s.whitespace_nowrap is for labels and sw_textarea; other text is always one line");
 		n->one_line = true;
+		break;
+	case SW__FIELD_SIZING:
+		if (!n->field)
+			misuse(call,
+			       "sw_s.field_sizing_content needs a sw_textarea");
+		n->sized_by_text = true;
+		break;
+	case SW__TAB_SIZE:
+		if (!n->field)
+			misuse(call, "sw_s.tab_size needs a sw_textarea");
+		if (!(s.value >= 1 && s.value <= 32))
+			misuse(call, "sw_s.tab_size is %g; pass 1 to 32",
+			       (double)s.value);
+		n->tab = (unsigned char)s.value;
+		n->indents = true;
 		break;
 	case SW__DISABLED:
 		n->disabled = n->kind == K_SPACE && s.value != 0;
@@ -857,7 +877,7 @@ static int count_lines(sw_ui *ui, int id, int room, int *widest)
 	sw__text_size(ui, n->text_px);
 	while (text) {
 		struct text_line line =
-			canvas_next_line(ui->font, &text, room, n->many);
+			canvas_next_line(ui->font, &text, room, n->tab);
 		int width = line.width + (n->bold ? 1 : 0);
 		*widest = width > *widest ? width : *widest;
 		lines++;
@@ -876,6 +896,8 @@ static float label_height(sw_ui *ui, int id, int lines)
 static int label_room(const sw_ui *ui, int id)
 {
 	const struct layout_node *l = &ui->layout[id];
+	if (ui->nodes[id].many && ui->nodes[id].one_line)
+		return INT_MAX / 2;
 	/* The half is for rounding. */
 	return (int)floorf(scaled(ui, l->width - l->pad[LAYOUT_LEFT] -
 					      l->pad[LAYOUT_RIGHT]) +
@@ -984,6 +1006,7 @@ bool sw_input_at(const char *site, sw_ui *ui, char *text, size_t capacity,
 	ui->layout[id].min_w = 0; /* long text scrolls inside it */
 	n->identity = identity(ui, site, K_INPUT);
 	ui->has_inputs = true;
+	ui->last_field = id;
 	bool changed = ui_edit_buffer(ui, n->identity, text, capacity);
 	n->text_at = copy_text(ui, text, "sw_input");
 	return changed;
@@ -1003,6 +1026,7 @@ bool sw_textarea_at(const char *site, sw_ui *ui, char *text, size_t capacity,
 
 	int outer = add_node(ui, K_DIV, call);
 	ui->nodes[outer].field = true;
+	ui->nodes[outer].tab = 8; /* as in CSS */
 	apply_styles(ui, outer, styles, count, call);
 	struct node *n = &ui->nodes[outer];
 	struct layout_node *l = &ui->layout[outer];
@@ -1012,7 +1036,7 @@ bool sw_textarea_at(const char *site, sw_ui *ui, char *text, size_t capacity,
 	l->columns = 0;
 	l->items = LAYOUT_STRETCH;
 	memset(l->pad, 0, sizeof l->pad);
-	if (l->h_mode == LAYOUT_AUTO) {
+	if (l->h_mode == LAYOUT_AUTO && !n->sized_by_text) {
 		l->h_mode = LAYOUT_FIXED;
 		l->h = 80;
 	}
@@ -1020,7 +1044,7 @@ bool sw_textarea_at(const char *site, sw_ui *ui, char *text, size_t capacity,
 		n->size = SIZE_MD;
 	if (!n->text_px_set)
 		n->text_px = (unsigned char)sizes[n->size].text_px;
-	if (!n->has_bg) {
+	if (!n->has_bg && n->variant != VARIANT_GHOST) {
 		if (!n->has_text)
 			n->content = ui->theme->colors[SW_BASE_CONTENT];
 		n->bg = n->surface = ui->theme->colors[SW_BASE_200];
@@ -1037,6 +1061,10 @@ bool sw_textarea_at(const char *site, sw_ui *ui, char *text, size_t capacity,
 	n = &ui->nodes[id];
 	l = &ui->layout[id];
 	n->many = true;
+	n->one_line = ui->nodes[outer].one_line;
+	n->tab = ui->nodes[outer].tab;
+	n->indents = ui->nodes[outer].indents;
+	n->marks = ui->mark_count;
 	n->size = ui->nodes[outer].size;
 	n->text_px = ui->nodes[outer].text_px;
 	n->bold = ui->nodes[outer].bold;
@@ -1053,6 +1081,7 @@ bool sw_textarea_at(const char *site, sw_ui *ui, char *text, size_t capacity,
 	if (ui->autofocus == outer)
 		ui->autofocus = id;
 	ui->has_inputs = true;
+	ui->last_field = id;
 	bool changed = ui_edit_buffer(ui, n->identity, text, capacity);
 	n->text_at = copy_text(ui, text, call);
 	int widest, lines = count_lines(ui, id, INT_MAX, &widest);
@@ -1068,6 +1097,156 @@ bool sw_input_with(sw_ui *ui, char *text, size_t capacity,
 		   const sw_style *styles, int count)
 {
 	return sw_input_at("", ui, text, capacity, styles, count);
+}
+
+static const struct node *recent_field(sw_ui *ui, const char *call)
+{
+	check_frame(ui, call);
+	if (!ui->last_field)
+		misuse(call, "call it after a sw_input or a sw_textarea");
+	return &ui->nodes[ui->last_field];
+}
+
+sw_selection sw_input_selection(sw_ui *ui)
+{
+	const struct node *n = recent_field(ui, "sw_input_selection");
+	const struct editor *e = ui_editor(ui, n->identity);
+	sw_selection s = { .focused = ui->focus == n->identity };
+	if (e) {
+		s.caret = e->cursor;
+		s.start = e->cursor < e->anchor ? e->cursor : e->anchor;
+		s.end = e->cursor < e->anchor ? e->anchor : e->cursor;
+	}
+	return s;
+}
+
+void sw_input_select(sw_ui *ui, size_t start, size_t end)
+{
+	const struct node *n = recent_field(ui, "sw_input_select");
+	ui_select(ui, n->identity, text_at(ui, n->text_at), start, end);
+}
+
+void sw_input_focus(sw_ui *ui)
+{
+	const struct node *n = recent_field(ui, "sw_input_focus");
+	if (ui->focus == n->identity)
+		return;
+	const struct editor *e = ui_editor(ui, n->identity);
+	ui->editor = e ? *e : (struct editor){ .id = n->identity };
+	ui->editor.moved = true;
+	ui->focus = n->identity;
+	ui->caret_hidden = false;
+	ui->acted = true;
+}
+
+void sw_highlight(sw_ui *ui, size_t from, size_t to, sw_color color)
+{
+	const char *call = "sw_highlight";
+	recent_field(ui, call);
+	struct node *n = &ui->nodes[ui->last_field];
+	if (!n->many)
+		misuse(call, "it colours a sw_textarea, not a sw_input");
+	if (n->mark_count && from < ui->marks[ui->mark_count - 1].to)
+		misuse(call,
+		       "%zu is before the end of the last one, %zu; go through the text in order",
+		       from, ui->marks[ui->mark_count - 1].to);
+	if (from >= to)
+		return;
+	reserve((void **)&ui->marks, &ui->mark_capacity, ui->mark_count + 1,
+		sizeof *ui->marks);
+	ui->marks[ui->mark_count++] =
+		(struct mark){ .from = from,
+			       .to = to,
+			       .argb = theme_color(ui, (float)color, call) };
+	n->mark_count++;
+}
+
+static bool same_word(const char *a, const char *b, size_t len)
+{
+	for (size_t i = 0; i < len; i++) {
+		char c = b[i] >= 'A' && b[i] <= 'Z' ? (char)(b[i] + 32) : b[i];
+		if (a[i] != c)
+			return false;
+	}
+	return !a[len];
+}
+
+static bool key_exists(const char *name, size_t len)
+{
+	static const char *const names[] = { "enter",	"escape",    "space",
+					     "tab",	"backspace", "delete",
+					     "insert",	"home",	     "end",
+					     "page_up", "page_down", "up",
+					     "down",	"left",	     "right" };
+	if (len == 1)
+		return *name > 32 && *name < 127;
+	if ((*name == 'f' || *name == 'F') && len <= 3 && name[1] >= '1' &&
+	    name[1] <= '9' && (len == 2 || (name[2] >= '0' && name[2] <= '9')))
+		return true;
+	for (size_t i = 0; i < sizeof names / sizeof *names; i++)
+		if (same_word(names[i], name, len))
+			return true;
+	return false;
+}
+
+/* Shift is needed to type a ?, so it says nothing more. */
+static unsigned key_mods(unsigned mods, const char *name, size_t len)
+{
+	bool letter = (*name >= 'a' && *name <= 'z') ||
+		      (*name >= 'A' && *name <= 'Z');
+	return len == 1 && !letter ? mods & ~(unsigned)UI_SHIFT : mods;
+}
+
+void ui_key(sw_ui *ui, unsigned mods, const char *name)
+{
+	size_t len = strlen(name);
+	int most = (int)(sizeof ui->keys / sizeof *ui->keys);
+	if (!ui->wants_keys || ui->key_count == most ||
+	    len >= sizeof ui->keys->name || !key_exists(name, len))
+		return;
+	struct key *key = &ui->keys[ui->key_count++];
+	key->mods = key_mods(mods, name, len);
+	for (size_t i = 0; i <= len; i++)
+		key->name[i] = name[i] >= 'A' && name[i] <= 'Z' ?
+				       (char)(name[i] + 32) :
+				       name[i];
+}
+
+bool sw_shortcut(sw_ui *ui, const char *keys)
+{
+	const char *call = "sw_shortcut";
+	check_frame(ui, call);
+	ui->wants_keys = true;
+	unsigned mods = 0;
+	const char *name = keys ? keys : "";
+	for (;;) {
+		size_t len = strcspn(name, "+");
+		if (!len || !name[len]) /* the last one, or a + itself */
+			break;
+		if (same_word("ctrl", name, len))
+			mods |= UI_CTRL;
+		else if (same_word("shift", name, len))
+			mods |= UI_SHIFT;
+		else if (same_word("alt", name, len))
+			mods |= UI_ALT;
+		else
+			break;
+		name += len + 1;
+	}
+	size_t len = strlen(name);
+	if (!key_exists(name, len))
+		misuse(call,
+		       "no key is called \"%s\"; write it like \"ctrl+s\", \"f5\" or \"page_up\"",
+		       keys ? keys : "NULL");
+	mods = key_mods(mods, name, len);
+	for (int i = 0; i < ui->key_count; i++) {
+		if (ui->keys[i].mods == mods &&
+		    same_word(ui->keys[i].name, name, len)) {
+			ui->acted = true;
+			return true;
+		}
+	}
+	return false;
 }
 
 bool sw_input_submitted(sw_ui *ui)
@@ -1816,7 +1995,7 @@ static void paint_lines(sw_ui *ui, int id, struct rect r)
 	struct tiny_font_metrics m = tiny_font_metrics(ui->font);
 	while (text) {
 		struct text_line line =
-			canvas_next_line(ui->font, &text, room, n->many);
+			canvas_next_line(ui->font, &text, room, n->tab);
 		int width = line.width + (n->bold ? 1 : 0);
 		int x = n->align == ALIGN_RIGHT	 ? r.x + r.w - width :
 			n->align == ALIGN_CENTER ? r.x + (r.w - width) / 2 :
@@ -1887,6 +2066,26 @@ bool sw__scroll(sw_ui *ui, float delta)
 	return false;
 }
 
+static struct viewport *view_of(const sw_ui *ui, int node)
+{
+	struct viewport *v = ui->views;
+	while (v && v->node != node)
+		v = v->next;
+	return v;
+}
+
+bool sw__scroll_side(sw_ui *ui, float delta)
+{
+	for (struct viewport *v = ui->views; v; v = v->next) {
+		float to = fminf(v->side_max, fmaxf(0, v->side + delta));
+		if (to != v->side && points_at(ui, v->node)) {
+			v->side = to;
+			return true;
+		}
+	}
+	return false;
+}
+
 /* Tab may focus an input outside a viewport. Reveal it from the inside
  * out, accounting for each inner movement before checking its parent. */
 static void reveal_part(sw_ui *ui, int id, float y, float h)
@@ -1912,29 +2111,56 @@ static float line_height(sw_ui *ui, const struct node *n)
 	return text_height(ui, n->text_px);
 }
 
+/* The column after len bytes of a line. */
+static int visual_column(const char *line, size_t len, int tab)
+{
+	int column = 0;
+	for (const char *p = line; p < line + len;)
+		column = canvas_next_column(utf8_next(&p), column, tab);
+	return column;
+}
+
 /* Follow the caret of a sw_textarea as it moves. True if that scrolls. */
 static bool reveal_caret(sw_ui *ui)
 {
-	bool moved = ui->editor.moved;
+	bool any = false;
 
-	ui->editor.moved = false;
-	for (int id = 1; moved && ui->focus && id < ui->count; id++) {
+	for (int id = 1; ui->has_inputs && id < ui->count; id++) {
 		const struct node *n = &ui->nodes[id];
-		if (!n->many || n->identity != ui->focus)
+		struct editor *e = n->many ? ui_editor(ui, n->identity) : NULL;
+		if (!e || !e->moved)
 			continue;
+		e->moved = false;
 		const struct layout_node *l = &ui->layout[id];
 		const char *start = text_at(ui, n->text_at), *text = start;
+		const char *caret = start + e->cursor;
+		struct text_line at;
 		int room = label_room(ui, id), line = -1;
 		sw__text_size(ui, n->text_px);
 		do {
-			canvas_next_line(ui->font, &text, room, true);
+			at = canvas_next_line(ui->font, &text, room, n->tab);
 			line++;
-		} while (text && text <= start + ui->editor.cursor);
+		} while (text && text <= caret);
+		int advance = tiny_font_metrics(ui->font).advance;
 		float h = line_height(ui, n), pad = l->pad[LAYOUT_TOP];
 		reveal_part(ui, id, l->y + (float)line * h, h + 2 * pad);
-		return true;
+		struct viewport *v = view_of(ui, l->parent);
+		if (n->one_line && v) {
+			int column = visual_column(
+				at.start, (size_t)(caret - at.start), n->tab);
+			float x = to_logical(ui, column * advance);
+			float inset = 2 * l->pad[LAYOUT_LEFT];
+			float w = view_width(&ui->layout[l->parent]) - inset;
+			/* Some letters ahead, to see what comes next. */
+			float ahead = fminf(w / 4, to_logical(ui, 4 * advance));
+			if (x < v->side + ahead)
+				v->side = fmaxf(0, x - ahead);
+			else if (x > v->side + w - ahead)
+				v->side = x - w + ahead;
+		}
+		any = true;
 	}
-	return false;
+	return any;
 }
 
 static float thumb_height(const struct layout_node *l)
@@ -2029,9 +2255,21 @@ static void input_hit(sw_ui *ui, int id, struct hit *h)
 	if (n->many) {
 		const struct layout_node *l = &ui->layout[id];
 		h->many = true;
+		h->tab = n->tab;
+		h->indents = n->indents;
 		h->line = line_height(ui, n);
 		h->top = l->pad[LAYOUT_TOP];
 		h->inset = l->pad[LAYOUT_LEFT];
+		struct viewport *v = view_of(ui, l->parent);
+		if (v) {
+			float w = view_width(&ui->layout[l->parent]);
+			float ahead = to_logical(ui, 4 * advance);
+			v->side_max = n->one_line && n->full_w > w ?
+					      n->full_w - w + ahead :
+					      0;
+			v->side = fminf(v->side, v->side_max);
+			h->inset -= v->side;
+		}
 		h->room = label_room(ui, id);
 		h->text_px = n->text_px;
 		int page = (int)(ui->layout[l->parent].height / h->line) - 1;
@@ -2049,6 +2287,12 @@ static struct rect paint_field(sw_ui *ui, const struct node *n, struct rect r,
 	float radius = scaled(ui, n->radius >= 0 ? n->radius :
 						   (float)ui->theme->radius);
 	int border = iround(scaled(ui, active ? 2 : 1));
+	if (n->variant == VARIANT_GHOST) {
+		if (n->has_bg)
+			canvas_fill_rounded(&ui->canvas, r,
+					    n->radius >= 0 ? radius : 0, n->bg);
+		return r;
+	}
 	canvas_fill_rounded(&ui->canvas, r, radius,
 			    colors[active ? SW_PRIMARY : SW_BASE_300]);
 	struct rect inner = { r.x + border, r.y + border, r.w - 2 * border,
@@ -2060,6 +2304,46 @@ static struct rect paint_field(sw_ui *ui, const struct node *n, struct rect r,
 	return inner;
 }
 
+/* One line of a sw_textarea, in its colours. mark is the first one that may
+ * still matter. */
+static void paint_line(sw_ui *ui, const struct node *n, struct rect r,
+		       struct text_line line, int advance, int *mark)
+{
+	const char *all = text_at(ui, n->text_at), *p = line.start;
+	int last = n->marks + n->mark_count, column = 0;
+
+	while (p < line.end) {
+		size_t at = (size_t)(p - all), until = (size_t)(line.end - all);
+		while (*mark < last && ui->marks[*mark].to <= at)
+			++*mark;
+		uint32_t argb = n->content;
+		if (*mark < last) {
+			const struct mark *m = &ui->marks[*mark];
+			size_t edge = m->from <= at ? m->to : m->from;
+			if (m->from <= at)
+				argb = m->argb;
+			until = edge < until ? edge : until;
+		}
+		const char *from = p;
+		int x = r.x + column * advance;
+		while (p < all + until && *p != '\t') {
+			utf8_next(&p);
+			column++;
+		}
+		if (p > from && x < ui->canvas.width) {
+			char *end = ui->arena + (p - ui->arena), keep = *end;
+			*end = 0;
+			paint_text(ui, x, r, from, n->text_px, n->bold, argb,
+				   false);
+			*end = keep;
+		}
+		if (p < all + until) {
+			p++;
+			column = canvas_next_column('\t', column, n->tab);
+		}
+	}
+}
+
 /* The text of a sw_textarea, with the selection and the caret. */
 static void paint_textarea(sw_ui *ui, int id)
 {
@@ -2069,15 +2353,22 @@ static void paint_textarea(sw_ui *ui, int id)
 	struct rect box = node_rect(ui, l->parent), r = node_rect(ui, id);
 	bool active = ui->focus == n->identity;
 	const char *all = text_at(ui, n->text_at), *text = all;
-	const char *caret = all + ui->editor.cursor;
-	const char *from = all + ui->editor.anchor, *to = caret;
-	if (from > to) {
-		from = caret;
-		to = all + ui->editor.anchor;
-	}
+	const struct editor *e = ui_editor(ui, n->identity);
+	size_t len = strlen(all), cursor = e ? e->cursor : 0;
+	size_t anchor = e ? e->anchor : 0;
+	cursor = cursor < len ? cursor : len;
+	anchor = anchor < len ? anchor : len;
+	const char *caret = all + cursor;
+	const char *from = all + (cursor < anchor ? cursor : anchor);
+	const char *to = all + (cursor < anchor ? anchor : cursor);
+	const uint32_t *colors = ui->theme->colors;
+	uint32_t selected = mix(field->surface,
+				colors[active ? SW_PRIMARY : SW_MUTED], 110);
 
 	/* Text scrolls out of sight under the border, not over it. */
-	int border = iround(scaled(ui, active ? 2 : 1));
+	int border = field->variant == VARIANT_GHOST ?
+			     0 :
+			     iround(scaled(ui, active ? 2 : 1));
 	struct canvas saved = ui->canvas;
 	ui->canvas.clipped = true;
 	ui->canvas.clip = (struct rect){ box.x + border, box.y + border,
@@ -2085,46 +2376,47 @@ static void paint_textarea(sw_ui *ui, int id)
 					 box.h - 2 * border };
 	ui->canvas.clip_radius = 0;
 
-	int room = label_room(ui, id);
+	int room = label_room(ui, id), mark = n->marks;
 	sw__text_size(ui, n->text_px);
 	struct tiny_font_metrics m = tiny_font_metrics(ui->font);
 	int height = m.ascender - m.descender;
-	r.x += iround(scaled(ui, l->pad[LAYOUT_LEFT]));
+	const struct viewport *v = view_of(ui, l->parent);
+	float side = v ? v->side : 0;
+	r.x += iround(scaled(ui, l->pad[LAYOUT_LEFT] - side));
 	r.y += iround(scaled(ui, l->pad[LAYOUT_TOP]));
-	for (; text; r.y += height) {
+	struct rect seen = canvas_bounds(
+		&ui->canvas, (struct rect){ 0, 0, saved.width, saved.height });
+	for (; text && r.y < seen.y + seen.h; r.y += height) {
 		const char *start = text;
 		struct text_line line =
-			canvas_next_line(ui->font, &text, room, true);
-		struct rect seen = canvas_bounds(
-			&ui->canvas,
-			(struct rect){ 0, r.y - height, ui->canvas.width,
-				       3 * height });
-		if (seen.h <= 0)
+			canvas_next_line(ui->font, &text, room, n->tab);
+		if (r.y + height <= seen.y)
 			continue;
-		if (active && from < to && to > start &&
-		    (!text || from < text)) {
-			int a = from > start ? column(start, from - start) : 0;
+		if (from < to && to > start && (!text || from < text)) {
+			int a = from > start ?
+					visual_column(start,
+						      (size_t)(from - start),
+						      n->tab) :
+					0;
 			/* A selected line break shows as half a letter. */
 			bool past = text && to >= text;
-			int b = column(start, (past ? line.end : to) - start);
+			const char *stop = past ? line.end : to;
+			int b = visual_column(start, (size_t)(stop - start),
+					      n->tab);
 			int left = a * m.advance, right = b * m.advance;
 			if (past)
 				right += m.advance / 2;
 			canvas_fill(&ui->canvas,
 				    (struct rect){ r.x + left, r.y,
 						   right - left, height },
-				    mix(field->bg,
-					ui->theme->colors[SW_PRIMARY], 110));
+				    selected);
 		}
-		char *end = ui->arena + (line.end - ui->arena);
-		char keep = *end;
-		*end = 0;
-		paint_text(ui, r.x, r, start, n->text_px, n->bold, n->content,
-			   false);
-		*end = keep;
+		paint_line(ui, n, r, line, m.advance, &mark);
 		if (active && !ui->caret_hidden && caret >= start &&
 		    (!text || caret < text)) {
-			int x = column(start, caret - start) * m.advance;
+			int x = visual_column(start, (size_t)(caret - start),
+					      n->tab) *
+				m.advance;
 			/* Spaces at the end of a line stick out of it. */
 			x = x < room ? x : room;
 			canvas_fill(&ui->canvas,
@@ -2147,9 +2439,11 @@ static void paint_input(sw_ui *ui, int id)
 	struct rect r = node_rect(ui, id);
 	const uint32_t *colors = ui->theme->colors;
 	bool active = ui->focus == n->identity;
-	uint32_t bg = n->has_bg ? n->bg : colors[SW_BASE_200];
-	uint32_t fg = n->has_text || n->has_bg ? n->content :
-						 colors[SW_BASE_CONTENT];
+	bool ghost = n->variant == VARIANT_GHOST;
+	uint32_t bg = n->has_bg || ghost ? n->surface : colors[SW_BASE_200];
+	uint32_t fg = n->has_text || n->has_bg || ghost ?
+			      n->content :
+			      colors[SW_BASE_CONTENT];
 	struct rect inner = paint_field(ui, n, r, active);
 	if (inner.w <= 0 || inner.h <= 0)
 		return;
@@ -2791,6 +3085,7 @@ static void build_frame(sw_ui *ui)
 	ui->arena_used = 0;
 	ui->hit_count = ui->next_hit = 0;
 	ui->has_inputs = ui->submitted = false;
+	ui->last_field = ui->mark_count = 0;
 	ui->previous_editor = ui->editor;
 	ui->editor = (struct editor){ 0 };
 	ui->site_count = 0;
@@ -2860,6 +3155,7 @@ static void build_frame(sw_ui *ui)
 	}
 
 	clear_events(ui);
+	ui->key_count = 0;
 	forget(ui);
 	if (ui->focus != ui->editor.id)
 		ui->focus = UI_NO_WIDGET;
@@ -3292,6 +3588,8 @@ void ui_free(sw_ui *ui)
 	free(ui->arena);
 	clear_events(ui);
 	free(ui->events);
+	free(ui->marks);
+	ui_free_fields(ui);
 	free(ui->sites);
 	free(ui->hits);
 	free(ui->last_hits);

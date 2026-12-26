@@ -355,8 +355,13 @@ static bool in_word(uint32_t c, bool digits)
 	       (digits && c >= '0' && c <= '9');
 }
 
+int canvas_next_column(uint32_t c, int column, int tab)
+{
+	return c == '\t' && tab ? (column / tab + 1) * tab : column + 1;
+}
+
 struct text_line canvas_next_line(const struct tiny_font *font,
-				  const char **text, int room, bool edited)
+				  const char **text, int room, int tab)
 {
 	int advance = tiny_font_metrics(font).advance;
 	const char *p = *text, *resume = NULL; /* where to go on from a break */
@@ -368,24 +373,26 @@ struct text_line canvas_next_line(const struct tiny_font *font,
 		c = utf8_next(&p);
 		if (!c || c == '\n') {
 			line.end = at;
-			*text = c && (*p || edited) ? p : NULL;
+			*text = c && (*p || tab) ? p : NULL;
 			return line;
 		}
-		if (c == ' ') {
-			if (before != ' ') {
+		if (c == ' ' || (tab && c == '\t')) {
+			if (before != ' ' && before != '\t') {
 				broken = line;
 				broken.end = at;
 			}
 			if (broken.end)
 				resume = p;
-			line.width += advance;
+			line.width = canvas_next_column(c, line.width / advance,
+							tab) *
+				     advance;
 			continue;
 		}
 		if (line.width + advance > room && broken.end) {
 			*text = resume;
 			return broken;
 		}
-		if (line.width + advance > room && edited && line.width) {
+		if (line.width + advance > room && tab && line.width) {
 			line.end = *text = at;
 			return line;
 		}

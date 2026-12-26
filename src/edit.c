@@ -19,6 +19,12 @@ bool ui_many_lines(const sw_ui *ui)
 	return h && h->many;
 }
 
+bool ui_indents(const sw_ui *ui)
+{
+	const struct hit *h = editable(ui, ui->focus);
+	return h && h->indents;
+}
+
 void ui_point(sw_ui *ui, uint64_t id, int x, int y, bool drag)
 {
 	if (!drag)
@@ -117,7 +123,7 @@ static struct row find_row(sw_ui *ui, const struct hit *h, const char *text,
 	sw__text_size(ui, h->text_px);
 	for (int i = 0;; i++) {
 		struct text_line line =
-			canvas_next_line(ui->font, &p, h->room, true);
+			canvas_next_line(ui->font, &p, h->room, h->tab);
 		struct row row = { .start = (size_t)(line.start - text),
 				   .end = (size_t)(line.end - text),
 				   .next = p ? (size_t)(p - text) : 0,
@@ -137,24 +143,318 @@ static size_t row_end(const char *text, const struct row *row)
 		       boundary(text, row->next - 1);
 }
 
-static size_t in_row(const char *text, const struct row *row, int column)
+static size_t in_row(const char *text, const struct row *row, int column,
+		     int tab)
 {
 	size_t end = row_end(text, row), at = row->start;
-	while (column-- > 0 && at < end)
-		at = forward(text, at);
+	for (int from = 0; at < end; at = forward(text, at)) {
+		int to = canvas_next_column((unsigned char)text[at], from, tab);
+		/* A tab is wide: which end of it is nearer? */
+		if (column < (from + to + 1) / 2)
+			break;
+		from = to;
+	}
 	return at;
 }
 
-static int column_of(const char *text, size_t from, size_t to)
+static int column_of(const char *text, size_t from, size_t to, int tab)
 {
 	int column = 0;
 	for (; from < to; from = forward(text, from))
-		column++;
+		column = canvas_next_column((unsigned char)text[from], column,
+					    tab);
 	return column;
 }
 
-static bool edit(sw_ui *ui, struct editor *e, char *text, size_t cap,
-		 const struct edit_event *ev, const struct hit *many)
+/* Undo. */
+
+enum { MOST_CHANGES = 1000, MOST_BYTES = 8 << 20 };
+
+static uint64_t hash_text(const char *text)
+{
+	size_t len = strlen(text);
+	uint64_t h = len, word;
+	for (; len >= sizeof word; len -= sizeof word, text += sizeof word) {
+		memcpy(&word, text, sizeof word);
+		h = (h ^ word) * UINT64_C(0x9e3779b97f4a7c15);
+		h ^= h >> 32;
+	}
+	word = 0;
+	memcpy(&word, text, len);
+	h = (h ^ word) * UINT64_C(0x9e3779b97f4a7c15);
+	return h ^ h >> 32;
+}
+
+/* Forget the changes from first up to last. */
+static void drop(struct field *f, int first, int last)
+{
+	for (int i = first; i < last; i++) {
+		struct change *c = &f->changes[i];
+		f->bytes -= c->old_len + c->new_len;
+		free(c->old);
+		free(c->new);
+	}
+	if (last < f->count)
+		memmove(f->changes + first, f->changes + last,
+			(size_t)(f->count - last) * sizeof *f->changes);
+	f->count -= last - first;
+	if (f->at > last)
+		f->at -= last - first;
+	else if (f->at > first)
+		f->at = first;
+}
+
+static struct field *find_field(sw_ui *ui, uint64_t id)
+{
+	for (int i = 0; id && i < (int)(sizeof ui->fields / sizeof *ui->fields);
+	     i++)
+		if (ui->fields[i].id == id)
+			return &ui->fields[i];
+	return NULL;
+}
+
+/* The same, but one that wasn't used for long makes way for a new one. */
+static struct field *use_field(sw_ui *ui, uint64_t id)
+{
+	struct field *f = find_field(ui, id);
+	if (!f) {
+		f = &ui->fields[0];
+		for (int i = 1;
+		     i < (int)(sizeof ui->fields / sizeof *ui->fields); i++)
+			if (ui->fields[i].used < f->used)
+				f = &ui->fields[i];
+		drop(f, 0, f->count);
+		free(f->changes);
+		*f = (struct field){ .id = id, .editor = { .id = id } };
+	}
+	f->used = ++ui->field_clock;
+	return f;
+}
+
+void ui_free_fields(sw_ui *ui)
+{
+	for (int i = 0; i < (int)(sizeof ui->fields / sizeof *ui->fields);
+	     i++) {
+		drop(&ui->fields[i], 0, ui->fields[i].count);
+		free(ui->fields[i].changes);
+	}
+}
+
+/* n bytes of a, then m of b. */
+static char *join(const char *a, size_t n, const char *b, size_t m)
+{
+	char *both = malloc(n + m + 1);
+	if (both) {
+		memcpy(both, a, n);
+		memcpy(both + n, b, m);
+	}
+	return both;
+}
+
+/* Typing goes back a word at a time, and deleting in one go. */
+static bool joins(struct field *f, const char *text, size_t lo, size_t hi,
+		  const char *insert, size_t n)
+{
+	if (!f->at || f->at < f->count)
+		return false;
+	struct change *c = &f->changes[f->at - 1];
+	if (!c->typed)
+		return false;
+	char *grown;
+	if (n && lo == hi && c->new_len && lo == c->at + c->new_len) {
+		if (*insert == '\n' ||
+		    (!word_byte(text[lo - 1]) && word_byte(*insert)))
+			return false;
+		grown = join(c->new, c->new_len, insert, n);
+		if (!grown)
+			return false;
+		free(c->new);
+		c->new = grown;
+		c->new_len += n;
+	} else if (!n && !c->new_len && (hi == c->at || lo == c->at)) {
+		grown = hi == c->at ?
+				join(text + lo, hi - lo, c->old, c->old_len) :
+				join(c->old, c->old_len, text + lo, hi - lo);
+		if (!grown)
+			return false;
+		free(c->old);
+		c->old = grown;
+		c->at = lo;
+		c->old_len += hi - lo;
+	} else {
+		return false;
+	}
+	f->bytes += n + hi - lo;
+	return true;
+}
+
+static void put(char *text, size_t at, size_t old_len, const char *with,
+		size_t n)
+{
+	memmove(text + at + n, text + at + old_len,
+		strlen(text + at + old_len) + 1);
+	memcpy(text + at, with, n);
+}
+
+/* Put insert in place of lo to hi. It fits. */
+static bool replace(struct field *f, struct editor *e, char *text, size_t lo,
+		    size_t hi, const char *insert, size_t n, bool typed)
+{
+	if (n == hi - lo && !memcmp(text + lo, insert, n)) {
+		e->cursor = e->anchor = hi;
+		return false;
+	}
+	/* The app put something else in the field: no way back from there. */
+	if (f->count && f->hash != hash_text(text))
+		drop(f, 0, f->count);
+	if (!typed || !joins(f, text, lo, hi, insert, n)) {
+		drop(f, f->at, f->count);
+		struct change c = { .at = lo,
+				    .old_len = hi - lo,
+				    .new_len = n,
+				    .cursor = e->cursor,
+				    .anchor = e->anchor,
+				    .old = join(text + lo, hi - lo, "", 0),
+				    .new = join(insert, n, "", 0),
+				    .typed = typed };
+		if (f->count == f->capacity) {
+			int more = f->capacity ? f->capacity * 2 : 16;
+			struct change *grown = realloc(
+				f->changes, (size_t)more * sizeof *f->changes);
+			if (grown) {
+				f->changes = grown;
+				f->capacity = more;
+			}
+		}
+		if (c.old && c.new && f->count < f->capacity) {
+			f->changes[f->count++] = c;
+			f->at = f->count;
+			f->bytes += c.old_len + c.new_len;
+		} else { /* no memory: edit all the same */
+			free(c.old);
+			free(c.new);
+			drop(f, 0, f->count);
+		}
+	}
+	while (f->count > MOST_CHANGES ||
+	       (f->count > 1 && f->bytes > MOST_BYTES))
+		drop(f, 0, 1);
+	put(text, lo, hi - lo, insert, n);
+	f->hash = hash_text(text);
+	e->cursor = e->anchor = lo + n;
+	return true;
+}
+
+static bool go_back(struct field *f, struct editor *e, char *text, size_t cap,
+		    bool redo)
+{
+	if (f->count && f->hash != hash_text(text))
+		drop(f, 0, f->count);
+	if (redo ? f->at == f->count : !f->at)
+		return false;
+	struct change *c = &f->changes[redo ? f->at : f->at - 1];
+	size_t from = redo ? c->old_len : c->new_len;
+	size_t to = redo ? c->new_len : c->old_len;
+	if (strlen(text) - from + to >= cap)
+		return false;
+	put(text, c->at, from, redo ? c->new : c->old, to);
+	f->at += redo ? 1 : -1;
+	c->typed = false;
+	f->hash = hash_text(text);
+	e->cursor = redo ? c->at + to : c->cursor;
+	e->anchor = redo ? e->cursor : c->anchor;
+	e->goal = 0;
+	return true;
+}
+
+/* Code. */
+
+static size_t line_start(const char *text, size_t at)
+{
+	while (at && text[at - 1] != '\n')
+		at--;
+	return at;
+}
+
+/* How many spaces the text indents with, or 0 for tabs. */
+static size_t indent_of(const char *text)
+{
+	size_t least = 0;
+	for (const char *line = text; line; line = strchr(line, '\n')) {
+		line += *line == '\n';
+		if (*line == '\t')
+			return 0;
+		size_t n = strspn(line, " ");
+		if (n > 1 && (!least || n < least))
+			least = n;
+	}
+	return least > 8 ? 8 : least;
+}
+
+/* Tab and Shift+Tab: a tab at the caret, or whole lines in or out. */
+static bool indent(struct field *f, struct editor *e, char *text, size_t cap,
+		   size_t lo, size_t hi, bool out, int tab)
+{
+	static const char spaces[] = "        ";
+	size_t unit = indent_of(text), first = line_start(text, lo);
+	bool block = memchr(text + lo, '\n', hi - lo) != NULL;
+	const char *with = unit ? spaces : "\t";
+
+	if (!block && !out) {
+		size_t col = (size_t)column_of(text, first, lo, tab);
+		size_t n = unit ? unit - col % unit : 1;
+		if (strlen(text) - (hi - lo) + n >= cap)
+			return false;
+		return replace(f, e, text, lo, hi, with, n, false);
+	}
+	/* Not the line that a selection only just reaches. */
+	size_t last = block && text[hi - 1] == '\n' ? hi - 1 : hi;
+	last += strcspn(text + last, "\n");
+	size_t lines = 1, n = 0, step = unit ? unit : 1;
+	for (size_t i = first; i < last; i++)
+		lines += text[i] == '\n';
+	char *made = malloc(last - first + lines * step + 1);
+	if (!made)
+		return false;
+	for (size_t at = first; at <= last; at++) {
+		size_t len = strcspn(text + at, "\n");
+		if (out && text[at] == '\t') {
+			at++;
+			len--;
+		} else if (out) {
+			size_t cut = strspn(text + at, " ");
+			size_t most = unit ? unit : (size_t)tab;
+			cut = cut < most ? cut : most;
+			at += cut;
+			len -= cut;
+		} else if (len) {
+			memcpy(made + n, with, step);
+			n += step;
+		}
+		memcpy(made + n, text + at, len);
+		n += len;
+		at += len;
+		if (at < last)
+			made[n++] = '\n';
+	}
+	size_t len = strlen(text), cursor = e->cursor, was = last - first;
+	bool changed = len - was + n < cap &&
+		       replace(f, e, text, first, last, made, n, false);
+	free(made);
+	if (block) {
+		e->anchor = first;
+		e->cursor = first + (changed ? n : was);
+	} else {
+		size_t less = changed ? was - n : 0;
+		e->cursor = e->anchor = cursor > first + less ? cursor - less :
+								first;
+	}
+	return changed;
+}
+
+static bool edit(sw_ui *ui, struct field *f, struct editor *e, char *text,
+		 size_t cap, const struct edit_event *ev,
+		 const struct hit *many)
 {
 	size_t len = strlen(text), pos = e->cursor;
 	size_t lo = pos < e->anchor ? pos : e->anchor,
@@ -165,7 +465,7 @@ static bool edit(sw_ui *ui, struct editor *e, char *text, size_t cap,
 		if (many) {
 			struct row row =
 				find_row(ui, many, text, SIZE_MAX, ev->line);
-			pos = in_row(text, &row, ev->column);
+			pos = in_row(text, &row, ev->column, many->tab);
 			break;
 		}
 		pos = 0;
@@ -189,7 +489,8 @@ static bool edit(sw_ui *ui, struct editor *e, char *text, size_t cap,
 			return false;
 		struct row row = find_row(ui, many, text, pos, -1);
 		int by = ev->far ? many->page : 1;
-		goal = e->goal ? e->goal : column_of(text, row.start, pos) + 1;
+		goal = e->goal ? e->goal :
+				 column_of(text, row.start, pos, many->tab) + 1;
 		if (ev->op == EDIT_UP && row.index == 0) {
 			pos = 0;
 		} else if (ev->op == EDIT_DOWN && row.last) {
@@ -199,7 +500,7 @@ static bool edit(sw_ui *ui, struct editor *e, char *text, size_t cap,
 				 row.index > by	     ? row.index - by :
 						       0;
 			row = find_row(ui, many, text, SIZE_MAX, to);
-			pos = in_row(text, &row, goal - 1);
+			pos = in_row(text, &row, goal - 1, many->tab);
 		}
 		break;
 	}
@@ -219,6 +520,13 @@ static bool edit(sw_ui *ui, struct editor *e, char *text, size_t cap,
 		return false;
 	case EDIT_SUBMIT:
 		return false;
+	case EDIT_UNDO:
+	case EDIT_REDO:
+		return go_back(f, e, text, cap, ev->op == EDIT_REDO);
+	case EDIT_TAB:
+		e->goal = 0;
+		return many &&
+		       indent(f, e, text, cap, lo, hi, ev->shift, many->tab);
 	case EDIT_COPY:
 	case EDIT_CUT:
 		if (lo == hi || !ui->copy_selection ||
@@ -236,6 +544,17 @@ static bool edit(sw_ui *ui, struct editor *e, char *text, size_t cap,
 		if (lo == hi && ev->op == EDIT_DELETE)
 			hi = ev->far ? word_right(text, hi) : forward(text, hi);
 		const char *insert = ev->paste ? ev->paste : ev->text;
+		char line[128];
+		if (many && many->indents && !ev->paste && *insert == '\n') {
+			size_t from = line_start(text, lo);
+			size_t in = strspn(text + from, " \t");
+			in = in < lo - from ? in : lo - from;
+			in = in < sizeof line - 2 ? in : sizeof line - 2;
+			line[0] = '\n';
+			memcpy(line + 1, text + from, in);
+			line[in + 1] = 0;
+			insert = line;
+		}
 		size_t n = ev->op == EDIT_INSERT ? strlen(insert) : 0;
 		size_t available = cap - 1 - (len - (hi - lo));
 		if (n > available) {
@@ -243,12 +562,9 @@ static bool edit(sw_ui *ui, struct editor *e, char *text, size_t cap,
 			if (!n)
 				return false;
 		}
-		bool changed = n != hi - lo || memcmp(text + lo, insert, n);
-		memmove(text + lo + n, text + hi, len - hi + 1);
-		memcpy(text + lo, insert, n);
-		e->cursor = e->anchor = lo + n;
 		e->goal = 0;
-		return changed;
+		return replace(f, e, text, lo, hi, insert, n,
+			       ev->op != EDIT_CUT && !ev->paste);
 	}
 	}
 	e->cursor = pos;
@@ -260,9 +576,11 @@ static bool edit(sw_ui *ui, struct editor *e, char *text, size_t cap,
 
 bool ui_edit_buffer(sw_ui *ui, uint64_t id, char *text, size_t cap)
 {
-	struct editor e = ui->previous_editor.id == id ?
-				  ui->previous_editor :
-				  (struct editor){ .id = id };
+	struct field *f = ui->focus == id ? use_field(ui, id) :
+					    find_field(ui, id);
+	struct editor e = ui->previous_editor.id == id ? ui->previous_editor :
+			  f ? f->editor :
+			      (struct editor){ .id = id };
 	size_t len = strlen(text);
 	e.cursor = boundary(text, e.cursor < len ? e.cursor : len);
 	e.anchor = boundary(text, e.anchor < len ? e.anchor : len);
@@ -277,24 +595,50 @@ bool ui_edit_buffer(sw_ui *ui, uint64_t id, char *text, size_t cap)
 			ui->submitted = true;
 			continue;
 		}
-		changed |= edit(ui, &e, text, cap, ev,
+		f = f ? f : use_field(ui, id);
+		changed |= edit(ui, f, &e, text, cap, ev,
 				hit && hit->many ? hit : NULL);
 		/* What only selects or copies leaves the view alone. */
 		e.moved |= ev->op != EDIT_ALL && ev->op != EDIT_COPY;
 	}
 	if (ui->focus == id)
 		ui->editor = e;
+	if (f)
+		f->editor = e;
 	if (changed || ui->submitted)
 		ui->acted = true;
 	return changed;
 }
 
+struct editor *ui_editor(sw_ui *ui, uint64_t id)
+{
+	if (id && ui->editor.id == id)
+		return &ui->editor;
+	struct field *f = find_field(ui, id);
+	return f ? &f->editor : NULL;
+}
+
+void ui_select(sw_ui *ui, uint64_t id, const char *text, size_t start,
+	       size_t end)
+{
+	size_t len = strlen(text);
+	struct field *f = use_field(ui, id);
+	struct editor e = f->editor, old = e;
+	e.anchor = boundary(text, start < len ? start : len);
+	e.cursor = boundary(text, end < len ? end : len);
+	e.moved = true;
+	e.goal = 0;
+	/* Something drawn earlier may have shown the old one. */
+	if (e.anchor != old.anchor || e.cursor != old.cursor)
+		ui->acted = true;
+	f->editor = e;
+	if (ui->focus == id)
+		ui->editor = e;
+}
+
 char *ui_clean_paste(const char *text, bool many)
 {
-	size_t tabs = 0;
-	for (const char *p = text; *p; p++)
-		tabs += *p == '\t';
-	char *clean = malloc(strlen(text) + 3 * tabs + 1), *out = clean;
+	char *clean = malloc(strlen(text) + 1), *out = clean;
 	if (!clean)
 		return NULL;
 	while (*text) {
@@ -307,9 +651,7 @@ char *ui_clean_paste(const char *text, bool many)
 				text++;
 			*out++ = '\n';
 		} else if (cp == '\t') { /* the font has no tab */
-			int spaces = many ? 4 : 1;
-			memset(out, ' ', (size_t)spaces);
-			out += spaces;
+			*out++ = many ? '\t' : ' ';
 		} else if (cp >= 32 && cp != 127 &&
 			   !(cp == 0xfffd && text - start == 1)) {
 			memcpy(out, start, (size_t)(text - start));

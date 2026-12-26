@@ -23,7 +23,8 @@ struct hit {
 	float advance, inset; /* advance > 0 for editable text */
 	/* A sw_textarea: the height of a line, where the first starts, and in
 	 * buffer pixels how wide they are. page is how many lines are shown. */
-	bool many;
+	bool many, indents;
+	int tab;
 	float line, top;
 	int room, page;
 	unsigned char text_px;
@@ -59,6 +60,9 @@ enum edit_op {
 	EDIT_POINT,
 	EDIT_COPY,
 	EDIT_CUT,
+	EDIT_TAB,
+	EDIT_UNDO,
+	EDIT_REDO,
 	EDIT_SUBMIT
 };
 struct edit_event {
@@ -79,6 +83,34 @@ struct editor {
 	int scroll;
 	int goal; /* the column that up and down aim for, plus 1; or 0 */
 	bool moved; /* so bring the caret into view */
+};
+
+/* What was at a place in the text, and what replaced it. */
+struct change {
+	size_t at, old_len, new_len;
+	size_t cursor, anchor; /* before it */
+	char *old, *new;
+	bool typed; /* so more typing can join it */
+};
+/* What outlives the focus: the caret, and what can be undone. */
+struct field {
+	uint64_t id;
+	unsigned used;
+	struct editor editor;
+	struct change *changes;
+	int count, capacity;
+	int at; /* changes from here on are undone */
+	size_t bytes;
+	uint64_t hash; /* of the text after the last change */
+};
+/* A colour for part of a sw_textarea. */
+struct mark {
+	size_t from, to;
+	uint32_t argb;
+};
+struct key {
+	unsigned mods;
+	char name[12];
 };
 
 struct sw_ui {
@@ -122,6 +154,14 @@ struct sw_ui {
 	uint64_t focus;
 	int autofocus; /* 0 waiting, positive node index, -1 after first paint */
 	struct editor editor, previous_editor;
+	struct field fields[16]; /* the ones used last */
+	unsigned field_clock;
+	int last_field; /* the node of the most recent one, or 0 */
+	struct mark *marks;
+	int mark_count, mark_capacity;
+	struct key keys[8]; /* pressed since the last frame */
+	int key_count;
+	bool wants_keys; /* the app has asked for a sw_shortcut */
 	struct edit_event *events;
 	int event_count, event_capacity;
 	bool submitted, caret_hidden, has_inputs;
@@ -165,6 +205,7 @@ struct sw_ui {
 };
 
 bool sw__scroll(sw_ui *ui, float delta);
+bool sw__scroll_side(sw_ui *ui, float delta);
 bool sw__scroll_press(sw_ui *ui);
 bool sw__scroll_drag(sw_ui *ui);
 void sw__reveal(sw_ui *ui, int node);
@@ -187,11 +228,19 @@ void ui_edit(sw_ui *ui, struct edit_event event);
 void ui_point(sw_ui *ui, uint64_t id, int x, int y, bool drag);
 /* Does what has the focus take more than one line? */
 bool ui_many_lines(const sw_ui *ui);
+/* And does the Tab key indent there? */
+bool ui_indents(const sw_ui *ui);
 /* Pasted text without control characters, or NULL if nothing is left. For one
  * line, it ends at the first line break. Free it. */
 char *ui_clean_paste(const char *text, bool many);
 void sw__text_size(sw_ui *ui, int px);
 void ui_tab(sw_ui *ui, bool backwards);
+void ui_key(sw_ui *ui, unsigned mods, const char *name);
+/* The caret of a field, if it has had one. */
+struct editor *ui_editor(sw_ui *ui, uint64_t id);
+void ui_select(sw_ui *ui, uint64_t id, const char *text, size_t start,
+	       size_t end);
+void ui_free_fields(sw_ui *ui);
 bool ui_edit_buffer(sw_ui *ui, uint64_t id, char *text, size_t capacity);
 
 /* Pick the theme (SWAN_THEME, then the app's) and open the font. Prints why

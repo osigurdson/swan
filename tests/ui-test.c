@@ -1621,13 +1621,280 @@ static void test_textarea(void)
 	CHECK(at(&t, 2, 0));
 	DO(.op = EDIT_ALL);
 	DO(.paste = ui_clean_paste("a\tb\r\nc\rd\x01\n", true));
-	CHECK(!strcmp(t.note.text, "a    b\nc\nd\n"));
+	CHECK(!strcmp(t.note.text, "a\tb\nc\nd\n"));
 	char *one = ui_clean_paste("a\tb\r\nc", false);
 	CHECK(one && !strcmp(one, "a b"));
 	free(one);
 	CHECK(!ui_clean_paste("\nc", false));
 	ui_free(ui);
 }
+#undef DO
+
+/* Code: long lines, colours, tabs, and what an app does with a selection. */
+struct code {
+	char text[512], find[16];
+	size_t from, to;
+	bool select, focus, highlight, saved;
+	sw_selection selection;
+};
+
+static void code_draw(sw_ui *ui, void *data)
+{
+	struct code *c = data;
+	sw_input(ui, c->find, sizeof c->find);
+	sw_textarea(ui, c->text, sizeof c->text, sw_s.h_px(90),
+		    sw_s.whitespace_nowrap, sw_s.tab_size(4));
+	if (c->select)
+		sw_input_select(ui, c->from, c->to);
+	if (c->focus)
+		sw_input_focus(ui);
+	c->select = c->focus = false;
+	c->selection = sw_input_selection(ui);
+	if (c->highlight) {
+		sw_highlight(ui, 0, 2, sw_c.error);
+		sw_highlight(ui, 3, 400, sw_c.success);
+	}
+	c->saved = sw_shortcut(ui, "Ctrl+S");
+}
+
+struct code_test {
+	sw_ui ui;
+	struct code code;
+	uint32_t pixels[208 * 170];
+};
+
+static void code_do(struct code_test *t, struct edit_event event)
+{
+	ui_edit(&t->ui, event);
+	ui_render(&t->ui, t->pixels, 208, 170);
+}
+
+static bool has(const struct code_test *t, const char *text, size_t anchor,
+		size_t cursor)
+{
+	const struct editor *e = &t->ui.editor;
+	bool ok = !strcmp(t->code.text, text) && e->anchor == anchor &&
+		  e->cursor == cursor;
+	if (!ok)
+		fprintf(stderr, "[%s] from %zu to %zu\n", t->code.text,
+			e->anchor, e->cursor);
+	return ok;
+}
+
+static int count_pixels(const struct code_test *t, uint32_t argb)
+{
+	int count = 0;
+	for (size_t i = 0; i < sizeof t->pixels / sizeof *t->pixels; i++)
+		count += t->pixels[i] == argb;
+	return count;
+}
+
+static void code_text(struct code_test *t, const char *text, size_t from,
+		      size_t to)
+{
+	strcpy(t->code.text, text);
+	t->code.from = from;
+	t->code.to = to;
+	t->code.select = t->code.focus = true;
+	ui_render(&t->ui, t->pixels, 208, 170);
+	ui_render(&t->ui, t->pixels, 208, 170);
+}
+
+#define DO(...) code_do(&t, (struct edit_event){ __VA_ARGS__ })
+#define UNDO DO(.op = EDIT_UNDO)
+#define REDO DO(.op = EDIT_REDO)
+
+static void test_undo(void)
+{
+	static struct code_test t;
+	sw_app app = { .draw = code_draw, .state = &t.code };
+	CHECK(ui_init(&t.ui, &app));
+	t.ui.width = 208;
+	t.ui.height = 170;
+	code_text(&t, "", 0, 0);
+	UNDO;
+	REDO;
+	CHECK(has(&t, "", 0, 0));
+
+	/* A word at a time. */
+	for (const char *c = "one two"; *c; c++)
+		DO(.text = { *c });
+	UNDO;
+	CHECK(has(&t, "one ", 4, 4));
+	UNDO;
+	CHECK(has(&t, "", 0, 0));
+	UNDO;
+	REDO;
+	REDO;
+	REDO;
+	CHECK(has(&t, "one two", 7, 7));
+
+	/* Deleting is one step, and brings back what was selected. */
+	DO(.op = EDIT_BACKSPACE);
+	DO(.op = EDIT_BACKSPACE);
+	DO(.op = EDIT_BACKSPACE);
+	UNDO;
+	CHECK(has(&t, "one two", 7, 7));
+	DO(.op = EDIT_HOME);
+	DO(.op = EDIT_DELETE);
+	DO(.op = EDIT_DELETE);
+	CHECK(has(&t, "e two", 0, 0));
+	UNDO;
+	CHECK(has(&t, "one two", 0, 0));
+	DO(.op = EDIT_ALL);
+	DO(.text = "x");
+	CHECK(has(&t, "x", 1, 1));
+	UNDO;
+	CHECK(has(&t, "one two", 0, 7));
+
+	/* Something new forgets what was undone. */
+	DO(.op = EDIT_END);
+	DO(.text = "!");
+	REDO;
+	CHECK(has(&t, "one two!", 8, 8));
+
+	/* A paste is a step of its own. */
+	DO(.paste = ui_clean_paste("ab\ncd", true));
+	DO(.text = "e");
+	UNDO;
+	CHECK(has(&t, "one two!ab\ncd", 13, 13));
+	UNDO;
+	CHECK(has(&t, "one two!", 8, 8));
+
+	/* Each field has its own, and keeps it without the focus. */
+	ui_tab(&t.ui, false);
+	DO(.text = "f");
+	UNDO;
+	CHECK(!strcmp(t.code.find, "") && !strcmp(t.code.text, "one two!"));
+	t.code.focus = true;
+	ui_render(&t.ui, t.pixels, 208, 170);
+	CHECK(has(&t, "one two!", 8, 8));
+	UNDO;
+	CHECK(has(&t, "one two", 7, 7));
+
+	/* The app's own change can't be undone, nor can those before it. */
+	code_text(&t, "new", 3, 3);
+	UNDO;
+	CHECK(has(&t, "new", 3, 3));
+
+	/* Many, in and out of order. */
+	for (int i = 0; i < 1500; i++)
+		DO(.paste = ui_clean_paste(i % 2 ? "\u00e9\n" : "ab", true));
+	CHECK(strlen(t.code.text) == sizeof t.code.text - 1);
+	for (int i = 0; i < 1500; i++)
+		UNDO;
+	CHECK(!strcmp(t.code.text, "new"));
+	ui_free(&t.ui);
+}
+
+static void test_code(void)
+{
+	static struct code_test t;
+	sw_app app = { .draw = code_draw, .state = &t.code };
+	CHECK(ui_init(&t.ui, &app));
+	sw_ui *ui = &t.ui;
+	ui->width = 208;
+	ui->height = 170;
+
+	/* Tab indents with what is there: tabs, then spaces. */
+	code_text(&t, "", 0, 0);
+	CHECK(ui_indents(ui));
+	DO(.op = EDIT_TAB);
+	CHECK(has(&t, "\t", 1, 1));
+	code_text(&t, "if:\n  a\n    b", 3, 3);
+	DO(.op = EDIT_TAB);
+	CHECK(has(&t, "if: \n  a\n    b", 4, 4));
+
+	/* Enter keeps the indent, but not more than is before the caret. */
+	code_text(&t, "\t a", 3, 3);
+	DO(.op = EDIT_SUBMIT);
+	CHECK(has(&t, "\t a\n\t ", 6, 6));
+	UNDO;
+	CHECK(has(&t, "\t a", 3, 3));
+	DO(.op = EDIT_HOME);
+	DO(.op = EDIT_SUBMIT);
+	CHECK(has(&t, "\n\t a", 1, 1));
+
+	/* Whole lines, in and out. An empty one stays so. */
+	code_text(&t, "a\n\nb\nc", 0, 5);
+	DO(.op = EDIT_TAB);
+	CHECK(has(&t, "\ta\n\n\tb\nc", 0, 6));
+	DO(.op = EDIT_TAB, .shift = true);
+	CHECK(has(&t, "a\n\nb\nc", 0, 4));
+	DO(.op = EDIT_TAB, .shift = true);
+	CHECK(has(&t, "a\n\nb\nc", 0, 4));
+	UNDO;
+	CHECK(has(&t, "\ta\n\n\tb\nc", 0, 6));
+	code_text(&t, "    ab", 5, 5);
+	DO(.op = EDIT_TAB, .shift = true);
+	CHECK(has(&t, "ab", 1, 1));
+	code_text(&t, "    ab", 2, 2);
+	DO(.op = EDIT_TAB, .shift = true);
+	CHECK(has(&t, "ab", 0, 0));
+
+	/* A line stays a line, a tab is 4 wide, and the view follows. */
+	code_text(&t, "\tabcdefghij abcdefghij abcdefghij abcdefghij\nabcdefgh",
+		  0, 0);
+	struct hit h = ui->last_hits[1];
+	CHECK(h.tab == 4 && NEAR(h.inset, 12));
+	int x = (int)(h.x + h.inset), y = (int)(h.y + h.top) + 2;
+	ui_point(ui, h.id, x + 6 * 8, y, false);
+	ui_render(ui, t.pixels, 208, 170);
+	CHECK(ui->editor.cursor == 3);
+	DO(.op = EDIT_DOWN);
+	CHECK(ui->editor.cursor == 45 + 6);
+	ui_point(ui, h.id, x + 8, y, false);
+	ui_render(ui, t.pixels, 208, 170);
+	CHECK(ui->editor.cursor == 0);
+	ui_point(ui, h.id, x + 3 * 8, y, false);
+	ui_render(ui, t.pixels, 208, 170);
+	CHECK(ui->editor.cursor == 1);
+	DO(.op = EDIT_END);
+	CHECK(ui->editor.cursor == 44 && ui->last_hits[1].inset < -100);
+	ui->pointer_inside = true;
+	ui->pointer_x = 50;
+	ui->pointer_y = 100;
+	CHECK(sw__scroll_side(ui, -1000) && !sw__scroll_side(ui, -1));
+	ui_render(ui, t.pixels, 208, 170);
+	CHECK(NEAR(ui->last_hits[1].inset, 12));
+	CHECK(sw__scroll_side(ui, 1000));
+	ui_render(ui, t.pixels, 208, 170);
+	DO(.op = EDIT_HOME);
+	CHECK(NEAR(ui->last_hits[1].inset, 12));
+
+	/* Colours: past the end of the text is fine. */
+	code_text(&t, "ab cd\nef", 0, 0);
+	uint32_t red = ui->theme->colors[SW_ERROR];
+	uint32_t green = ui->theme->colors[SW_SUCCESS];
+	CHECK(!count_pixels(&t, red) && !count_pixels(&t, green));
+	t.code.highlight = true;
+	ui_render(ui, t.pixels, 208, 170);
+	CHECK(count_pixels(&t, red) && count_pixels(&t, green));
+
+	/* A selection is there without the focus, and stays inside the text. */
+	t.code.from = 3;
+	t.code.to = 500;
+	t.code.select = true;
+	ui_tab(ui, false);
+	uint64_t find = ui->focus;
+	ui_render(ui, t.pixels, 208, 170);
+	CHECK(ui->focus == find && !t.code.selection.focused);
+	CHECK(t.code.selection.start == 3 && t.code.selection.end == 8);
+	CHECK(t.code.selection.caret == 8);
+
+	/* Shortcuts: once each, and only with the right keys held. */
+	ui_key(ui, UI_CTRL | UI_SHIFT, "S");
+	ui_render(ui, t.pixels, 208, 170);
+	CHECK(!t.code.saved);
+	ui_key(ui, UI_CTRL, "s");
+	ui_render(ui, t.pixels, 208, 170);
+	CHECK(t.code.saved);
+	ui_render(ui, t.pixels, 208, 170);
+	CHECK(!t.code.saved);
+	ui_free(ui);
+}
+#undef UNDO
+#undef REDO
 #undef DO
 
 static void test_cache(void)
@@ -2675,6 +2942,28 @@ static void textarea_draw(sw_ui *ui, void *data)
 	sw_textarea(ui, text[1], sizeof text[1], sw_s.sm, sw_s.h(12));
 }
 
+/* As in an editor: numbers that scroll along, on one background. */
+static void editor_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	static char text[] = "/* A sum. */\nint sum(int n)\n{\n"
+			     "\tint all = 0;\n\tfor (int i = 1; i <= n; i++)\n"
+			     "\t\tall += i;\n\treturn all;\n}";
+	sw_div(ui, sw_s.flex_1, sw_s.overflow_y_auto, sw_s.bg.base_200) {
+		sw_div(ui, sw_s.flex_row, sw_s.gap(0), sw_s.p(1)) {
+			sw_label(ui, "1\n2\n3\n4\n5\n6\n7\n8", sw_s.text.muted,
+				 sw_s.py_px(6));
+			sw_textarea(ui, text, sizeof text, sw_s.flex_1,
+				    sw_s.ghost, sw_s.field_sizing_content,
+				    sw_s.whitespace_nowrap, sw_s.tab_size(4),
+				    sw_s.autofocus);
+			sw_highlight(ui, 0, 12, sw_c.muted);
+			sw_highlight(ui, 13, 16, sw_c.primary);
+			sw_highlight(ui, 21, 24, sw_c.primary);
+		}
+	}
+}
+
 /* All of them, to look at. */
 static void gallery_draw(sw_ui *ui, void *data)
 {
@@ -2798,6 +3087,8 @@ int main(int argc, char **argv)
 	test_identity();
 	test_fields();
 	test_textarea();
+	test_undo();
+	test_code();
 	test_autofocus();
 	test_cache();
 	test_mixed_cache();
@@ -2845,6 +3136,8 @@ int main(int argc, char **argv)
 	render(&icons, 360, 260, 180, "icons", argv[1], argv[2]);
 	sw_app textarea = { .draw = textarea_draw };
 	render(&textarea, 220, 180, 180, "textarea", argv[1], argv[2]);
+	sw_app editor = { .draw = editor_draw };
+	render(&editor, 220, 150, 180, "editor", argv[1], argv[2]);
 	sw_app gallery = { .draw = gallery_draw };
 	render(&gallery, 440, 400, 180, "components", argv[1], argv[2]);
 	sw_app waveform = { .draw = waveform_draw };
