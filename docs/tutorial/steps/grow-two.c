@@ -1,0 +1,7 @@
+/* 240x48 */
+sw_div(ui, sw_s.flex_row) {
+    sw_label(ui, "One", sw_s.p(1),
+             sw_s.bg.base_300, sw_s.grow(1));
+    sw_label(ui, "Two", sw_s.p(1),
+             sw_s.bg.primary, sw_s.grow(2));
+}

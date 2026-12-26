@@ -15,7 +15,8 @@ pdflatex -halt-on-error book.tex
 ```
 
 The figure script compiles the examples in `tutorial/src/` and `listings/`
-with Swan’s headless frame code in `tutorial/shot.c`. The search
+with Swan’s headless frame code in `tutorial/shot.c`. It also draws the short
+steps in `tutorial/steps/`, which hold only the lines the book shows. The search
 figure replays Tab, typing `cal` and Enter. Screenshots that show the clock,
 load or battery can vary between runs. Check the result against the surrounding
 text when updating a listing.

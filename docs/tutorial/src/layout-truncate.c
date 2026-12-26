@@ -14,7 +14,7 @@ static void draw(sw_ui *ui, void *state)
 	(void)state;
 
 	file(ui, "notes.txt", "4 KB");
-	file(ui, "holiday-photos-from-the-lake.zip", "2 GB");
+	file(ui, "holiday-photos-from-lisbon.zip", "2 GB");
 }
 
 int main(void)

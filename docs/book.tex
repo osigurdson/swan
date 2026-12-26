@@ -33,23 +33,38 @@
 \newcommand{\program}[2]{\lstinputlisting[caption={\texttt{#1}},label={lst:#2}]{#1}}
 % Lines of a file shown under a caption of their own, for files outside docs/.
 \newcommand{\excerpt}[5]{\begin{samepage}\lstinputlisting[firstline=#3,lastline=#4,caption={\texttt{#5}},label={lst:#2}]{#1}\end{samepage}}
-% Only the draw function of an example: no includes or main.
-\newcommand{\drawfn}[4]{\begin{samepage}\lstinputlisting[firstline=#3,lastline=#4,caption={\texttt{#1}},label={lst:#2}]{#1}\end{samepage}}
+% Only the draw function of an example: no includes or main. In a minipage, because
+% a listing in samepage can still split across pages.
+\newcommand{\drawfn}[4]{\par\noindent\begin{minipage}{\linewidth}\lstinputlisting[firstline=#3,lastline=#4,caption={\texttt{#1}},label={lst:#2}]{#1}\end{minipage}\par}
 
 % An edit and its result, side by side: \edit{file}{first}{last}{changed line}{figure}.
 % The changed line gets a band, drawn in place of its line number.
 \definecolor{band}{HTML}{FFE9A8}
-\newcommand{\band}[1]{\ifnum\value{lstnumber}=\changedline\relax
-  \rlap{\color{band}\rule[-0.32\baselineskip]{\linewidth}{\baselineskip}}\fi}
+\newcommand{\drawband}{\rlap{\color{band}\rule[-0.32\baselineskip]{\linewidth}{\baselineskip}}}
+\newcommand{\band}[1]{\ifnum\value{lstnumber}=\changedline\relax\drawband\fi
+  \ifnum\value{lstnumber}=\otherline\relax\drawband\fi}
+\newcommand{\changedline}{0}\newcommand{\otherline}{0}
 \newcommand{\edit}[5]{%
   \par\noindent
   \begin{minipage}[c]{\dimexpr\linewidth-158pt}
-  \def\changedline{#4}%
+  \def\changedline{#4}\def\otherline{0}%
   \lstinputlisting[firstline=#2,lastline=#3,firstnumber=#2,gobble=1,numbers=left,numbersep=0pt,numberstyle=\band,aboveskip=0pt,belowskip=0pt]{#1}
   \end{minipage}\hfill
   \begin{minipage}[c]{148pt}\raggedleft
   \fbox{\includegraphics[scale=0.19]{figures/#5.png}}
   \end{minipage}\par}
+
+% The same for a file in tutorial/steps, which holds just the lines to show after a
+% comment: \step[another changed line]{name}{changed line, or 0}.
+\newcommand{\step}[3][0]{%
+  \par\nopagebreak\vspace{5pt}\noindent
+  \begin{minipage}[c]{\dimexpr\linewidth-158pt}
+  \def\changedline{#3}\def\otherline{#1}%
+  \lstinputlisting[firstline=2,firstnumber=2,numbers=left,numbersep=0pt,numberstyle=\band,aboveskip=0pt,belowskip=0pt]{tutorial/steps/#2.c}
+  \end{minipage}\hfill
+  \begin{minipage}[c]{148pt}\raggedleft
+  \fbox{\includegraphics[width=137pt]{figures/step-#2.png}}
+  \end{minipage}\par\vspace{5pt}}
 
 \title{\includegraphics[width=0.4\textwidth]{figures/swan-logo.pdf}\\[1.5em]{\Huge\textbf{Swan}}\\[0.6em]\Large Small, fast Wayland apps in plain C}
 \author{}
@@ -57,6 +72,8 @@
 
 % Leave room at the foot of a short page, rather than stretching the gaps on it.
 \raggedbottom
+% Keep the first and last lines of a paragraph with the rest of it.
+\clubpenalty=10000 \widowpenalty=10000
 
 \begin{document}
 \maketitle
@@ -272,25 +289,19 @@ goes away.
 %--------------------------------------------------------------------
 \chapter{Layout Basics}\label{chap:layout}
 
-Layout is built from one container, \code{sw\_div}. By itself it stacks its children. Add
-\code{sw\_s.flex\_row} and they go side by side; add \code{sw\_s.grid\_cols(3)} and they form a grid.
-Divs nest to any depth. The window itself is a div with 8\,px of padding, which is why your first
-labels already stack. Every figure in this chapter is a real screenshot of a small program. The full
-list of styles is in Appendix~\ref{app:layout}.
+Layout is built from one container, \code{sw\_div}. This chapter goes through what it can do, one
+small piece at a time. Each piece shows the code on the left and the window it draws on the right,
+and the highlighted line is the one to look at.
 
-Containers are written as blocks:
+Every piece is the inside of a \code{draw} function. To try one, keep helloswan.c running in watch
+mode, replace what is between the braces of \code{draw}, and save. Here is the first:
 
-\begin{lstlisting}
-sw_div(ui, sw_s.flex_row, sw_s.gap(1)) {
-    sw_label(ui, "Hello");
-    sw_label(ui, "world");
-}
-\end{lstlisting}
+\step{block}{0}
 
-Everything inside the braces is a child of that div. Styles come after the container's first
-argument, and labels and buttons take them too.
+A div is written as a block. Everything inside the braces is a child of that div, and a div stacks its
+children from top to bottom.
 
-\shot[0.4]{layout-block}{\code{layout-block.c}: the two labels with a 4\,px gap}
+The full list of styles is in Appendix~\ref{app:layout}.
 
 \section{Coming from Tailwind}
 Tailwind is a popular way to style web pages with short class names, and Swan borrows its vocabulary.
@@ -321,42 +332,107 @@ grid container, so you never write \code{flex} itself. And a \code{sw\_div} star
 between its children, where an HTML div starts with none.
 
 \section{Stacking and gaps}
-Every div puts space between its children. The default is 8\,px. \code{sw\_s.gap(n)} sets it in
-Tailwind units of 4\,px, so \code{sw\_s.gap(0)} lets the buttons touch and \code{sw\_s.gap(4)} gives
-16\,px. The outer div below stacks labels and rows, and each row sets its own gap.
+A div stacks its children and puts 8\,px of space between them. Here are three buttons:
 
-\drawfn{tutorial/src/layout-stack.c}{layout-stack}{8}{27}
-\shot{layout-stack}{\code{layout-stack.c}: three rows with three different gaps}
+\step{stack}{0}
+
+Add \code{sw\_s.flex\_row} and they go side by side instead:
+
+\step{stack-row}{2}
+
+\code{sw\_s.gap(n)} changes the space between them. With no gap, the buttons touch:
+
+\step{stack-gap-0}{2}
+
+Sizes in Swan count in units of 4\,px, as in Tailwind. So a gap of 4 is 16\,px:
+
+\step{stack-gap-4}{2}
+
+\section{Padding and boxes}
+So far the divs have been invisible. Give one a background and it becomes a box.
+\code{bg.base\_200} is a shade lighter than the window. More on color in the next chapter.
+
+\step{box}{2}
+
+The text is tight against the edge. Padding is space inside the box, around its contents, and
+\code{sw\_s.p(n)} adds it on all four sides:
+
+\step{box-p}{2}
+
+Use \code{px} for just the left and right, and \code{py} for just the top and bottom:
+
+\step[2]{box-px}{3}
+
+\code{sw\_s.rounded.md} rounds the corners:
+
+\step{box-rounded}{3}
+
+A box is as wide as the space it is in. \code{sw\_s.w\_px(n)} gives it a width of its own, in pixels:
+
+\step{box-w}{3}
+
+There is also \code{sw\_s.w(n)}, which counts in units of 4\,px, and \code{h} and \code{h\_px} do the
+same for the height.
 
 \section{Stretching and lining up}
-Items stretch across by default, as in Tailwind's \code{items-stretch}. In a row, each child is as
-tall as the row: the button fills it and the label sits at the top. The first row below is given a
-height so there is room to stretch into. The second adds \code{sw\_s.items.center}, and both children
-move to the middle. Most rows in this book use it.
+Children stretch to fill the space across the div. In a row, that means they are as tall as the row.
+This one is 64\,px tall, so the button is too. The label's text stays at the top:
 
-\drawfn{tutorial/src/layout-stretch.c}{layout-stretch}{8}{21}
-\shot{layout-stretch}{\code{layout-stretch.c}: stretched children, then centred ones}
+\step{stretch}{0}
+
+That is rarely what you want. \code{sw\_s.items.center} keeps the children at their own height and
+lines them up in the middle:
+
+\step{stretch-center}{4}
+
+Most rows in this book use it.
 
 \section{Sharing the room}
-A container only has spare room when it is bigger than its contents. \code{sw\_s.grow(n)} gives a
-child a share of that room in proportion to \code{n}. In the first row, the fixed box comes first and
-the other two split what is left in a one-to-two ratio.
+Children are only as wide as they need to be, which often leaves some room at the end of a row:
 
-\code{sw\_s.flex\_1} starts every sibling from zero instead of from its content, so siblings come out
-the same width even when their labels differ. The second row has two \code{sw\_s.flex\_1} boxes with
-different labels, and they match.
+\step{grow-none}{0}
 
-As in Tailwind, a \code{flex\_1} box is never smaller than its contents. When an equal share is too
-small for one, it takes what it needs and the others share the rest. A box that scrolls can always
-shrink, and so can text fields, bars and graphs.
-\drawfn{tutorial/src/layout-grow.c}{layout-grow}{9}{39}
-\shot{layout-grow}{\code{layout-grow.c}: \code{grow} shares, \code{flex\_1} equalises}
+\code{sw\_s.grow(1)} lets a child take that spare room:
+
+\step{grow-one}{6}
+
+When several children grow, they share it. The number is the size of each share, so here Two gets
+twice as much of the spare room as One:
+
+\step[6]{grow-two}{4}
+
+Growing starts from the size of the text. Two labels with the same share still end up with different
+widths if one has more to say:
+
+\step[6]{grow-uneven}{4}
+
+To make them match, use \code{sw\_s.flex\_1}. It shares out the whole row, not just what is left over:
+
+\step[6]{grow-flex-1}{4}
+
+A \code{flex\_1} box is never smaller than its contents. When an equal share is too small for one, it
+takes what it needs and the others share the rest.
 
 \section{Text that doesn't fit}
-A label is as wide as its text, so a long name can push everything after it out of place. Add
-\code{sw\_s.truncate} and the label gives up width instead, and ends with an ellipsis. With
-\code{sw\_s.flex\_1} it also takes the spare room, which keeps a table's columns in line. In Tailwind
-you may need \code{min-w-0} on the boxes around it. Swan has no need for one.
+A label is as wide as its text, so a long name pushes everything after it out of the window. There is a
+size after this one, but you can't see it:
+
+\step{long}{3}
+
+Add \code{sw\_s.truncate} and the label gives up some width instead. It ends with an ellipsis:
+
+\step{long-truncate}{4}
+
+A short name has the opposite problem. The size comes right after it, so in a list of files the sizes
+wouldn't line up:
+
+\step{long-short}{3}
+
+\code{sw\_s.flex\_1} fixes that, by giving the name all the spare room:
+
+\step{long-flex-1}{4}
+
+Now put it together. Every file needs the same row, so the row goes in a function of its own:
 
 \drawfn{tutorial/src/layout-truncate.c}{layout-truncate}{4}{18}
 \shot[0.3]{layout-truncate}{\code{layout-truncate.c}: the second name is cut, and the sizes line up}
@@ -366,72 +442,105 @@ it once for each file. This is how you build reusable components in Swan: write 
 \code{ui} and whatever it needs to show, and call it wherever you want one.
 
 \section{Pushing things apart}
-\code{sw\_s.justify} places children along their row: \code{start} is the default, \code{center} and
-\code{end} move them, and \code{between} spreads them out. \code{sw\_spacer(ui)} is an empty child that takes all the spare room, so a spacer
-between two labels pushes them to opposite ends.
+Children start at the left of a row. \code{sw\_s.justify} puts them somewhere else, such as the middle:
 
-\drawfn{tutorial/src/layout-justify.c}{layout-justify}{8}{35}
-\shot{layout-justify}{\code{layout-justify.c}: \code{justify} values, then a spacer}
+\step{justify-center}{2}
 
-\section{Padding and fixed sizes}
-\code{sw\_s.p(n)} pads all four sides of a container. \code{sw\_s.px(n)} and \code{sw\_s.py(n)} pad
-the left and right, or the top and bottom. The padding sits inside the background, so the colored
-box grows around its contents. \code{sw\_s.w\_px(n)} and \code{sw\_s.h(n)} fix a container's size in
-pixels and in units. For sizes in pixels, append \code{\_px}.
+Or the end:
 
-\drawfn{tutorial/src/layout-spacing.c}{layout-spacing}{8}{25}
-\shot{layout-spacing}{\code{layout-spacing.c}: padding and fixed boxes}
+\step{justify-end}{2}
 
-\section{A truly centred middle}
-The classic panel problem: a left group, a clock exactly in the middle, and a right group. If the
-left group is wider than the right, a simple spacer layout pushes the clock off centre. The fix is to
-give both outer groups \code{sw\_s.flex\_1}, so they are the same width whenever
-there is room.
+\code{between} spreads them out, with the first and last at the edges:
+
+\step{justify-between}{2}
+
+For more control, use \code{sw\_spacer(ui)}. It is an empty child that takes all the spare room, so it
+pushes everything after it to the far end:
+
+\step{justify-spacer}{5}
+
+\section{A truly centered middle}
+Panels often have something on the left, a clock in the middle, and something on the right. Two spacers
+look like the way to do it:
+
+\step{middle-off}{0}
+
+But the clock isn't in the middle. The spacers are the same width and the labels beside them are not,
+so the longer label pushes the clock to the right. Give both outer labels \code{sw\_s.flex\_1}
+instead, so that they are the same width. Then what is between them has to be in the middle:
+
+\step[5]{middle}{3}
+
+\code{sw\_s.text.right} puts the text at the right of its label. The same idea works when the outer
+parts are divs with several things in them. Here is a real panel:
 
 \drawfn{tutorial/src/layout.c}{layout}{8}{24}
-\shot{layout}{\code{layout.c}: the clock stays centred}
+\shot{layout}{\code{layout.c}: the clock stays centered}
 
 \section{Grids}
 \code{sw\_s.grid\_cols(n)} puts children in \code{n} equal columns, and starts a new line when one is
-full. Items on a line share the height of the tallest. A grid suits tiles, swatches and calendars,
-where every box should match. Nested rows with \code{flex\_1} would need a loop inside a loop.
+full. The children here come from a loop, which is just ordinary C:
 
-\drawfn{tutorial/src/layout-grid.c}{layout-grid}{8}{15}
-\shot{layout-grid}{\code{layout-grid.c}: six labels in three columns}
+\step{grid-3}{5}
+
+Change the number and the same children fall into two columns:
+
+\step{grid-2}{5}
+
+Items on a line share the height of the tallest. A grid suits tiles, swatches and calendars, where
+every box should match.
 
 \section{Reusing styles}\label{sec:bundles}
-When several boxes should look alike, name the look once with \code{SW\_STYLE} and pass it as you
-would any other style. When a style is given twice the last one wins, so what comes after a bundle
-adjusts it. Here the second card takes everything from \code{card} except its background.
+When several boxes should look alike, the styles get repetitive:
 
-\drawfn{tutorial/src/layout-bundle.c}{layout-bundle}{8}{20}
-\shot{layout-bundle}{\code{layout-bundle.c}: two cards, one with its own background}
+\step{card-repeat}{0}
 
-A bundle lasts until the end of the block it is written in, like any local variable. Make it in the
-function that uses it, and don't return one. For a look shared by a whole file, write a macro that
-lists the styles, such as the one below, or a function that draws
-the card.
+Name the look once with \code{SW\_STYLE}, and use the name as you would any other style. The window
+looks exactly the same:
+
+\step[8]{card}{7}
+
+When a style is given twice the last one wins, so what comes after \code{card} adjusts it. Here the
+second card takes everything from \code{card} except its background:
+
+\step{card-override}{8}
+
+A named style lasts until the end of the block it is written in, like any local variable. Make it in the
+function that uses it, and don't return one. For a look shared by a whole file, write a function that
+draws the card, or a macro that lists the styles:
 
 \begin{lstlisting}
-#define CARD sw_s.p(3), sw_s.bg.base_200, sw_s.rounded.lg
+#define CARD sw_s.p(2), sw_s.bg.base_200, sw_s.rounded.lg
 \end{lstlisting}
 
 \section{Fitting the window}\label{sec:responsive}
-A tiling compositor can hand your app any size, so let the layout follow the window. \code{sw\_xs(ui)},
-\code{sw\_sm(ui)}, \code{sw\_md(ui)} and \code{sw\_lg(ui)} are true when the window is at least 480,
-640, 768 or 1024\,px wide. As with Tailwind's prefixes, start with the narrow layout and say what
-changes as it gets wider. \code{sw\_sm(ui)} means ``from 640\,px up'', not ``small windows''.
+A tiling compositor can hand your app any size, so let the layout follow the window. \code{sw\_sm(ui)}
+is true when the window is at least 640\,px wide. Use it to choose between a row and a stack.
+In a narrow window, the boxes stack:
 
-They return a plain \code{bool}, so use them wherever C takes one: to pick a direction, a column count
-such as \code{sw\_s.grid\_cols(sw\_md(ui) ?\ 4 :\ 2)}, or whether to draw something at all.
+\step[3]{window}{2}
+
+In a wide one, the same code puts them side by side:
+
+\begin{center}
+\fbox{\includegraphics[scale=0.19]{figures/step-window-2.png}}
+\end{center}
+
+There are four of these: \code{sw\_xs}, \code{sw\_sm}, \code{sw\_md} and \code{sw\_lg}, for windows at
+least 480, 640, 768 and 1024\,px wide. As with Tailwind's prefixes, start with the narrow layout and
+say what changes as it gets wider. \code{sw\_sm(ui)} means ``from 640\,px up'', not ``small windows''.
+
+They return a plain \code{bool}, so they work anywhere C takes one. This grid has four columns in a
+wide window and two in a narrow one:
+
+\begin{lstlisting}
+sw_div(ui, sw_s.grid_cols(sw_md(ui) ? 4 : 2)) {
+\end{lstlisting}
 
 Some windows are too small for any version of the normal layout. \code{sw\_tiny(ui)} is true under
-256\,px wide or 180\,px tall. Check it first, draw the one thing that matters, and return.
+256\,px wide or 180\,px tall. Check it first, draw the one thing that matters, and return:
 
-\drawfn{tutorial/src/layout-responsive.c}{layout-responsive}{8}{24}
-\shot{layout-responsive}{\code{layout-responsive.c} at 320\,px wide: the cards stack}
-\shot[0.2]{layout-responsive-wide}{The same program at 680\,px wide: the cards go side by side}
-\shot{layout-responsive-tiny}{And in a 100 by 50\,px window}
+\step{window-tiny}{2}
 
 When the width suits but the height runs out, let the content scroll. Keep the header outside the
 scrolling div so that it stays put:

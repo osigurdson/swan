@@ -4,7 +4,7 @@
 Uses tutorial/shot.c in place of the Wayland window, so every figure is the
 real program drawn by the real library.   python3 docs/figures.py
 """
-import os, subprocess, tempfile
+import os, re, subprocess, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from PIL import Image
@@ -14,11 +14,27 @@ ROOT = HERE.parent
 POLLS = {"meter": 60, "cache": 42, "focus": 1, "readings": 2}
 SOURCES = {p.stem: p for d in ("tutorial/src", "listings") for p in (HERE / d).glob("*.c")}
 
-# The same program again in a window of another size.
-SIZES = {"layout-responsive-wide": "680x190", "layout-responsive-tiny": "100x50"}
+SIZES = {}
 
-for name in SIZES:
-    SOURCES[name] = HERE / "tutorial/src" / (name.rsplit("-", 1)[0] + ".c")
+# The layout chapter's steps: each file is the inside of a draw function, after a
+# comment with the window sizes to draw it at. NAME.c gives step-NAME.png, and a
+# second size step-NAME-2.png.
+STEP = """#include "swan.h"
+static void draw(sw_ui *ui, void *data)
+{
+	(void)data;
+#include "%s"
+}
+int main(void)
+{
+	return sw_run(&(sw_app){ .draw = draw });
+}
+"""
+STEPS = {}
+for path in sorted((HERE / "tutorial/steps").glob("*.c")):
+    for i, size in enumerate(re.findall(r"\d+x\d+", path.read_text().split("\n", 1)[0])):
+        name = f"step-{path.stem}" + (f"-{i + 1}" if i else "")
+        STEPS[name], SIZES[name] = path, size
 SOURCES["search"] = ROOT / "examples/search.c"
 (HERE / "figures").mkdir(exist_ok=True)
 subprocess.run(["make", "-s", "-C", str(ROOT), "all"], check=True)
@@ -44,6 +60,9 @@ def figure(tmp, objects, name, src):
 
 with tempfile.TemporaryDirectory() as t, ThreadPoolExecutor(os.cpu_count()) as pool:
     tmp = Path(t)
+    for name, path in STEPS.items():
+        SOURCES[name] = tmp / f"{name}.c"
+        SOURCES[name].write_text(STEP % path)
     objects = [tmp / f"lib-{src.stem}.o" for src in lib]
     list(pool.map(lambda job: subprocess.run([*cc, "-c", "-o", *job], check=True), zip(objects, lib)))
     for name in pool.map(lambda job: figure(tmp, objects, *job), sorted(SOURCES.items())):
