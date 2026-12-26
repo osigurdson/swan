@@ -105,7 +105,11 @@ static const struct {
 /* A theme: a colour for each sw_color (0xAARRGGBB) and the corner
  * radius of buttons. Built in: "dark" (the default), "light", "nord",
  * "dracula", "catppuccin", "latte", "gruvbox", "solarized", "tokyo-night",
- * "rose-pine", "everforest" and "synthwave"; sw_theme_at lists them. */
+ * "rose-pine", "everforest", "synthwave", "github-dark", "github-light",
+ * "one-dark", "night-owl", "ayu", "kanagawa", "nightfox", "oxocarbon",
+ * "matte-black", "vantablack", "vague", "vesper", "miasma", "osaka-jade",
+ * "flexoki", "flexoki-light", "gruvbox-light" and "rose-pine-dawn";
+ * sw_theme_at lists them. */
 typedef struct sw_theme {
 	const char *name;
 	uint32_t colors[SW_COLOR_COUNT];

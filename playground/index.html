@@ -18841,6 +18841,358 @@ function initVim(CodeMirror5) {
 </script>
 <script>
 "use strict";
+/*! Third-party notices for this page.
+
+---- OFL.txt ----
+
+Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+
+
+---- NERD-FONTS-LICENSE.txt ----
+
+# Nerd Fonts Licensing
+
+There are various sources used under various licenses:
+
+* Nerd Fonts source fonts, patched fonts, and folders with explict OFL SIL files are licensed under SIL OPEN FONT LICENSE Version 1.1 (see below).
+* Nerd Fonts original source code files (such as `.sh`, `.py`, `font-patcher` and others) are licensed under the MIT License (MIT) (see below).
+* Many other licenses are present in this project for even more detailed breakdown see: [License Audit](https://github.com/ryanoasis/nerd-fonts/blob/-/license-audit.md).
+
+## Source files not in folders containing an explicit license are using the MIT License (MIT)
+
+The MIT License (MIT)
+
+Copyright (c) 2014 Ryan L McIntyre
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## Various Fonts, Patched Fonts, SVGs, Glyph Fonts, and any files in a folder with explicit SIL OFL 1.1 License
+
+Copyright (c) 2014, Ryan L McIntyre (https://ryanlmcintyre.com).
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+
+
+---- THEMES-LICENSES.txt ----
+
+Swan's built-in themes use colours from the projects below. Swan maps them to
+its own roles, and adjusts a few colours or adds its own where a theme needs
+readable text or a clear status colour. The names say where the colours come
+from. These projects don't endorse Swan.
+
+"dark", "light" and "synthwave" are Swan's own.
+
+==== MIT License ====
+
+nord
+  https://github.com/nordtheme/nord
+  Copyright (c) 2016-present Sven Greb <development@svengreb.de> (https://www.svengreb.de)
+
+dracula
+  https://github.com/dracula/dracula-theme
+  Copyright (c) 2023 Dracula Theme
+
+dracula
+  https://github.com/dracula/vim
+  Copyright (c) 2016 Dracula Theme
+
+catppuccin, latte
+  https://github.com/catppuccin/palette
+  Copyright (c) 2021 Catppuccin
+
+solarized
+  https://github.com/altercation/solarized
+  Copyright (c) 2011 Ethan Schoonover
+
+tokyo-night
+  https://github.com/tokyo-night/tokyo-night-vscode-theme
+  Copyright (c) 2018-present Enkia
+
+rose-pine, rose-pine-dawn
+  https://github.com/rose-pine/palette
+  Copyright (c) mvllow
+
+everforest
+  https://github.com/sainnhe/everforest
+  Copyright (c) 2019 sainnhe
+
+github-dark, github-light
+  https://github.com/primer/primitives
+  Copyright (c) 2018 GitHub Inc.
+
+github-dark, github-light
+  https://github.com/primer/github-vscode-theme
+  Copyright (c) 2020 Primer
+
+one-dark
+  https://github.com/atom/one-dark-syntax
+  Copyright (c) 2016 GitHub Inc.
+
+night-owl
+  https://github.com/sdras/night-owl-vscode-theme
+  Copyright (c) 2018 Sarah Drasner
+
+ayu
+  https://github.com/ayu-theme/ayu-colors
+  Copyright (c) Konstantin Pschera <me@kons.ch> (kons.ch)
+
+kanagawa
+  https://github.com/rebelot/kanagawa.nvim
+  Copyright (c) 2021 Tommaso Laurenzi
+
+nightfox
+  https://github.com/EdenEast/nightfox.nvim
+  Copyright (c) 2021 James Simpson
+
+oxocarbon
+  https://github.com/nyoom-engineering/oxocarbon.nvim
+  Copyright (c) 2022 Riccardo Mazzarini
+
+matte-black (by tahayvr), vantablack
+  https://github.com/omacom/omarchy
+  Copyright (c) David Heinemeier Hansson
+
+vague
+  https://github.com/vague-theme/vague.nvim
+  Copyright (c) 2024 Alberto Hernandez
+
+vesper
+  https://github.com/raunofreiberg/vesper
+  Copyright (c) 2023 Rauno Freiberg
+
+osaka-jade
+  https://github.com/Justikun/omarchy-osaka-jade-theme
+  Copyright (c) 2025 Justin Lowry
+
+flexoki, flexoki-light
+  https://github.com/kepano/flexoki
+  Copyright (c) 2023 Steph Ango
+
+gruvbox, gruvbox-light
+  https://github.com/morhetz/gruvbox, by morhetz
+  Its README gives the licence as MIT/X11. It has no copyright line to repeat.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==== CC0 1.0 Universal (public domain) ====
+
+miasma
+  https://github.com/xero/miasma.nvim, by xero
+  https://creativecommons.org/publicdomain/zero/1.0/
+*/
 // The palettes from src/themes.c, with colours in the order of ROLES.
 const ROLES = ['primary', 'primary_content', 'secondary', 'secondary_content', 'accent', 'accent_content', 'neutral', 'neutral_content', 'base_100', 'base_200', 'base_300', 'base_content', 'info', 'info_content', 'success', 'success_content', 'warning', 'warning_content', 'error', 'error_content', 'muted'];
 const THEMES = [
@@ -18856,6 +19208,24 @@ const THEMES = [
 	{ name: "rose-pine", radius: 10, colors: [0xffc4a7e7, 0xff191724, 0xffebbcba, 0xff191724, 0xff9ccfd8, 0xff191724, 0xff403d52, 0xffe0def4, 0xff191724, 0xff26233a, 0xff403d52, 0xffe0def4, 0xff9ccfd8, 0xff191724, 0xff9ccfd8, 0xff191724, 0xfff6c177, 0xff191724, 0xffeb6f92, 0xff191724, 0xff908caa] },
 	{ name: "everforest", radius: 6, colors: [0xffa7c080, 0xff2d353b, 0xffd699b6, 0xff2d353b, 0xff83c092, 0xff2d353b, 0xff475258, 0xffd3c6aa, 0xff2d353b, 0xff343f44, 0xff475258, 0xffd3c6aa, 0xff7fbbb3, 0xff2d353b, 0xffa7c080, 0xff2d353b, 0xffdbbc7f, 0xff2d353b, 0xffe67e80, 0xff2d353b, 0xff9da9a0] },
 	{ name: "synthwave", radius: 12, colors: [0xffff3ea5, 0xff1a1033, 0xff7b5cff, 0xfff0e6ff, 0xff2de2e6, 0xff1a1033, 0xff3a2a63, 0xfff0e6ff, 0xff1a1033, 0xff261a47, 0xff3a2a63, 0xfff0e6ff, 0xff4cc9f0, 0xff1a1033, 0xff72f1b8, 0xff1a1033, 0xfffede5d, 0xff1a1033, 0xfffe4450, 0xff1a1033, 0xffb4a5d6] },
+	{ name: "github-dark", radius: 6, colors: [0xff4493f8, 0xff0d1117, 0xffab7df8, 0xff0d1117, 0xffdb61a2, 0xff0d1117, 0xff3d444d, 0xffffffff, 0xff0d1117, 0xff151b23, 0xff262c36, 0xfff0f6fc, 0xff58a6ff, 0xff0d1117, 0xff3fb950, 0xff0d1117, 0xffd29922, 0xff0d1117, 0xfff85149, 0xff0d1117, 0xff9198a1] },
+	{ name: "github-light", radius: 6, colors: [0xff0969da, 0xffffffff, 0xff8250df, 0xffffffff, 0xffbf3989, 0xffffffff, 0xff25292e, 0xffffffff, 0xffffffff, 0xfff6f8fa, 0xffe6eaef, 0xff1f2328, 0xff218bff, 0xff1f2328, 0xff1a7f37, 0xffffffff, 0xff9a6700, 0xffffffff, 0xffcf222e, 0xffffffff, 0xff59636e] },
+	{ name: "one-dark", radius: 6, colors: [0xff61afef, 0xff282c34, 0xffc678dd, 0xff282c34, 0xff56b6c2, 0xff282c34, 0xff4b5263, 0xffffffff, 0xff282c34, 0xff2f343d, 0xff3e4451, 0xffabb2bf, 0xff56b6c2, 0xff282c34, 0xff98c379, 0xff282c34, 0xffe5c07b, 0xff282c34, 0xffe06c75, 0xff282c34, 0xff828997] },
+	{ name: "night-owl", radius: 6, colors: [0xff82aaff, 0xff011627, 0xffc792ea, 0xff011627, 0xff7fdbca, 0xff011627, 0xff234d70, 0xffd6deeb, 0xff011627, 0xff0b253a, 0xff1d3b53, 0xffd6deeb, 0xff78ccf0, 0xff011627, 0xff22da6e, 0xff011627, 0xffffeb95, 0xff011627, 0xffef5350, 0xff011627, 0xff5f7e97] },
+	{ name: "ayu", radius: 6, colors: [0xffffb454, 0xff0d1017, 0xff59c2ff, 0xff0d1017, 0xff95e6cb, 0xff0d1017, 0xff2d3442, 0xffffffff, 0xff0d1017, 0xff161a24, 0xff252b38, 0xffbfbdb6, 0xff39bae6, 0xff0d1017, 0xffaad94c, 0xff0d1017, 0xffff8f40, 0xff0d1017, 0xfff07178, 0xff0d1017, 0xff8a93a0] },
+	{ name: "kanagawa", radius: 4, colors: [0xff7e9cd8, 0xff16161d, 0xff957fb8, 0xff16161d, 0xff7aa89f, 0xff16161d, 0xff54546d, 0xffdcd7ba, 0xff1f1f28, 0xff2a2a37, 0xff363646, 0xffdcd7ba, 0xff7fb4ca, 0xff16161d, 0xff98bb6c, 0xff16161d, 0xffe6c384, 0xff16161d, 0xffe46876, 0xff16161d, 0xff938aa9] },
+	{ name: "nightfox", radius: 6, colors: [0xff719cd6, 0xff131a24, 0xff9d79d6, 0xff131a24, 0xfff4a261, 0xff131a24, 0xff39506d, 0xffdfdfe0, 0xff192330, 0xff212e3f, 0xff29394f, 0xffcdcecf, 0xff63cdcf, 0xff131a24, 0xff81b29a, 0xff131a24, 0xffdbc074, 0xff131a24, 0xffc94f6d, 0xff131a24, 0xff738091] },
+	{ name: "oxocarbon", radius: 0, colors: [0xff78a9ff, 0xff161616, 0xffbe95ff, 0xff161616, 0xff08bdba, 0xff161616, 0xff525252, 0xffffffff, 0xff161616, 0xff262626, 0xff393939, 0xfff2f4f8, 0xff82cfff, 0xff161616, 0xff42be65, 0xff161616, 0xffffab91, 0xff161616, 0xffee5396, 0xff161616, 0xffa2a9b0] },
+	{ name: "matte-black", radius: 4, colors: [0xffe68e0d, 0xff121212, 0xff8a8a8d, 0xff121212, 0xffffc107, 0xff121212, 0xff333333, 0xffeaeaea, 0xff121212, 0xff1e1e1e, 0xff2a2a2a, 0xffbebebe, 0xffbebebe, 0xff121212, 0xff8fae5d, 0xff121212, 0xffffc107, 0xff121212, 0xffd35f5f, 0xff121212, 0xff8a8a8d] },
+	{ name: "vantablack", radius: 0, colors: [0xffececec, 0xff000000, 0xffb0b0b0, 0xff000000, 0xff8d8d8d, 0xff000000, 0xff2e2e2e, 0xffffffff, 0xff000000, 0xff141414, 0xff262626, 0xffffffff, 0xff9fb4c7, 0xff000000, 0xff8fb996, 0xff000000, 0xffd9c27e, 0xff000000, 0xffd98c8c, 0xff000000, 0xff8d8d8d] },
+	{ name: "vague", radius: 6, colors: [0xff6e94b2, 0xff141415, 0xffbb9dbd, 0xff141415, 0xffb4d4cf, 0xff141415, 0xff333738, 0xffcdcdcd, 0xff141415, 0xff1c1c24, 0xff252530, 0xffcdcdcd, 0xff7e98e8, 0xff141415, 0xff7fa563, 0xff141415, 0xfff3be7c, 0xff141415, 0xffd8647e, 0xff141415, 0xff878787] },
+	{ name: "vesper", radius: 6, colors: [0xffffc799, 0xff101010, 0xffa0a0a0, 0xff101010, 0xff99ffe4, 0xff101010, 0xff343434, 0xffffffff, 0xff101010, 0xff1c1c1c, 0xff282828, 0xffffffff, 0xffa0a0a0, 0xff101010, 0xff99ffe4, 0xff101010, 0xffffc799, 0xff101010, 0xffff8080, 0xff101010, 0xffa0a0a0] },
+	{ name: "miasma", radius: 2, colors: [0xff78824b, 0xff1c1c1c, 0xffbb7744, 0xff1c1c1c, 0xffc9a554, 0xff1c1c1c, 0xff43492a, 0xffd7c483, 0xff222222, 0xff2c2c2c, 0xff383838, 0xffc2c2b0, 0xffd7c483, 0xff1c1c1c, 0xff5f875f, 0xff1c1c1c, 0xffc9a554, 0xff1c1c1c, 0xffb36d43, 0xff1c1c1c, 0xff8f8f80] },
+	{ name: "osaka-jade", radius: 6, colors: [0xff509475, 0xff111c18, 0xff2dd5b7, 0xff111c18, 0xffd2689c, 0xff111c18, 0xff53685b, 0xfff6f5dd, 0xff111c18, 0xff23372b, 0xff32473b, 0xffc1c497, 0xffacd4cf, 0xff111c18, 0xff63b07a, 0xff111c18, 0xffe5c736, 0xff111c18, 0xffff5345, 0xff111c18, 0xff81b8a8] },
+	{ name: "flexoki", radius: 4, colors: [0xff4385be, 0xff100f0f, 0xff8b7ec8, 0xff100f0f, 0xff3aa99f, 0xff100f0f, 0xff403e3c, 0xfffffcf0, 0xff100f0f, 0xff1c1b1a, 0xff343331, 0xffcecdc3, 0xff66a0c8, 0xff100f0f, 0xff879a39, 0xff100f0f, 0xffd0a215, 0xff100f0f, 0xffd14d41, 0xff100f0f, 0xff878580] },
+	{ name: "flexoki-light", radius: 4, colors: [0xff205ea6, 0xfffffcf0, 0xff5e409d, 0xfffffcf0, 0xff24837b, 0xfffffcf0, 0xff575653, 0xfffffcf0, 0xfffffcf0, 0xfff2f0e5, 0xffdad8ce, 0xff100f0f, 0xff3171b2, 0xfffffcf0, 0xff66800b, 0xfffffcf0, 0xffad8301, 0xff100f0f, 0xffaf3029, 0xfffffcf0, 0xff6f6e69] },
+	{ name: "gruvbox-light", radius: 2, colors: [0xffaf3a03, 0xfffbf1c7, 0xff8f3f71, 0xfffbf1c7, 0xff427b58, 0xfffbf1c7, 0xff7c6f64, 0xfffbf1c7, 0xfffbf1c7, 0xffebdbb2, 0xffd5c4a1, 0xff3c3836, 0xff076678, 0xfffbf1c7, 0xff79740e, 0xfffbf1c7, 0xffb57614, 0xff282828, 0xff9d0006, 0xfffbf1c7, 0xff7c6f64] },
+	{ name: "rose-pine-dawn", radius: 10, colors: [0xff907aa9, 0xff191724, 0xffd7827e, 0xff191724, 0xff56949f, 0xff191724, 0xff575279, 0xfffffaf3, 0xfffaf4ed, 0xfff2e9e1, 0xffdfdad9, 0xff575279, 0xff286983, 0xfffffaf3, 0xff56949f, 0xff191724, 0xffea9d34, 0xff191724, 0xffb4637a, 0xff191724, 0xff797593] },
 ];
 
 // Swan's frame in JavaScript: a port of src/layout.c, and of the styles,

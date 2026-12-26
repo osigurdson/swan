@@ -748,7 +748,7 @@ static void test_theme_switch(void)
 	ui_free(&ui);
 
 	CHECK(strcmp(sw_theme_at(0), "dark") == 0);
-	CHECK(sw_theme_at(11) && !sw_theme_at(12) && !sw_theme_at(-1));
+	CHECK(sw_theme_at(29) && !sw_theme_at(30) && !sw_theme_at(-1));
 }
 
 /* sw_next_theme steps through the built-in themes and wraps, and a custom

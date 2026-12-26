@@ -158,6 +158,7 @@ DIST_FILES := $(DIST)/lib/libswan.a $(DIST)/swan.h $(DIST)/swan-system.h $(DIST)
 	$(DIST)/templates/starter.c $(DIST)/templates/hot-host.c $(AGENTS_GUIDES) \
 	$(CLI_EXAMPLES:%=$(DIST)/examples/%.c) \
 	$(DIST)/licenses/LICENSE $(DIST)/licenses/OFL.txt $(DIST)/licenses/NERD-FONTS-LICENSE.txt \
+	$(DIST)/licenses/THEMES-LICENSES.txt \
 	$(DIST)/VERSION
 dist:
 	@$(MAKE) --no-print-directory BUILD=$(BUILD)/dist-build DIST=$(DIST) OPT="$(DIST_OPT)" dist-files
@@ -176,7 +177,7 @@ $(DIST)/%.h: include/%.h
 # The objects tell it which internal names to make static: everything global
 # but sw_* and swansys_*, the same rule libswan.a enforces with objcopy.
 AMALGAMATION_SOURCES := $(PROTOCOLS:%=$(GEN)/%-protocol.c) $(FONT_SOURCE) $(SOURCES) $(COMPONENTS) $(SYSTEM_SOURCES)
-SWAN_LICENSES := LICENSE fonts/OFL.txt fonts/NERD-FONTS-LICENSE.txt
+SWAN_LICENSES := LICENSE fonts/OFL.txt fonts/NERD-FONTS-LICENSE.txt third_party/themes/THEMES-LICENSES.txt
 $(DIST)/swan.c: tools/amalgamate.py $(AMALGAMATION_SOURCES) $(HEADERS) $(SYSTEM_HEADERS) $(PROTOCOL_HEADERS) \
 		$(LIB_OBJECTS) $(SYSTEM_OBJECTS) $(SWAN_LICENSES) $(DIST)/VERSION
 	@mkdir -p $(@D)
@@ -195,6 +196,8 @@ $(DIST)/templates/%: cli/templates/%
 $(DIST)/examples/%: examples/%
 	install -Dm644 $< $@
 $(DIST)/licenses/LICENSE: LICENSE
+	install -Dm644 $< $@
+$(DIST)/licenses/THEMES-LICENSES.txt: third_party/themes/THEMES-LICENSES.txt
 	install -Dm644 $< $@
 $(DIST)/licenses/%: fonts/%
 	install -Dm644 $< $@

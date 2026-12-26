@@ -121,3 +121,12 @@ make gallery    # refresh the screenshots with swan shot (needs libpulse-simple 
 `make install-cli` links `~/.local/bin/swan` to `cli/swan`, so edits to the script take
 effect at once. With `--watch`, saving a file in `src/`, `system/`, `components/` or
 `include/` rebuilds both the library and the app.
+
+## Licences
+
+Swan is [MIT licensed](LICENSE). Every app also contains third-party work: the
+[font](fonts/OFL.txt) and its [icons](fonts/NERD-FONTS-LICENSE.txt), the
+[theme colours](third_party/themes/THEMES-LICENSES.txt), and Wayland protocol code. If you
+give your app to other people, include their notices. The comment at the top of `swan.c` has
+the first three, and each protocol's notice is above its code in the same file, so shipping a
+copy of `swan.c` with the app covers all of them.
