@@ -132,7 +132,7 @@ static void draw(sw_ui *ui, void *data) {
     char btn_text[32];
 
     snprintf(btn_text, sizeof btn_text, "Clicked %d", c->clicks);
-    sw_div(ui, sw_s.items.center) {
+    sw_div(ui, sw_s.items.start) {
         sw_label(ui, "Hello, Swan!");
         if (sw_btn(ui, btn_text)) {
             c->clicks++;
@@ -201,12 +201,12 @@ this should be familiar. If not, know that a div is a box that holds other thing
 them from top to bottom unless you say otherwise. Here we get a label "Hello, Swan!" stacked on top
 of a button which displays the number of times it has been clicked.
 
-Everything after \code{ui} is a style. There is just one here: \code{sw\_s.items.center} centers the
-children from side to side. All styles live in \code{sw\_s}, so type \code{sw\_s.} in an editor with
+Everything after \code{ui} is a style. There is just one here: \code{sw\_s.items.start} lines the
+children up on the left. All styles live in \code{sw\_s}, so type \code{sw\_s.} in an editor with
 completion to see them. More on layout in Chapter~\ref{chap:layout}.
 
 \begin{lstlisting}
-    sw_div(ui, sw_s.items.center) {
+    sw_div(ui, sw_s.items.start) {
         sw_label(ui, "Hello, Swan!");
         if (sw_btn(ui, btn_text)) {
             c->clicks++;
@@ -225,18 +225,18 @@ directly on the app.
 $ swan run helloswan.c --watch
 \end{lstlisting}
 
-Try it now, change the message in the label. Then change \code{center} to \code{start} to move
-the label and the button to the left:
+Try it now, change the message in the label. Then change \code{start} to \code{center} to move
+the label and the button to the middle:
 
 \begin{lstlisting}
-    sw_div(ui, sw_s.items.start) {
+    sw_div(ui, sw_s.items.center) {
 \end{lstlisting}
 
 Finally, deliberately introduce a compilation error (e.g. float f = "hello";) to see how
 the watch mode behaves.
 
 \shot{hello-edit}{Changing the label text: \code{hello-edit.c}}
-\shot{hello-start}{The starter with \code{sw\_s.items.start}: \code{hello-start.c}}
+\shot{hello-center}{The starter with \code{sw\_s.items.center}: \code{hello-center.c}}
 \shot[0.24]{hello-error}{The compiler's message appears in the window, with the file and line first}
 
 %--------------------------------------------------------------------
