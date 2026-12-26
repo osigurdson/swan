@@ -821,6 +821,10 @@ hot_build() {
 	if ! compile "$1" "$module" hot; then
 		message=$(sed -E 's/\x1b\[[0-9;]*[mK]//g' "$HOT_DIR/compile.log" 2>/dev/null |
 			awk 'NR == 1 { message = $0 }
+			     # slangc puts the place and the detail on lines of their own.
+			     /^error\[/ && !slang { slang = $0; sub(/^[^:]*: /, "", slang) }
+			     slang && $1 == "-->" { message = $2 ": error: " slang }
+			     slang && /\^/ { sub(/.*\^ */, ""); if ($0) message = message ": " $0; exit }
 			     /error:|undefined reference|multiple definition/ { message = $0; exit }
 			     END { print message }')
 		printf '!%s\n' "${message:-Build failed. See terminal.}" >"$HOT_DIR/current.new" || return 1
