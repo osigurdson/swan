@@ -115,6 +115,8 @@ enum paint_type {
 	P_NODE,
 	P_FILL,
 	P_BORDER,
+	P_LINE,
+	P_ARC,
 	P_TEXT,
 	P_TEXT_IN,
 	P_CLIP_BEGIN,
@@ -127,6 +129,8 @@ struct paint {
 	sw_rect r; /* relative to node */
 	int radius;
 	uint32_t argb, line;
+	float at[4]; /* P_LINE: x1, y1, x2, y2; P_ARC: from, to */
+	float thickness;
 	long text_at;
 	unsigned char px, align; /* P_TEXT_IN */
 	bool bold;
@@ -496,7 +500,8 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		l->items = (unsigned char)s.value;
 		break;
 	case SW__INTENT:
-		if (n->kind != K_SPACE) { /* so a control can pass it on */
+		/* So a control can pass it on: a div is one if it has an id. */
+		if (n->kind != K_SPACE && !(n->kind == K_DIV && n->id)) {
 			misuse(call,
 			       "sw_s.primary, sw_s.error and so on are for buttons; here, use the same name in sw_s.bg or sw_s.text");
 		}
@@ -1271,6 +1276,60 @@ void sw_border_argb(sw_ui *ui, sw_rect r, int radius, uint32_t line,
 				      .line = line });
 }
 
+void sw_line(sw_ui *ui, float x1, float y1, float x2, float y2, float width,
+	     sw_color color)
+{
+	check_frame(ui, "sw_line");
+	sw_line_argb(ui, x1, y1, x2, y2, width,
+		     theme_color(ui, (float)color, "sw_line"));
+}
+
+void sw_line_argb(sw_ui *ui, float x1, float y1, float x2, float y2,
+		  float width, uint32_t argb)
+{
+	check_frame(ui, "sw_line");
+	float sum = x1 + y1 + x2 + y2;
+	if (!(width > 0) || !isfinite(width) || !isfinite(sum))
+		misuse("sw_line",
+		       "the width must be above 0, and all of it finite");
+	/* What it covers, in whole pixels. */
+	int left = (int)floorf(fminf(x1, x2) - width / 2);
+	int top = (int)floorf(fminf(y1, y2) - width / 2);
+	int right = (int)ceilf(fmaxf(x1, x2) + width / 2);
+	int bottom = (int)ceilf(fmaxf(y1, y2) + width / 2);
+	add_paint(ui, (struct paint){
+			      .type = P_LINE,
+			      .node = draw_node(ui),
+			      .r = { left, top, right - left, bottom - top },
+			      .at = { x1, y1, x2, y2 },
+			      .thickness = width,
+			      .argb = argb });
+}
+
+void sw_arc(sw_ui *ui, sw_rect r, float width, float from, float to,
+	    sw_color color)
+{
+	check_frame(ui, "sw_arc");
+	sw_arc_argb(ui, r, width, from, to,
+		    theme_color(ui, (float)color, "sw_arc"));
+}
+
+void sw_arc_argb(sw_ui *ui, sw_rect r, float width, float from, float to,
+		 uint32_t argb)
+{
+	check_frame(ui, "sw_arc");
+	if (!(width > 0) || !isfinite(width) || !isfinite(from) ||
+	    !isfinite(to))
+		misuse("sw_arc",
+		       "the width must be above 0, and all of it finite");
+	add_paint(ui, (struct paint){ .type = P_ARC,
+				      .node = draw_node(ui),
+				      .r = r,
+				      .at = { from, to },
+				      .thickness = width,
+				      .argb = argb });
+}
+
 uint32_t sw_mix(uint32_t a, uint32_t b, float amount)
 {
 	amount = amount > 0 ? fminf(amount, 1) : 0;
@@ -1935,6 +1994,13 @@ static void look_over_drawings(sw_ui *ui)
 		h = hash_int(hash_int(h, p->r.w), p->r.h);
 		h = hash_int(hash_int(h, p->radius), (int)p->argb);
 		h = hash_int(hash_int(h, (int)p->line), p->px + 256 * p->bold);
+		if (p->type == P_LINE || p->type == P_ARC) {
+			int bits[5];
+			memcpy(bits, p->at, sizeof p->at);
+			memcpy(bits + 4, &p->thickness, sizeof p->thickness);
+			for (int b = 0; b < 5; b++)
+				h = hash_int(h, bits[b]);
+		}
 		if (p->type == P_TEXT || p->type == P_TEXT_IN) {
 			for (const char *c = text_at(ui, p->text_at); *c; c++)
 				h = hash_int(h, *c);
@@ -2123,6 +2189,20 @@ static void paint_all(sw_ui *ui)
 					    radius - (float)line, p->argb);
 			break;
 		}
+		case P_LINE: {
+			const struct layout_node *l = &ui->layout[p->node];
+			canvas_line(&ui->canvas, scaled(ui, l->x + p->at[0]),
+				    scaled(ui, l->y + p->at[1]),
+				    scaled(ui, l->x + p->at[2]),
+				    scaled(ui, l->y + p->at[3]),
+				    scaled(ui, p->thickness), p->argb);
+			break;
+		}
+		case P_ARC:
+			canvas_arc(&ui->canvas, custom_rect(ui, p),
+				   scaled(ui, p->thickness), p->at[0], p->at[1],
+				   p->argb);
+			break;
 		case P_TEXT_IN:
 			paint_text_in(ui, p);
 			break;

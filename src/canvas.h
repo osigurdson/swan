@@ -41,6 +41,13 @@ void canvas_fill_rounded(struct canvas *canvas, struct rect r, float radius,
 void canvas_outline(struct canvas *canvas, struct rect r, int thickness,
 		    uint32_t argb);
 
+/* A line with round ends, and part of the ring that just fits in r, from and to
+ * in turns clockwise from the top. thickness is in pixels. Antialiased. */
+void canvas_line(struct canvas *canvas, float x1, float y1, float x2, float y2,
+		 float thickness, uint32_t argb);
+void canvas_arc(struct canvas *canvas, struct rect r, float thickness,
+		float from, float to, uint32_t argb);
+
 /* Decode one UTF-8 character from *text and advance past it. Invalid bytes
  * decode as U+FFFD, one byte at a time. Returns 0 at the end of the string. */
 uint32_t utf8_next(const char **text);

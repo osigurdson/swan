@@ -104,6 +104,63 @@ static void blend(struct canvas *canvas, int x, int y, uint32_t argb,
 	*pixel = over(premultiply(argb, alpha), *pixel);
 }
 
+/* Pixels within half a thickness of the line are inside. */
+void canvas_line(struct canvas *canvas, float x1, float y1, float x2, float y2,
+		 float thickness, uint32_t argb)
+{
+	float half = thickness / 2, dx = x2 - x1, dy = y2 - y1;
+	float length2 = dx * dx + dy * dy;
+	int left = (int)floorf(fminf(x1, x2) - half - 1);
+	int top = (int)floorf(fminf(y1, y2) - half - 1);
+	int right = (int)ceilf(fmaxf(x1, x2) + half + 1);
+	int bottom = (int)ceilf(fmaxf(y1, y2) + half + 1);
+	struct rect r = bounds(canvas, (struct rect){ left, top, right - left,
+						      bottom - top });
+
+	for (int y = r.y; y < r.y + r.h; y++) {
+		for (int x = r.x; x < r.x + r.w; x++) {
+			float px = x + 0.5f - x1, py = y + 0.5f - y1;
+			float t = length2 > 0 ? (px * dx + py * dy) / length2 :
+						0;
+			t = fminf(fmaxf(t, 0), 1);
+			float d = hypotf(px - t * dx, py - t * dy);
+			blend(canvas, x, y, argb, fminf(half + 0.5f - d, 1));
+		}
+	}
+}
+
+void canvas_arc(struct canvas *canvas, struct rect r, float thickness,
+		float from, float to, uint32_t argb)
+{
+	const float turn = 6.28318531f;
+	float half = thickness / 2;
+	float radius = (float)(r.w < r.h ? r.w : r.h) / 2 - half;
+	float cx = r.x + r.w / 2.0f, cy = r.y + r.h / 2.0f;
+	bool whole = to - from >= 1;
+	struct rect b = bounds(canvas, r);
+
+	if (radius <= 0 || !(to > from))
+		return;
+	float ax = radius * sinf(from * turn), ay = -radius * cosf(from * turn);
+	float bx = radius * sinf(to * turn), by = -radius * cosf(to * turn);
+	for (int y = b.y; y < b.y + b.h; y++) {
+		for (int x = b.x; x < b.x + b.w; x++) {
+			float px = x + 0.5f - cx, py = y + 0.5f - cy;
+			float d = fabsf(hypotf(px, py) - radius);
+			if (d >= half + 0.5f)
+				continue;
+			if (!whole) {
+				float at = atan2f(px, -py) / turn - from;
+				/* Past its ends, the distance to the nearer. */
+				if (at - floorf(at) > to - from)
+					d = fminf(hypotf(px - ax, py - ay),
+						  hypotf(px - bx, py - by));
+			}
+			blend(canvas, x, y, argb, fminf(half + 0.5f - d, 1));
+		}
+	}
+}
+
 int scale_length(int logical, unsigned scale120)
 {
 	int64_t scaled = (int64_t)logical * scale120;

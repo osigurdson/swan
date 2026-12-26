@@ -639,12 +639,27 @@ static void remember_twice_draw(sw_ui *ui, void *data)
 	}
 }
 
+static void stepper_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	int value = 1;
+	swc_stepper(ui, &value, 8, 1, 1);
+}
+
+static void div_color_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_div(ui, sw_s.primary)
+		sw_label(ui, "one");
+}
+
 static void test_misuse(void)
 {
-	void (*const draws[])(sw_ui *, void *) = { intent_draw, sideways_draw,
-						   truncate_btn_draw,
-						   remember_window_draw,
-						   remember_twice_draw };
+	void (*const draws[])(sw_ui *, void *) = {
+		intent_draw,	      sideways_draw,	   truncate_btn_draw,
+		remember_window_draw, remember_twice_draw, stepper_draw,
+		div_color_draw
+	};
 
 	for (size_t i = 0; i < sizeof draws / sizeof *draws; i++) {
 		pid_t child = fork();
@@ -2115,6 +2130,208 @@ static void test_kept(void)
 	ui_free(&ui);
 }
 
+struct control_state {
+	bool box, toggle, open, off, cached;
+	int radio, tab, steps, changes;
+	float x, y;
+};
+
+/* Each row is 20 px and there are no gaps, so a test knows where to click. */
+static void controls_draw(sw_ui *ui, void *data)
+{
+	static const char *const names[] = { "a", "b" };
+	struct control_state *s = data;
+	sw_style off = sw_s.disabled(s->off), h = sw_s.h_px(20);
+
+	sw_div(ui, sw_s.gap(0), s->cached ? sw_s.cache(1) : sw_s.gap(0)) {
+		s->changes += sw_checkbox(ui, "box", &s->box, h, off);
+		s->changes += swc_toggle(ui, "toggle", &s->toggle, h, off);
+		sw_div(ui, sw_s.flex_row, sw_s.gap(0)) {
+			for (int i = 0; i < 2; i++)
+				s->changes += sw_radio(ui, "", &s->radio, i + 5,
+						       h, sw_s.w_px(20), off);
+		}
+		s->changes += swc_tabs(ui, names, 2, &s->tab, sw_s.sm,
+				       sw_s.primary, sw_s.p(0), off);
+		s->changes += swc_stepper(ui, &s->steps, 0, 5, 2, sw_s.sm, off);
+	}
+}
+
+static void click_at(sw_ui *ui, uint32_t *pixels, int x, int y)
+{
+	move_to(ui, x, y);
+	press(ui);
+	settle(ui, pixels);
+	let_go(ui);
+	settle(ui, pixels);
+}
+
+static void test_controls(void)
+{
+	struct control_state s = { .radio = 9, .steps = 1 };
+	sw_app app = {
+		.draw = controls_draw, .state = &s, .width = 144, .height = 144
+	};
+	sw_ui ui;
+	uint32_t pixels[144 * 144];
+	CHECK(ui_init(&ui, &app));
+	settle(&ui, pixels);
+
+	for (int cached = 0; cached < 2; cached++) {
+		s = (struct control_state){ .radio = 9,
+					    .steps = 1,
+					    .cached = cached };
+		settle(&ui, pixels);
+		click_at(&ui, pixels, 12, 18); /* the box */
+		CHECK(s.box && s.changes == 1);
+		click_at(&ui, pixels, 40, 18); /* its text */
+		CHECK(!s.box && s.changes == 2);
+		click_at(&ui, pixels, 40, 38);
+		CHECK(s.toggle && s.changes == 3);
+		click_at(&ui, pixels, 38, 58);
+		CHECK(s.radio == 6 && s.changes == 4);
+		click_at(&ui, pixels, 38, 58); /* it was picked already */
+		CHECK(s.radio == 6 && s.changes == 4);
+		click_at(&ui, pixels, 18, 58);
+		CHECK(s.radio == 5 && s.changes == 5);
+		click_at(&ui, pixels, 110, 78);
+		CHECK(s.tab == 1 && s.changes == 6);
+		/* 1 to 3 to 5, and there it stops; then to 3, 1 and 0. */
+		int up[] = { 3, 5, 5 }, down[] = { 3, 1, 0, 0 };
+		for (int i = 0; i < 3; i++) {
+			click_at(&ui, pixels, 126, 100);
+			CHECK(s.steps == up[i]);
+		}
+		for (int i = 0; i < 4; i++) {
+			click_at(&ui, pixels, 18, 100);
+			CHECK(s.steps == down[i]);
+		}
+		CHECK(s.changes == 11);
+		s.off = true;
+		settle(&ui, pixels);
+		int spots[][2] = { { 12, 18 },
+				   { 12, 38 },
+				   { 38, 58 },
+				   { 18, 78 },
+				   { 126, 100 } };
+		for (int i = 0; i < 5; i++)
+			click_at(&ui, pixels, spots[i][0], spots[i][1]);
+		CHECK(s.changes == 11);
+	}
+	ui_free(&ui);
+}
+
+static void pad_draw(sw_ui *ui, void *data)
+{
+	struct control_state *s = data;
+	s->changes += swc_pad(ui, &s->x, &s->y, sw_s.w_px(116),
+			      sw_s.h_px(56)); /* the dot goes 100 by 40 */
+	if (swc_collapse(ui, "more", &s->open, sw_s.sm))
+		sw_space(ui, 10, 10, sw_s.bg.success);
+}
+
+static void test_pad(void)
+{
+	struct control_state s = { .x = 0.5f, .y = 0.5f };
+	sw_app app = {
+		.draw = pad_draw, .state = &s, .width = 144, .height = 112
+	};
+	sw_ui ui;
+	uint32_t pixels[144 * 112];
+	CHECK(ui_init(&ui, &app));
+	settle(&ui, pixels);
+	CHECK(pixels[36 * 144 + 66] == ui.theme->colors[SW_PRIMARY]);
+	move_to(&ui, 8 + 8 + 25, 8 + 8 + 10);
+	press(&ui);
+	settle(&ui, pixels);
+	CHECK(NEAR(s.x, 0.25f) && NEAR(s.y, 0.75f) && s.changes == 1);
+	move_to(&ui, 143, 111); /* past the corner */
+	settle(&ui, pixels);
+	CHECK(NEAR(s.x, 1) && NEAR(s.y, 0));
+	let_go(&ui);
+	settle(&ui, pixels);
+	int count = ui.count;
+	click_at(&ui, pixels, 60, 84);
+	CHECK(s.open && ui.count == count + 1);
+	click_at(&ui, pixels, 60, 84);
+	CHECK(!s.open && ui.count == count);
+	ui_free(&ui);
+}
+
+static void shapes_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_space(ui, 40, 40);
+	sw_line(ui, 5, 10, 35, 10, 4, sw_c.primary);
+	sw_arc(ui, (sw_rect){ 0, 0, 40, 40 }, 6, 0, 0.25f, sw_c.error);
+	sw_arc(ui, (sw_rect){ 0, 0, 40, 40 }, 6, 0.5f, 0.5f, sw_c.error);
+}
+
+static void test_shapes(void)
+{
+	sw_app app = { .draw = shapes_draw, .width = 144, .height = 112 };
+	sw_ui ui;
+	uint32_t pixels[144 * 112];
+	CHECK(ui_init(&ui, &app));
+	settle(&ui, pixels);
+#define AT(x, y) pixels[((y) + 8) * 144 + (x) + 8]
+	const uint32_t *c = ui.theme->colors;
+	CHECK(AT(12, 9) == c[SW_PRIMARY] && AT(12, 10) == c[SW_PRIMARY]);
+	CHECK(AT(12, 6) == c[SW_BASE_100] && AT(12, 13) == c[SW_BASE_100]);
+	/* The top right quarter, and nothing for the empty one. */
+	CHECK(AT(32, 8) == c[SW_ERROR] && AT(36, 19) == c[SW_ERROR]);
+	CHECK(AT(32, 32) == c[SW_BASE_100] && AT(20, 37) == c[SW_BASE_100]);
+	CHECK(AT(7, 32) == c[SW_BASE_100]);
+#undef AT
+	ui_free(&ui);
+}
+
+/* All of them, to look at. */
+static void gallery_draw(sw_ui *ui, void *data)
+{
+	static const char *const names[] = { "One", "Two", "Three" };
+	(void)data;
+	bool on = true, off = false;
+	int one = 1;
+	float x = 0.25f, y = 0.75f;
+
+	sw_div(ui, sw_s.grid_cols(2), sw_s.gap(4)) {
+		sw_div(ui) {
+			sw_checkbox(ui, "On", &on, sw_s.lg);
+			sw_checkbox(ui, "Off", &off);
+			sw_checkbox(ui, "Disabled", &on, sw_s.disabled(true),
+				    sw_s.sm);
+			sw_radio(ui, "Picked", &one, 1, sw_s.accent);
+			sw_radio(ui, "Not", &one, 2);
+			swc_toggle(ui, "On", &on, sw_s.success);
+			swc_toggle(ui, "Off", &off, sw_s.lg);
+			swc_tabs(ui, names, 3, &one);
+			swc_stepper(ui, &one, -10, 10, 1, sw_s.outline);
+			swc_pad(ui, &x, &y, sw_s.w_full, sw_s.h(12));
+		}
+		sw_div(ui) {
+			swc_collapse(ui, "Open", &on);
+			swc_collapse(ui, "Shut", &off, sw_s.bg.base_200);
+			swc_divider(ui, "or");
+			swc_divider(ui, "");
+			swc_alert(ui, "Low battery", sw_s.warning);
+			sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+				swc_badge(ui, "9");
+				swc_badge(ui, "New", sw_s.primary, sw_s.sm);
+				swc_badge(ui, "Beta", sw_s.error, sw_s.lg,
+					  sw_s.outline);
+			}
+			sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+				swc_radial_progress(ui, 0, sw_s.sm);
+				swc_radial_progress(ui, 70);
+				swc_radial_progress(ui, 100, sw_s.success);
+			}
+			swc_stat(ui, "Requests", "1,204", "Up 4%",
+				 sw_s.text.primary);
+		}
+	}
+}
+
 /* A button in a cached div shows the mouse, though the version stays. */
 static void cached_btn_draw(sw_ui *ui, void *data)
 {
@@ -2180,6 +2397,9 @@ int main(int argc, char **argv)
 	test_sized_space();
 	test_made();
 	test_kept();
+	test_controls();
+	test_pad();
+	test_shapes();
 	test_cached_btn();
 	test_custom();
 	test_disabled();
@@ -2226,6 +2446,8 @@ int main(int argc, char **argv)
 
 	sw_app dotted_graph = { .draw = dotted_graph_draw };
 	render(&dotted_graph, 144, 96, 180, "dotted-graph", argv[1], argv[2]);
+	sw_app gallery = { .draw = gallery_draw };
+	render(&gallery, 440, 400, 180, "components", argv[1], argv[2]);
 	sw_app waveform = { .draw = waveform_draw };
 	render(&waveform, 300, 300, 120, "waveform", argv[1], argv[2]);
 

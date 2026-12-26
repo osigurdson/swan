@@ -51,7 +51,7 @@ LIB_OBJECTS := $(SOURCES:src/%.c=$(OBJ)/%.o) $(COMPONENTS:components/%.c=$(OBJ)/
 $(LIB_OBJECTS) $(SYSTEM_OBJECTS): CFLAGS += -ffunction-sections -fdata-sections
 # Keep the installed CLI templates independent of the checkout galleries.
 CLI_EXAMPLES := blink battery cpu monitor dashboard search
-EXAMPLES := $(CLI_EXAMPLES) counter cards departures swatches packing controls
+EXAMPLES := $(CLI_EXAMPLES) counter cards departures swatches packing controls components
 SHOWCASE := dashboard processes daw
 SWAN_CLI := cli/swan
 
@@ -100,8 +100,10 @@ $(OBJ)/system-%.o: system/%.c $(SYSTEM_HEADERS) | $(OBJ)
 
 # The UI is one relocatable object with every symbol except public sw_* and swc_*
 # (excluding internal sw__*) made local, so apps can only reach what the public headers declare.
+# --unique keeps each file's copy of a static, such as sw_s, a section of its own:
+# merged, using one component would link every component's copy.
 $(LIB): $(LIB_OBJECTS) $(SYSTEM_OBJECTS)
-	$(LD) -r -o $(OBJ)/libswan.o $(LIB_OBJECTS)
+	$(LD) -r --unique -o $(OBJ)/libswan.o $(LIB_OBJECTS)
 	$(OBJCOPY) -w --keep-global-symbol='sw_[!_]*' --keep-global-symbol='swc_*' $(OBJ)/libswan.o
 	rm -f $@
 	$(AR) rcs $@ $(OBJ)/libswan.o $(SYSTEM_OBJECTS)
@@ -327,6 +329,12 @@ check: $(LIB) check-gc
 		done; \
 	done
 	@echo "check: system readers link independently in both builds"
+	@# swc_waveform's copy of sw_s and the app's, and none from other components.
+	@$(CC) -std=c11 -O2 -ffunction-sections -fdata-sections -Iinclude -o $(BUILD)/gc-archive \
+		tests/gc-waveform.c $(LIB) $(WAYLAND_LIBS) -lm -Wl,--gc-sections
+	@copies=$$($(NM) $(BUILD)/gc-archive | grep -c ' sw_s$$'); [ "$$copies" -le 3 ] || \
+		{ echo "check: an app with one component links $$copies copies of sw_s"; exit 1; }
+	@echo "check: apps leave out the components they don't use in libswan.a too"
 	@$(NM) -g --defined-only $(LIB) | awk 'NF == 3 { print $$3 }' | sort > $(BUILD)/exported.txt
 	@if ! diff -u $(BUILD)/declared.txt $(BUILD)/exported.txt; then \
 		echo "check: libswan.a exports differ from public headers (- declared only, + exported only)"; \

@@ -316,7 +316,9 @@ struct sw__styles {
 	 * others and the wheel go to what is around it. */
 	sw_style (*press)(sw_pointer *p);
 	/* Tells a control from others like it, when the line that draws it is
-	 * the same for all of them; see SW_HERE. */
+	 * the same for all of them; see SW_HERE. Put it before the caller's
+	 * styles. A div with one is a control too, and takes sw_s.primary and
+	 * so on without complaint, for you to read with sw_look_of. */
 	sw_style (*id)(const char *id);
 
 	/* Background and text colour. Text inside a background uses that
@@ -354,10 +356,10 @@ struct sw__styles {
 		sw_style (*px)(float n);
 	} rounded;
 
-	/* Button colours, like DaisyUI's btn-primary. Buttons only: elsewhere,
-	 * use sw_s.bg.primary or sw_s.text.primary. */
+	/* Colours for buttons and other controls, like DaisyUI's btn-primary.
+	 * On a div or a label, use sw_s.bg.primary or sw_s.text.primary. */
 	sw_style primary, secondary, accent, info, success, warning, error;
-	/* Button variants: a line in the colour, and only text until hovered. */
+	/* Button and badge variants: a line in the colour, and only text until hovered. */
 	sw_style outline, ghost;
 	/* A disabled button, range or sw_space keeps its size and ignores the
 	 * mouse. Buttons and ranges look muted. */
@@ -454,7 +456,70 @@ bool sw_input_submitted(sw_ui *ui);
  *     if (sw_range(ui, &s->volume, sw_s.w_full)) set_volume(s->volume); */
 #define sw_range(...) SW__CALL3(sw_range_at, SW__SITE, __VA_ARGS__, )
 
-/* Ready-made components. */
+/* A box to tick, with text after it: click either. Returns true when it changed
+ * *on. sw_s.primary and so on for its colour, sw_s.sm, sw_s.lg, sw_s.disabled.
+ *
+ *     if (sw_checkbox(ui, "Start at login", &s->start)) save(s); */
+#define sw_checkbox(...) SW__CALL4(sw_checkbox_at, SW__SITE, __VA_ARGS__, )
+
+/* One of several choices. It is picked while *value is choice, and a click
+ * makes it so. Returns true when it changed *value. Styles as above.
+ *
+ *     sw_radio(ui, "Small", &s->size, SMALL);
+ *     sw_radio(ui, "Large", &s->size, LARGE); */
+#define sw_radio(...) SW__CALL5(sw_radio_at, SW__SITE, __VA_ARGS__, )
+
+/* Components: what a browser doesn't have, but a component library does. Each
+ * is made of the calls in this file, so your own can do the same. Those that
+ * change something return true when they did, and take sw_s.disabled. */
+
+/* A checkbox that looks like a switch. */
+#define swc_toggle(...) SW__CALL4(swc_toggle_at, SW__SITE, __VA_ARGS__, )
+
+/* A row of count names, of which *current is picked, from 0:
+ *
+ *     static const char *const names[] = { "Day", "Week" };
+ *     swc_tabs(ui, names, 2, &s->tab);
+ *     if (s->tab == 0) ... */
+#define swc_tabs(...) SW__CALL5(swc_tabs_at, SW__SITE, __VA_ARGS__, )
+
+/* A line of text to click, to show or hide what follows. Unlike the others it
+ * returns whether it is open:
+ *
+ *     if (swc_collapse(ui, "Advanced", &s->advanced)) {
+ *       sw_checkbox(ui, "Verbose", &s->verbose);
+ *     } */
+#define swc_collapse(...) SW__CALL4(swc_collapse_at, SW__SITE, __VA_ARGS__, )
+
+/* A whole number between - and + buttons, from min to max in steps of step.
+ * sw_s.sm, sw_s.lg, sw_s.outline and sw_s.ghost are for the buttons.
+ *
+ *     swc_stepper(ui, &s->guests, 1, 8, 1); */
+#define swc_stepper(...) SW__CALL6(swc_stepper_at, SW__SITE, __VA_ARGS__, )
+
+/* A dot to drag in two directions. *x and *y go from 0 to 1, with 0, 0 at the
+ * lower left. 160 x 96 unless sized. */
+#define swc_pad(...) SW__CALL4(swc_pad_at, SW__SITE, __VA_ARGS__, )
+
+/* A small pill of text, for a count or a status. sw_s.outline works too. */
+#define swc_badge(...) SW__CALL2(swc_badge_with, __VA_ARGS__, )
+
+/* A message across the div, such as "Saved" with sw_s.success. One line. */
+#define swc_alert(...) SW__CALL2(swc_alert_with, __VA_ARGS__, )
+
+/* A line across the div, with text in its middle, or "" for only a line. */
+#define swc_divider(...) SW__CALL2(swc_divider_with, __VA_ARGS__, )
+
+/* A number that matters: a title, the value in large bold text, and more about
+ * it. "" leaves out the last. sw_s.text is for the value's colour.
+ *
+ *     swc_stat(ui, "Downloads", "31K", "This month"); */
+#define swc_stat(...) SW__CALL4(swc_stat_with, __VA_ARGS__, )
+
+/* sw_progress as a ring, with the percentage in it. Unless sized, 64 x 64;
+ * 40 with sw_s.sm, which leaves out the text, and 96 with sw_s.lg. */
+#define swc_radial_progress(...) \
+	SW__CALL2(swc_radial_progress_with, __VA_ARGS__, )
 
 /* A bar graph of count values (0 to 100), oldest first, sw_s.bg for the
  * bars. sw_s.dotted draws levels on a grid of dots, using the peak when
@@ -526,6 +591,17 @@ uint32_t sw_argb(sw_ui *ui, sw_color color);
 /* Fill r with a line around it, as thin as the screen allows from 1 px. */
 void sw_border_argb(sw_ui *ui, sw_rect r, int radius, uint32_t line,
 		    uint32_t fill);
+/* A line of any slant, with round ends. */
+void sw_line(sw_ui *ui, float x1, float y1, float x2, float y2, float width,
+	     sw_color color);
+void sw_line_argb(sw_ui *ui, float x1, float y1, float x2, float y2,
+		  float width, uint32_t argb);
+/* Part of the ring that just fits in r, with round ends. from and to are in
+ * turns, clockwise from the top: 0 to 0.25 is the top right quarter. */
+void sw_arc(sw_ui *ui, sw_rect r, float width, float from, float to,
+	    sw_color color);
+void sw_arc_argb(sw_ui *ui, sw_rect r, float width, float from, float to,
+		 uint32_t argb);
 /* a with some of b: 0 is a and 1 is b. For shades such as a hover. */
 uint32_t sw_mix(uint32_t a, uint32_t b, float amount);
 
@@ -876,6 +952,31 @@ void sw_progress_with(sw_ui *ui, float percent, const sw_style *styles,
 		      int count);
 void sw_custom_with(sw_ui *ui, const sw_drawing *drawing,
 		    const sw_style *styles, int count);
+bool sw_checkbox_at(const char *site, sw_ui *ui, const char *text, bool *on,
+		    const sw_style *styles, int count);
+bool sw_radio_at(const char *site, sw_ui *ui, const char *text, int *value,
+		 int choice, const sw_style *styles, int count);
+bool swc_toggle_at(const char *site, sw_ui *ui, const char *text, bool *on,
+		   const sw_style *styles, int count);
+bool swc_tabs_at(const char *site, sw_ui *ui, const char *const *names,
+		 int count, int *current, const sw_style *styles,
+		 int style_count);
+bool swc_collapse_at(const char *site, sw_ui *ui, const char *text, bool *open,
+		     const sw_style *styles, int count);
+bool swc_stepper_at(const char *site, sw_ui *ui, int *value, int min, int max,
+		    int step, const sw_style *styles, int count);
+bool swc_pad_at(const char *site, sw_ui *ui, float *x, float *y,
+		const sw_style *styles, int count);
+void swc_badge_with(sw_ui *ui, const char *text, const sw_style *styles,
+		    int count);
+void swc_alert_with(sw_ui *ui, const char *text, const sw_style *styles,
+		    int count);
+void swc_divider_with(sw_ui *ui, const char *text, const sw_style *styles,
+		      int count);
+void swc_stat_with(sw_ui *ui, const char *title, const char *value,
+		   const char *more, const sw_style *styles, int count);
+void swc_radial_progress_with(sw_ui *ui, float percent, const sw_style *styles,
+			      int count);
 void swc_graph_with(sw_ui *ui, const float *values, int count,
 		    const sw_style *styles, int style_count);
 void swc_waveform_with(sw_ui *ui, const float *samples, int count,
@@ -902,6 +1003,12 @@ void swc_waveform_with(sw_ui *ui, const float *samples, int count,
 #define SW__FIRST(first, ...) first
 #define SW__CALL2(fn, ui, a, ...) fn((ui), (a), SW__LIST(__VA_ARGS__))
 #define SW__CALL3(fn, ui, a, b, ...) fn((ui), (a), (b), SW__LIST(__VA_ARGS__))
+#define SW__CALL4(fn, ui, a, b, c, ...) \
+	fn((ui), (a), (b), (c), SW__LIST(__VA_ARGS__))
+#define SW__CALL5(fn, ui, a, b, c, d, ...) \
+	fn((ui), (a), (b), (c), (d), SW__LIST(__VA_ARGS__))
+#define SW__CALL6(fn, ui, a, b, c, d, e, ...) \
+	fn((ui), (a), (b), (c), (d), (e), SW__LIST(__VA_ARGS__))
 /* The once variable is named after the line, so nested blocks don't shadow
  * each other. */
 #define SW__JOIN2(a, b) a##b
