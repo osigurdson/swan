@@ -42,6 +42,7 @@ int main(void)
 	assert(file);
 	int status = sw_run(&(sw_app){
 		.name = "hot-test", .poll = tick, .poll_ms = LABEL == 2 ? 10 : 100,
+		.max_fps = LABEL == 2 ? 60 : 0,
 		.draw = draw, .state = &state
 	});
 	assert(!fclose(file));
@@ -57,7 +58,14 @@ cat > stub.c <<'EOF'
 #include <stdlib.h>
 #include <string.h>
 
+struct sw_ui { int releases; };
+static sw_ui window;
 static int lines, backdrops;
+void sw_release_surfaces(sw_ui *ui)
+{
+	assert(ui == &window);
+	ui->releases++;
+}
 void sw_backdrop(sw_ui *ui, void (*draw)(sw_ui *, void *), void *state)
 {
 	backdrops++;
@@ -111,20 +119,22 @@ static void publish(const char *name)
 
 int sw_run(const sw_app *app)
 {
-	app->draw(NULL, app->state);
-	assert(app->poll_ms == 25);
+	app->draw(&window, app->state);
+	assert(app->poll_ms == 25 && app->max_fps == 0);
 	publish("!demo.c:4: error: missing semicolon");
 	assert(app->poll(app->state));
-	app->draw(NULL, app->state);
+	app->draw(&window, app->state);
 	assert(lines == 2 && backdrops == 1);
+	assert(!window.releases);
 	publish("2.so");
 	assert(app->poll(app->state));
-	app->draw(NULL, app->state);
+	app->draw(&window, app->state);
 	assert(lines == 2 && backdrops == 1);
-	assert(app->poll_ms == 10);
+	assert(app->poll_ms == 10 && app->max_fps == 60);
+	assert(window.releases == 1);
 	publish("missing.so");
 	assert(!app->poll(app->state));
-	app->draw(NULL, app->state);
+	app->draw(&window, app->state);
 	return 0;
 }
 EOF

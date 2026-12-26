@@ -1,6 +1,7 @@
 #include "canvas.h"
 #include <math.h>
 #include <stddef.h>
+#include <string.h>
 
 static uint32_t premultiply(uint32_t argb, unsigned coverage)
 {
@@ -221,6 +222,31 @@ static void fill_run(struct canvas *canvas, int y, int start, int end,
 	}
 }
 
+/* Clip once per image. Opaque pixels already have their final representation. */
+void canvas_blit(struct canvas *canvas, struct rect r, const uint32_t *pixels)
+{
+	struct rect area = canvas_bounds(canvas, r);
+	if (!area.w || !area.h)
+		return;
+	for (int y = area.y; y < area.y + area.h; y++) {
+		const uint32_t *src =
+			pixels + (size_t)(y - r.y) * r.w + (area.x - r.x);
+		uint32_t *dst =
+			canvas->pixels + (size_t)y * canvas->width + area.x;
+		if (canvas->clipped && canvas->clip_radius > 0) {
+			for (int x = 0; x < area.w; x++)
+				canvas_blend(canvas, area.x + x, y, src[x], 1);
+			continue;
+		}
+		for (int x = 0; x < area.w; x++) {
+			uint32_t color = src[x];
+			dst[x] = (color >> 24) == 255 ?
+					 color :
+					 over(premultiply(color, 255), dst[x]);
+		}
+	}
+}
+
 void canvas_fill(struct canvas *canvas, struct rect r, uint32_t argb)
 {
 	uint32_t src = premultiply(argb, 255);
@@ -229,6 +255,14 @@ void canvas_fill(struct canvas *canvas, struct rect r, uint32_t argb)
 	for (int y = r.y; y < r.y + r.h; y++) {
 		fill_run(canvas, y, r.x, r.x + r.w, argb, src);
 	}
+}
+
+void canvas_erase(struct canvas *canvas, struct rect r)
+{
+	r = canvas_bounds(canvas, r);
+	for (int y = r.y; y < r.y + r.h; y++)
+		memset(canvas->pixels + (size_t)y * canvas->width + r.x, 0,
+		       (size_t)r.w * sizeof *canvas->pixels);
 }
 
 void canvas_fill_rounded(struct canvas *canvas, struct rect r, float radius,

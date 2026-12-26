@@ -2400,6 +2400,191 @@ static void test_pointer(void)
 	ui_free(&ui);
 }
 
+struct held_state {
+	char text[16];
+	bool w, left, field;
+};
+
+static void held_draw(sw_ui *ui, void *data)
+{
+	struct held_state *s = data;
+	s->w = sw_key_held(ui, "w");
+	s->left = sw_key_held(ui, "Left");
+	if (s->field)
+		sw_input(ui, s->text, sizeof s->text);
+}
+
+/* Keys by their codes, as swan.c sends them. */
+static void test_held(void)
+{
+	struct held_state s = { 0 };
+	sw_app app = {
+		.draw = held_draw, .state = &s, .width = 144, .height = 112
+	};
+	sw_ui ui;
+	uint32_t pixels[144 * 112];
+	CHECK(ui_init(&ui, &app));
+	CHECK(settle(&ui, pixels) == 1 && ui.wants_keys && ui.wants_held);
+	CHECK(!s.w && !s.left);
+
+	/* Two at once, and one more frame for what was drawn before. */
+	CHECK(ui_hold(&ui, 25, "w") && ui_hold(&ui, 113, "left"));
+	CHECK(settle(&ui, pixels) == 2 && s.w && s.left);
+	CHECK(settle(&ui, pixels) == 1 && s.w && s.left);
+	CHECK(ui_hold(&ui, 25, NULL) && !ui_hold(&ui, 25, NULL));
+	CHECK(settle(&ui, pixels) == 2 && !s.w && s.left);
+
+	/* The same key again is still one key, and an unknown one is none. */
+	ui_hold(&ui, 113, "left");
+	CHECK(ui.held_count == 1);
+	CHECK(!ui_hold(&ui, 200, "XF86AudioMute") && !ui_hold(&ui, 201, ""));
+	for (unsigned code = 1; code < 20; code++)
+		ui_hold(&ui, code, "x");
+	CHECK(ui.held_count == 8);
+
+	/* Leaving the window lets go of them all. */
+	CHECK(ui_hold(&ui, 0, NULL) && !ui_hold(&ui, 0, NULL));
+	settle(&ui, pixels);
+	CHECK(!s.w && !s.left);
+
+	/* In a text field, W is text. */
+	s.field = true;
+	ui_hold(&ui, 25, "W");
+	settle(&ui, pixels);
+	CHECK(s.w);
+	ui_tab(&ui, false);
+	settle(&ui, pixels);
+	CHECK(ui.focus && !s.w);
+	ui_free(&ui);
+}
+
+struct hole_state {
+	int inside; /* what is around the drawing */
+	char label[8];
+};
+
+static void hole_paint(const sw_canvas *c, const void *data, size_t bytes)
+{
+	(void)data;
+	(void)bytes;
+	sw_canvas_fill(c, (sw_rect){ 0, 0, c->width, c->height }, 0xff123456);
+}
+
+static void hole_drawing(sw_ui *ui)
+{
+	sw_custom(ui, &(sw_drawing){ .paint = hole_paint }, sw_s.w_px(40),
+		  sw_s.h_px(20));
+	sw__surface_node(ui);
+}
+
+static void hole_draw(sw_ui *ui, void *data)
+{
+	struct hole_state *s = data;
+	sw_label(ui, s->label, sw_s.h_px(20));
+	if (s->inside == 0)
+		hole_drawing(ui);
+	else if (s->inside == 1)
+		sw_div(ui, sw_s.bg.primary, sw_s.p_px(8), sw_s.rounded.lg)
+			hole_drawing(ui);
+	else if (s->inside == 2) /* its corners are cut off */
+		sw_div(ui, sw_s.bg.primary, sw_s.p_px(0), sw_s.w_px(40),
+		       sw_s.rounded.lg)
+			hole_drawing(ui);
+	else if (s->inside == 3)
+		sw_div(ui, sw_s.outline, sw_s.p_px(8))
+			hole_drawing(ui);
+	else
+		sw_div(ui, sw_s.h_px(12), sw_s.overflow_y_auto)
+			hole_drawing(ui);
+}
+
+static struct surface_place holes[4];
+static int hole_count;
+
+static bool hole_place(sw_ui *ui, const struct surface_place *at,
+		       const void *data, size_t bytes)
+{
+	(void)ui;
+	(void)data;
+	(void)bytes;
+	holes[hole_count++] = *at;
+	return at->crop.w > 0;
+}
+
+static void hole_update(sw_ui *ui, bool closing)
+{
+	hole_count = 0;
+	if (!closing)
+		sw__place_surfaces(ui, hole_place);
+}
+
+/* The window leaves holes for child surfaces, where they can show. */
+static void test_holes(void)
+{
+	struct hole_state s = { .label = "one" };
+	sw_app app = {
+		.draw = hole_draw, .state = &s, .width = 144, .height = 112
+	};
+	sw_ui ui;
+	static uint32_t pixels[144 * 112], fresh[144 * 112];
+	CHECK(ui_init(&ui, &app));
+	settle(&ui, pixels);
+	CHECK(pixels[40 * 144 + 10] == 0xff123456); /* painted, with no host */
+
+	ui.update_surfaces = hole_update;
+	settle(&ui, pixels);
+	const struct surface_place *h = &holes[0];
+	CHECK(hole_count == 1 && h->box.x == 8 && h->box.y == 36);
+	CHECK(h->width == 40 && h->height == 20);
+	CHECK(h->background == ui.theme->colors[SW_BASE_100]);
+	CHECK(!pixels[36 * 144 + 8] && !pixels[55 * 144 + 47]);
+	CHECK(pixels[35 * 144 + 8] && pixels[56 * 144 + 47]);
+
+	/* A change elsewhere repaints that, and leaves the hole. */
+	struct frame_cache cache = { 0 };
+	ui_render_cached(&ui, pixels, 144, 112, &cache);
+	ui_render_cached(&ui, pixels, 144, 112, &cache);
+	CHECK(ui.has_cache);
+	snprintf(s.label, sizeof s.label, "two");
+	ui_render_cached(&ui, pixels, 144, 112, &cache);
+	CHECK(cache.damage_count == 1);
+	CHECK(cache.damage[0].y + cache.damage[0].h <= 36);
+	ui_render(&ui, fresh, 144, 112);
+	CHECK(!memcmp(pixels, fresh, sizeof pixels));
+
+	/* If the canvas takes over, it paints where the hole was. */
+	ui.update_surfaces = NULL;
+	ui_render_cached(&ui, pixels, 144, 112, &cache);
+	CHECK(pixels[40 * 144 + 10] == 0xff123456);
+	ui.update_surfaces = hole_update;
+	ui_render_cached(&ui, pixels, 144, 112, &cache);
+	CHECK(!pixels[40 * 144 + 10]);
+	free(cache.nodes);
+
+	/* On another plain colour, whole or inside an outline. */
+	s.inside = 1;
+	settle(&ui, pixels);
+	CHECK(h->crop.w == 40 && h->background == ui.theme->colors[SW_PRIMARY]);
+	s.inside = 3;
+	settle(&ui, pixels);
+	CHECK(h->crop.w == 40 &&
+	      h->background == ui.theme->colors[SW_BASE_100]);
+
+	/* Not where a rounded corner cuts it: the canvas paints that. */
+	s.inside = 2;
+	settle(&ui, pixels);
+	CHECK(hole_count == 1 && !h->crop.w);
+	CHECK(pixels[46 * 144 + 20] == 0xff123456);
+
+	/* A scroll view shows part of it. */
+	s.inside = 4;
+	settle(&ui, pixels);
+	CHECK(h->height == 20 && h->crop.h == 12 && h->box.h == 20);
+	CHECK(!pixels[37 * 144 + 10] && pixels[50 * 144 + 10]);
+	ui_free(&ui);
+	CHECK(!hole_count); /* and closing says so */
+}
+
 /* A label and a button in a div, and a dial in a list that scrolls. */
 static void clicks_draw(sw_ui *ui, void *data)
 {
@@ -3112,6 +3297,8 @@ int main(int argc, char **argv)
 	test_nested_scroll();
 	test_scroll_into_view();
 	test_pointer();
+	test_held();
+	test_holes();
 	test_clicks();
 	test_sized_space();
 	test_made();

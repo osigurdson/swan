@@ -132,6 +132,12 @@ typedef struct sw_app {
 	bool (*poll)(void *state);
 	int poll_ms;
 
+	/* Optional. The most frames a second to draw, never more than the
+	 * display shows. 0 means 30, plenty for panels. For smooth motion set
+	 * 60, and a poll_ms of 16 if poll moves things. swan still draws only
+	 * when something changes. */
+	int max_fps;
+
 	/* Optional: a built-in theme by name, or your own theme. The
 	 * SWAN_THEME environment variable overrides both, so users can pick a
 	 * theme without rebuilding. */
@@ -167,6 +173,8 @@ bool sw_lg(sw_ui *ui); /* 1024 px */
 bool sw_tiny(sw_ui *ui);
 
 #ifdef SWAN_BACKDROP
+/* Drop what the app's code owns on the GPU, before the watch host unloads it. */
+void sw_release_surfaces(sw_ui *ui);
 /* Draw the window contents behind a non-interactive overlay. Call first in
  * draw. Input is blocked for this frame. Subsequent sw_fill and sw_text
  * calls use window coordinates, even if draw ended with sw_space. */
@@ -495,6 +503,12 @@ void sw_highlight(sw_ui *ui, size_t from, size_t to, sw_color color);
  * up, down, left and right. A text field with the focus keeps the keys it uses,
  * such as letters and ctrl+c. */
 bool sw_shortcut(sw_ui *ui, const char *keys);
+/* Is this key down now? For moving while it is held: one key, by the same names,
+ * whatever Shift, Ctrl and Alt do. None are while a text field has the focus.
+ * Keep the answer in your state, and move in poll:
+ *
+ *     s->move = sw_key_held(ui, "d") - sw_key_held(ui, "a"); */
+bool sw_key_held(sw_ui *ui, const char *key);
 
 /* A bar filled to percent (0 to 100), sw_s.bg for the fill. */
 #define sw_progress(...) SW__CALL2(sw_progress_with, __VA_ARGS__, )
@@ -716,7 +730,7 @@ void *sw_remember_bytes(sw_ui *ui, const char *type, size_t size);
 #define SW_HERE SW__SITE
 
 /* For components that need their final size. Width and height on the
- * drawing are natural logical sizes. The paint callback gets a temporary
+ * drawing are natural logical sizes, or 0 to stretch. The paint callback gets a temporary
  * canvas in physical pixels, with the origin at the component's top left.
  * color is sw_s.bg (default primary), content the parent's text colour,
  * and track the theme's sw_c.base_300. */
@@ -734,11 +748,89 @@ typedef struct sw_drawing {
 
 /* Pass a pointer to a drawing, then optional styles. Swan copies bytes of
  * data immediately (not objects reached through pointers). Paint only with
- * sw_canvas_fill. A cached frame may call paint zero or several times. */
+ * sw_canvas_fill and sw_canvas_blit. A cached frame may call paint zero or several times. */
 #define sw_custom(...) SW__CALL2(sw_custom_with, __VA_ARGS__, )
 
 /* Fill a local rectangle in physical pixels, clipped to the canvas. */
 void sw_canvas_fill(const sw_canvas *canvas, sw_rect r, uint32_t argb);
+
+/* Paint a full canvas of tightly packed, straight 0xAARRGGBB pixels, top row
+ * first. Clipping and alpha blending match sw_canvas_fill. */
+void sw_canvas_blit(const sw_canvas *canvas, const uint32_t *pixels);
+
+/* Shaders. Experimental: pictures drawn by the GPU, in the Slang language, in
+ * part of the window. Needs slangc to build and Vulkan to run; an app without
+ * one needs neither.
+ *
+ *     SW_SHADER(glow,
+ *         float4 main(SwanFragment f) {
+ *             return float4(f.theme.glow(1.0 - length(f.at)), 1);
+ *         }
+ *     );
+ *     sw_shader(ui, glow, sw_s.grow(1));
+ *
+ * It takes styles as any drawing does: a size, sw_s.pointer and so on. Without a
+ * size it stretches. Names must be unique within the app.
+ *
+ * f.uv runs from top left to bottom right, and f.size is the size in physical
+ * pixels. f.at is the position with (0, 0) in the centre and y from -1 at the
+ * top to 1 at the bottom. x runs to plus or minus the width over the height, so
+ * circles stay round. f.time counts seconds since the first shader was drawn.
+ * Use poll for redraws, or sw_shader_at(ui, name, seconds, ...) to supply a time
+ * of 0 or more yourself.
+ *
+ * Colour from the theme, so the shader suits all of them. These are sRGB
+ * float3, and the gradients are cached, so cheap to call:
+ *     f.theme.base100, f.theme.primaryContent, ...  every theme colour
+ *     f.theme.glow(x)      background to bright core as x goes 0 to 1, for
+ *                          light, heat and density
+ *     f.theme.bands(t)     loops through primary, secondary and accent, with
+ *                          shadows and highlights, every time t goes up by 1:
+ *                          for contours, waves, noise and fractals. Add a
+ *                          clock to t to make it flow
+ *     mixOKLab(a, b, t)    blends without going grey, unlike lerp
+ *     lighten(c, x)  darken(c, x)  saturateColor(c, x)
+ *     toOKLab  fromOKLab  toOKLCH  fromOKLCH
+ *
+ * To pass values from the app, define a struct in the same C file and take
+ * it as a second argument:
+ *     struct view { float x, y, zoom; int steps; };
+ *     SW_SHADER(map, float4 main(SwanFragment f, view v) { ... });
+ *     sw_shader_data(ui, map, &view, sw_s.grow(1));
+ * Fields are float, int or uint32_t, or arrays of them, up to 112 bytes. Swan
+ * copies the struct, and runs the shader again when it changes. f.time stays 0:
+ * put a clock in the struct if the shader needs one. */
+#define SW_SHADER(name, ...)                                                 \
+	void sw_shader_##name##_draw(sw_ui *, float, uint32_t, const void *, \
+				     size_t, const sw_style *, int)
+/* The same from a file of its own: SW_SHADER_FILE(glow, "glow.slang"); */
+#define SW_SHADER_FILE(name, path) SW_SHADER(name, path)
+#define sw_shader(...) SW__DRAW_SHADER(__VA_ARGS__, )
+#define sw_shader_at(...) SW__DRAW_SHADER_AT(__VA_ARGS__, )
+#define sw_shader_data(...) SW__DRAW_SHADER_DATA(__VA_ARGS__, )
+
+/* Experimental. Particles that live on the GPU, thousands of them:
+ *     struct world { float x, y, pull; };
+ *     SW_SHADER_PARTICLES(sparks, 4096,
+ *         struct Particle { float2 at, velocity; };
+ *         Particle start(SwanStep s) { ... }
+ *         void step(inout Particle p, SwanStep s, world w) { ... }
+ *         SwanSpot spot(Particle p) { ... }
+ *         float4 main(SwanFragment f, world w) { ... }
+ *     );
+ *     sw_shader_particles(ui, sparks, steps, &world, sw_s.grow(1));
+ * start places a particle. step moves it by one fixed tick. spot gives its
+ * look as { at, radius, light, tint }, in f.at's units. main colours a pixel
+ * from f.light, the sum over the particles there, and f.tint, their average
+ * tint from 0 to 1. s has index, count, step and aspect, the largest x.
+ * random(a, b) is 0 to 1 and depends only on a and b.
+ *
+ * steps is how many ticks there have been: count them in poll. Swan runs the
+ * ones the GPU hasn't done, so drawing again moves nothing. Set it back to
+ * 0 to start again. Each SW_SHADER_PARTICLES is one set of particles,
+ * wherever it is drawn. */
+#define SW_SHADER_PARTICLES(name, count, ...) SW_SHADER(name, __VA_ARGS__)
+#define sw_shader_particles(...) SW__DRAW_PARTICLES(__VA_ARGS__, )
 
 /* Themes. */
 
@@ -1033,6 +1125,33 @@ void sw_progress_with(sw_ui *ui, float percent, const sw_style *styles,
 		      int count);
 void sw_custom_with(sw_ui *ui, const sw_drawing *drawing,
 		    const sw_style *styles, int count);
+
+/* How shaders reach the screen: a custom drawing on a Wayland surface of its
+ * own, below the window and seen through a hole in it, so scroll views clip it
+ * and widgets can cover it. present draws opaque pixels at the given physical
+ * size, blended over background, or returns false for the drawing's paint to do
+ * it. paint also does screenshots, drawings in a sw_clip, and those over
+ * anything but one plain colour. present can keep things in state, and set
+ * release to free them. There is one backend for each app; shutdown runs after
+ * every release, and in screenshots too. */
+typedef struct sw_surface sw_surface;
+struct sw_surface {
+	struct wl_display *display;
+	struct wl_surface *surface;
+	int width, height;
+	uint32_t background; /* 0xffRRGGBB */
+	void *state;
+	void (*release)(sw_surface *);
+};
+typedef struct sw_surface_backend {
+	bool (*available)(struct wl_display *);
+	bool (*present)(sw_surface *, const void *data, size_t bytes);
+	void (*shutdown)(void);
+} sw_surface_backend;
+void sw_surface_with(sw_ui *ui, const sw_drawing *drawing,
+		     const sw_surface_backend *backend, const sw_style *styles,
+		     int count);
+
 bool sw_checkbox_at(const char *site, sw_ui *ui, const char *text, bool *on,
 		    const sw_style *styles, int count);
 bool sw_radio_at(const char *site, sw_ui *ui, const char *text, int *value,
@@ -1085,6 +1204,18 @@ void swc_waveform_with(sw_ui *ui, const float *samples, int count,
 #define SW__TEXT_IN_ARGB(ui, r, text, argb, ...)                        \
 	sw_text_in_with((ui), (r), (text), &(const uint32_t){ (argb) }, \
 			SW__LIST(__VA_ARGS__))
+#define SW__DRAW_SHADER(ui, program, ...)                   \
+	sw_shader_##program##_draw((ui), -1.0f, 0, NULL, 0, \
+				   SW__LIST(__VA_ARGS__))
+#define SW__DRAW_SHADER_AT(ui, program, seconds, ...)           \
+	sw_shader_##program##_draw((ui), (seconds), 0, NULL, 0, \
+				   SW__LIST(__VA_ARGS__))
+#define SW__DRAW_SHADER_DATA(ui, program, data, ...)                      \
+	sw_shader_##program##_draw((ui), 0.0f, 0, (data), sizeof *(data), \
+				   SW__LIST(__VA_ARGS__))
+#define SW__DRAW_PARTICLES(ui, program, steps, data, ...)       \
+	sw_shader_##program##_draw((ui), 0.0f, (steps), (data), \
+				   sizeof *(data), SW__LIST(__VA_ARGS__))
 #define SW__FIRST(first, ...) first
 #define SW__CALL2(fn, ui, a, ...) fn((ui), (a), SW__LIST(__VA_ARGS__))
 #define SW__CALL3(fn, ui, a, b, ...) fn((ui), (a), (b), SW__LIST(__VA_ARGS__))

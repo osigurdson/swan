@@ -123,6 +123,8 @@ struct node {
 	long text_at; /* arena offset, or NO_TEXT */
 	long data_at;
 	size_t bytes;
+	bool on_surface; /* may be shown on a child surface */
+	/* NULL when it is, and the window only leaves a hole for it. */
 	void (*paint)(const sw_canvas *, const void *, size_t);
 };
 
@@ -1178,6 +1180,8 @@ static bool key_exists(const char *name, size_t len)
 					     "insert",	"home",	     "end",
 					     "page_up", "page_down", "up",
 					     "down",	"left",	     "right" };
+	if (len == 0)
+		return false;
 	if (len == 1)
 		return *name > 32 && *name < 127;
 	if ((*name == 'f' || *name == 'F') && len <= 3 && name[1] >= '1' &&
@@ -1246,6 +1250,50 @@ bool sw_shortcut(sw_ui *ui, const char *keys)
 			return true;
 		}
 	}
+	return false;
+}
+
+bool ui_hold(sw_ui *ui, unsigned code, const char *name)
+{
+	int most = (int)(sizeof ui->held / sizeof *ui->held), kept = 0;
+	int before = ui->held_count;
+
+	/* Let go of it first, so that no key is there twice. */
+	for (int i = 0; code && i < before; i++)
+		if (ui->held[i].code != code)
+			ui->held[kept++] = ui->held[i];
+	ui->held_count = kept;
+	size_t len = name ? strlen(name) : 0;
+	if (len && kept < most && len < sizeof ui->held->name &&
+	    key_exists(name, len)) {
+		struct held_key *key = &ui->held[ui->held_count++];
+		key->code = code;
+		for (size_t i = 0; i <= len; i++)
+			key->name[i] = name[i] >= 'A' && name[i] <= 'Z' ?
+					       (char)(name[i] + 32) :
+					       name[i];
+	}
+	bool changed = kept != before || ui->held_count != kept;
+	ui->held_news |= changed;
+	return changed;
+}
+
+bool sw_key_held(sw_ui *ui, const char *key)
+{
+	const char *call = "sw_key_held";
+	check_frame(ui, call);
+	size_t len = key ? strlen(key) : 0;
+	if (!key_exists(key, len))
+		misuse(call,
+		       "no key is called \"%s\"; pass one, such as \"w\", \"left\" or \"space\"",
+		       key ? key : "NULL");
+	ui->wants_keys = ui->wants_held = true;
+	/* The app may move something that this frame has already drawn. */
+	if (ui->held_news)
+		ui->acted = true;
+	for (int i = 0; !ui->focus && i < ui->held_count; i++)
+		if (same_word(ui->held[i].name, key, len))
+			return true;
 	return false;
 }
 
@@ -1358,10 +1406,18 @@ void sw_custom_with(sw_ui *ui, const sw_drawing *drawing,
 	if (n->bytes) {
 		n->data_at = arena_push(ui, drawing->data, n->bytes);
 	}
+	/* No natural size in a direction: stretch there, as a div does. */
+	struct layout_node *l = &ui->layout[id];
+	bool auto_w = l->w_mode == LAYOUT_AUTO && !drawing->width;
+	bool auto_h = l->h_mode == LAYOUT_AUTO && !drawing->height;
 	set_natural_fixed(ui, id, (float)drawing->width,
 			  (float)drawing->height);
+	if (auto_w)
+		l->w_mode = LAYOUT_AUTO;
+	if (auto_h)
+		l->h_mode = LAYOUT_AUTO;
 	/* paint is given the size it gets, so it never spills. */
-	ui->layout[id].min_w = ui->layout[id].min_h = 0;
+	l->min_w = l->min_h = 0;
 }
 
 /* Building blocks. */
@@ -1484,6 +1540,12 @@ const char *sw_prev_theme(sw_ui *ui)
 }
 
 #ifdef SWAN_BACKDROP
+void sw_release_surfaces(sw_ui *ui)
+{
+	if (ui->update_surfaces)
+		ui->update_surfaces(ui, true);
+}
+
 void sw_backdrop(sw_ui *ui, void (*draw)(sw_ui *, void *), void *state)
 {
 	check_frame(ui, "sw_backdrop");
@@ -2534,16 +2596,42 @@ void sw_canvas_fill(const sw_canvas *canvas, sw_rect r, uint32_t argb)
 		    argb);
 }
 
+void sw_canvas_blit(const sw_canvas *canvas, const uint32_t *pixels)
+{
+	const struct paint_target *target = (const struct paint_target *)canvas;
+	canvas_blit(target->dest,
+		    (struct rect){ target->x, target->y, canvas->width,
+				   canvas->height },
+		    pixels);
+}
+
 /* A line one logical pixel wide along the inside of r, around inner. */
+static int edge_width(const sw_ui *ui)
+{
+	int line = iround(scaled(ui, 1));
+	return line < 1 ? 1 : line;
+}
+
 static void paint_edge(sw_ui *ui, struct rect r, float radius, uint32_t argb,
 		       uint32_t inner)
 {
-	int line = iround(scaled(ui, 1));
-	line = line < 1 ? 1 : line;
+	int line = edge_width(ui);
 	canvas_fill_rounded(&ui->canvas, r, radius, argb);
 	r = (struct rect){ r.x + line, r.y + line, r.w - 2 * line,
 			   r.h - 2 * line };
 	canvas_fill_rounded(&ui->canvas, r, radius - (float)line, inner);
+}
+
+/* Where a child surface goes: in whole logical pixels, as subsurfaces need, and
+ * in a scroll view with a size that doesn't change with the position. */
+static struct rect surface_box(const sw_ui *ui, int id)
+{
+	const struct layout_node *l = &ui->layout[id];
+	int x = iround(l->x), y = iround(l->y);
+	return (struct rect){ x, y, iround(l->x + l->width) - x,
+			      ui->nodes[id].viewport ?
+				      iround(l->height) :
+				      iround(l->y + l->height) - y };
 }
 
 static void paint_node(sw_ui *ui, int id)
@@ -2604,6 +2692,12 @@ static void paint_node(sw_ui *ui, int id)
 		paint_input(ui, id);
 		break;
 	case K_CUSTOM: {
+		if (!n->paint) {
+			canvas_erase(&ui->canvas,
+				     scale_rect(surface_box(ui, id),
+						ui->scale120));
+			break;
+		}
 		if (r.w <= 0 || r.h <= 0) {
 			break;
 		}
@@ -2648,7 +2742,7 @@ struct snapshot {
 	uint32_t version;
 	int parent;
 	unsigned char kind;
-	bool cached, background, disabled, overflow_y;
+	bool cached, background, disabled, overflow_y, direct;
 	struct layout_scroll scroll;
 	int told_w, told_h;
 	uint32_t drawing;
@@ -2666,6 +2760,134 @@ static struct rect intersect(struct rect a, struct rect b)
 static bool empty(struct rect r)
 {
 	return r.w <= 0 || r.h <= 0;
+}
+
+/* Is r inside box, clear of its rounded corners? */
+static bool inside_rounded(struct rect r, struct rect box, float radius)
+{
+	struct rect both = intersect(r, box);
+	if (both.w != r.w || both.h != r.h)
+		return false;
+	float left = (float)(r.x - box.x), top = (float)(r.y - box.y);
+	float right = (float)(box.x + box.w - r.x - r.w);
+	float bottom = (float)(box.y + box.h - r.y - r.h);
+	float x = radius - fminf(left, right), y = radius - fminf(top, bottom);
+	return x <= 0 || y <= 0 || x * x + y * y <= radius * radius;
+}
+
+/* The buffer pixels that a step of painting may touch. */
+static struct rect paint_reach(sw_ui *ui, const struct paint *p)
+{
+	struct rect r = p->type == P_NODE    ? node_rect(ui, p->node) :
+			p->type == P_TEXT_IN ? node_rect(ui, p->node) :
+					       custom_rect(ui, p);
+	if (p->type == P_TEXT) {
+		sw__text_size(ui, TEXT_PX);
+		struct tiny_font_metrics m = tiny_font_metrics(ui->font);
+		r.w = canvas_text_width(ui->font, text_at(ui, p->text_at));
+		r.h = m.ascender - m.descender;
+	} else if (p->type == P_PATH) {
+		/* A path may go to the edge, and its line past it. */
+		int out = (int)ceilf(scaled(ui, p->thickness));
+		r = (struct rect){ r.x - out, r.y - out, r.w + 2 * out,
+				   r.h + 2 * out };
+	}
+	for (int v = ui->nodes[p->node].viewport; v;
+	     v = ui->nodes[v].viewport) {
+		const struct layout_node *l = &ui->layout[v];
+		r = intersect(r, to_buffer(ui, l->x, l->y, view_width(l),
+					   l->height));
+	}
+	return r;
+}
+
+/* The colour behind r, before paint[at]. False if it isn't one opaque
+ * colour: a child surface shows only itself, so it needs to know. */
+static bool plain_background(sw_ui *ui, int at, struct rect r, uint32_t *color)
+{
+	for (int i = at - 1; i >= 0; i--) {
+		const struct paint *p = &ui->paint[i];
+		const struct node *n = &ui->nodes[p->node];
+		/* Kinds that paint their background and nothing else. */
+		bool box = p->type == P_NODE && !n->field &&
+			   (n->kind == K_ROOT || n->kind == K_DIV ||
+			    n->kind == K_SPACE || n->kind == K_SPACER);
+		if (p->type == P_CLIP_BEGIN || p->type == P_CLIP_END ||
+		    (box && !n->has_bg) ||
+		    empty(intersect(r, paint_reach(ui, p))))
+			continue;
+		if (!box)
+			return false;
+		struct rect inner = node_rect(ui, p->node);
+		float radius = scaled(ui, fmaxf(n->radius, 0));
+		*color = n->bg;
+		if (n->kind == K_DIV && n->variant == VARIANT_OUTLINE) {
+			int line = edge_width(ui);
+			inner = (struct rect){ inner.x + line, inner.y + line,
+					       inner.w - 2 * line,
+					       inner.h - 2 * line };
+			radius = fmaxf(0, radius - (float)line);
+			*color = n->surface;
+		}
+		return *color >> 24 == 255 && inside_rounded(r, inner, radius);
+	}
+	*color = ui->theme->colors[SW_BASE_100];
+	return true;
+}
+
+void sw__surface_node(sw_ui *ui)
+{
+	ui->nodes[ui->count - 1].on_surface = true;
+}
+
+/* Child surfaces sit below the window and show through holes in it, so what
+ * the window paints clips and covers them. Drawings inside a sw_clip, or on
+ * more than a plain colour, are left to the canvas. */
+void sw__place_surfaces(sw_ui *ui, surface_place_fn place)
+{
+#ifdef SWAN_BACKDROP
+	if (ui->input_blocked)
+		return;
+#endif
+	bool clipped = false;
+	for (int i = 0; i < ui->paint_count; i++) {
+		const struct paint *p = &ui->paint[i];
+		if (p->type == P_CLIP_BEGIN || p->type == P_CLIP_END)
+			clipped = p->type == P_CLIP_BEGIN;
+		struct node *n = &ui->nodes[p->node];
+		if (p->type != P_NODE || !n->on_surface)
+			continue;
+		struct surface_place at = { .box = surface_box(ui, p->node) };
+		struct rect pixels = scale_rect(at.box, ui->scale120);
+		at.width = pixels.w;
+		at.height = n->viewport ? scale_length(at.box.h, ui->scale120) :
+					  pixels.h;
+		/* Round the crop outwards. The window hides the excess. */
+		at.crop = intersect(at.box, (struct rect){ 0, 0, ui->width,
+							   ui->height });
+		for (int v = n->viewport; v; v = ui->nodes[v].viewport) {
+			const struct layout_node *l = &ui->layout[v];
+			int x = (int)floorf(l->x), y = (int)floorf(l->y);
+			at.crop = intersect(
+				at.crop,
+				(struct rect){
+					x, y,
+					(int)ceilf(l->x + view_width(l)) - x,
+					(int)ceilf(l->y + l->height) - y });
+		}
+		if (clipped || at.width <= 0 || at.height <= 0 ||
+		    !plain_background(ui, i, scale_rect(at.crop, ui->scale120),
+				      &at.background))
+			at.crop = (struct rect){ 0 };
+		/* Even with nothing to show, so it keeps its place in the pool. */
+		if (place(ui, &at, n->bytes ? ui->arena + n->data_at : NULL,
+			  n->bytes)) {
+			n->paint = NULL;
+			/* Shaders tend to move every frame when the rest of the
+			 * window doesn't, so repaint only what changed. */
+			ui->has_cache = true;
+		}
+	}
 }
 
 static void damage(struct frame_cache *c, struct rect r)
@@ -2794,14 +3016,17 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 					 .told_w = n->told_w,
 					 .told_h = n->told_h,
 					 .drawing = n->drawing,
+					 .direct = n->kind == K_CUSTOM &&
+						   !n->paint,
 					 .background = n->has_bg };
 		next.overflow_y = n->overflow_y;
 		if (n->overflow_y)
 			next.scroll = *ui->layout[i].scroll;
 		struct snapshot *old = &c->nodes[i];
 		if (!full) {
-			if (old->kind != n->kind || old->parent != parent ||
-			    old->cached != n->cached ||
+			if (old->kind != n->kind ||
+			    old->direct != next.direct ||
+			    old->parent != parent || old->cached != n->cached ||
 			    old->background != n->has_bg ||
 			    old->overflow_y != n->overflow_y) {
 				full = true;
@@ -2835,7 +3060,7 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 					     ui->layout[i].height))) {
 				/* Uncached custom paint and overflowing text can extend outside their layout boxes. */
 				full = true;
-			} else if (i &&
+			} else if (i && !next.direct && /* the hole stays */
 				   (n->has_bg || (!ui->layout[i].container &&
 						  n->kind != K_SPACER))) {
 				damage(c, r);
@@ -3183,6 +3408,7 @@ static void build_frame(sw_ui *ui)
 
 	clear_events(ui);
 	ui->key_count = 0;
+	ui->held_news = false;
 	forget(ui);
 	if (ui->focus != ui->editor.id)
 		ui->focus = UI_NO_WIDGET;
@@ -3355,6 +3581,9 @@ static void paint_frame(sw_ui *ui, struct frame_cache *cache)
 {
 	int width = ui->canvas.width, height = ui->canvas.height;
 
+	/* Here, as a frame may be prepared more than once. */
+	if (ui->update_surfaces)
+		ui->update_surfaces(ui, false);
 	if (cache) {
 		prepare_damage(ui, cache);
 	}
@@ -3607,6 +3836,8 @@ bool ui_init(sw_ui *ui, const sw_app *app)
 
 void ui_free(sw_ui *ui)
 {
+	if (ui->update_surfaces)
+		ui->update_surfaces(ui, true);
 	tiny_font_close(ui->font);
 	free_views(ui->views);
 	free(ui->layout);

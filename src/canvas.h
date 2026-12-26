@@ -38,7 +38,10 @@ void canvas_blend(struct canvas *canvas, int x, int y, uint32_t argb,
 
 /* Colours passed in are straight (not premultiplied) 0xAARRGGBB. */
 void canvas_clear(struct canvas *canvas, uint32_t argb);
+void canvas_blit(struct canvas *canvas, struct rect r, const uint32_t *pixels);
 void canvas_fill(struct canvas *canvas, struct rect r, uint32_t argb);
+/* Make r fully transparent. */
+void canvas_erase(struct canvas *canvas, struct rect r);
 /* A filled rectangle with corners rounded to radius pixels (clamped to half
  * the shorter side, so a large radius makes a pill). Edges are antialiased. */
 void canvas_fill_rounded(struct canvas *canvas, struct rect r, float radius,

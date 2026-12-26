@@ -35,7 +35,7 @@ PROTOCOL_HEADERS := $(PROTOCOLS:%=$(GEN)/%-client-protocol.h)
 PROTOCOL_OBJECTS := $(PROTOCOLS:%=$(OBJ)/%-protocol.o)
 
 LIB := $(BUILD)/libswan.a
-SOURCES := src/swan.c src/shot.c src/clipboard.c src/ui.c src/edit.c src/layout.c src/themes.c src/canvas.c src/path.c src/tiny-font.c
+SOURCES := src/swan.c src/surface.c src/shot.c src/clipboard.c src/ui.c src/edit.c src/layout.c src/themes.c src/canvas.c src/path.c src/tiny-font.c
 COMPONENT_HEADERS := $(wildcard components/*.h)
 COMPONENTS := $(wildcard components/*.c)
 SYSTEM_SOURCES := $(wildcard system/*.c)
@@ -314,7 +314,7 @@ check-gc: dist
 		$(CC) -std=c11 -O2 -I$(DIST) -o $(BUILD)/gc-$$e $$source $(AMALGAMATION_O) \
 			$(WAYLAND_LIBS) -lm -Wl,--gc-sections; \
 		found=$$($(NM) --defined-only $(BUILD)/gc-$$e | \
-			awk '$$3 ~ /^(swc_(graph_with|waveform_with)|swansys_.*)$$/ {print $$3}' | sort | paste -sd ' ' -); \
+			awk '$$3 ~ /^(children_update|swc_(graph_with|waveform_with)|swansys_.*)$$/ {print $$3}' | sort | paste -sd ' ' -); \
 		if [ "$$found" != "$$expected" ]; then \
 			echo "check: $$e linked [$$found], expected [$$expected]"; exit 1; \
 		fi; \
@@ -421,7 +421,7 @@ compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(SYSTEM_SOURCES) $(wildcard
 	@echo "wrote $@"
 
 # tiny-font.c keeps mib's formatting so it stays easy to compare with mib.
-FORMAT_FILES := $(SYSTEM_SOURCES) $(wildcard system/*.h) include/swan-system.h src/swan.c src/clipboard.c src/ui.c src/edit.c src/layout.c src/canvas.c src/path.c cli/templates/starter.c cli/templates/hot-host.c $(wildcard components/*.c) $(COMPONENT_HEADERS) $(filter-out src/tiny-font.h,$(wildcard src/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
+FORMAT_FILES := $(SYSTEM_SOURCES) $(wildcard system/*.h) include/swan-system.h src/swan.c src/surface.c src/clipboard.c src/ui.c src/edit.c src/layout.c src/canvas.c src/path.c cli/templates/starter.c cli/templates/hot-host.c $(wildcard components/*.c) $(COMPONENT_HEADERS) $(filter-out src/tiny-font.h,$(wildcard src/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
 format:
 	$(CLANG_FORMAT) -i $(FORMAT_FILES)
 format-check:

@@ -151,7 +151,8 @@ static struct hot_module *hot_open(const struct hot_host *h)
 	pthread_barrier_wait(&m->handoff);
 	const sw_app *a = m->app;
 	if (!a || !a->draw || a->width < 0 || a->height < 0 ||
-	    (a->poll ? a->poll_ms <= 0 : a->poll_ms != 0) || a->custom_theme) {
+	    (a->poll ? a->poll_ms <= 0 : a->poll_ms != 0) || a->max_fps < 0 ||
+	    a->custom_theme) {
 		fprintf(stderr,
 			"swan: hot reload: main returned early or app options are unsupported\n");
 		hot_close(m, 1);
@@ -208,12 +209,16 @@ static bool hot_update(struct hot_host *h)
 		hot_close(new, 1);
 		return false;
 	}
-	if (h->current)
+	if (h->current) {
+		if (h->current->ui)
+			sw_release_surfaces(h->current->ui);
 		hot_close(h->current, 0);
+	}
 	h->current = new;
 	/* Check for edits at least every 25 ms without slowing faster apps. */
 	int interval = a->poll_ms;
 	h->app.poll_ms = interval && interval < 25 ? interval : 25;
+	h->app.max_fps = a->max_fps;
 	h->next_poll = 0;
 	return true;
 }

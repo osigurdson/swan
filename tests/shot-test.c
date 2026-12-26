@@ -60,6 +60,7 @@ static void check_shot(const char *path, int width, int height, int scale,
 
 int main(int argc, char **argv)
 {
+	assert(sw_run(&(sw_app){ .draw = draw, .max_fps = -1 }) != 0);
 	assert(argc == 2);
 	setenv("WAYLAND_DISPLAY", "/nonexistent/swan-test", 1);
 	setenv("SWAN_SHOT", argv[1], 1);

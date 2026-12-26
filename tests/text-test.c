@@ -315,6 +315,36 @@ static void test_outline(void)
 	CHECK(pixels[7 * 8 + 6] == 0xffffffff);
 }
 
+/* The bulk path must match painting each pixel, including when the
+ * visible part starts partway into a source row. */
+static void test_blit(void)
+{
+	uint32_t src[12 * 9], expected[10 * 10], actual[10 * 10];
+	for (unsigned i = 0; i < 12 * 9; i++)
+		src[i] = i % 3 == 0 ? 0xff000000u | i : i * 0x2197385u;
+	for (int mode = 0; mode < 4; mode++) {
+		struct canvas c = { .pixels = expected,
+				    .width = 10,
+				    .height = 10,
+				    .limited = mode & 1,
+				    .limit = { 2, 4, 6, 5 },
+				    .clipped = mode >= 2,
+				    .clip = { 1, 2, 8, 7 },
+				    .clip_radius = 3 };
+		for (int i = 0; i < 100; i++)
+			expected[i] = actual[i] = 0xff304050;
+		for (int y = 0; y < 9; y++)
+			for (int x = 0; x < 12; x++)
+				canvas_fill(&c,
+					    (struct rect){ x - 2, y + 2, 1, 1 },
+					    src[12 * y + x]);
+		c.pixels = actual;
+		canvas_blit(&c, (struct rect){ -2, 2, 12, 9 }, src);
+		canvas_blit(&c, (struct rect){ -20, 0, 12, 9 }, src);
+		CHECK(!memcmp(actual, expected, sizeof actual));
+	}
+}
+
 static void test_rounded_and_clip(void)
 {
 	uint32_t pixels[20 * 10];
@@ -460,6 +490,7 @@ int main(int argc, char **argv)
 	test_text_width(font);
 	test_scale();
 	test_outline();
+	test_blit();
 	test_rounded_and_clip();
 	test_label_and_button(font, 120, "label-and-button", argv[1], argv[2]);
 	test_label_and_button(font, 180, "label-and-button-1.5x", argv[1],

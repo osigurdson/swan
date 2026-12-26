@@ -112,8 +112,29 @@ struct key {
 	unsigned mods;
 	char name[12];
 };
+/* A key that is down, by its code: Shift can change the name it goes up with. */
+struct held_key {
+	unsigned code;
+	char name[12];
+};
+
+/* What a child surface needs from the window. Its code is linked only by apps
+ * that call sw_surface_with. Empty in screenshots. */
+struct surface_host {
+	struct wl_display *display;
+	struct wl_registry *registry;
+	uint32_t subcompositor_name;
+	struct wl_compositor *compositor;
+	struct wl_surface *parent;
+	struct wp_viewporter *viewporter;
+	int top;
+};
 
 struct sw_ui {
+	struct surface_host host;
+	struct surface_pool *surfaces;
+	/* Set by sw_surface_with, so other apps don't link what is behind it. */
+	void (*update_surfaces)(sw_ui *, bool closing);
 	const sw_app *app;
 	const char *name;
 	const sw_theme *theme;
@@ -162,6 +183,10 @@ struct sw_ui {
 	struct key keys[8]; /* pressed since the last frame */
 	int key_count;
 	bool wants_keys; /* the app has asked for a sw_shortcut */
+	struct held_key held[8];
+	int held_count;
+	bool wants_held; /* and for a sw_key_held */
+	bool held_news; /* one went down or up since the last frame */
 	struct edit_event *events;
 	int event_count, event_capacity;
 	bool submitted, caret_hidden, has_inputs;
@@ -239,6 +264,9 @@ char *ui_clean_paste(const char *text, bool many);
 void sw__text_size(sw_ui *ui, int px);
 void ui_tab(sw_ui *ui, bool backwards);
 void ui_key(sw_ui *ui, unsigned mods, const char *name);
+/* A key went down, or up if name is NULL. Code 0 lets go of them all. Does that
+ * need a new frame? */
+bool ui_hold(sw_ui *ui, unsigned code, const char *name);
 /* The caret of a field, if it has had one. */
 struct editor *ui_editor(sw_ui *ui, uint64_t id);
 void ui_select(sw_ui *ui, uint64_t id, const char *text, size_t start,
@@ -264,6 +292,19 @@ void ui_render_cached(sw_ui *ui, uint32_t *pixels, int width, int height,
  * first, so that what is painted is never out of date. */
 void ui_render_settled(sw_ui *ui, uint32_t *pixels, int width, int height,
 		       struct frame_cache *cache);
+
+/* The drawing just added goes on a child surface, if it can. */
+void sw__surface_node(sw_ui *ui);
+/* Where a drawing's child surface goes, below the window. */
+struct surface_place {
+	struct rect box; /* the drawing, in whole logical pixels */
+	struct rect crop; /* the part to show; empty if none */
+	int width, height; /* the whole drawing in physical pixels */
+	uint32_t background;
+};
+typedef bool (*surface_place_fn)(sw_ui *, const struct surface_place *,
+				 const void *, size_t);
+void sw__place_surfaces(sw_ui *ui, surface_place_fn place);
 
 /* The clickable widget at (x, y) in the last frame, or UI_NO_WIDGET. */
 uint64_t ui_widget_at(const sw_ui *ui, int x, int y);

@@ -28,9 +28,9 @@
 
 enum {
 	BUFFERS = 2,
-	/* At most 30 frames a second: plenty for panels and small apps, and
+	/* Unless the app sets max_fps: plenty for panels and small apps, and
 	 * half the work of following a 60 Hz display. */
-	FRAME_MS = 1000 / 30,
+	DEFAULT_FPS = 30,
 };
 
 struct buffer {
@@ -391,7 +391,8 @@ static int64_t frame_wait(const struct window *win)
 	if (win->buffers[0].busy && win->buffers[1].busy) {
 		return -1;
 	}
-	int64_t left = win->last_frame + FRAME_MS - now_ms();
+	int fps = win->app->max_fps > 0 ? win->app->max_fps : DEFAULT_FPS;
+	int64_t left = win->last_frame + 1000 / fps - now_ms();
 	return left > 0 ? left : 0;
 }
 
@@ -419,6 +420,7 @@ static void redraw(struct window *win)
 	win->causes = 0;
 
 	int top = bar_pixels(win);
+	win->ui.host.top = win->bar;
 	ui_render_settled(&win->ui,
 			  buffer->pixels + (size_t)top * buffer->width,
 			  buffer->width, buffer->height - top, &buffer->cache);
@@ -946,7 +948,8 @@ static void keyboard_leave(void *data, struct wl_keyboard *keyboard,
 	win->keyboard_active = false;
 	win->repeat_at = 0;
 	win->ui.caret_hidden = true;
-	if (ui_mods(&win->ui, 0) || win->ui.has_inputs)
+	bool let_go = ui_hold(&win->ui, 0, NULL);
+	if (ui_mods(&win->ui, 0) || win->ui.has_inputs || let_go)
 		request_redraw(win, CAUSE_KEY);
 }
 
@@ -956,9 +959,10 @@ static bool modifier(struct window *win, const char *name)
 					    XKB_STATE_MODS_EFFECTIVE) > 0;
 }
 
-/* For sw_shortcut. */
-static void report_key(struct window *win, xkb_keysym_t sym)
+/* A key by the name that sw_shortcut has for it, in 32 bytes. */
+static void name_key(xkb_keysym_t sym, char *name)
 {
+	enum { SIZE = 32 };
 	static const struct {
 		xkb_keysym_t sym;
 		const char *name;
@@ -970,21 +974,28 @@ static void report_key(struct window *win, xkb_keysym_t sym)
 		{ XKB_KEY_Page_Up, "page_up" },
 		{ XKB_KEY_Page_Down, "page_down" },
 	};
-	char name[32] = "";
-	unsigned mods = (modifier(win, XKB_MOD_NAME_SHIFT) ? UI_SHIFT : 0) |
-			(modifier(win, XKB_MOD_NAME_CTRL) ? UI_CTRL : 0) |
-			(modifier(win, XKB_MOD_NAME_ALT) ? UI_ALT : 0);
+	name[0] = name[1] = 0;
 	if (sym > 32 && sym < 127)
 		name[0] = (char)sym;
 	else
-		xkb_keysym_get_name(sym, name, sizeof name);
+		xkb_keysym_get_name(sym, name, SIZE);
 	for (size_t i = 0; i < sizeof names / sizeof *names; i++)
 		if (names[i].sym == sym)
-			snprintf(name, sizeof name, "%s", names[i].name);
+			snprintf(name, SIZE, "%s", names[i].name);
+}
+
+/* For sw_shortcut. */
+static void report_key(struct window *win, xkb_keysym_t sym)
+{
+	char name[32];
+	unsigned mods = (modifier(win, XKB_MOD_NAME_SHIFT) ? UI_SHIFT : 0) |
+			(modifier(win, XKB_MOD_NAME_CTRL) ? UI_CTRL : 0) |
+			(modifier(win, XKB_MOD_NAME_ALT) ? UI_ALT : 0);
+	name_key(sym, name);
 	ui_key(&win->ui, mods, name);
 }
 
-/* With Ctrl or Alt, a key means its Latin letter. If this layout has none
+/* In a shortcut, a key means its Latin letter. If this layout has none
  * there, as with Russian, take it from another one. */
 static xkb_keysym_t latin(struct window *win, xkb_keycode_t key,
 			  xkb_keysym_t sym)
@@ -1004,6 +1015,26 @@ static xkb_keysym_t latin(struct window *win, xkb_keycode_t key,
 	return sym;
 }
 
+/* For sw_key_held: the key itself, whatever Shift would make of it. */
+static void hold_key(struct window *win, xkb_keycode_t key, bool down)
+{
+	char name[32];
+	const xkb_keysym_t *syms;
+
+	if (!win->ui.wants_held || !win->keys)
+		return;
+	if (down) {
+		int count = xkb_keymap_key_get_syms_by_level(
+			xkb_state_get_keymap(win->keys), key,
+			xkb_state_key_get_layout(win->keys, key), 0, &syms);
+		if (count != 1)
+			return;
+		name_key(latin(win, key, syms[0]), name);
+	}
+	if (ui_hold(&win->ui, key, down ? name : NULL))
+		request_redraw(win, CAUSE_KEY);
+}
+
 static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
 {
 	sw_ui *ui = &win->ui;
@@ -1013,12 +1044,12 @@ static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
 	if (modifier(win, XKB_MOD_NAME_LOGO))
 		return false;
 	ev.far = modifier(win, XKB_MOD_NAME_CTRL);
-	if (ev.far || alt)
+	if (ev.far)
 		sym = latin(win, key, sym);
 	bool tab = !ev.far && ui->has_inputs &&
 		   (sym == XKB_KEY_Tab || sym == XKB_KEY_ISO_Left_Tab);
 	if (alt || (!ui->focus && !tab)) {
-		report_key(win, sym);
+		report_key(win, latin(win, key, sym));
 		return false;
 	}
 	if (ev.far) {
@@ -1138,6 +1169,7 @@ static void keyboard_key(void *data, struct wl_keyboard *keyboard,
 	struct window *win = data;
 	xkb_keycode_t key = code + 8;
 	if (state == WL_KEYBOARD_KEY_STATE_RELEASED) {
+		hold_key(win, key, false);
 		if (key == win->repeat_key)
 			win->repeat_at = 0;
 		return;
@@ -1145,6 +1177,7 @@ static void keyboard_key(void *data, struct wl_keyboard *keyboard,
 	if (!win->keys || !win->keyboard_active ||
 	    !(win->ui.has_inputs || win->ui.wants_keys))
 		return;
+	hold_key(win, key, true);
 	win->repeat_at = 0;
 	bool repeat = type_key(win, key, serial);
 	if (repeat && win->ui.focus && win->repeat_rate > 0 &&
@@ -1212,6 +1245,8 @@ static void release_keyboard(struct window *win)
 	win->keys = NULL;
 	win->keyboard_active = false;
 	win->repeat_at = 0;
+	if (ui_hold(&win->ui, 0, NULL))
+		request_redraw(win, CAUSE_KEY);
 }
 
 static void update_keyboard(struct window *win)
@@ -1284,6 +1319,8 @@ static void registry_global(void *data, struct wl_registry *registry,
 		win->compositor = wl_registry_bind(registry, name,
 						   &wl_compositor_interface,
 						   version < 6 ? version : 6);
+	} else if (strcmp(interface, "wl_subcompositor") == 0) {
+		win->ui.host.subcompositor_name = name;
 	} else if (strcmp(interface, wp_viewporter_interface.name) == 0) {
 		win->viewporter = wl_registry_bind(registry, name,
 						   &wp_viewporter_interface, 1);
@@ -1424,6 +1461,12 @@ static bool check_app(const sw_app *app)
 		     "function or leave poll_ms at 0");
 		return false;
 	}
+	if (app->max_fps < 0) {
+		fail("sw_run: app.max_fps can't be negative (got %d); leave it 0 for %d "
+		     "frames a second",
+		     app->max_fps, DEFAULT_FPS);
+		return false;
+	}
 	return true;
 }
 
@@ -1526,6 +1569,11 @@ static const struct wl_surface_listener surface_listener = {
 static void open_window(struct window *win)
 {
 	win->surface = wl_compositor_create_surface(win->compositor);
+	win->ui.host.display = win->display;
+	win->ui.host.registry = win->registry;
+	win->ui.host.parent = win->surface;
+	win->ui.host.compositor = win->compositor;
+	win->ui.host.viewporter = win->viewporter;
 	wl_surface_add_listener(win->surface, &surface_listener, win);
 	/* Fractional scaling needs both protocols: one reports the scale, the
 	 * other lets a larger buffer cover the same logical size. */
