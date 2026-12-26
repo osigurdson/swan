@@ -1,5 +1,5 @@
-/* 460x250:dracula 460x250:synthwave 460x250:latte */
-sw_div(ui, sw_s.flex_row, sw_s.h_full) {
+/* 460x288:dracula 460x288:synthwave 460x288:latte */
+sw_div(ui, sw_s.flex_row, sw_s.h(68)) {
     sw_div(ui, sw_s.w(40), sw_s.overflow_y_auto) {
         for (int i = 0; sw_theme_at(i); i++)
             if (sw_btn(ui, sw_theme_at(i), sw_s.ghost))
