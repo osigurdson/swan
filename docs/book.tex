@@ -55,6 +55,9 @@
 \author{}
 \date{}
 
+% Leave room at the foot of a short page, rather than stretching the gaps on it.
+\raggedbottom
+
 \begin{document}
 \maketitle
 \tableofcontents
@@ -357,6 +360,10 @@ you may need \code{min-w-0} on the boxes around it. Swan has no need for one.
 
 \drawfn{tutorial/src/layout-truncate.c}{layout-truncate}{4}{18}
 \shot[0.3]{layout-truncate}{\code{layout-truncate.c}: the second name is cut, and the sizes line up}
+
+As an aside, notice that \code{file} is an ordinary C function that draws one row, and \code{draw} calls
+it once for each file. This is how you build reusable components in Swan: write a function that takes
+\code{ui} and whatever it needs to show, and call it wherever you want one.
 
 \section{Pushing things apart}
 \code{sw\_s.justify} places children along their row: \code{start} is the default, \code{center} and
