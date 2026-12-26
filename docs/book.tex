@@ -682,26 +682,25 @@ use, so it makes a good label for the button:
 
 \step{theme-next}{3}
 
-Click it, and the whole window changes:
-
-\begin{center}
-\fbox{\includegraphics[width=137pt]{figures/step-theme-next-2.png}}
-\end{center}
-
-With thirty themes, that is a lot of clicking. A list is quicker. \code{sw\_theme\_at(i)} gives the name of
+Click it and the whole window changes. With thirty themes, though, that is a lot of clicking. A list
+is quicker. \code{sw\_theme\_at(i)} gives the name of
 each theme in turn, and \code{NULL} after the last one, which ends the loop. \code{sw\_set\_theme}
 switches to a theme by name:
 
 \step[6]{theme-list}{5}
 
-Last, show which theme is in use. \code{strcmp} is C's way to compare two strings, and it gives 0 when they
-are the same. The current theme gets a \code{primary} button, and the rest are \code{ghost} buttons,
-which are only text until you point at them. Add \code{\#include <string.h>} at the top of the file for
-\code{strcmp}:
+Now for some fun. Paste this into \code{draw}, make the window bigger, and click your way down the list.
+The only new call is \code{sw\_progress}, which draws a bar:
 
-\step[7]{theme-picker}{5}
+\par\noindent\begin{minipage}{\linewidth}
+\lstinputlisting[firstline=2]{tutorial/steps/theme-browser.c}
+\end{minipage}
 
-That is a complete theme picker. The choice lasts until the app closes.
+\begin{center}
+\fbox{\includegraphics[width=0.3\linewidth]{figures/step-theme-browser.png}}\hfill
+\fbox{\includegraphics[width=0.3\linewidth]{figures/step-theme-browser-2.png}}\hfill
+\fbox{\includegraphics[width=0.3\linewidth]{figures/step-theme-browser-3.png}}
+\end{center}
 
 %--------------------------------------------------------------------
 \chapter{Built-in widgets and components}

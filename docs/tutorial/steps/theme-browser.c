@@ -1,0 +1,20 @@
+/* 460x250:dracula 460x250:synthwave 460x250:latte */
+sw_div(ui, sw_s.flex_row, sw_s.h_full) {
+    sw_div(ui, sw_s.w(40), sw_s.overflow_y_auto) {
+        for (int i = 0; sw_theme_at(i); i++)
+            if (sw_btn(ui, sw_theme_at(i), sw_s.ghost))
+                sw_set_theme(ui, sw_theme_at(i));
+    }
+    sw_div(ui, sw_s.flex_1, sw_s.justify.center, sw_s.gap(4), sw_s.p(4),
+           sw_s.bg.base_200, sw_s.rounded.lg) {
+        sw_label(ui, sw_theme_name(ui), sw_s.text._2xl, sw_s.font.bold);
+        sw_progress(ui, 90, sw_s.w_full);
+        sw_progress(ui, 70, sw_s.w_full, sw_s.bg.secondary);
+        sw_progress(ui, 50, sw_s.w_full, sw_s.bg.accent);
+        sw_div(ui, sw_s.flex_row) {
+            sw_btn(ui, "One", sw_s.flex_1, sw_s.primary);
+            sw_btn(ui, "Two", sw_s.flex_1, sw_s.secondary);
+            sw_btn(ui, "Three", sw_s.flex_1, sw_s.accent);
+        }
+    }
+}
