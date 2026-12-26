@@ -517,9 +517,13 @@ draws the card, or a macro that lists the styles:
 \end{lstlisting}
 
 \section{Fitting the window}\label{sec:responsive}
-A tiling compositor can hand your app any size, so let the layout follow the window. \code{sw\_sm(ui)}
-is true when the window is at least 640\,px wide. Use it to choose between a row and a stack.
-In a narrow window, the boxes stack:
+When someone resizes your app's window, one layout doesn't always suit every size. Two boxes that look
+good side by side in a wide window get squashed in a narrow one. A UI that changes its layout to suit
+the window is called \emph{responsive}.
+
+Tailwind does this with prefixes: \code{sm:flex-row} means ``a row, once the window is at least
+640\,px wide''. In Swan it is a function. \code{sw\_sm(ui)} is true from that same width, so you can
+use it to choose between a row and a stack. In a narrow window, the boxes stack:
 
 \step[3]{window}{2}
 
@@ -529,9 +533,10 @@ In a wide one, the same code puts them side by side:
 \fbox{\includegraphics[scale=0.19]{figures/step-window-2.png}}
 \end{center}
 
-There are four of these: \code{sw\_xs}, \code{sw\_sm}, \code{sw\_md} and \code{sw\_lg}, for windows at
-least 480, 640, 768 and 1024\,px wide. As with Tailwind's prefixes, start with the narrow layout and
-say what changes as it gets wider. \code{sw\_sm(ui)} means ``from 640\,px up'', not ``small windows''.
+There are four of these. \code{sw\_sm}, \code{sw\_md} and \code{sw\_lg} are for windows at least 640,
+768 and 1024\,px wide, the same as in Tailwind. \code{sw\_xs}, at 480\,px, is Swan's own, for small
+panels. As in Tailwind, start with the narrow layout and say what changes as it gets wider:
+\code{sw\_sm(ui)} means ``from 640\,px up'', not ``small windows''.
 
 They return a plain \code{bool}, so they work anywhere C takes one. This grid has four columns in a
 wide window and two in a narrow one:
@@ -544,6 +549,10 @@ Some windows are too small for any version of the normal layout. \code{sw\_tiny(
 256\,px wide or 180\,px tall. Check it first, draw the one thing that matters, and return:
 
 \step{window-tiny}{2}
+
+This one isn't in Tailwind. It is Swan's own, because a desktop window can be made far smaller than a
+web page usually is. GNOME's libadwaita has something similar: you can write a breakpoint for a small
+width or height, but you choose the sizes yourself.
 
 When the width suits but the height runs out, let the content scroll. Keep the header outside the
 scrolling div so that it stays put:
