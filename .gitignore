@@ -1,3 +1,5 @@
 .build/
 compile_commands.json
 /swan-plan-*.md
+__pycache__/
+*.unsaved
