@@ -184,6 +184,7 @@ struct sw_style {
 		uint32_t version;
 		const sw_style *list;
 		struct sw_pointer *pointer;
+		const char *id;
 	};
 };
 
@@ -248,11 +249,6 @@ typedef struct sw_pointer {
 		     .list = (const sw_style[]){ { .kind = SW__BUNDLE_START }, \
 						 __VA_ARGS__ } })
 
-/* A style for each theme colour: sw_s.bg.primary, sw_s.bg.base_200, ... */
-struct sw__role_styles {
-	sw_style SW__ROLES;
-};
-
 /* Every style, as sw_s.NAME. */
 struct sw__styles {
 	/* Layout, on a div. It stacks its children, as flex-col does, unless
@@ -268,6 +264,9 @@ struct sw__styles {
 	sw_style (*w)(float n), (*h)(float n);
 	sw_style (*w_px)(float n), (*h_px)(float n);
 	sw_style w_full, h_full; /* all the parent has */
+	/* For a sw_space whose w and h are what it holds, as a button's are:
+	 * it stretches as a div does, and isn't squeezed below them. */
+	sw_style w_auto, h_auto;
 
 	/* Space inside: all round, left and right, top and bottom. */
 	sw_style (*p)(float n), (*px)(float n), (*py)(float n);
@@ -311,12 +310,23 @@ struct sw__styles {
 	sw_style (*scroll_into_view)(bool condition);
 	/* Ask what the mouse is doing to this widget; see sw_pointer. */
 	sw_style (*pointer)(sw_pointer *p);
+	/* The same for a control that is only pressed or dragged, such as a
+	 * button: it isn't drawn again as the mouse moves over it, so x and y
+	 * are where the last change was. Only the left button counts; the
+	 * others and the wheel go to what is around it. */
+	sw_style (*press)(sw_pointer *p);
+	/* Tells a control from others like it, when the line that draws it is
+	 * the same for all of them; see SW_HERE. */
+	sw_style (*id)(const char *id);
 
 	/* Background and text colour. Text inside a background uses that
 	 * background's _content colour unless sw_s.text says otherwise;
 	 * sw_s.text on a div applies to everything inside it. For a colour in
 	 * a variable, use bg_color(sw_c.primary) and text_color. */
-	struct sw__role_styles bg;
+	struct {
+		sw_style SW__ROLES;
+		sw_style transparent; /* no background, whatever came before */
+	} bg;
 	sw_style (*bg_color)(sw_color color), (*text_color)(sw_color color);
 
 	struct {
@@ -349,8 +359,8 @@ struct sw__styles {
 	sw_style primary, secondary, accent, info, success, warning, error;
 	/* Button variants: a line in the colour, and only text until hovered. */
 	sw_style outline, ghost;
-	/* A disabled button or range keeps its size, looks muted and ignores
-	 * the mouse. */
+	/* A disabled button, range or sw_space keeps its size and ignores the
+	 * mouse. Buttons and ranges look muted. */
 	sw_style (*disabled)(bool condition);
 
 	/* Sizes for buttons, inputs and progress bars; not text, which has
@@ -502,6 +512,63 @@ void sw_fill_argb(sw_ui *ui, sw_rect r, int radius, uint32_t argb);
 void sw_text_argb(sw_ui *ui, int x, int y, const char *text, uint32_t argb);
 uint32_t sw_argb(sw_ui *ui, sw_color color);
 
+/* text in the middle of r, top to bottom, cut off at the space's edges.
+ * Styles: sw_s.text for its size, colour and side (left, unless center or
+ * right), and sw_s.font.bold. Without a colour it suits the background. */
+#define sw_text_in(...) SW__TEXT_IN(__VA_ARGS__, )
+#define sw_text_in_argb(...) SW__TEXT_IN_ARGB(__VA_ARGS__, )
+/* The width and height of text in those styles, as { 0, 0, w, h }. */
+#define sw_text_size(...) SW__CALL2(sw_text_size_with, __VA_ARGS__, )
+
+/* Fill r with a line around it, as thin as the screen allows from 1 px. */
+void sw_border_argb(sw_ui *ui, sw_rect r, int radius, uint32_t line,
+		    uint32_t fill);
+/* a with some of b: 0 is a and 1 is b. For shades such as a hover. */
+uint32_t sw_mix(uint32_t a, uint32_t b, float amount);
+
+/* What a caller's styles ask for, so that your control can follow them. Then
+ * give the style to sw_space for its size and place, with a clear background:
+ *
+ *     sw_look look = sw_look_of(ui, style);
+ *     sw_pointer p;
+ *     sw_rect r = sw_space(ui, 120, look.lg ? 20 : 16, sw_s.press(&p), style,
+ *                          sw_s.bg.transparent);
+ *     sw_fill_argb(ui, r, 4, look.disabled ? look.content : look.bg);
+ *
+ * Colours are 0xAARRGGBB. */
+typedef struct sw_look {
+	/* The colours around it: its parent's background and text. */
+	uint32_t surface, content;
+	bool has_bg, has_text; /* were these given? If not, they are 0. */
+	uint32_t bg, bg_content; /* bg_content: for text on bg */
+	uint32_t text;
+	int radius; /* from sw_s.rounded, or -1 */
+	int theme_radius; /* the theme's own, as buttons use */
+	int text_px; /* or 0 */
+	bool sm, lg, outline, ghost, bold, disabled;
+	bool left, centre, right; /* where text sits, if given */
+} sw_look;
+sw_look sw_look_of(sw_ui *ui, sw_style style);
+
+/* Something to keep between frames, such as where a drag began. Call it after
+ * your control's sw_space, or in its div, and it belongs to that one:
+ *
+ *     float *grab = sw_remember(ui, float);
+ *
+ * It starts as 0, and is gone after a frame without the control. What the app
+ * itself needs belongs in its state instead. One for each control: for more,
+ * use a struct. */
+#define sw_remember(ui, type) ((type *)sw_remember_bytes((ui), sizeof(type)))
+void *sw_remember_bytes(sw_ui *ui, size_t size);
+
+/* This line of the source, for sw_s.id. swan tells controls apart by the line
+ * of their sw_space and their order, so when one above comes or goes, a drag
+ * could move to another. Give the line of the caller, and it can't:
+ *
+ *     #define pad(ui, x, ...) \
+ *             pad(ui, x, SW_STYLE(sw_s.id(SW_HERE), __VA_ARGS__)) */
+#define SW_HERE SW__SITE
+
 /* For components that need their final size. Width and height on the
  * drawing are natural logical sizes. The paint callback gets a temporary
  * canvas in physical pixels, with the origin at the component's top left.
@@ -590,6 +657,11 @@ enum sw__style_kind {
 	SW__TRUNCATE,
 	SW__SCROLL_INTO_VIEW,
 	SW__POINTER,
+	SW__PRESS,
+	SW__ID,
+	SW__W_AUTO,
+	SW__H_AUTO,
+	SW__ARRAY, /* count styles at list[0] */
 };
 
 static inline sw_style sw__style(enum sw__style_kind kind, float value)
@@ -643,6 +715,20 @@ static inline sw_style sw__pointer(sw_pointer *p)
 {
 	return (sw_style){ .kind = SW__POINTER, .pointer = p };
 }
+static inline sw_style sw__press(sw_pointer *p)
+{
+	return (sw_style){ .kind = SW__PRESS, .pointer = p };
+}
+static inline sw_style sw__id(const char *id)
+{
+	return (sw_style){ .kind = SW__ID, .id = id };
+}
+static inline sw_style sw__array(const sw_style *styles, int count)
+{
+	return (sw_style){ .kind = SW__ARRAY,
+			   .count = (unsigned short)count,
+			   .list = styles };
+}
 static inline sw_style sw__cache(uint32_t version)
 {
 	return (sw_style){ .kind = SW__CACHE, .version = version };
@@ -683,6 +769,8 @@ static const struct sw__styles sw_s SW__UNUSED = {
 	.h_px = sw__h_px,
 	.w_full = SW__IS(SW__W_FULL, 0),
 	.h_full = SW__IS(SW__H_FULL, 0),
+	.w_auto = SW__IS(SW__W_AUTO, 0),
+	.h_auto = SW__IS(SW__H_AUTO, 0),
 	.p = sw__p,
 	.px = sw__px,
 	.py = sw__py,
@@ -704,7 +792,9 @@ static const struct sw__styles sw_s SW__UNUSED = {
 	.overflow_y_auto = SW__IS(SW__OVERFLOW_Y_AUTO, 1),
 	.scroll_into_view = sw__scroll_into_view,
 	.pointer = sw__pointer,
-	.bg = { SW__ROLE_STYLES(SW__BG) },
+	.press = sw__press,
+	.id = sw__id,
+	.bg = { SW__ROLE_STYLES(SW__BG), .transparent = SW__IS(SW__BG, -1) },
 	.bg_color = sw__bg_color,
 	.text_color = sw__text_color,
 	.text = { .xs = SW__IS(SW__TEXT_SIZE, 12),
@@ -771,6 +861,10 @@ sw_rect sw_space_at(const char *site, sw_ui *ui, int w, int h,
 		    const sw_style *styles, int count);
 bool sw_btn_with(sw_ui *ui, const char *text, const sw_style *styles,
 		 int count);
+void sw_text_in_with(sw_ui *ui, sw_rect r, const char *text,
+		     const uint32_t *argb, const sw_style *styles, int count);
+sw_rect sw_text_size_with(sw_ui *ui, const char *text, const sw_style *styles,
+			  int count);
 void sw_progress_with(sw_ui *ui, float percent, const sw_style *styles,
 		      int count);
 void sw_custom_with(sw_ui *ui, const sw_drawing *drawing,
@@ -793,6 +887,11 @@ void sw_waveform_with(sw_ui *ui, const float *samples, int count,
 	sw_input_at((site), (ui), (text), (cap), SW__LIST(__VA_ARGS__))
 #define SW__SPACE(site, ui, w, h, ...) \
 	sw_space_at((site), (ui), (w), (h), SW__LIST(__VA_ARGS__))
+#define SW__TEXT_IN(ui, r, text, ...) \
+	sw_text_in_with((ui), (r), (text), NULL, SW__LIST(__VA_ARGS__))
+#define SW__TEXT_IN_ARGB(ui, r, text, argb, ...)                        \
+	sw_text_in_with((ui), (r), (text), &(const uint32_t){ (argb) }, \
+			SW__LIST(__VA_ARGS__))
 #define SW__FIRST(first, ...) first
 #define SW__CALL2(fn, ui, a, ...) fn((ui), (a), SW__LIST(__VA_ARGS__))
 #define SW__CALL3(fn, ui, a, b, ...) fn((ui), (a), (b), SW__LIST(__VA_ARGS__))

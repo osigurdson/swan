@@ -110,10 +110,7 @@ bool sw__shot(sw_ui *ui, const char *path)
 	unsigned char *row = malloc(6 + 3 * w);
 	bool ok = false;
 	if (pixels && row) {
-		/* Again if a styled sw_space got another size than it guessed. */
-		do {
-			ui_render(ui, pixels, w, h);
-		} while (ui->resizes && ui->acted);
+		ui_render_settled(ui, pixels, w, h, NULL);
 		FILE *f = fopen(path, "wb");
 		if (f) {
 			ok = shot_png(f, pixels, w, h, row);

@@ -100,8 +100,6 @@ struct sw_ui {
 	unsigned mods; /* UI_SHIFT and so on, held now */
 	unsigned click_mods; /* and at a click or a turn of the wheel, */
 	bool clicked_mods; /* if there was one since the last frame */
-	uint64_t grabbed; /* the range being dragged, */
-	float grab; /* and how far from its thumb's centre it was caught */
 
 	/* Scroll positions survive rebuilding the node array by identity. */
 	struct viewport *views, *old_views;
@@ -126,6 +124,9 @@ struct sw_ui {
 	/* Spaces that styles gave another size, as the last frame had them. */
 	struct space_size *sizes;
 	int size_count, size_capacity, next_size;
+	int next_hit; /* where in last_hits the next widget probably is */
+	struct memory *memory; /* sw_remember */
+	int memory_count, memory_capacity, next_memory;
 	int resizes; /* frames in a row that were drawn again for a size */
 	int resized_width, resized_height; /* and the window's size then */
 	bool acted; /* a widget reported an action this frame */
@@ -187,6 +188,10 @@ void ui_render(sw_ui *ui, uint32_t *pixels, int width, int height);
 
 void ui_render_cached(sw_ui *ui, uint32_t *pixels, int width, int height,
 		      struct frame_cache *cache);
+/* The same, but if a widget acted or got another size, build the frame again
+ * first, so that what is painted is never out of date. */
+void ui_render_settled(sw_ui *ui, uint32_t *pixels, int width, int height,
+		       struct frame_cache *cache);
 
 /* The clickable widget at (x, y) in the last frame, or UI_NO_WIDGET. */
 uint64_t ui_widget_at(const sw_ui *ui, int x, int y);

@@ -11,8 +11,10 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
   makes headless PNGs.
 - `system/`: optional Linux metrics under `swansys_*`. One public function per source file, so
   archive users only link the readers they call.
-- `components/`: shipped components such as `sw_battery`. Built with only `include/` visible,
-  like an app.
+- `components/`: the shipped controls and drawings, such as `sw_btn`, `sw_range` and `sw_battery`.
+  Built with only `include/` visible, like an app. If a control needs something new, make it
+  public in `swan.h`, so that an app's own controls can have it too. Labels, divs and text fields
+  are in `src/`.
 - `examples/`: a swan project of teaching UIs, one `.c` file each, built by the CLI against this
   checkout (`.swan-local` points at `..`). List them in `EXAMPLES` in the Makefile. Only
   `CLI_EXAMPLES` ship with the CLI.

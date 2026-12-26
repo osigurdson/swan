@@ -344,7 +344,7 @@ static void render(const sw_app *app, int width, int height, unsigned scale120,
 	ui_set_scale(&ui, scale120);
 	int bw = width * (int)scale120 / 120, bh = height * (int)scale120 / 120;
 	uint32_t *pixels = malloc(sizeof *pixels * (size_t)bw * bh);
-	ui_render(&ui, pixels, bw, bh);
+	ui_render_settled(&ui, pixels, bw, bh, NULL);
 	/* A second frame reuses the arrays and must give the same picture. */
 	uint32_t *again = malloc(sizeof *again * (size_t)bw * bh);
 	ui_render(&ui, again, bw, bh);
@@ -1422,7 +1422,8 @@ static void test_scroll(void)
 	CHECK(sw__scroll(&ui, 12.5f));
 	CHECK(!ui.pressed);
 	CHECK(sw__scroll(&ui, 0.5f));
-	ui_render_cached(&ui, pixels, W, H, &cache);
+	/* As the window does, so the hover is right after the scroll. */
+	ui_render_settled(&ui, pixels, W, H, &cache);
 	CHECK(cache.damage_count == 1 && cache.damage[0].h == 96);
 	ui_render_cached(&ui, pixels, W, H, &cache);
 	CHECK(cache.damage_count == 0);
@@ -1653,8 +1654,9 @@ static void test_pointer(void)
 	sw_ui ui;
 	uint32_t pixels[144 * 112];
 	CHECK(ui_init(&ui, &app));
-	CHECK(settle(&ui, pixels) == 1);
-	CHECK(!s.space.over && !s.space.w && s.volume == 30);
+	/* The button stretches, which it learns after the first. */
+	CHECK(settle(&ui, pixels) == 2);
+	CHECK(!s.space.over && s.space.w == 40 && s.volume == 30);
 
 	/* Hover is reported once, and then the frames stop. */
 	move_to(&ui, 18, 13);
@@ -1935,6 +1937,141 @@ static void test_sized_space(void)
 	ui_free(&ui);
 }
 
+struct made_state {
+	bool second, off;
+	int runs, count;
+	int *kept, *kept2;
+	sw_look look;
+	sw_pointer outer, inner;
+};
+
+static void made(sw_ui *ui, sw_style style)
+{
+	sw_pointer p;
+	sw_space(ui, 20, 10, sw_s.press(&p), style, sw_s.bg.transparent);
+}
+
+static void made_draw(sw_ui *ui, void *data)
+{
+	struct made_state *s = data;
+	s->runs++;
+	/* The one above comes and goes; an id keeps them apart. */
+	for (int i = s->second ? 0 : 1; i < 2; i++) {
+		sw_space(ui, 10, 10, sw_s.id(i ? "b" : "a"));
+		*(i ? &s->kept : &s->kept2) = sw_remember(ui, int);
+	}
+	sw_div(ui, sw_s.bg.primary, sw_s.pointer(&s->outer)) {
+		s->look = sw_look_of(ui, SW_STYLE(sw_s.error, sw_s.lg,
+						  sw_s.disabled(s->off),
+						  sw_s.rounded.xl));
+		made(ui, SW_STYLE(sw_s.pointer(&s->inner), sw_s.error,
+				  sw_s.disabled(s->off)));
+		if (sw_btn(ui, "press"))
+			s->count++;
+	}
+}
+
+/* What a control of your own is made of. */
+static void test_made(void)
+{
+	struct made_state s = { 0 };
+	sw_app app = {
+		.draw = made_draw, .state = &s, .width = 144, .height = 112
+	};
+	sw_ui ui;
+	uint32_t pixels[144 * 112];
+	const uint32_t *c;
+	CHECK(ui_init(&ui, &app));
+	c = ui.theme->colors;
+	settle(&ui, pixels);
+
+	CHECK(s.look.has_bg && s.look.bg == c[SW_ERROR] && s.look.lg);
+	CHECK(s.look.bg_content == c[SW_ERROR_CONTENT] && !s.look.disabled);
+	CHECK(s.look.surface == c[SW_PRIMARY] &&
+	      s.look.content == c[SW_PRIMARY_CONTENT]);
+	CHECK(s.look.radius == 12 && !s.look.has_text && !s.look.sm);
+	CHECK(pixels[30 * 144 + 12] == c[SW_PRIMARY]); /* transparent */
+	CHECK(sw_mix(0xff000000, 0xffffffff, 0) == 0xff000000);
+	CHECK(sw_mix(0xff000000, 0xffffffff, 2) == 0xffffffff);
+
+	/* Memory starts empty, follows the control and goes with it. */
+	int *kept = s.kept;
+	CHECK(kept && !*kept);
+	*kept = 7;
+	s.second = true;
+	settle(&ui, pixels);
+	CHECK(s.kept == kept && *kept == 7 && s.kept2 && !*s.kept2);
+	*s.kept2 = 9;
+	s.second = false;
+	settle(&ui, pixels);
+	CHECK(ui.memory_count == 1 && s.kept == kept && *kept == 7);
+	s.second = true;
+	settle(&ui, pixels);
+	CHECK(!*s.kept2);
+	s.second = false;
+	settle(&ui, pixels);
+
+	/* The caller's pointer and the control's own both hear of it. */
+	move_to(&ui, 20, 28);
+	settle(&ui, pixels);
+	CHECK(s.inner.over && s.outer.over);
+	s.off = true;
+	settle(&ui, pixels);
+	CHECK(!s.inner.over && s.look.disabled);
+
+	/* Moving onto a button draws once, and over it not at all. A click
+	 * is on screen in the same frame. */
+	move_to(&ui, 60, 50);
+	settle(&ui, pixels);
+	s.runs = 0;
+	CHECK(!move_to(&ui, 62, 51));
+	press(&ui);
+	ui_render_settled(&ui, pixels, 144, 112, NULL);
+	let_go(&ui);
+	ui_render_settled(&ui, pixels, 144, 112, NULL);
+	CHECK(s.count == 1 && !ui.acted);
+	/* A right click on it is the div's. */
+	CHECK(ui_side_button(&ui, UI_RIGHT, true));
+	CHECK(ui_side_button(&ui, UI_RIGHT, false));
+	ui_render(&ui, pixels, 144, 112);
+	CHECK(s.outer.right_clicked && s.count == 1);
+	ui_free(&ui);
+}
+
+/* A button in a cached div shows the mouse, though the version stays. */
+static void cached_btn_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_div(ui, sw_s.cache(1), sw_s.bg.base_200, sw_s.p(2)) {
+		sw_btn(ui, "one");
+	}
+	sw_btn(ui, "two");
+}
+
+static void test_cached_btn(void)
+{
+	sw_app app = { .draw = cached_btn_draw, .width = 144, .height = 112 };
+	sw_ui ui;
+	uint32_t pixels[144 * 112], fresh[144 * 112];
+	struct frame_cache cache = { 0 };
+	CHECK(ui_init(&ui, &app));
+	ui_render_settled(&ui, pixels, 144, 112, &cache);
+	int spots[][2] = { { 40, 30 }, { 40, 80 }, { 40, 30 }, { 140, 2 } };
+	for (size_t i = 0; i < sizeof spots / sizeof *spots; i++) {
+		move_to(&ui, spots[i][0], spots[i][1]);
+		if (i == 2)
+			press(&ui);
+		ui_render_settled(&ui, pixels, 144, 112, &cache);
+		/* Never the whole window: only what may have changed. */
+		CHECK(cache.damage_count &&
+		      cache.damage[0].w * cache.damage[0].h < 144 * 112);
+		ui_render(&ui, fresh, 144, 112);
+		CHECK(!memcmp(pixels, fresh, sizeof fresh));
+	}
+	free(cache.nodes);
+	ui_free(&ui);
+}
+
 static void test_titlebar(void)
 {
 	CHECK(title_hit(200, 103, -16) == TITLE_DRAG);
@@ -1964,6 +2101,8 @@ int main(int argc, char **argv)
 	test_pointer();
 	test_clicks();
 	test_sized_space();
+	test_made();
+	test_cached_btn();
 	test_custom();
 	test_disabled();
 	test_identity();

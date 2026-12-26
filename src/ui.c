@@ -22,6 +22,7 @@ enum {
 	TINY_WIDTH = 256, /* Tailwind's 3xs container */
 	TINY_HEIGHT = 180,
 	NO_TEXT = -1,
+	MAX_POINTERS = 4,
 };
 
 enum kind {
@@ -29,31 +30,25 @@ enum kind {
 	K_DIV,
 	K_SPACER,
 	K_LABEL,
-	K_BUTTON,
-	K_PROGRESS,
 	K_SPACE,
 	K_CUSTOM,
 	K_INPUT,
-	K_RANGE,
 };
 
-static const char *const kind_names[] = { "window", "div",    "spacer",
-					  "label",  "button", "progress",
-					  "space",  "custom", "input",
-					  "range" };
+static const char *const kind_names[] = { "window", "div",    "spacer", "label",
+					  "space",  "custom", "input" };
 
 enum size { SIZE_SM, SIZE_MD, SIZE_LG };
 enum align { ALIGN_DEFAULT, ALIGN_LEFT, ALIGN_CENTER, ALIGN_RIGHT };
 enum variant { VARIANT_SOLID, VARIANT_OUTLINE, VARIANT_GHOST };
 
-/* Per size: control height, side padding, text size, minimum width, and the
- * height of a progress bar. */
+/* Per size of input: height, side padding and text size. */
 static const struct {
-	int height, padding, text_px, min_width, bar;
+	int height, padding, text_px;
 } sizes[] = {
-	[SIZE_SM] = { 24, 8, 12, 40, 6 },
-	[SIZE_MD] = { SW_ROW_HEIGHT, 12, 14, 64, 8 },
-	[SIZE_LG] = { 40, 16, 16, 80, 12 },
+	[SIZE_SM] = { 24, 8, 12 },
+	[SIZE_MD] = { SW_ROW_HEIGHT, 12, 14 },
+	[SIZE_LG] = { 40, 16, 16 },
 };
 
 struct viewport {
@@ -65,6 +60,14 @@ struct viewport {
 	uint64_t current_id, shown_id; /* shown_id: the last one scrolled to */
 };
 
+/* What sw_remember keeps for a control. */
+struct memory {
+	uint64_t id;
+	size_t size;
+	void *bytes; /* on its own, so that it never moves */
+	bool used; /* this frame */
+};
+
 /* What a styled sw_space got in the last frame. */
 struct space_size {
 	uint64_t id;
@@ -74,7 +77,15 @@ struct space_size {
 struct node {
 	int viewport; /* nearest scrolling ancestor, or root (0) */
 	bool overflow_y;
-	sw_pointer *pointer; /* to fill in, from sw_s.pointer */
+	/* To fill in, from sw_s.pointer and sw_s.press. A control has its own,
+	 * and passes on its caller's. */
+	sw_pointer *pointers[MAX_POINTERS];
+	unsigned char pointer_count;
+	bool asks_all; /* one is from sw_s.pointer */
+	const char *id; /* from sw_s.id */
+	bool w_auto, h_auto;
+	uint32_t drawing; /* a hash of what is drawn in a cached space */
+	bool spills; /* it may be drawn outside its box */
 	bool told; /* pointer was given something */
 	int told_w,
 		told_h; /* the size sw_space returned, if styles may set it */
@@ -94,22 +105,31 @@ struct node {
 	uint32_t surface; /* the background colour here, painted or inherited */
 	uint32_t parent_surface; /* the background colour behind this node */
 	float radius; /* -1: the default for the kind */
-	float value; /* progress */
 	long text_at; /* arena offset, or NO_TEXT */
 	long data_at;
 	size_t bytes;
 	void (*paint)(const sw_canvas *, const void *, size_t);
 };
 
-enum paint_type { P_NODE, P_FILL, P_TEXT, P_CLIP_BEGIN, P_CLIP_END };
+enum paint_type {
+	P_NODE,
+	P_FILL,
+	P_BORDER,
+	P_TEXT,
+	P_TEXT_IN,
+	P_CLIP_BEGIN,
+	P_CLIP_END
+};
 
 struct paint {
 	unsigned char type;
 	int node;
 	sw_rect r; /* relative to node */
 	int radius;
-	uint32_t argb;
+	uint32_t argb, line;
 	long text_at;
+	unsigned char px, align; /* P_TEXT_IN */
+	bool bold;
 };
 
 /* Misuse is reported loudly: name the call and the fix, then abort. */
@@ -219,11 +239,6 @@ static uint32_t mix(uint32_t a, uint32_t b, unsigned t /* 0..256 */)
 		out |= ((ca * (256 - t) + cb * t) >> 8) << shift;
 	}
 	return out;
-}
-
-static uint32_t with_alpha(uint32_t argb, unsigned alpha)
-{
-	return (argb & 0xffffff) | (uint32_t)alpha << 24;
 }
 
 /* The text colour for a background colour: its _CONTENT partner. */
@@ -373,6 +388,14 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 			apply_style(ui, id, s.list[i], call);
 		}
 		break;
+	case SW__ARRAY:
+		if (s.count && !s.list)
+			misuse(call,
+			       "styles are missing; pass styles from sw_s");
+		for (int i = 0; i < s.count; i++) {
+			apply_style(ui, id, s.list[i], call);
+		}
+		break;
 	case SW__DIR:
 	case SW__GRID:
 		if (!l->container) {
@@ -395,6 +418,14 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 	case SW__H:
 		l->h_mode = LAYOUT_FIXED;
 		l->h = style_number(s, call, "sw_s.h");
+		break;
+	case SW__W_AUTO:
+		l->w_mode = LAYOUT_AUTO;
+		n->w_auto = true;
+		break;
+	case SW__H_AUTO:
+		l->h_mode = LAYOUT_AUTO;
+		n->h_auto = true;
 		break;
 	case SW__W_FULL:
 		l->w_mode = LAYOUT_FULL;
@@ -421,13 +452,21 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		n->overflow_y = true;
 		break;
 	case SW__POINTER:
+	case SW__PRESS:
 		if (!s.pointer)
 			misuse(call,
 			       "sw_s.pointer is NULL; pass the address of a sw_pointer");
 		if (n->kind == K_INPUT)
 			misuse(call, "an input keeps the mouse for its text");
-		n->pointer = s.pointer;
+		if (n->pointer_count == MAX_POINTERS)
+			misuse(call, "more than %d sw_s.pointer on one widget",
+			       MAX_POINTERS);
+		n->pointers[n->pointer_count++] = s.pointer;
+		n->asks_all |= s.kind == SW__POINTER;
 		*s.pointer = (sw_pointer){ 0 };
+		break;
+	case SW__ID:
+		n->id = s.id;
 		break;
 	case SW__SCROLL_INTO_VIEW:
 		scroll_into_view(ui, id, s.value != 0);
@@ -457,13 +496,15 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		l->items = (unsigned char)s.value;
 		break;
 	case SW__INTENT:
-		if (n->kind != K_BUTTON) {
+		if (n->kind != K_SPACE) { /* so a control can pass it on */
 			misuse(call,
 			       "sw_s.primary, sw_s.error and so on are for buttons; here, use the same name in sw_s.bg or sw_s.text");
 		}
 		/* fall through */
 	case SW__BG:
-		n->has_bg = true;
+		n->has_bg = s.value != -1;
+		if (!n->has_bg)
+			break;
 		n->bg = theme_color(ui, s.value, call);
 		n->bg_content =
 			ui->theme->colors[content_of((sw_color)(int)s.value)];
@@ -488,8 +529,7 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		l->shrinks = true;
 		break;
 	case SW__DISABLED:
-		n->disabled = (n->kind == K_BUTTON || n->kind == K_RANGE) &&
-			      s.value != 0;
+		n->disabled = n->kind == K_SPACE && s.value != 0;
 		break;
 	case SW__BOLD:
 		n->bold = true;
@@ -543,8 +583,7 @@ static void apply_styles(sw_ui *ui, int id, const sw_style *styles, int count,
 		     n->has_bg	 ? n->bg_content :
 				   n->parent_content;
 	/* The kinds with a call site of their own do this themselves. */
-	if (n->pointer && n->kind != K_DIV && n->kind != K_BUTTON &&
-	    n->kind != K_SPACE && n->kind != K_RANGE) {
+	if (n->pointer_count && n->kind != K_DIV && n->kind != K_SPACE) {
 		n->identity = identity(ui, "pointer", n->kind);
 		tell_pointer(ui, id);
 	}
@@ -691,7 +730,8 @@ void sw_div_begin_at(const char *site, sw_ui *ui, const sw_style *styles,
 	l->gap = DEFAULT_GAP;
 	l->items = LAYOUT_STRETCH; /* like Tailwind: items-stretch */
 	apply_styles(ui, id, styles, count, "sw_div");
-	ui->scope[ui->depth] = identity(ui, site, K_DIV);
+	const char *own = ui->nodes[id].id;
+	ui->scope[ui->depth] = identity(ui, own ? own : site, K_DIV);
 	ui->nodes[id].identity = ui->scope[ui->depth];
 	tell_pointer(ui, id);
 	if (ui->nodes[id].overflow_y)
@@ -785,45 +825,6 @@ void sw_label_with(sw_ui *ui, const char *text, const sw_style *styles,
 		l->min_w = l->pad[LAYOUT_LEFT] + l->pad[LAYOUT_RIGHT];
 }
 
-bool sw_btn_with(sw_ui *ui, const char *text, const sw_style *styles, int count)
-{
-	return sw_btn_at("", ui, text, styles, count);
-}
-
-bool sw_btn_at(const char *site, sw_ui *ui, const char *text,
-	       const sw_style *styles, int count)
-{
-	check_frame(ui, "sw_btn");
-	long at = copy_text(ui, text, "sw_btn");
-	int id = add_node(ui, K_BUTTON, "sw_btn");
-	apply_styles(ui, id, styles, count, "sw_btn");
-
-	struct node *n = &ui->nodes[id];
-	if (n->size > SIZE_LG) {
-		n->size = SIZE_MD;
-	}
-	if (!n->text_px_set) {
-		n->text_px = (unsigned char)sizes[n->size].text_px;
-	}
-	n->text_at = at;
-	float width = text_width(ui, text, n->text_px, n->bold) +
-		      2.0f * (float)sizes[n->size].padding;
-	if (width < (float)sizes[n->size].min_width) {
-		width = (float)sizes[n->size].min_width;
-	}
-	set_natural(ui, id, width, (float)sizes[n->size].height);
-
-	n->identity = identity(ui, site, K_BUTTON);
-	if (!n->disabled)
-		tell_pointer(ui, id);
-	if (!n->disabled && ui->released == n->identity) {
-		ui->released = UI_NO_WIDGET;
-		ui->acted = true;
-		return true;
-	}
-	return false;
-}
-
 bool sw_input_at(const char *site, sw_ui *ui, char *text, size_t capacity,
 		 const sw_style *styles, int count)
 {
@@ -859,26 +860,24 @@ bool sw_input_submitted(sw_ui *ui)
 	return ui->submitted;
 }
 
-void sw_progress_with(sw_ui *ui, float percent, const sw_style *styles,
-		      int count)
-{
-	check_frame(ui, "sw_progress");
-	int id = add_node(ui, K_PROGRESS, "sw_progress");
-	apply_styles(ui, id, styles, count, "sw_progress");
-
-	struct node *n = &ui->nodes[id];
-	if (n->size > SIZE_LG) {
-		n->size = SIZE_MD;
-	}
-	n->value = isfinite(percent) ? percent : 0;
-	n->value = n->value < 0 ? 0 : n->value > 100 ? 100 : n->value;
-	set_natural_fixed(ui, id, 120, (float)sizes[n->size].bar);
-	ui->layout[id].min_w = ui->layout[id].min_h = 0;
-}
-
 static int iround(float v)
 {
 	return v >= 0 ? (int)(v + 0.5f) : -(int)(-v + 0.5f);
+}
+
+/* Where a widget was in the last frame. They come in the same order each
+ * frame, so the next one asked for is usually the next one there. */
+static const struct hit *last_hit(sw_ui *ui, uint64_t id)
+{
+	for (int i = 0, at = ui->next_hit; i < ui->last_hit_count; i++, at++) {
+		if (at >= ui->last_hit_count)
+			at = 0;
+		if (ui->last_hits[at].id == id) {
+			ui->next_hit = at + 1;
+			return &ui->last_hits[at];
+		}
+	}
+	return NULL;
 }
 
 static bool side_down(const sw_ui *ui, int button, uint64_t id)
@@ -891,19 +890,16 @@ static bool side_down(const sw_ui *ui, int button, uint64_t id)
 static void tell_pointer(sw_ui *ui, int id)
 {
 	struct node *n = &ui->nodes[id];
-	const struct hit *hit = NULL;
 
-	if (!n->pointer)
+	if (!n->pointer_count)
 		return;
-	ui->wants_mods = true;
+	if (n->asks_all)
+		ui->wants_mods = true;
 #ifdef SWAN_BACKDROP
 	if (ui->input_blocked)
 		return;
 #endif
-	for (int i = 0; !hit && i < ui->last_hit_count; i++) {
-		if (ui->last_hits[i].id == n->identity)
-			hit = &ui->last_hits[i];
-	}
+	const struct hit *hit = last_hit(ui, n->identity);
 	if (!hit)
 		return; /* new this frame */
 	sw_pointer p = {
@@ -939,66 +935,15 @@ static void tell_pointer(sw_ui *ui, int id)
 		p.ctrl = mods & UI_CTRL;
 		p.alt = mods & UI_ALT;
 	}
-	*n->pointer = p;
+	for (int i = 0; i < n->pointer_count; i++) {
+		*n->pointers[i] = p;
+	}
 	/* What the app does about it may show in what this frame has already
 	 * drawn, so draw once more. The next frame has nothing new to tell. */
-	if (ui->stirred && (n->told || hit->told))
+	bool news = n->asks_all ? n->told || hit->told :
+				  p.down || p.clicked; /* not a mere hover */
+	if (ui->stirred && news)
 		ui->acted = true;
-}
-
-static int clamp_percent(int value)
-{
-	return value < 0 ? 0 : value > 100 ? 100 : value;
-}
-
-/* The thumb is a circle as tall as the range, so its centre stops half of
- * that short of each end. */
-bool sw_range_at(const char *site, sw_ui *ui, int *value,
-		 const sw_style *styles, int count)
-{
-	check_frame(ui, "sw_range");
-	if (!value)
-		misuse("sw_range",
-		       "value is NULL; pass the address of an int, such as &volume");
-	int id = add_node(ui, K_RANGE, "sw_range");
-	apply_styles(ui, id, styles, count, "sw_range");
-	struct node *n = &ui->nodes[id];
-	n->identity = identity(ui, site, K_RANGE);
-	if (n->size > SIZE_LG)
-		n->size = SIZE_MD;
-	set_natural_fixed(ui, id, 120, (float)(16 + 4 * n->size));
-
-	bool changed = false;
-	if (!n->disabled) {
-		sw_pointer own, *asked = n->pointer;
-		n->pointer = &own;
-		tell_pointer(ui, id);
-		if (asked)
-			*asked = own;
-		n->pointer = NULL;
-		sw_pointer p = own;
-		float travel = p.w - p.h;
-		if (p.down && travel > 0) {
-			float at = p.x - p.h / 2;
-			if (ui->grabbed != n->identity) {
-				/* Caught by the thumb, it mustn't jump. */
-				float off =
-					at -
-					travel * (float)clamp_percent(*value) /
-						100;
-				ui->grabbed = n->identity;
-				ui->grab = fabsf(off) <= p.h / 2 ? off : 0;
-			}
-			int to = iround(fminf(
-				100, fmaxf(0, (at - ui->grab) * 100 / travel)));
-			changed = to != *value;
-			*value = to;
-		}
-		if (ui->grabbed == n->identity && ui->pressed != n->identity)
-			ui->grabbed = UI_NO_WIDGET;
-	}
-	n->value = (float)clamp_percent(*value);
-	return changed;
 }
 
 void sw_custom_with(sw_ui *ui, const sw_drawing *drawing,
@@ -1036,26 +981,40 @@ sw_rect sw_space_at(const char *site, sw_ui *ui, int w, int h,
 	}
 	int id = add_node(ui, K_SPACE, "sw_space");
 	apply_styles(ui, id, styles, count, "sw_space");
-	ui->nodes[id].identity = identity(ui, site, K_SPACE);
-	tell_pointer(ui, id);
-	const struct layout_node *l = &ui->layout[id];
-	bool sized = l->w_mode != LAYOUT_AUTO || l->h_mode != LAYOUT_AUTO ||
-		     l->grow > 0;
-	set_natural_fixed(ui, id, (float)w, (float)h);
+	struct node *n = &ui->nodes[id];
+	struct layout_node *l = &ui->layout[id];
+	n->identity = identity(ui, n->id ? n->id : site, K_SPACE);
+	if (!n->disabled)
+		tell_pointer(ui, id);
 	ui->draw_node = id;
+
+	bool sized = l->w_mode != LAYOUT_AUTO || l->h_mode != LAYOUT_AUTO ||
+		     l->grow > 0 || n->w_auto || n->h_auto;
+	set_natural(ui, id, (float)w, (float)h);
+	if (l->w_mode == LAYOUT_AUTO && !n->w_auto) {
+		l->w_mode = LAYOUT_FIXED;
+		l->w = (float)w;
+	}
+	if (l->h_mode == LAYOUT_AUTO && !n->h_auto) {
+		l->h_mode = LAYOUT_FIXED;
+		l->h = (float)h;
+	}
 	if (!sized)
 		return (sw_rect){ 0, 0, w, h };
 	/* The app draws at the size it gets, so it may be less than w and h. */
-	ui->layout[id].min_w = ui->layout[id].min_h = 0;
+	if (!n->w_auto)
+		l->min_w = 0;
+	if (!n->h_auto)
+		l->min_h = 0;
 
 	/* Until it has been laid out, the best guess. */
-	struct node *n = &ui->nodes[id];
 	n->sized = true;
 	n->told_w = l->w_mode == LAYOUT_FIXED ? iround(l->w) : w;
 	n->told_h = l->h_mode == LAYOUT_FIXED ? iround(l->h) : h;
 	/* They come in the same order each frame, so this is quick. */
-	for (int i = 0; i < ui->size_count; i++) {
-		int at = (ui->next_size + i) % ui->size_count;
+	for (int i = 0, at = ui->next_size; i < ui->size_count; i++, at++) {
+		if (at >= ui->size_count)
+			at = 0;
 		if (ui->sizes[at].id == n->identity) {
 			n->told_w = ui->sizes[at].w;
 			n->told_h = ui->sizes[at].h;
@@ -1258,6 +1217,195 @@ bool sw_tiny(sw_ui *ui)
 	       too_small(ui->height, ui->fitted_height, TINY_HEIGHT);
 }
 
+void sw_text_in_with(sw_ui *ui, sw_rect r, const char *text,
+		     const uint32_t *argb, const sw_style *styles, int count)
+{
+	check_frame(ui, "sw_text_in");
+	long at = copy_text(ui, text, "sw_text_in");
+	sw_look look = sw_look_of(ui, sw__array(styles, count));
+	int node = draw_node(ui);
+	add_paint(ui,
+		  (struct paint){
+			  .type = P_TEXT_IN,
+			  .node = node,
+			  .r = r,
+			  .argb = argb		? *argb :
+				  look.has_text ? look.text :
+						  ui->nodes[node].content,
+			  .text_at = at,
+			  .px = (unsigned char)(look.text_px ? look.text_px :
+							       TEXT_PX),
+			  .align = look.centre ? ALIGN_CENTER :
+				   look.right  ? ALIGN_RIGHT :
+						 ALIGN_LEFT,
+			  .bold = look.bold });
+}
+
+sw_rect sw_text_size_with(sw_ui *ui, const char *text, const sw_style *styles,
+			  int count)
+{
+	check_frame(ui, "sw_text_size");
+	if (!text) {
+		misuse("sw_text_size",
+		       "text is NULL; pass a string, such as \"\"");
+	}
+	sw_look look = sw_look_of(ui, sw__array(styles, count));
+	int px = look.text_px ? look.text_px : TEXT_PX;
+	return (sw_rect){ 0, 0, (int)ceilf(text_width(ui, text, px, look.bold)),
+			  (int)ceilf(text_height(ui, px)) };
+}
+
+void sw_border_argb(sw_ui *ui, sw_rect r, int radius, uint32_t line,
+		    uint32_t fill)
+{
+	check_frame(ui, "sw_border_argb");
+	if (radius < 0) {
+		misuse("sw_border_argb",
+		       "radius is %d; pass 0 for square corners", radius);
+	}
+	add_paint(ui, (struct paint){ .type = P_BORDER,
+				      .node = draw_node(ui),
+				      .r = r,
+				      .radius = radius,
+				      .argb = fill,
+				      .line = line });
+}
+
+uint32_t sw_mix(uint32_t a, uint32_t b, float amount)
+{
+	amount = amount > 0 ? fminf(amount, 1) : 0;
+	return mix(a, b, (unsigned)iround(256 * amount));
+}
+
+static void look_at(sw_ui *ui, sw_look *look, sw_style s)
+{
+	const char *call = "sw_look_of";
+
+	switch (s.kind) {
+	case SW__BUNDLE:
+		if (!s.list || s.list[0].kind != SW__BUNDLE_START)
+			misuse(call,
+			       "an SW_STYLE is gone; it lasts until the end of the block it was written in, so don't return one from a function");
+		for (int i = 1; i <= s.count; i++)
+			look_at(ui, look, s.list[i]);
+		break;
+	case SW__ARRAY:
+		if (s.count && !s.list)
+			misuse(call,
+			       "styles are missing; pass styles from sw_s");
+		for (int i = 0; i < s.count; i++)
+			look_at(ui, look, s.list[i]);
+		break;
+	case SW__INTENT:
+	case SW__BG:
+		look->has_bg = s.value != -1;
+		look->bg = look->bg_content = 0;
+		if (look->has_bg) {
+			look->bg = theme_color(ui, s.value, call);
+			look->bg_content = ui->theme->colors[content_of(
+				(sw_color)(int)s.value)];
+		}
+		break;
+	case SW__TEXT:
+		look->has_text = true;
+		look->text = theme_color(ui, s.value, call);
+		break;
+	case SW__ROUNDED:
+		look->radius = iround(style_number(s, call, "sw_s.rounded"));
+		break;
+	case SW__TEXT_SIZE:
+		if (!(s.value >= 1 && s.value <= 255))
+			misuse(call, "text size is %g; pass 1 to 255 px",
+			       (double)s.value);
+		look->text_px = (int)s.value;
+		break;
+	case SW__SIZE:
+		look->sm = s.value == SIZE_SM;
+		look->lg = s.value == SIZE_LG;
+		break;
+	case SW__VARIANT:
+		look->outline = s.value == 1;
+		look->ghost = s.value == 2;
+		break;
+	case SW__TEXT_ALIGN:
+		look->left = s.value == ALIGN_LEFT;
+		look->centre = s.value == ALIGN_CENTER;
+		look->right = s.value == ALIGN_RIGHT;
+		break;
+	case SW__BOLD:
+		look->bold = true;
+		break;
+	case SW__DISABLED:
+		look->disabled = s.value != 0;
+		break;
+	}
+}
+
+sw_look sw_look_of(sw_ui *ui, sw_style style)
+{
+	check_frame(ui, "sw_look_of");
+	const struct node *parent = &ui->nodes[ui->stack[ui->depth - 1]];
+	sw_look look = { .surface = parent->surface,
+			 .content = parent->content,
+			 .radius = -1,
+			 .theme_radius = ui->theme->radius };
+	look_at(ui, &look, style);
+	return look;
+}
+
+void *sw_remember_bytes(sw_ui *ui, size_t size)
+{
+	check_frame(ui, "sw_remember");
+	uint64_t id = ui->draw_node >= 0 ? ui->nodes[ui->draw_node].identity :
+					   ui->scope[ui->depth - 1];
+	struct memory *m = NULL;
+
+	/* In the same order as last frame, as in last_hit. */
+	for (int i = 0, at = ui->next_memory; i < ui->memory_count && !m;
+	     i++, at++) {
+		if (at >= ui->memory_count)
+			at = 0;
+		if (ui->memory[at].id == id) {
+			m = &ui->memory[at];
+			ui->next_memory = at + 1;
+		}
+	}
+	if (!m) {
+		reserve((void **)&ui->memory, &ui->memory_capacity,
+			ui->memory_count + 1, sizeof *ui->memory);
+		m = &ui->memory[ui->memory_count++];
+		*m = (struct memory){ .id = id };
+	}
+	/* Another type, after a hot reload. */
+	if (!m->bytes || m->size != size) {
+		free(m->bytes);
+		m->bytes = calloc(1, size ? size : 1);
+		m->size = size;
+		if (!m->bytes)
+			misuse("sw_remember", "out of memory");
+	}
+	m->used = true;
+	return m->bytes;
+}
+
+/* Let go of what controls that weren't drawn had asked for. */
+static void forget(sw_ui *ui)
+{
+	int kept = 0;
+
+	for (int i = 0; i < ui->memory_count; i++) {
+		struct memory m = ui->memory[i];
+		if (m.used) {
+			m.used = false;
+			ui->memory[kept++] = m;
+		} else {
+			free(m.bytes);
+		}
+	}
+	ui->memory_count = kept;
+	ui->next_memory = 0;
+}
+
 int sw_text_width(sw_ui *ui, const char *text)
 {
 	check_frame(ui, "sw_text_width");
@@ -1454,78 +1602,6 @@ bool sw__scroll_drag(sw_ui *ui)
 	return false;
 }
 
-static bool hovered(const sw_ui *ui, int id)
-{
-	return !ui->nodes[id].disabled && points_at(ui, id);
-}
-
-static void paint_button(sw_ui *ui, int id)
-{
-	const struct node *n = &ui->nodes[id];
-	const uint32_t *colors = ui->theme->colors;
-	struct rect r = node_rect(ui, id);
-	float radius = scaled(ui, n->radius >= 0 ? n->radius :
-						   (float)ui->theme->radius);
-	bool hover = hovered(ui, id) && (ui->pressed == UI_NO_WIDGET ||
-					 ui->pressed == n->identity);
-	bool down = hover && ui->pressed == n->identity;
-	int border = iround(scaled(ui, 1));
-	uint32_t face = 0, line = 0, text;
-
-	border = border < 1 ? 1 : border;
-	if (n->variant == VARIANT_OUTLINE) {
-		/* A line in the colour; filled with it on hover. */
-		uint32_t color = n->has_bg ? n->bg : n->parent_content;
-		uint32_t on = n->has_bg ? n->bg_content : n->parent_surface;
-		line = color;
-		face = hover ? (down ? mix(color, on, 48) : color) :
-			       n->parent_surface;
-		text = hover ? on : n->has_text ? n->text : color;
-	} else if (n->variant == VARIANT_GHOST) {
-		/* Just text, with a faint face on hover. */
-		text = n->has_text ? n->text :
-		       n->has_bg   ? n->bg :
-				     n->parent_content;
-		face = hover ? with_alpha(text, down ? 0x3d : 0x1f) : 0;
-	} else {
-		uint32_t bg = n->has_bg ? n->bg : colors[SW_NEUTRAL];
-		uint32_t on = n->has_bg ? n->bg_content :
-					  colors[SW_NEUTRAL_CONTENT];
-		face = down ? mix(bg, on, 60) : hover ? mix(bg, on, 30) : bg;
-		text = n->has_text ? n->text : on;
-		line = n->has_bg ? 0 : mix(bg, on, 64);
-	}
-
-	if (n->disabled) {
-		/* Use the surrounding surface's contrast even for accent buttons. */
-		uint32_t bg = n->parent_surface, fg = n->parent_content;
-		if (n->variant == VARIANT_SOLID)
-			face = mix(bg, fg, 28);
-		if (line)
-			line = mix(bg, fg, 64);
-		text = mix(bg, fg, 156);
-	}
-
-	if (line) {
-		struct rect inner = { r.x + border, r.y + border,
-				      r.w - 2 * border, r.h - 2 * border };
-		canvas_fill_rounded(&ui->canvas, r, radius, line);
-		canvas_fill_rounded(&ui->canvas, inner, radius - (float)border,
-				    face);
-	} else if (face) {
-		canvas_fill_rounded(&ui->canvas, r, radius, face);
-	}
-
-	const char *label = text_at(ui, n->text_at);
-	use_text_size(ui, n->text_px);
-	int width = canvas_text_width(ui->font, label) + (n->bold ? 1 : 0);
-	int pad = iround(scaled(ui, (float)sizes[n->size].padding));
-	int x = n->align == ALIGN_LEFT	? r.x + pad :
-		n->align == ALIGN_RIGHT ? r.x + r.w - pad - width :
-					  r.x + (r.w - width) / 2;
-	paint_text(ui, x, r, label, n->text_px, n->bold, text, true);
-}
-
 /* The built-in font is monospaced. Byte offsets stay in the editor,
  * columns are only used for hit testing and painting. */
 static int column(const char *text, size_t offset)
@@ -1621,54 +1697,6 @@ static void paint_input(sw_ui *ui, int id)
 	ui->canvas = saved;
 }
 
-static void paint_progress(sw_ui *ui, int id)
-{
-	const struct node *n = &ui->nodes[id];
-	struct rect r = node_rect(ui, id);
-	float radius = n->radius >= 0 ? scaled(ui, n->radius) : r.h / 2.0f;
-	uint32_t fill = n->has_bg ? n->bg : ui->theme->colors[SW_PRIMARY];
-	struct rect level = r;
-
-	canvas_fill_rounded(&ui->canvas, r, radius,
-			    with_alpha(n->parent_content, 0x33));
-	level.w = iround((float)r.w * n->value / 100);
-	if (level.w > 0) {
-		/* Clip to the track, so a short level keeps the track's ends. */
-		struct canvas saved = ui->canvas;
-		ui->canvas.clipped = true;
-		ui->canvas.clip = r;
-		ui->canvas.clip_radius = radius;
-		canvas_fill(&ui->canvas, level, fill);
-		ui->canvas = saved;
-	}
-}
-
-static void paint_range(sw_ui *ui, int id)
-{
-	const struct node *n = &ui->nodes[id];
-	struct rect r = node_rect(ui, id), track = r, thumb = r;
-	uint32_t fill = n->disabled ?
-				mix(n->parent_surface, n->parent_content, 100) :
-			n->has_bg ? n->bg :
-				    ui->theme->colors[SW_PRIMARY];
-
-	thumb.w = r.h < r.w ? r.h : r.w;
-	thumb.x += iround((float)(r.w - thumb.w) * n->value / 100);
-	track.h = iround((float)r.h * 0.4f);
-	track.y += (r.h - track.h) / 2;
-	float radius = (float)track.h / 2;
-	canvas_fill_rounded(&ui->canvas, track, radius,
-			    with_alpha(n->parent_content, 0x33));
-	track.w = thumb.x + thumb.w / 2 - r.x;
-	canvas_fill_rounded(&ui->canvas, track, radius, fill);
-	canvas_fill_rounded(&ui->canvas, thumb, (float)thumb.w / 2, fill);
-	int inset = iround((float)thumb.w * 0.3f);
-	struct rect dot = { thumb.x + inset, thumb.y + inset,
-			    thumb.w - 2 * inset, thumb.h - 2 * inset };
-	canvas_fill_rounded(&ui->canvas, dot, (float)dot.w / 2,
-			    n->parent_surface);
-}
-
 /* The public canvas is the first member so the callback can pass it
  * back to sw_canvas_fill without exposing the window's pixels. */
 struct paint_target {
@@ -1702,9 +1730,7 @@ static void paint_node(sw_ui *ui, int id)
 	const struct node *n = &ui->nodes[id];
 	struct rect r = node_rect(ui, id);
 
-	if (n->has_bg && n->kind != K_BUTTON && n->kind != K_INPUT &&
-	    n->kind != K_PROGRESS && n->kind != K_CUSTOM &&
-	    n->kind != K_RANGE) {
+	if (n->has_bg && n->kind != K_INPUT && n->kind != K_CUSTOM) {
 		canvas_fill_rounded(&ui->canvas, r,
 				    scaled(ui, n->radius > 0 ? n->radius : 0),
 				    n->bg);
@@ -1745,15 +1771,6 @@ static void paint_node(sw_ui *ui, int id)
 	case K_INPUT:
 		paint_input(ui, id);
 		break;
-	case K_BUTTON:
-		paint_button(ui, id);
-		break;
-	case K_RANGE:
-		paint_range(ui, id);
-		break;
-	case K_PROGRESS:
-		paint_progress(ui, id);
-		break;
 	case K_CUSTOM: {
 		if (r.w <= 0 || r.h <= 0) {
 			break;
@@ -1781,8 +1798,16 @@ static void paint_node(sw_ui *ui, int id)
 static struct rect custom_rect(const sw_ui *ui, const struct paint *p)
 {
 	const struct layout_node *l = &ui->layout[p->node];
-	return to_buffer(ui, l->x + (float)p->r.x, l->y + (float)p->r.y,
-			 (float)p->r.w, (float)p->r.h);
+	const struct node *n = &ui->nodes[p->node];
+	float w = (float)p->r.w, h = (float)p->r.h;
+
+	/* sw_space rounds the size it returns. What reaches its far edges
+	 * should still reach them. */
+	if (n->sized && p->r.x + p->r.w == n->told_w)
+		w = l->width - (float)p->r.x;
+	if (n->sized && p->r.y + p->r.h == n->told_h)
+		h = l->height - (float)p->r.y;
+	return to_buffer(ui, l->x + (float)p->r.x, l->y + (float)p->r.y, w, h);
 }
 
 /* Damage snapshots use layout order independently of input identity. No pixel copies. */
@@ -1791,9 +1816,10 @@ struct snapshot {
 	uint32_t version;
 	int parent;
 	unsigned char kind;
-	bool cached, hover, down, background, disabled, overflow_y;
+	bool cached, background, disabled, overflow_y;
 	struct layout_scroll scroll;
 	int told_w, told_h;
+	uint32_t drawing;
 };
 
 static struct rect intersect(struct rect a, struct rect b)
@@ -1862,8 +1888,44 @@ static void keep_sizes(sw_ui *ui)
 	}
 }
 
+static uint32_t hash_int(uint32_t hash, int value)
+{
+	return (hash ^ (uint32_t)value) * UINT32_C(16777619);
+}
+
+/* What is drawn in each space: does it stay inside, and in a cached div, has
+ * it changed though the version hasn't? A control changes with the mouse. */
+static void look_over_drawings(sw_ui *ui)
+{
+	for (int i = 0; i < ui->paint_count; i++) {
+		const struct paint *p = &ui->paint[i];
+		struct node *n = &ui->nodes[p->node];
+		if (n->kind != K_SPACE || p->type == P_NODE)
+			continue;
+		const struct layout_node *l = &ui->layout[p->node];
+		if (p->type == P_TEXT || p->r.x < 0 || p->r.y < 0 ||
+		    (float)(p->r.x + p->r.w) > l->width + 0.5f ||
+		    (float)(p->r.y + p->r.h) > l->height + 0.5f)
+			n->spills = p->type != P_TEXT_IN;
+		if (!n->owner || !n->pointer_count)
+			continue;
+		uint32_t h = hash_int(n->drawing, p->type);
+		h = hash_int(hash_int(h, p->r.x), p->r.y);
+		h = hash_int(hash_int(h, p->r.w), p->r.h);
+		h = hash_int(hash_int(h, p->radius), (int)p->argb);
+		h = hash_int(hash_int(h, (int)p->line), p->px + 256 * p->bold);
+		if (p->type == P_TEXT || p->type == P_TEXT_IN) {
+			for (const char *c = text_at(ui, p->text_at); *c; c++)
+				h = hash_int(h, *c);
+		}
+		n->drawing = h;
+	}
+}
+
 static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 {
+	if (ui->has_cache)
+		look_over_drawings(ui);
 	int width = ui->canvas.width, height = ui->canvas.height;
 	bool full = !ui->has_cache || c->count != ui->count ||
 		    c->width != width || c->height != height ||
@@ -1882,9 +1944,6 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 		struct node *n = &ui->nodes[i];
 		int parent = ui->layout[i].parent;
 		struct rect r = node_rect(ui, i);
-		bool hover = n->kind == K_BUTTON && hovered(ui, i) &&
-			     (ui->pressed == UI_NO_WIDGET ||
-			      ui->pressed == n->identity);
 		struct snapshot next = { .bounds = r,
 					 .version = n->version,
 					 .parent = parent,
@@ -1893,9 +1952,7 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 					 .disabled = n->disabled,
 					 .told_w = n->told_w,
 					 .told_h = n->told_h,
-					 .hover = hover,
-					 .down = hover &&
-						 ui->pressed == n->identity,
+					 .drawing = n->drawing,
 					 .background = n->has_bg };
 		next.overflow_y = n->overflow_y;
 		if (n->overflow_y)
@@ -1925,13 +1982,11 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 				    old->disabled != next.disabled ||
 				    old->told_w != next.told_w ||
 				    old->told_h != next.told_h ||
-				    old->hover != next.hover ||
-				    old->down != next.down) {
+				    old->drawing != next.drawing) {
 					damage(c, ui->nodes[n->owner].region);
 				}
-			} else if (n->kind == K_SPACE ||
-				   ((n->kind == K_BUTTON ||
-				     n->kind == K_LABEL) &&
+			} else if ((n->kind == K_SPACE && n->spills) ||
+				   (n->kind == K_LABEL &&
 				    ((ui->layout[i].natural_w >
 					      ui->layout[i].width &&
 				      !ui->layout[i].shrinks) ||
@@ -1973,10 +2028,32 @@ static bool clip_to_views(sw_ui *ui, const struct paint *p)
 		return false;
 	c->limited = true;
 	c->limit = clip;
-	if (p->type != P_NODE)
-		return true;
-	struct rect r = node_rect(ui, p->node);
+	if (p->type == P_TEXT)
+		return true; /* its size isn't known here */
+	struct rect r = p->type == P_NODE ? node_rect(ui, p->node) :
+					    custom_rect(ui, p);
 	return r.y < clip.y + clip.h && r.y + r.h > clip.y;
+}
+
+static void paint_text_in(sw_ui *ui, const struct paint *p)
+{
+	struct canvas saved = ui->canvas;
+	struct rect r = custom_rect(ui, p), box = node_rect(ui, p->node);
+	const char *text = text_at(ui, p->text_at);
+
+	if (saved.limited)
+		box = intersect(box, saved.limit);
+	if (empty(box))
+		return;
+	ui->canvas.limited = true;
+	ui->canvas.limit = box;
+	use_text_size(ui, p->px);
+	int width = canvas_text_width(ui->font, text) + (p->bold ? 1 : 0);
+	int x = p->align == ALIGN_LEFT	? r.x :
+		p->align == ALIGN_RIGHT ? r.x + r.w - width :
+					  r.x + (r.w - width) / 2;
+	paint_text(ui, x, r, text, p->px, p->bold, p->argb, true);
+	ui->canvas = saved;
 }
 
 static void paint_all(sw_ui *ui)
@@ -2012,6 +2089,21 @@ static void paint_all(sw_ui *ui)
 			canvas_fill_rounded(&ui->canvas, custom_rect(ui, p),
 					    scaled(ui, (float)p->radius),
 					    p->argb);
+			break;
+		case P_BORDER: {
+			struct rect r = custom_rect(ui, p);
+			float radius = scaled(ui, (float)p->radius);
+			int line = iround(scaled(ui, 1));
+			line = line < 1 ? 1 : line;
+			canvas_fill_rounded(&ui->canvas, r, radius, p->line);
+			r = (struct rect){ r.x + line, r.y + line,
+					   r.w - 2 * line, r.h - 2 * line };
+			canvas_fill_rounded(&ui->canvas, r,
+					    radius - (float)line, p->argb);
+			break;
+		}
+		case P_TEXT_IN:
+			paint_text_in(ui, p);
 			break;
 		case P_TEXT: {
 			struct rect at = custom_rect(ui, p);
@@ -2146,7 +2238,7 @@ static void build_frame(sw_ui *ui)
 	ui->count = 0;
 	ui->paint_count = 0;
 	ui->arena_used = 0;
-	ui->hit_count = 0;
+	ui->hit_count = ui->next_hit = 0;
 	ui->has_inputs = ui->submitted = false;
 	ui->previous_editor = ui->editor;
 	ui->editor = (struct editor){ 0 };
@@ -2217,6 +2309,7 @@ static void build_frame(sw_ui *ui)
 	}
 
 	clear_events(ui);
+	forget(ui);
 	if (ui->focus != ui->editor.id)
 		ui->focus = UI_NO_WIDGET;
 	layout_measure(ui->layout, ui->count);
@@ -2240,8 +2333,8 @@ void sw__fit(sw_ui *ui)
 			(int)ceilf(fminf(root->natural_h, 16384));
 }
 
-void ui_render_cached(sw_ui *ui, uint32_t *pixels, int width, int height,
-		      struct frame_cache *cache)
+/* Run the app's draw function and lay out what it asked for. */
+static void prepare_frame(sw_ui *ui, uint32_t *pixels, int width, int height)
 {
 	build_frame(ui);
 	ui->canvas = (struct canvas){ .pixels = pixels,
@@ -2299,10 +2392,8 @@ void ui_render_cached(sw_ui *ui, uint32_t *pixels, int width, int height,
 		if (ui->input_blocked)
 			continue;
 #endif
-		if (ui->nodes[id].disabled ||
-		    (ui->nodes[id].kind != K_BUTTON &&
-		     ui->nodes[id].kind != K_INPUT &&
-		     ui->nodes[id].kind != K_RANGE && !ui->nodes[id].pointer)) {
+		if (ui->nodes[id].disabled || (ui->nodes[id].kind != K_INPUT &&
+					       !ui->nodes[id].pointer_count)) {
 			continue;
 		}
 		const struct layout_node *l = &ui->layout[id];
@@ -2317,33 +2408,18 @@ void ui_render_cached(sw_ui *ui, uint32_t *pixels, int width, int height,
 				     .y = l->y,
 				     .w = l->width,
 				     .h = l->height,
-				     .pointer = ui->nodes[id].pointer != NULL,
+				     .pointer = ui->nodes[id].asks_all,
 				     .follows =
-					     ui->nodes[id].pointer &&
+					     ui->nodes[id].asks_all &&
 					     (ui->nodes[id].kind == K_SPACE ||
 					      ui->nodes[id].kind == K_CUSTOM),
-				     .drags = ui->nodes[id].pointer ||
-					      ui->nodes[id].kind == K_RANGE,
+				     .drags = ui->nodes[id].pointer_count > 0,
 				     .told = ui->nodes[id].told };
 		if (ui->nodes[id].kind == K_INPUT)
 			input_hit(ui, id, hit);
 	}
 	if (!pressed_present)
 		ui->pressed = UI_NO_WIDGET;
-	if (cache) {
-		prepare_damage(ui, cache);
-	}
-	for (int i = 0; i < (cache ? cache->damage_count : 1); i++) {
-		if (cache) {
-			struct rect r = cache->damage[i];
-			ui->canvas.limited = r.w != width || r.h != height;
-			ui->canvas.limit = r;
-		}
-		canvas_clear(&ui->canvas, ui->theme->colors[SW_BASE_100]);
-		paint_all(ui);
-	}
-	ui->canvas.limited = false;
-	tiny_font_end_frame(ui->font); /* free the glyph workspace */
 
 	/* A click on a widget that no longer exists is dropped. */
 	ui->released = ui->let_go = UI_NO_WIDGET;
@@ -2360,6 +2436,54 @@ void ui_render_cached(sw_ui *ui, uint32_t *pixels, int width, int height,
 		       sizeof *ui->hits * (size_t)ui->hit_count);
 	}
 	ui->last_hit_count = ui->hit_count;
+
+	/* Something else is under the pointer, though it didn't move: a list
+	 * scrolled, or the app drew something new. */
+#ifdef SWAN_BACKDROP
+	if (ui->input_blocked)
+		return;
+#endif
+	const struct hit *top = hit_under(ui);
+	if ((top ? top->id : UI_NO_WIDGET) != ui->top)
+		ui->acted = true;
+}
+
+static void paint_frame(sw_ui *ui, struct frame_cache *cache)
+{
+	int width = ui->canvas.width, height = ui->canvas.height;
+
+	if (cache) {
+		prepare_damage(ui, cache);
+	}
+	for (int i = 0; i < (cache ? cache->damage_count : 1); i++) {
+		if (cache) {
+			struct rect r = cache->damage[i];
+			ui->canvas.limited = r.w != width || r.h != height;
+			ui->canvas.limit = r;
+		}
+		canvas_clear(&ui->canvas, ui->theme->colors[SW_BASE_100]);
+		paint_all(ui);
+	}
+	ui->canvas.limited = false;
+	tiny_font_end_frame(ui->font); /* free the glyph workspace */
+}
+
+void ui_render_cached(sw_ui *ui, uint32_t *pixels, int width, int height,
+		      struct frame_cache *cache)
+{
+	prepare_frame(ui, pixels, width, height);
+	paint_frame(ui, cache);
+}
+
+void ui_render_settled(sw_ui *ui, uint32_t *pixels, int width, int height,
+		       struct frame_cache *cache)
+{
+	int tries = 4; /* then leave it to the next frame */
+
+	do {
+		prepare_frame(ui, pixels, width, height);
+	} while (ui->acted && --tries > 0);
+	paint_frame(ui, cache);
 }
 
 uint64_t ui_widget_at(const sw_ui *ui, int x, int y)
@@ -2592,4 +2716,7 @@ void ui_free(sw_ui *ui)
 	free(ui->hits);
 	free(ui->last_hits);
 	free(ui->sizes);
+	for (int i = 0; i < ui->memory_count; i++)
+		free(ui->memory[i].bytes);
+	free(ui->memory);
 }

@@ -410,8 +410,9 @@ static void redraw(struct window *win)
 	win->causes = 0;
 
 	int top = bar_pixels(win);
-	ui_render_cached(&win->ui, buffer->pixels + (size_t)top * buffer->width,
-			 buffer->width, buffer->height - top, &buffer->cache);
+	ui_render_settled(&win->ui,
+			  buffer->pixels + (size_t)top * buffer->width,
+			  buffer->width, buffer->height - top, &buffer->cache);
 	if (win->ui.views)
 		win->hover = ui_widget_at(&win->ui, win->ui.pointer_x,
 					  win->ui.pointer_y);
