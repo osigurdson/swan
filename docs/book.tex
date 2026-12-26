@@ -432,6 +432,9 @@ wouldn't line up:
 
 \step{long-flex-1}{4}
 
+It goes on the label, not the row, because the label is what should grow. The row is already as wide
+as the window.
+
 Now put it together. Every file needs the same row, so the row goes in a function of its own:
 
 \drawfn{tutorial/src/layout-truncate.c}{layout-truncate}{4}{18}
