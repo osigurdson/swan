@@ -903,7 +903,9 @@ The last chapter had what a browser gives you. This one has what people usually 
 library. The names tell you which is which: \code{sw\_} for the basics, and \code{swc\_} for components. If you know
 DaisyUI, most of the names are the same.
 
-An app only contains the components it uses, so the others cost nothing.
+You only pay for what you use. When \code{swan build} makes your app, it leaves out every component that the app
+never calls. An app without a graph has no graph code in it, so having more to choose from doesn't make your
+app any bigger.
 
 These examples need a few more things in the struct:
 
