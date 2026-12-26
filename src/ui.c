@@ -58,6 +58,7 @@ struct viewport {
 	uint64_t identity;
 	int node;
 	struct layout_scroll scroll;
+	float wanted; /* the offset before arrange */
 	int current; /* node with sw_s.scroll_into_view(true), or 0 */
 	uint64_t current_id, shown_id; /* shown_id: the last one scrolled to */
 };
@@ -101,6 +102,9 @@ struct node {
 	unsigned char align; /* ALIGN_*, or ALIGN_DEFAULT for the kind's own */
 	bool bold, has_bg, text_px_set, has_text, disabled;
 	bool one_line, truncate; /* a label that doesn't wrap */
+	/* A sw_textarea is a div that scrolls, with field, around an input as
+	 * tall as its text, with many. */
+	bool field, many;
 	/* A label as it would like to be, padding included, and its longest
 	 * word: what it needs at least. */
 	float full_w, full_h, least_w;
@@ -205,6 +209,10 @@ void ui_edit(sw_ui *ui, struct edit_event event)
 	reserve((void **)&ui->events, &ui->event_capacity, ui->event_count + 1,
 		sizeof *ui->events);
 	event.target = ui->focus;
+	if (event.op == EDIT_SUBMIT && !event.far && ui_many_lines(ui)) {
+		event.op = EDIT_INSERT;
+		memcpy(event.text, "\n", 2);
+	}
 	ui->events[ui->event_count++] = event;
 	ui->caret_hidden = false;
 }
@@ -285,7 +293,7 @@ static uint32_t theme_color(sw_ui *ui, float value, const char *call)
 
 /* Text. Sizes are logical pixels; the font works in buffer pixels. */
 
-static void use_text_size(sw_ui *ui, int px)
+void sw__text_size(sw_ui *ui, int px)
 {
 	tiny_font_set_size(ui->font, (unsigned)px * 64 * ui->scale120 / 120);
 }
@@ -302,7 +310,7 @@ static float scaled(const sw_ui *ui, float logical)
 
 static float text_width(sw_ui *ui, const char *text, int px, bool bold)
 {
-	use_text_size(ui, px);
+	sw__text_size(ui, px);
 	return to_logical(ui,
 			  canvas_text_width(ui->font, text) + (bold ? 1 : 0));
 }
@@ -475,7 +483,7 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		if (!s.pointer)
 			misuse(call,
 			       "sw_s.pointer is NULL; pass the address of a sw_pointer");
-		if (n->kind == K_INPUT)
+		if (n->kind == K_INPUT || n->field)
 			misuse(call, "an input keeps the mouse for its text");
 		if (n->pointer_count == MAX_POINTERS)
 			misuse(call, "more than %d sw_s.pointer on one widget",
@@ -542,8 +550,9 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		n->radius = style_number(s, call, "sw_s.rounded");
 		break;
 	case SW__AUTOFOCUS:
-		if (n->kind != K_INPUT)
-			misuse(call, "sw_s.autofocus needs a sw_input");
+		if (n->kind != K_INPUT && !n->field)
+			misuse(call,
+			       "sw_s.autofocus needs a sw_input or a sw_textarea");
 		if (ui->autofocus == 0)
 			ui->autofocus = id;
 		break;
@@ -845,9 +854,10 @@ static int count_lines(sw_ui *ui, int id, int room, int *widest)
 	int lines = 0;
 
 	*widest = 0;
-	use_text_size(ui, n->text_px);
+	sw__text_size(ui, n->text_px);
 	while (text) {
-		struct text_line line = canvas_next_line(ui->font, &text, room);
+		struct text_line line =
+			canvas_next_line(ui->font, &text, room, n->many);
 		int width = line.width + (n->bold ? 1 : 0);
 		*widest = width > *widest ? width : *widest;
 		lines++;
@@ -873,23 +883,33 @@ static int label_room(const sw_ui *ui, int id)
 	       (ui->nodes[id].bold ? 1 : 0);
 }
 
+static void arrange_once(sw_ui *ui)
+{
+	const struct layout_node *root = &ui->layout[0];
+
+	/* An earlier turn may have cut an offset down to a height that didn't
+	 * have all the lines yet. */
+	for (struct viewport *v = ui->views; v; v = v->next)
+		v->scroll.offset = v->wanted;
+	layout_arrange(ui->layout, ui->count, 0, 0,
+		       ui->width ? (float)ui->width : root->natural_w,
+		       ui->height ? (float)ui->height : root->natural_h);
+}
+
 /* Lay the frame out. How tall a label is depends on how wide it turns out to
  * be, so when one wraps, do it again with the new heights. That can make a list
  * scroll, whose bar then takes some width, so it may take a few turns. */
 static void arrange(sw_ui *ui)
 {
-	const struct layout_node *root = &ui->layout[0];
-
+	for (struct viewport *v = ui->views; v; v = v->next)
+		v->wanted = v->scroll.offset;
 	for (int turn = 0; turn < 4; turn++) {
 		bool changed = false;
-		layout_arrange(ui->layout, ui->count, 0, 0,
-			       ui->width ? (float)ui->width : root->natural_w,
-			       ui->height ? (float)ui->height :
-					    root->natural_h);
+		arrange_once(ui);
 		for (int id = 1; id < ui->count; id++) {
 			const struct node *n = &ui->nodes[id];
 			struct layout_node *l = &ui->layout[id];
-			if (n->kind != K_LABEL || n->one_line ||
+			if ((n->kind != K_LABEL && !n->many) || n->one_line ||
 			    l->h_mode == LAYOUT_FIXED)
 				continue;
 			int widest;
@@ -910,9 +930,7 @@ static void arrange(sw_ui *ui)
 			return;
 		layout_measure(ui->layout, ui->count);
 	}
-	layout_arrange(ui->layout, ui->count, 0, 0,
-		       ui->width ? (float)ui->width : root->natural_w,
-		       ui->height ? (float)ui->height : root->natural_h);
+	arrange_once(ui);
 }
 
 void sw_label_with(sw_ui *ui, const char *text, const sw_style *styles,
@@ -968,6 +986,81 @@ bool sw_input_at(const char *site, sw_ui *ui, char *text, size_t capacity,
 	ui->has_inputs = true;
 	bool changed = ui_edit_buffer(ui, n->identity, text, capacity);
 	n->text_at = copy_text(ui, text, "sw_input");
+	return changed;
+}
+
+bool sw_textarea_at(const char *site, sw_ui *ui, char *text, size_t capacity,
+		    const sw_style *styles, int count)
+{
+	const char *call = "sw_textarea";
+	check_frame(ui, call);
+	if (!text || !capacity || !memchr(text, 0, capacity))
+		misuse(call,
+		       "pass a terminated string and its capacity in bytes");
+	if (ui->depth == UI_MAX_DEPTH)
+		misuse(call, "more than %d divs inside each other",
+		       UI_MAX_DEPTH);
+
+	int outer = add_node(ui, K_DIV, call);
+	ui->nodes[outer].field = true;
+	apply_styles(ui, outer, styles, count, call);
+	struct node *n = &ui->nodes[outer];
+	struct layout_node *l = &ui->layout[outer];
+	/* Whatever the styles say, one child that fills it. */
+	l->container = true;
+	l->dir = LAYOUT_COL;
+	l->columns = 0;
+	l->items = LAYOUT_STRETCH;
+	memset(l->pad, 0, sizeof l->pad);
+	if (l->h_mode == LAYOUT_AUTO) {
+		l->h_mode = LAYOUT_FIXED;
+		l->h = 80;
+	}
+	if (n->size > SIZE_LG)
+		n->size = SIZE_MD;
+	if (!n->text_px_set)
+		n->text_px = (unsigned char)sizes[n->size].text_px;
+	if (!n->has_bg) {
+		if (!n->has_text)
+			n->content = ui->theme->colors[SW_BASE_CONTENT];
+		n->bg = n->surface = ui->theme->colors[SW_BASE_200];
+		n->has_bg = true;
+	}
+	n->overflow_y = true;
+	ui->scope[ui->depth] = identity(ui, n->id ? n->id : site, K_DIV);
+	n->identity = ui->scope[ui->depth];
+	begin_view(ui, outer, n->identity);
+	ui->keyed[ui->depth] = false;
+	ui->stack[ui->depth++] = outer;
+
+	int id = add_node(ui, K_INPUT, call);
+	n = &ui->nodes[id];
+	l = &ui->layout[id];
+	n->many = true;
+	n->size = ui->nodes[outer].size;
+	n->text_px = ui->nodes[outer].text_px;
+	n->bold = ui->nodes[outer].bold;
+	l->grow = 1; /* a click below the text counts too */
+	l->pad[LAYOUT_LEFT] = l->pad[LAYOUT_RIGHT] = sizes[n->size].padding;
+	/* So that the first line is where a sw_input has it. */
+	l->pad[LAYOUT_TOP] = l->pad[LAYOUT_BOTTOM] =
+		fmaxf(2, ((float)sizes[n->size].height -
+			  text_height(ui, n->text_px)) /
+				 2);
+	n->identity = identity(ui, "", K_INPUT);
+	ui->depth--;
+	ui->draw_node = -1;
+	if (ui->autofocus == outer)
+		ui->autofocus = id;
+	ui->has_inputs = true;
+	bool changed = ui_edit_buffer(ui, n->identity, text, capacity);
+	n->text_at = copy_text(ui, text, call);
+	int widest, lines = count_lines(ui, id, INT_MAX, &widest);
+	n->full_w = to_logical(ui, widest) + l->pad[LAYOUT_LEFT] +
+		    l->pad[LAYOUT_RIGHT];
+	n->full_h = label_height(ui, id, lines);
+	set_natural(ui, id, 180, n->full_h);
+	l->min_w = 0;
 	return changed;
 }
 
@@ -1672,7 +1765,7 @@ static struct rect node_rect(const sw_ui *ui, int id)
 static void paint_text(sw_ui *ui, int x, struct rect r, const char *text,
 		       int px, bool bold, uint32_t argb, bool centre)
 {
-	use_text_size(ui, px);
+	sw__text_size(ui, px);
 	struct tiny_font_metrics m = tiny_font_metrics(ui->font);
 	int top = centre ? (r.h - (m.ascender - m.descender)) / 2 : 0;
 	int baseline = r.y + top + m.ascender;
@@ -1688,7 +1781,7 @@ static bool paint_truncated(sw_ui *ui, const struct node *n, struct rect r)
 	char *text = ui->arena + n->text_at;
 	const char *end = text;
 
-	use_text_size(ui, n->text_px);
+	sw__text_size(ui, n->text_px);
 	/* Rounding to buffer pixels can make the box one short. */
 	int room = r.w + 1 - (n->bold ? 1 : 0);
 	int advance = tiny_font_metrics(ui->font).advance;
@@ -1719,10 +1812,11 @@ static void paint_lines(sw_ui *ui, int id, struct rect r)
 	int room = label_room(ui, id);
 	const char *text = text_at(ui, n->text_at);
 
-	use_text_size(ui, n->text_px);
+	sw__text_size(ui, n->text_px);
 	struct tiny_font_metrics m = tiny_font_metrics(ui->font);
 	while (text) {
-		struct text_line line = canvas_next_line(ui->font, &text, room);
+		struct text_line line =
+			canvas_next_line(ui->font, &text, room, n->many);
 		int width = line.width + (n->bold ? 1 : 0);
 		int x = n->align == ALIGN_RIGHT	 ? r.x + r.w - width :
 			n->align == ALIGN_CENTER ? r.x + (r.w - width) / 2 :
@@ -1795,9 +1889,8 @@ bool sw__scroll(sw_ui *ui, float delta)
 
 /* Tab may focus an input outside a viewport. Reveal it from the inside
  * out, accounting for each inner movement before checking its parent. */
-void sw__reveal(sw_ui *ui, int id)
+static void reveal_part(sw_ui *ui, int id, float y, float h)
 {
-	float y = ui->layout[id].y, h = ui->layout[id].height;
 	for (int v = ui->nodes[id].viewport; v; v = ui->nodes[v].viewport) {
 		struct layout_node *l = &ui->layout[v];
 		float old = l->scroll->offset;
@@ -1807,6 +1900,41 @@ void sw__reveal(sw_ui *ui, int id)
 			move_view(l->scroll, y + h - l->y - l->height);
 		y -= l->scroll->offset - old;
 	}
+}
+
+void sw__reveal(sw_ui *ui, int id)
+{
+	reveal_part(ui, id, ui->layout[id].y, ui->layout[id].height);
+}
+
+static float line_height(sw_ui *ui, const struct node *n)
+{
+	return text_height(ui, n->text_px);
+}
+
+/* Follow the caret of a sw_textarea as it moves. True if that scrolls. */
+static bool reveal_caret(sw_ui *ui)
+{
+	bool moved = ui->editor.moved;
+
+	ui->editor.moved = false;
+	for (int id = 1; moved && ui->focus && id < ui->count; id++) {
+		const struct node *n = &ui->nodes[id];
+		if (!n->many || n->identity != ui->focus)
+			continue;
+		const struct layout_node *l = &ui->layout[id];
+		const char *start = text_at(ui, n->text_at), *text = start;
+		int room = label_room(ui, id), line = -1;
+		sw__text_size(ui, n->text_px);
+		do {
+			canvas_next_line(ui->font, &text, room, true);
+			line++;
+		} while (text && text <= start + ui->editor.cursor);
+		float h = line_height(ui, n), pad = l->pad[LAYOUT_TOP];
+		reveal_part(ui, id, l->y + (float)line * h, h + 2 * pad);
+		return true;
+	}
+	return false;
 }
 
 static float thumb_height(const struct layout_node *l)
@@ -1876,10 +2004,10 @@ static int field_pad(sw_ui *ui, const struct node *n)
 static void input_hit(sw_ui *ui, int id, struct hit *h)
 {
 	const struct node *n = &ui->nodes[id];
-	use_text_size(ui, n->text_px);
+	sw__text_size(ui, n->text_px);
 	int advance = tiny_font_metrics(ui->font).advance;
 	int pad = field_pad(ui, n), scroll = 0;
-	if (ui->focus == n->identity) {
+	if (ui->focus == n->identity && !n->many) {
 		const char *text = text_at(ui, n->text_at);
 		int visible = (node_rect(ui, id).w - 2 * pad - 2) / advance;
 		if (visible < 0)
@@ -1898,28 +2026,133 @@ static void input_hit(sw_ui *ui, int id, struct hit *h)
 		ui->editor.scroll = scroll;
 	}
 	h->advance = to_logical(ui, advance);
+	if (n->many) {
+		const struct layout_node *l = &ui->layout[id];
+		h->many = true;
+		h->line = line_height(ui, n);
+		h->top = l->pad[LAYOUT_TOP];
+		h->inset = l->pad[LAYOUT_LEFT];
+		h->room = label_room(ui, id);
+		h->text_px = n->text_px;
+		int page = (int)(ui->layout[l->parent].height / h->line) - 1;
+		h->page = page > 1 ? page : 1;
+		return;
+	}
 	h->inset = to_logical(ui, pad - scroll * advance);
+}
+
+/* The box of a field. Returns what is inside its border. */
+static struct rect paint_field(sw_ui *ui, const struct node *n, struct rect r,
+			       bool active)
+{
+	const uint32_t *colors = ui->theme->colors;
+	float radius = scaled(ui, n->radius >= 0 ? n->radius :
+						   (float)ui->theme->radius);
+	int border = iround(scaled(ui, active ? 2 : 1));
+	canvas_fill_rounded(&ui->canvas, r, radius,
+			    colors[active ? SW_PRIMARY : SW_BASE_300]);
+	struct rect inner = { r.x + border, r.y + border, r.w - 2 * border,
+			      r.h - 2 * border };
+	if (inner.w > 0 && inner.h > 0)
+		canvas_fill_rounded(&ui->canvas, inner,
+				    fmaxf(0, radius - (float)border),
+				    n->has_bg ? n->bg : colors[SW_BASE_200]);
+	return inner;
+}
+
+/* The text of a sw_textarea, with the selection and the caret. */
+static void paint_textarea(sw_ui *ui, int id)
+{
+	const struct node *n = &ui->nodes[id];
+	const struct layout_node *l = &ui->layout[id];
+	const struct node *field = &ui->nodes[l->parent];
+	struct rect box = node_rect(ui, l->parent), r = node_rect(ui, id);
+	bool active = ui->focus == n->identity;
+	const char *all = text_at(ui, n->text_at), *text = all;
+	const char *caret = all + ui->editor.cursor;
+	const char *from = all + ui->editor.anchor, *to = caret;
+	if (from > to) {
+		from = caret;
+		to = all + ui->editor.anchor;
+	}
+
+	/* Text scrolls out of sight under the border, not over it. */
+	int border = iround(scaled(ui, active ? 2 : 1));
+	struct canvas saved = ui->canvas;
+	ui->canvas.clipped = true;
+	ui->canvas.clip = (struct rect){ box.x + border, box.y + border,
+					 box.w - 2 * border,
+					 box.h - 2 * border };
+	ui->canvas.clip_radius = 0;
+
+	int room = label_room(ui, id);
+	sw__text_size(ui, n->text_px);
+	struct tiny_font_metrics m = tiny_font_metrics(ui->font);
+	int height = m.ascender - m.descender;
+	r.x += iround(scaled(ui, l->pad[LAYOUT_LEFT]));
+	r.y += iround(scaled(ui, l->pad[LAYOUT_TOP]));
+	for (; text; r.y += height) {
+		const char *start = text;
+		struct text_line line =
+			canvas_next_line(ui->font, &text, room, true);
+		struct rect seen = canvas_bounds(
+			&ui->canvas,
+			(struct rect){ 0, r.y - height, ui->canvas.width,
+				       3 * height });
+		if (seen.h <= 0)
+			continue;
+		if (active && from < to && to > start &&
+		    (!text || from < text)) {
+			int a = from > start ? column(start, from - start) : 0;
+			/* A selected line break shows as half a letter. */
+			bool past = text && to >= text;
+			int b = column(start, (past ? line.end : to) - start);
+			int left = a * m.advance, right = b * m.advance;
+			if (past)
+				right += m.advance / 2;
+			canvas_fill(&ui->canvas,
+				    (struct rect){ r.x + left, r.y,
+						   right - left, height },
+				    mix(field->bg,
+					ui->theme->colors[SW_PRIMARY], 110));
+		}
+		char *end = ui->arena + (line.end - ui->arena);
+		char keep = *end;
+		*end = 0;
+		paint_text(ui, r.x, r, start, n->text_px, n->bold, n->content,
+			   false);
+		*end = keep;
+		if (active && !ui->caret_hidden && caret >= start &&
+		    (!text || caret < text)) {
+			int x = column(start, caret - start) * m.advance;
+			/* Spaces at the end of a line stick out of it. */
+			x = x < room ? x : room;
+			canvas_fill(&ui->canvas,
+				    (struct rect){ r.x + x, r.y,
+						   iround(scaled(ui, 1)),
+						   height },
+				    n->content);
+		}
+	}
+	ui->canvas = saved;
 }
 
 static void paint_input(sw_ui *ui, int id)
 {
 	const struct node *n = &ui->nodes[id];
+	if (n->many) {
+		paint_textarea(ui, id);
+		return;
+	}
 	struct rect r = node_rect(ui, id);
 	const uint32_t *colors = ui->theme->colors;
 	bool active = ui->focus == n->identity;
-	float radius = scaled(ui, n->radius >= 0 ? n->radius :
-						   (float)ui->theme->radius);
-	int border = iround(scaled(ui, active ? 2 : 1));
 	uint32_t bg = n->has_bg ? n->bg : colors[SW_BASE_200];
 	uint32_t fg = n->has_text || n->has_bg ? n->content :
 						 colors[SW_BASE_CONTENT];
-	canvas_fill_rounded(&ui->canvas, r, radius,
-			    colors[active ? SW_PRIMARY : SW_BASE_300]);
-	struct rect inner = { r.x + border, r.y + border, r.w - 2 * border,
-			      r.h - 2 * border };
+	struct rect inner = paint_field(ui, n, r, active);
 	if (inner.w <= 0 || inner.h <= 0)
 		return;
-	canvas_fill_rounded(&ui->canvas, inner, fmaxf(0, radius - border), bg);
 	int pad = field_pad(ui, n);
 	if (r.w <= 2 * pad)
 		return;
@@ -1928,7 +2161,7 @@ static void paint_input(sw_ui *ui, int id)
 	ui->canvas.clip =
 		(struct rect){ r.x + pad, inner.y, r.w - 2 * pad, inner.h };
 	ui->canvas.clip_radius = 0;
-	use_text_size(ui, n->text_px);
+	sw__text_size(ui, n->text_px);
 	const char *text = text_at(ui, n->text_at);
 	int advance = tiny_font_metrics(ui->font).advance;
 	int x = r.x + pad;
@@ -1997,7 +2230,11 @@ static void paint_node(sw_ui *ui, int id)
 	const struct node *n = &ui->nodes[id];
 	struct rect r = node_rect(ui, id);
 
-	if (n->has_bg && n->kind == K_DIV && n->variant == VARIANT_OUTLINE) {
+	if (n->field) {
+		/* The input inside comes right after it. */
+		paint_field(ui, n, r, ui->focus == ui->nodes[id + 1].identity);
+	} else if (n->has_bg && n->kind == K_DIV &&
+		   n->variant == VARIANT_OUTLINE) {
 		paint_edge(ui, r, scaled(ui, n->radius > 0 ? n->radius : 0),
 			   n->bg, n->surface);
 	} else if (n->has_bg && n->kind != K_INPUT && n->kind != K_CUSTOM) {
@@ -2032,7 +2269,7 @@ static void paint_node(sw_ui *ui, int id)
 			break;
 		}
 		if (n->align == ALIGN_CENTER || n->align == ALIGN_RIGHT) {
-			use_text_size(ui, n->text_px);
+			sw__text_size(ui, n->text_px);
 			int width = canvas_text_width(ui->font, text) +
 				    (n->bold ? 1 : 0);
 			x += n->align == ALIGN_RIGHT ? inner.w - width :
@@ -2330,7 +2567,7 @@ static void paint_text_in(sw_ui *ui, const struct paint *p)
 		return;
 	ui->canvas.limited = true;
 	ui->canvas.limit = box;
-	use_text_size(ui, p->px);
+	sw__text_size(ui, p->px);
 	int width = canvas_text_width(ui->font, text) + (p->bold ? 1 : 0);
 	int x = p->align == ALIGN_LEFT	? r.x :
 		p->align == ALIGN_RIGHT ? r.x + r.w - width :
@@ -2421,7 +2658,7 @@ static void paint_all(sw_ui *ui)
 			break;
 		case P_TEXT: {
 			struct rect at = custom_rect(ui, p);
-			use_text_size(ui, TEXT_PX);
+			sw__text_size(ui, TEXT_PX);
 			canvas_text(&ui->canvas, ui->font, at.x,
 				    at.y + tiny_font_metrics(ui->font).ascender,
 				    text_at(ui, p->text_at), p->argb);
@@ -2688,14 +2925,18 @@ static void prepare_frame(sw_ui *ui, uint32_t *pixels, int width, int height)
 		ui->focus = n->identity;
 		ui->editor = (struct editor){ .id = ui->focus,
 					      .cursor = end,
-					      .anchor = end };
-		if (n->viewport) {
+					      .anchor = end,
+					      .moved = true };
+		if (n->viewport && !n->many) {
 			sw__reveal(ui, id);
 			layout_arrange(ui->layout, ui->count, 0, 0,
 				       (float)ui->width, (float)ui->height);
 		}
 	}
 	ui->autofocus = -1;
+	if (reveal_caret(ui))
+		layout_arrange(ui->layout, ui->count, 0, 0, (float)ui->width,
+			       (float)ui->height);
 	for (struct viewport *v = ui->views; v; v = v->next) {
 		if (v->current && v->current_id != v->shown_id) {
 			sw__reveal(ui, v->current);

@@ -10,6 +10,9 @@
 #include <string.h>
 #include <unistd.h>
 
+/* The most to copy or paste, and as large as a pipe gets without asking. */
+enum { MOST = 1 << 20 };
+
 static const char utf8[] = "text/plain;charset=utf-8";
 static const char plain[] = "text/plain";
 
@@ -93,15 +96,19 @@ static void send_text(void *data, struct wl_data_source *source,
 	(void)source;
 	struct clipboard *c = data;
 	/* A reader can disappear. Avoid changing the app's SIGPIPE disposition
-	 * or waiting on another client. One short line fits in a pipe write. */
+	 * or waiting on another client, which may be this one: make the pipe
+	 * large enough to take all of it at once. */
 	sigset_t mask, old, pending;
 	sigemptyset(&mask);
 	sigaddset(&mask, SIGPIPE);
 	if ((!strcmp(type, utf8) || !strcmp(type, plain)) &&
 	    fcntl(fd, F_SETFL, O_NONBLOCK) == 0 &&
 	    sigprocmask(SIG_BLOCK, &mask, &old) == 0) {
+		size_t len = strlen(c->copy);
+		if (len > PIPE_BUF)
+			fcntl(fd, F_SETPIPE_SZ, (int)len);
 		sigpending(&pending);
-		if (write(fd, c->copy, strlen(c->copy)) < 0 && errno == EPIPE &&
+		if (write(fd, c->copy, len) < 0 && errno == EPIPE &&
 		    !sigismember(&pending, SIGPIPE))
 			sigtimedwait(&mask, NULL, &(struct timespec){ 0 });
 		sigprocmask(SIG_SETMASK, &old, NULL);
@@ -146,7 +153,7 @@ void clipboard_close(struct clipboard *c)
 bool clipboard_copy(void *data, uint32_t serial, const char *text, size_t len)
 {
 	struct clipboard *c = data;
-	if (!c->device || !len || len > PIPE_BUF)
+	if (!c->device || !len || len > MOST)
 		return false;
 	char *copy = strndup(text, len);
 	if (!copy)
@@ -162,60 +169,59 @@ bool clipboard_copy(void *data, uint32_t serial, const char *text, size_t len)
 	return true;
 }
 
-void clipboard_paste(struct clipboard *c, uint64_t id)
+void clipboard_paste(struct clipboard *c, uint64_t id, bool many)
 {
 	int fds[2];
 	if (!id || !c->mime || pipe2(fds, O_CLOEXEC) < 0)
 		return;
 	if (c->fd >= 0)
 		close(c->fd);
-	if (!c->incoming)
-		c->incoming = malloc(PIPE_BUF + 1);
-	if (!c->incoming) {
-		close(fds[0]);
-		close(fds[1]);
-		c->fd = -1;
-		return;
-	}
 	c->received = 0;
 	c->fd = fds[0];
 	c->target = id;
+	c->many = many;
 	wl_data_offer_receive(c->selection, c->mime, fds[1]);
 	close(fds[1]);
 }
 
-/* Called only after poll reports data. Take a single line up to PIPE_BUF. */
+/* Called only after poll reports data. Take all of it up to MOST bytes, or for
+ * a single line only as much as that needs. */
 bool clipboard_read(struct clipboard *c, sw_ui *ui)
 {
+	if (c->received == c->room) {
+		size_t room = c->room ? 2 * c->room : PIPE_BUF;
+		char *more = realloc(c->incoming, room + 1);
+		if (more) {
+			c->incoming = more;
+			c->room = room;
+		}
+	}
 	char *buf = c->incoming;
-	ssize_t n = read(c->fd, buf + c->received, PIPE_BUF - c->received);
-	if (n < 0 && errno == EINTR)
+	ssize_t n =
+		buf ? read(c->fd, buf + c->received, c->room - c->received) :
+		      -1;
+	if (n < 0 && buf && errno == EINTR)
 		return false;
 	if (n > 0) {
+		const char *new = buf + c->received;
 		c->received += (size_t)n;
-		if (c->received < PIPE_BUF && !memchr(buf, '\n', c->received) &&
-		    !memchr(buf, '\r', c->received))
+		if (c->received < MOST &&
+		    (c->many || (!memchr(new, '\n', (size_t)n) &&
+				 !memchr(new, '\r', (size_t)n))))
 			return false;
 	}
 	close(c->fd);
 	c->fd = -1;
-	if (n < 0 || ui->focus != c->target)
-		return false;
-	buf[c->received] = 0;
-	const char *p = buf;
-	char *out = buf;
-	while (*p && *p != '\r' && *p != '\n') {
-		const char *start = p;
-		uint32_t cp = utf8_next(&p);
-		if (cp < 32 || cp == 127 || (cp == 0xfffd && p - start == 1))
-			continue;
-		memmove(out, start, (size_t)(p - start));
-		out += p - start;
+	char *text = NULL;
+	if (n >= 0 && ui->focus == c->target) {
+		buf[c->received] = 0;
+		text = ui_clean_paste(buf, c->many);
 	}
-	if (out == buf)
-		return false;
-	*out = 0;
-	ui_edit(ui, (struct edit_event){ .op = EDIT_INSERT, .paste = buf });
+	free(c->incoming);
 	c->incoming = NULL;
+	c->room = 0;
+	if (!text)
+		return false;
+	ui_edit(ui, (struct edit_event){ .op = EDIT_INSERT, .paste = text });
 	return true;
 }

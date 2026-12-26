@@ -453,7 +453,13 @@ void sw_spacer(sw_ui *ui);
  * its capacity in bytes including the terminator. Returns true on edit.
  * The buffer is borrowed only for the duration of the call. */
 #define sw_input(...) SW__INPUT(SW__SITE, __VA_ARGS__, )
-/* Did Enter land in the most recent sw_input this frame? */
+/* The same for text of many lines. Long ones wrap, Enter starts a new one, and
+ * it scrolls when the text is taller than the box: 80 px, or any sw_s.h.
+ *
+ *     sw_textarea(ui, s->note, sizeof s->note, sw_s.w_full, sw_s.h(40)); */
+#define sw_textarea(...) SW__TEXTAREA(SW__SITE, __VA_ARGS__, )
+/* Did Enter land in the most recent sw_input this frame? Or Ctrl+Enter in the
+ * most recent sw_textarea? */
 bool sw_input_submitted(sw_ui *ui);
 
 /* A bar filled to percent (0 to 100), sw_s.bg for the fill. */
@@ -958,6 +964,8 @@ static const struct sw__styles sw_s SW__UNUSED = {
 #define SW__SITE __FILE__ ":" SW__STRINGIFY(__LINE__)
 bool sw_input_at(const char *site, sw_ui *ui, char *text, size_t capacity,
 		 const sw_style *styles, int count);
+bool sw_textarea_at(const char *site, sw_ui *ui, char *text, size_t capacity,
+		    const sw_style *styles, int count);
 bool sw_input_with(sw_ui *ui, char *text, size_t capacity,
 		   const sw_style *styles, int count);
 void sw_div_begin_at(const char *site, sw_ui *ui, const sw_style *styles,
@@ -1026,6 +1034,8 @@ void swc_waveform_with(sw_ui *ui, const float *samples, int count,
 			1
 #define SW__INPUT(site, ui, text, cap, ...) \
 	sw_input_at((site), (ui), (text), (cap), SW__LIST(__VA_ARGS__))
+#define SW__TEXTAREA(site, ui, text, cap, ...) \
+	sw_textarea_at((site), (ui), (text), (cap), SW__LIST(__VA_ARGS__))
 #define SW__SPACE(site, ui, w, h, ...) \
 	sw_space_at((site), (ui), (w), (h), SW__LIST(__VA_ARGS__))
 #define SW__TEXT_IN(ui, r, text, ...) \

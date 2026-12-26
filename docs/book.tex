@@ -741,6 +741,7 @@ struct counter {
     int size;
     int volume;
     char name[32];
+    char note[200];
     int picked;
 };
 
@@ -845,6 +846,15 @@ To do something when Enter is pressed, ask right after the field:
 
 Swan takes care of the cursor, selecting, scrolling and the clipboard. People can also move between fields with
 Tab.
+
+For longer text, use \code{sw\_textarea}. It works the same way, but Enter starts a new line, and long lines
+wrap:
+
+\step{act-textarea}{4}
+
+It scrolls when the text is taller than the box. Set \code{sw\_s.h} for another height, or give it
+\code{sw\_s.flex\_1} to fill the window. Since Enter is taken, \code{sw\_input\_submitted} tells you about
+Ctrl+Enter here.
 
 \section{Controls in a list}
 Controls can go in a loop. Here each town is a button:
@@ -1091,7 +1101,7 @@ Two rules keep it correct:
 
 \begin{lstlisting}[language={},columns=fixed,basewidth=0.5em]
 $ swan install add blink
-installed ~/.local/bin/blink (200 KB)
+installed ~/.local/bin/blink (220 KB)
 added ~/.local/share/applications/swan-blink.desktop to the app menu
 To start it with your session, add it to your compositor's config. For Hyprland:
   exec-once = blink
@@ -1619,7 +1629,7 @@ command installed.
     by default. Unlike \code{swan install add}, it adds no icon or menu entry.
 \end{description}
 
-The result is the same as with \code{swan build}: the starter app is about 200\,KB either way. For a
+The result is the same as with \code{swan build}: the starter app is about 220\,KB either way. For a
 screenshot without Wayland, run the app with \code{SWAN\_SHOT} set, as in
 \code{SWAN\_SHOT=shot.png ./myapp}. If you do have the \code{swan} command, it sees the folder's own
 \code{swan.c} and builds with it.

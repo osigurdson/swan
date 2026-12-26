@@ -356,7 +356,7 @@ static bool in_word(uint32_t c, bool digits)
 }
 
 struct text_line canvas_next_line(const struct tiny_font *font,
-				  const char **text, int room)
+				  const char **text, int room, bool edited)
 {
 	int advance = tiny_font_metrics(font).advance;
 	const char *p = *text, *resume = NULL; /* where to go on from a break */
@@ -368,7 +368,7 @@ struct text_line canvas_next_line(const struct tiny_font *font,
 		c = utf8_next(&p);
 		if (!c || c == '\n') {
 			line.end = at;
-			*text = c && *p ? p : NULL;
+			*text = c && (*p || edited) ? p : NULL;
 			return line;
 		}
 		if (c == ' ') {
@@ -384,6 +384,10 @@ struct text_line canvas_next_line(const struct tiny_font *font,
 		if (line.width + advance > room && broken.end) {
 			*text = resume;
 			return broken;
+		}
+		if (line.width + advance > room && edited && line.width) {
+			line.end = *text = at;
+			return line;
 		}
 		line.width += advance;
 		const char *after = p;

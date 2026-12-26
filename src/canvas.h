@@ -65,9 +65,10 @@ struct text_line {
 };
 /* Take a line off text. It ends at a \n, or as in a browser after a space or a
  * hyphen inside a word. A word too long for the room sticks out. text becomes
- * NULL after the last line. */
+ * NULL after the last line. For text being edited, every character has a place
+ * to put the caret: a long word is broken, and a \n at the end starts a line. */
 struct text_line canvas_next_line(const struct tiny_font *font,
-				  const char **text, int room);
+				  const char **text, int room, bool edited);
 
 /* Text at the font's current size. y is the baseline. */
 int canvas_text_width(const struct tiny_font *font, const char *text);

@@ -687,6 +687,15 @@ static void test_wrap_scroll(void)
 	CHECK(NEAR(n[2].width, 180 - 16 - SCROLL_GUTTER));
 	CHECK(NEAR(n[1].scroll->max,
 		   n[5].y + n[5].height - n[1].y - n[1].height));
+	/* It stays at the end, which is further than without the wrapping. */
+	float end = n[1].scroll->max;
+	ui.pointer_inside = true;
+	ui.pointer_x = ui.pointer_y = 20;
+	CHECK(sw__scroll(&ui, 1000));
+	for (int i = 0; i < 3; i++) {
+		ui_render(&ui, pixels, 180, 100);
+		CHECK(NEAR(ui.layout[1].scroll->offset, end));
+	}
 	ui_free(&ui);
 }
 
@@ -1399,7 +1408,7 @@ static void test_fields(void)
 	uint64_t first = ui_widget_at(&ui, 24, 22);
 	CHECK(first && ui.has_inputs && !ui.focus);
 	struct hit h = ui.last_hits[0];
-	ui_point(&ui, first, (int)(h.x + h.inset + h.advance + 0.5f), false);
+	ui_point(&ui, first, (int)(h.x + h.inset + h.advance + 0.5f), 0, false);
 	ui_edit(&ui, (struct edit_event){ .text = "é" });
 	f.reverse = true;
 	ui_render(&ui, pixels, W, H);
@@ -1459,6 +1468,167 @@ static void test_fields(void)
 	CHECK(!f.text[0][0]);
 	ui_free(&ui);
 }
+
+/* A text area of 20 columns and 4 lines, after an input. */
+struct note {
+	char name[8], text[256];
+	bool changed, submitted;
+};
+
+static void note_draw(sw_ui *ui, void *data)
+{
+	struct note *n = data;
+	sw_input(ui, n->name, sizeof n->name);
+	n->changed = sw_textarea(ui, n->text, sizeof n->text, sw_s.h_px(90));
+	n->submitted = sw_input_submitted(ui);
+}
+
+struct note_test {
+	sw_ui ui;
+	struct note note;
+	uint32_t pixels[208 * 170];
+};
+
+static void note_do(struct note_test *t, struct edit_event event)
+{
+	ui_edit(&t->ui, event);
+	ui_render(&t->ui, t->pixels, 208, 170);
+}
+
+/* Is the caret at this byte, and what is selected this long? */
+static bool at(const struct note_test *t, size_t cursor, size_t selected)
+{
+	size_t a = t->ui.editor.anchor, c = t->ui.editor.cursor;
+	bool ok = c == cursor && (a > c ? a - c : c - a) == selected;
+	if (!ok)
+		fprintf(stderr, "caret at %zu, anchor at %zu\n", c, a);
+	return ok;
+}
+
+#define DO(...) note_do(&t, (struct edit_event){ __VA_ARGS__ })
+
+static void test_textarea(void)
+{
+	static struct note_test t;
+	sw_app app = { .draw = note_draw, .state = &t.note };
+	CHECK(ui_init(&t.ui, &app));
+	sw_ui *ui = &t.ui;
+	ui->width = 208;
+	ui->height = 170;
+	ui_render(ui, t.pixels, 208, 170);
+	CHECK(ui->last_hit_count == 2 && ui->last_hits[1].many);
+	struct hit h = ui->last_hits[1];
+	CHECK(NEAR(h.h, 90) && h.room / 8 == 21);
+
+	/* Enter starts a line, but in an input it submits. */
+	ui_tab(ui, true);
+	CHECK(ui->focus == h.id && ui_many_lines(ui));
+	DO(.text = "a");
+	DO(.op = EDIT_SUBMIT);
+	CHECK(!strcmp(t.note.text, "a\n") && t.note.changed);
+	CHECK(!t.note.submitted && at(&t, 2, 0));
+	DO(.op = EDIT_SUBMIT, .far = true);
+	CHECK(!strcmp(t.note.text, "a\n") && t.note.submitted);
+	DO(.op = EDIT_BACKSPACE);
+	CHECK(!strcmp(t.note.text, "a"));
+
+	/*   0         1         2         3
+	 *   0123456789012345678901234567890123456789
+	 *   one two three four |five six seven|h\u00e9 */
+	strcpy(t.note.text, "one two three four five six seven\nh\u00e9");
+	DO(.op = EDIT_HOME, .far = true);
+	CHECK(at(&t, 0, 0));
+	DO(.op = EDIT_END);
+	CHECK(at(&t, 18, 0)); /* before the space it broke at */
+	DO(.op = EDIT_DOWN);
+	CHECK(at(&t, 33, 0)); /* a shorter line */
+	DO(.op = EDIT_DOWN);
+	CHECK(at(&t, 37, 0));
+	DO(.op = EDIT_UP);
+	DO(.op = EDIT_UP);
+	CHECK(at(&t, 18, 0)); /* and back to the column it came from */
+	DO(.op = EDIT_RIGHT);
+	CHECK(at(&t, 19, 0));
+	DO(.op = EDIT_END);
+	CHECK(at(&t, 33, 0));
+	DO(.op = EDIT_HOME);
+	CHECK(at(&t, 19, 0));
+	DO(.op = EDIT_UP);
+	CHECK(at(&t, 0, 0));
+	DO(.op = EDIT_UP);
+	CHECK(at(&t, 0, 0));
+	DO(.op = EDIT_DOWN, .shift = true);
+	CHECK(at(&t, 19, 19));
+	DO(.op = EDIT_RIGHT, .far = true);
+	CHECK(at(&t, 19, 0)); /* the end of what was selected */
+	DO(.op = EDIT_END, .far = true);
+	CHECK(at(&t, 37, 0));
+	DO(.op = EDIT_DOWN);
+	CHECK(at(&t, 37, 0));
+	DO(.op = EDIT_LEFT, .far = true);
+	CHECK(at(&t, 34, 0)); /* a whole word, letters above ASCII too */
+	DO(.op = EDIT_BACKSPACE, .far = true);
+	CHECK(!strcmp(t.note.text, "one two three four five six h\u00e9"));
+
+	/* The mouse: the second line, fourth column, then drag to the first. */
+	strcpy(t.note.text, "one two three four five six seven\nh\u00e9");
+	ui_render(ui, t.pixels, 208, 170);
+	h = ui->last_hits[1];
+	int x = (int)(h.x + h.inset), y = (int)(h.y + h.top);
+	ui_point(ui, h.id, x + 4 * 8, y + (int)(1.5f * h.line), false);
+	ui_render(ui, t.pixels, 208, 170);
+	CHECK(at(&t, 23, 0));
+	ui_point(ui, h.id, x + 4 * 8, y - 50, true);
+	ui_render(ui, t.pixels, 208, 170);
+	CHECK(at(&t, 4, 19));
+	ui_point(ui, h.id, x + 500, y + 500, false); /* past the end */
+	ui_render(ui, t.pixels, 208, 170);
+	CHECK(at(&t, 37, 0));
+
+	/* The view follows the caret, but not once the wheel has moved it. */
+	const struct layout_scroll *scroll = ui->layout[2].scroll;
+	CHECK(scroll->max <= 0);
+	for (int i = 0; i < 10; i++)
+		DO(.op = EDIT_SUBMIT);
+	scroll = ui->layout[2].scroll;
+	CHECK(scroll->max > 100 && NEAR(scroll->offset, scroll->max));
+	CHECK(ui->last_hits[1].room < h.room); /* beside the bar */
+	ui->pointer_inside = true;
+	ui->pointer_x = 50;
+	ui->pointer_y = 100;
+	CHECK(sw__scroll(ui, -1000));
+	ui_render(ui, t.pixels, 208, 170);
+	CHECK(NEAR(ui->layout[2].scroll->offset, 0));
+	DO(.op = EDIT_LEFT);
+	CHECK(ui->layout[2].scroll->offset > 50);
+	size_t end = ui->editor.cursor;
+	DO(.op = EDIT_UP, .far = true); /* a page: 90 px has 4 lines, less 1 */
+	CHECK(at(&t, end - ui->last_hits[1].page, 0));
+	DO(.op = EDIT_HOME, .far = true);
+	CHECK(NEAR(ui->layout[2].scroll->offset, 0));
+
+	/* Long words break, so that the caret is never out of sight. */
+	memset(t.note.text, 'x', 50);
+	t.note.text[50] = 0;
+	DO(.op = EDIT_END, .far = true);
+	CHECK(ui->layout[3].height > 3 * h.line);
+	DO(.op = EDIT_UP);
+	CHECK(at(&t, 29, 0));
+
+	/* The app may shorten or change the text between frames. */
+	strcpy(t.note.text, "\u00e9");
+	DO(.op = EDIT_DOWN);
+	CHECK(at(&t, 2, 0));
+	DO(.op = EDIT_ALL);
+	DO(.paste = ui_clean_paste("a\tb\r\nc\rd\x01\n", true));
+	CHECK(!strcmp(t.note.text, "a    b\nc\nd\n"));
+	char *one = ui_clean_paste("a\tb\r\nc", false);
+	CHECK(one && !strcmp(one, "a b"));
+	free(one);
+	CHECK(!ui_clean_paste("\nc", false));
+	ui_free(ui);
+}
+#undef DO
 
 static void test_cache(void)
 {
@@ -2493,6 +2663,18 @@ static void test_paths(void)
 	ui_free(&ui);
 }
 
+static void textarea_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	static char text[2][160] = {
+		"Shopping\n- milk\n- a very long loaf of bread, sliced\n\nCall Ana back",
+		"Short"
+	};
+	sw_textarea(ui, text[0], sizeof text[0], sw_s.h_px(100),
+		    sw_s.autofocus);
+	sw_textarea(ui, text[1], sizeof text[1], sw_s.sm, sw_s.h(12));
+}
+
 /* All of them, to look at. */
 static void gallery_draw(sw_ui *ui, void *data)
 {
@@ -2615,6 +2797,7 @@ int main(int argc, char **argv)
 	test_disabled();
 	test_identity();
 	test_fields();
+	test_textarea();
 	test_autofocus();
 	test_cache();
 	test_mixed_cache();
@@ -2660,6 +2843,8 @@ int main(int argc, char **argv)
 	render(&dotted_graph, 144, 96, 180, "dotted-graph", argv[1], argv[2]);
 	sw_app icons = { .draw = icons_draw };
 	render(&icons, 360, 260, 180, "icons", argv[1], argv[2]);
+	sw_app textarea = { .draw = textarea_draw };
+	render(&textarea, 220, 180, 180, "textarea", argv[1], argv[2]);
 	sw_app gallery = { .draw = gallery_draw };
 	render(&gallery, 440, 400, 180, "components", argv[1], argv[2]);
 	sw_app waveform = { .draw = waveform_draw };

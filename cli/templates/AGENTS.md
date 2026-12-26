@@ -61,6 +61,6 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
 
 ## Not available
 
-Images, other fonts, keyboard shortcuts outside `sw_input`, docking to a screen
+Images, other fonts, keyboard shortcuts outside text fields, undo in them, docking to a screen
 edge, more than one window, and widgets not in `swan.h`. Tell the user rather than working
 around them.

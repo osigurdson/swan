@@ -736,7 +736,8 @@ static void pointer_motion(void *data, struct wl_pointer *pointer,
 	uint64_t hover =
 		ui_widget_at(&win->ui, win->ui.pointer_x, win->ui.pointer_y);
 	if (win->ui.pressed && win->ui.pressed == win->ui.focus) {
-		ui_point(&win->ui, win->ui.focus, win->ui.pointer_x, true);
+		ui_point(&win->ui, win->ui.focus, win->ui.pointer_x,
+			 win->ui.pointer_y, true);
 		request_redraw(win, CAUSE_POINTER);
 	}
 	if (hover != win->hover) {
@@ -774,7 +775,8 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
 		ui_press(&win->ui, id);
 		win->repeat_at = 0;
 		win->blink_at = now_ms() + 550;
-		ui_point(&win->ui, id, win->ui.pointer_x, false);
+		ui_point(&win->ui, id, win->ui.pointer_x, win->ui.pointer_y,
+			 false);
 	} else {
 		win->ui.drag_view = 0;
 		ui_release(&win->ui, id, time);
@@ -921,7 +923,8 @@ static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
 	struct edit_event ev = { .shift = modifier(win, XKB_MOD_NAME_SHIFT) };
 	if (modifier(win, XKB_MOD_NAME_LOGO) || modifier(win, XKB_MOD_NAME_ALT))
 		return false;
-	if (modifier(win, XKB_MOD_NAME_CTRL)) {
+	ev.far = modifier(win, XKB_MOD_NAME_CTRL);
+	if (ev.far) {
 		switch (xkb_keysym_to_lower(sym)) {
 		case XKB_KEY_a:
 			ev.op = EDIT_ALL;
@@ -933,14 +936,17 @@ static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
 			ev.op = EDIT_CUT;
 			break;
 		case XKB_KEY_v:
-			clipboard_paste(&win->clipboard, ui->focus);
+			clipboard_paste(&win->clipboard, ui->focus,
+					ui_many_lines(ui));
 			return false;
 		default:
+			ev.op = EDIT_POINT;
+		}
+		if (ev.op != EDIT_POINT) {
+			ev.serial = serial;
+			ui_edit(ui, ev);
 			return false;
 		}
-		ev.serial = serial;
-		ui_edit(ui, ev);
-		return false;
 	}
 	switch (sym) {
 	case XKB_KEY_Tab:
@@ -962,6 +968,21 @@ static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
 	case XKB_KEY_KP_Right:
 		ev.op = EDIT_RIGHT;
 		break;
+	case XKB_KEY_Up:
+	case XKB_KEY_KP_Up:
+	case XKB_KEY_Page_Up:
+	case XKB_KEY_KP_Page_Up:
+		ev.op = EDIT_UP;
+		ev.far = sym == XKB_KEY_Page_Up || sym == XKB_KEY_KP_Page_Up;
+		break;
+	case XKB_KEY_Down:
+	case XKB_KEY_KP_Down:
+	case XKB_KEY_Page_Down:
+	case XKB_KEY_KP_Page_Down:
+		ev.op = EDIT_DOWN;
+		ev.far = sym == XKB_KEY_Page_Down ||
+			 sym == XKB_KEY_KP_Page_Down;
+		break;
 	case XKB_KEY_Home:
 	case XKB_KEY_KP_Home:
 		ev.op = EDIT_HOME;
@@ -978,6 +999,8 @@ static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
 		ev.op = EDIT_DELETE;
 		break;
 	default: {
+		if (ev.far)
+			return false;
 		int n = xkb_state_key_get_utf8(win->keys, key, ev.text,
 					       sizeof ev.text);
 		if (n <= 0 || n >= (int)sizeof ev.text ||
@@ -987,7 +1010,7 @@ static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
 	}
 	}
 	ui_edit(ui, ev);
-	return ev.op != EDIT_SUBMIT;
+	return ev.op != EDIT_SUBMIT || (!ev.far && ui_many_lines(ui));
 }
 
 static void keyboard_key(void *data, struct wl_keyboard *keyboard,

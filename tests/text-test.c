@@ -184,7 +184,8 @@ static void test_languages(struct tiny_font *font, const char *golden_dir,
 }
 
 /* The lines text breaks into, joined with |. */
-static const char *broken(struct tiny_font *font, const char *text, int chars)
+static const char *broken(struct tiny_font *font, const char *text, int chars,
+			  bool edited)
 {
 	static char out[256];
 	int advance = tiny_font_metrics(font).advance;
@@ -192,7 +193,7 @@ static const char *broken(struct tiny_font *font, const char *text, int chars)
 
 	while (text) {
 		struct text_line line =
-			canvas_next_line(font, &text, chars * advance);
+			canvas_next_line(font, &text, chars * advance, edited);
 		size_t n = (size_t)(line.end - line.start);
 		memcpy(out + used, line.start, n);
 		out[used += n] = 0;
@@ -229,13 +230,19 @@ static void test_lines(struct tiny_font *font)
 		{ "h\u00e9llo w\u00f6rld", 5, "h\u00e9llo|w\u00f6rld" },
 	};
 	for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
-		const char *lines = broken(font, cases[i].text, cases[i].chars);
+		const char *lines =
+			broken(font, cases[i].text, cases[i].chars, false);
 		if (strcmp(lines, cases[i].lines)) {
 			fprintf(stderr, "\"%s\" in %d: %s\n", cases[i].text,
 				cases[i].chars, lines);
 			CHECK(!"text breaks where it should");
 		}
 	}
+	/* While it is edited, long words break and a last line may be empty. */
+	CHECK(!strcmp(broken(font, "a longword b", 4, true), "a|long|word|b"));
+	CHECK(!strcmp(broken(font, "one\ntwo\n", 9, true), "one|two|"));
+	CHECK(!strcmp(broken(font, "", 9, true), ""));
+	CHECK(!strcmp(broken(font, "ab", 0, true), "a|b"));
 }
 
 /* A damaged font is refused, or drawn without reading outside it. */

@@ -8,7 +8,7 @@ struct state {
 	bool wifi, updates, dark, more;
 	int size, volume, tab, guests;
 	float x, y;
-	char name[32];
+	char name[32], note[200];
 	float load[24], sound[400];
 };
 
@@ -29,6 +29,7 @@ static void controls(sw_ui *ui, struct state *s)
 		sw_radio(ui, "Large", &s->size, 2);
 	}
 	sw_input(ui, s->name, sizeof s->name, sw_s.w_full);
+	sw_textarea(ui, s->note, sizeof s->note, sw_s.h(14));
 	sw_range(ui, &s->volume, sw_s.w_full);
 	sw_progress(ui, (float)s->volume, sw_s.w_full);
 }
@@ -108,14 +109,15 @@ int main(void)
 				      .guests = 2,
 				      .x = 0.3f,
 				      .y = 0.6f,
-				      .name = "Swan" };
+				      .name = "Swan",
+				      .note = "Lines that are\ntoo long wrap." };
 	for (int i = 0; i < 24; i++)
 		state.load[i] = 50 + 40 * sinf((float)i / 3);
 	for (int i = 0; i < 400; i++)
 		state.sound[i] = sinf((float)i / 4) * sinf((float)i / 60);
 	sw_app app = {
 		.width = 300,
-		.height = 320,
+		.height = 384,
 		.state = &state,
 		.draw = draw,
 	};

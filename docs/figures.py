@@ -25,7 +25,7 @@ STEP = """#include "swan.h"
 #include "swan-icons.h"
 #include <stdio.h>
 #include <string.h>
-struct counter { int clicks; bool open; int size, volume, bass, picked, tab, guests; float x, y; char name[32]; };
+struct counter { int clicks; bool open; int size, volume, bass, picked, tab, guests; float x, y; char name[32], note[200]; };
 %s
 int main(void)
 {
@@ -48,7 +48,7 @@ def program(path, theme, state):
         call = re.findall(r"^static \w+ (\w+)", code, re.M)[-1]
         args = ", ".join(f"&((struct counter *)data)->{f}" for f in fields)
         code += BODY % f"\t{call}(ui, {args});\n"
-    start = {"volume": "40", "bass": "70", "x": "0.3", "y": "0.6", **dict(s.split("=") for s in state.split(",") if s)}
+    start = {"volume": "40", "bass": "70", "x": "0.3", "y": "0.6", "note": '"Buy milk, bread and coffee.\\nCall Ana."', **dict(s.split("=") for s in state.split(",") if s)}
     return STEP % (code, ", ".join(f'.{k} = "{v}"' if k == "name" else f".{k} = {v}" for k, v in start.items()), theme or "dark")
 
 

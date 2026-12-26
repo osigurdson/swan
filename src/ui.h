@@ -21,6 +21,12 @@ struct hit {
 	uint64_t id;
 	float x, y, w, h;
 	float advance, inset; /* advance > 0 for editable text */
+	/* A sw_textarea: the height of a line, where the first starts, and in
+	 * buffer pixels how wide they are. page is how many lines are shown. */
+	bool many;
+	float line, top;
+	int room, page;
+	unsigned char text_px;
 	bool pointer; /* has sw_s.pointer */
 	bool drags; /* needs a frame when dragged */
 	bool follows; /* and when the pointer moves over it: a drawing */
@@ -45,6 +51,8 @@ enum edit_op {
 	EDIT_DELETE,
 	EDIT_LEFT,
 	EDIT_RIGHT,
+	EDIT_UP,
+	EDIT_DOWN,
 	EDIT_HOME,
 	EDIT_END,
 	EDIT_ALL,
@@ -57,7 +65,10 @@ struct edit_event {
 	uint64_t target;
 	enum edit_op op;
 	bool shift;
-	int column;
+	/* With Ctrl: by a word, to an end of the whole text, or submit from a
+	 * sw_textarea. With up and down, a page. */
+	bool far;
+	int column, line; /* EDIT_POINT */
 	uint32_t serial;
 	char text[8];
 	char *paste; /* owned by the queue until the next draw */
@@ -66,6 +77,8 @@ struct editor {
 	uint64_t id;
 	size_t cursor, anchor;
 	int scroll;
+	int goal; /* the column that up and down aim for, plus 1; or 0 */
+	bool moved; /* so bring the caret into view */
 };
 
 struct sw_ui {
@@ -171,7 +184,13 @@ void ui_press(sw_ui *ui, uint64_t id);
 /* The pointer left the window. */
 void ui_leave(sw_ui *ui);
 void ui_edit(sw_ui *ui, struct edit_event event);
-void ui_point(sw_ui *ui, uint64_t id, int x, bool drag);
+void ui_point(sw_ui *ui, uint64_t id, int x, int y, bool drag);
+/* Does what has the focus take more than one line? */
+bool ui_many_lines(const sw_ui *ui);
+/* Pasted text without control characters, or NULL if nothing is left. For one
+ * line, it ends at the first line break. Free it. */
+char *ui_clean_paste(const char *text, bool many);
+void sw__text_size(sw_ui *ui, int px);
 void ui_tab(sw_ui *ui, bool backwards);
 bool ui_edit_buffer(sw_ui *ui, uint64_t id, char *text, size_t capacity);
 
