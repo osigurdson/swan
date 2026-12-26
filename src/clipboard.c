@@ -185,7 +185,7 @@ void clipboard_paste(struct clipboard *c, uint64_t id)
 }
 
 /* Called only after poll reports data. Take a single line up to PIPE_BUF. */
-bool clipboard_read(struct clipboard *c, struct swan_ui *ui)
+bool clipboard_read(struct clipboard *c, sw_ui *ui)
 {
 	char *buf = c->incoming;
 	ssize_t n = read(c->fd, buf + c->received, PIPE_BUF - c->received);

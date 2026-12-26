@@ -98,11 +98,11 @@ $(OBJ)/font-default.o: $(FONT_SOURCE) | $(OBJ)
 $(OBJ)/system-%.o: system/%.c $(SYSTEM_HEADERS) | $(OBJ)
 	$(CC) $(CFLAGS) -Iinclude -c -o $@ $<
 
-# The UI is one relocatable object with every symbol except public swan_*
-# (excluding internal swan__*) made local, so apps can only reach what the public headers declare.
+# The UI is one relocatable object with every symbol except public sw_*
+# (excluding internal sw__*) made local, so apps can only reach what the public headers declare.
 $(LIB): $(LIB_OBJECTS) $(SYSTEM_OBJECTS)
 	$(LD) -r -o $(OBJ)/libswan.o $(LIB_OBJECTS)
-	$(OBJCOPY) -w --keep-global-symbol='swan_[!_]*' $(OBJ)/libswan.o
+	$(OBJCOPY) -w --keep-global-symbol='sw_[!_]*' $(OBJ)/libswan.o
 	rm -f $@
 	$(AR) rcs $@ $(OBJ)/libswan.o $(SYSTEM_OBJECTS)
 
@@ -174,7 +174,7 @@ $(DIST)/%.h: include/%.h
 
 # The amalgamation. Generated definitions (protocol tables, the font) come first.
 # The objects tell it which internal names to make static: everything global
-# but swan_* and swansys_*, the same rule libswan.a enforces with objcopy.
+# but sw_* and swansys_*, the same rule libswan.a enforces with objcopy.
 AMALGAMATION_SOURCES := $(PROTOCOLS:%=$(GEN)/%-protocol.c) $(FONT_SOURCE) $(SOURCES) $(COMPONENTS) $(SYSTEM_SOURCES)
 SWAN_LICENSES := LICENSE fonts/OFL.txt fonts/NERD-FONTS-LICENSE.txt
 $(DIST)/swan.c: tools/amalgamate.py $(AMALGAMATION_SOURCES) $(HEADERS) $(SYSTEM_HEADERS) $(PROTOCOL_HEADERS) \
@@ -276,29 +276,33 @@ check-gc: dist
 	@$(NM) -g --defined-only $(AMALGAMATION_O) | awk 'NF == 3 { print $$3 }' | sort > $(BUILD)/exported-amalgamation.txt
 	@# Preprocess in the library's C dialect. C11 expands bool to _Bool.
 	@$(CC) -std=c11 -E -P -x c $(PUBLIC_HEADERS) | \
-		grep -E '^[a-zA-Z_][a-zA-Z0-9_ *]*\bswan(sys)?_[a-z0-9_]+\(' | \
-		grep -oE 'swan(sys)?_[a-z0-9_]+\(' | tr -d '(' | sort -u > $(BUILD)/declared.txt
+		grep -v '^static' | grep -E '^[a-zA-Z_][a-zA-Z0-9_ *]*\bsw(ansys)?_[a-z0-9_]+\(' | \
+		grep -oE 'sw(ansys)?_[a-z0-9_]+\(' | tr -d '(' | sort -u > $(BUILD)/declared.txt
 	@if ! diff -u $(BUILD)/declared.txt $(BUILD)/exported-amalgamation.txt; then \
 		echo "check: swan.c exports differ from public headers (- declared only, + exported only)"; \
 		exit 1; \
 	fi
 	@echo "check: swan.c compiles with -Werror and exports only what the public headers declare"
 	@# The app guides may only name what the public headers have.
-	@missing=$$(cat $(AGENTS_GUIDES) | grep -oE '\b(swan|swansys|SWAN)_[A-Za-z0-9_]+' | sort -u | \
+	@missing=$$(cat $(AGENTS_GUIDES) | grep -oE '\b(sw|swan|swansys|SW|SWAN)_[A-Za-z0-9_]+' | sort -u | \
 		while read -r n; do grep -qw "$$n" $(PUBLIC_HEADERS) || echo "$$n"; done); \
 	if [ -n "$$missing" ]; then echo "check: AGENTS.md names what the public headers lack:" $$missing; exit 1; fi
+	@{ echo '#include "swan.h"'; echo 'int main(void) {'; \
+		cat $(AGENTS_GUIDES) | grep -oE '\bsw_[sc]\.[a-z0-9_.]*[a-z0-9_]' | sort -u | sed 's/.*/(void)&;/'; \
+		echo '}'; } | $(CC) -std=c11 -fsyntax-only -Iinclude -x c - || \
+		{ echo "check: AGENTS.md names styles or colours that swan.h lacks"; exit 1; }
 	@echo "check: the AGENTS.md guides name only what the public headers have"
 	@set -e; for e in blink battery monitor waveform; do \
 		source=examples/$$e.c; expected=; \
 		case $$e in \
-			battery) expected="swan_battery swansys_read_battery" ;; \
-			monitor) expected="swan_graph_with swansys_read_cpu swansys_read_memory" ;; \
-			waveform) source=tests/gc-waveform.c; expected=swan_waveform_with ;; \
+			battery) expected="sw_battery swansys_read_battery" ;; \
+			monitor) expected="sw_graph_with swansys_read_cpu swansys_read_memory" ;; \
+			waveform) source=tests/gc-waveform.c; expected=sw_waveform_with ;; \
 		esac; \
 		$(CC) -std=c11 -O2 -I$(DIST) -o $(BUILD)/gc-$$e $$source $(AMALGAMATION_O) \
 			$(WAYLAND_LIBS) -lm -Wl,--gc-sections; \
 		found=$$($(NM) --defined-only $(BUILD)/gc-$$e | \
-			awk '$$3 ~ /^(swan_(battery|graph_with|waveform_with)|swansys_.*)$$/ {print $$3}' | sort | paste -sd ' ' -); \
+			awk '$$3 ~ /^(sw_(battery|graph_with|waveform_with)|swansys_.*)$$/ {print $$3}' | sort | paste -sd ' ' -); \
 		if [ "$$found" != "$$expected" ]; then \
 			echo "check: $$e linked [$$found], expected [$$expected]"; exit 1; \
 		fi; \
@@ -315,7 +319,7 @@ check: $(LIB) check-gc
 			flags=; if [ "$$obj" = "$(AMALGAMATION_O)" ]; then flags=-Wl,--gc-sections; fi; \
 			printf '#include "swan-system.h"\nvoid (*volatile keep)(void) = (void (*)(void)) %s;\nint main(void){return !keep;}\n' "$$fn" | \
 				$(CC) -std=c11 -I$(DIST) -x c - -x none $$obj $$flags -o $(BUILD)/gc-system; \
-			actual=$$($(NM) --defined-only $(BUILD)/gc-system | awk '$$3 ~ /^swan(sys)?_/ {print $$3}'); \
+			actual=$$($(NM) --defined-only $(BUILD)/gc-system | awk '$$3 ~ /^sw(ansys)?_/ {print $$3}'); \
 			[ "$$actual" = "$$fn" ] || { echo "$$obj: expected $$fn, got $$actual"; exit 1; }; \
 		done; \
 	done
@@ -354,7 +358,7 @@ $(TEST_BIN)/example-%: examples/%.c tests/example-test.c $(UI_SOURCES) $(HEADERS
 EXAMPLE_TEST_BINS := $(EXAMPLE_TESTS:%=$(TEST_BIN)/example-%)
 EXAMPLE_ENV := SWAN_GOLDEN_DIR=tests/golden SWAN_OUT_DIR=$(TEST_BIN)
 
-# Exercise swan_run itself without connecting to a compositor.
+# Exercise sw_run itself without connecting to a compositor.
 SHOT_SOURCES := tests/shot-test.c $(SOURCES) $(FONT_SOURCE)
 $(TEST_BIN)/shot-test: $(SHOT_SOURCES) $(HEADERS) $(PROTOCOL_HEADERS) $(PROTOCOL_OBJECTS) $(TEST_BIN)/stb.o | $(TEST_BIN)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -Isrc -I$(GEN) -Ithird_party/stb $(WAYLAND_CFLAGS) \

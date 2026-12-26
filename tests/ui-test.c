@@ -25,23 +25,23 @@ static int failures;
 
 static void test_styles(void)
 {
-	CHECK(SWAN_W(40).value == 160);
-	CHECK(SWAN_H(2 + 1).value == 12);
-	CHECK(SWAN_P(2).value == 8);
-	CHECK(SWAN_PX(1.5).value == 6);
-	CHECK(SWAN_PY(0.5).value == 2);
-	CHECK(SWAN_GAP(0).value == 0);
-	CHECK(SWAN_W_PX(70).value == 70);
-	CHECK(SWAN_GAP_PX(3).value == 3);
-	CHECK(SWAN_GROW(2).value == 2);
-	CHECK(SWAN_ROUNDED_SM.value == 4);
-	CHECK(SWAN_ROUNDED_LG.value == 8);
-	CHECK(SWAN_TEXT_XS.value == 12);
-	CHECK(SWAN_TEXT_SM.value == 14);
-	CHECK(SWAN_TEXT_BASE.value == 16);
-	CHECK(SWAN_TEXT_LG.value == 18);
-	CHECK(SWAN_TEXT_XL.value == 20);
-	CHECK(SWAN_TEXT_2XL.value == 24);
+	CHECK(sw_s.w(40).value == 160);
+	CHECK(sw_s.h(2 + 1).value == 12);
+	CHECK(sw_s.p(2).value == 8);
+	CHECK(sw_s.px(1.5).value == 6);
+	CHECK(sw_s.py(0.5).value == 2);
+	CHECK(sw_s.gap(0).value == 0);
+	CHECK(sw_s.w_px(70).value == 70);
+	CHECK(sw_s.gap_px(3).value == 3);
+	CHECK(sw_s.grow(2).value == 2);
+	CHECK(sw_s.rounded.sm.value == 4);
+	CHECK(sw_s.rounded.lg.value == 8);
+	CHECK(sw_s.text.xs.value == 12);
+	CHECK(sw_s.text.sm.value == 14);
+	CHECK(sw_s.text.base.value == 16);
+	CHECK(sw_s.text.lg.value == 18);
+	CHECK(sw_s.text.xl.value == 20);
+	CHECK(sw_s.text._2xl.value == 24);
 }
 
 /* Layout, straight from the numbers in native-c-ui-layout-plan.md. */
@@ -269,11 +269,11 @@ static void test_scroll_shrinks(void)
 /* Whole frames. */
 
 /* Render app at width x height logical pixels and scale120. */
-static void render(const struct swan_app *app, int width, int height,
-		   unsigned scale120, const char *name, const char *golden_dir,
+static void render(const sw_app *app, int width, int height, unsigned scale120,
+		   const char *name, const char *golden_dir,
 		   const char *out_dir)
 {
-	struct swan_ui ui;
+	sw_ui ui;
 	CHECK(ui_init(&ui, app));
 	ui.width = width;
 	ui.height = height;
@@ -298,102 +298,99 @@ struct monitor {
 	float history[60];
 };
 
-static void meter(struct swan_ui *ui, const char *name, float pct,
-		  const char *value)
+static void meter(sw_ui *ui, const char *name, float pct, const char *value)
 {
-	swan_col(ui, SWAN_FLEX_1, SWAN_P(3), SWAN_BG(SWAN_BASE_200),
-		 SWAN_ROUNDED_LG) {
-		swan_row(ui, SWAN_W_FULL, SWAN_JUSTIFY_BETWEEN) {
-			swan_label(ui, name, SWAN_FONT_BOLD);
-			swan_label(ui, value, SWAN_TEXT(SWAN_MUTED));
+	sw_div(ui, sw_s.flex_1, sw_s.p(3), sw_s.bg.base_200, sw_s.rounded.lg) {
+		sw_div(ui, sw_s.flex_row, sw_s.w_full, sw_s.justify.between) {
+			sw_label(ui, name, sw_s.font.bold);
+			sw_label(ui, value, sw_s.text.muted);
 		}
-		swan_progress(ui, pct, SWAN_W_FULL,
-			      SWAN_BG(pct > 85 ? SWAN_ERROR : SWAN_PRIMARY));
+		sw_progress(ui, pct, sw_s.w_full,
+			    pct > 85 ? sw_s.bg.error : sw_s.bg.primary);
 	}
 }
 
-static void monitor_draw(struct swan_ui *ui, void *data)
+static void monitor_draw(sw_ui *ui, void *data)
 {
 	struct monitor *m = data;
 
-	swan_row(ui, SWAN_ITEMS_CENTER, SWAN_W_FULL) {
-		swan_label(ui, "System", SWAN_TEXT_LG, SWAN_FONT_BOLD);
-		swan_spacer(ui);
-		swan_button(ui, "Pause", SWAN_GHOST, SWAN_SM);
+	sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.w_full) {
+		sw_label(ui, "System", sw_s.text.lg, sw_s.font.bold);
+		sw_spacer(ui);
+		sw_btn(ui, "Pause", sw_s.ghost, sw_s.sm);
 	}
 
-	swan_row(ui, SWAN_W_FULL) {
+	sw_div(ui, sw_s.flex_row, sw_s.w_full) {
 		meter(ui, "CPU", m->cpu, m->cpu_text);
 		meter(ui, "Memory", m->mem, m->mem_text);
 	}
 
-	swan_col(ui, SWAN_W_FULL, SWAN_GROW(1), SWAN_P(3),
-		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
-		swan_label(ui, "CPU, last minute", SWAN_TEXT(SWAN_MUTED),
-			   SWAN_TEXT_XS);
-		swan_graph(ui, m->history, 60, SWAN_W_FULL, SWAN_GROW(1),
-			   SWAN_BG(SWAN_PRIMARY));
+	sw_div(ui, sw_s.w_full, sw_s.grow(1), sw_s.p(3), sw_s.bg.base_200,
+	       sw_s.rounded.lg) {
+		sw_label(ui, "CPU, last minute", sw_s.text.muted, sw_s.text.xs);
+		sw_graph(ui, m->history, 60, sw_s.w_full, sw_s.grow(1),
+			 sw_s.bg.primary);
 	}
 }
 
 /* Buttons, a bar with a centred clock, and a warning, for the themes. */
-static void widgets_draw(struct swan_ui *ui, void *data)
+static void widgets_draw(sw_ui *ui, void *data)
 {
 	(void)data;
-	swan_row(ui, SWAN_ITEMS_CENTER, SWAN_W_FULL, SWAN_PX(2), SWAN_PY(1),
-		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
-		swan_row(ui, SWAN_FLEX_1) {
-			swan_label(ui, "1 2 3", SWAN_FONT_BOLD);
+	sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.w_full, sw_s.px(2),
+	       sw_s.py(1), sw_s.bg.base_200, sw_s.rounded.lg) {
+		sw_div(ui, sw_s.flex_row, sw_s.flex_1) {
+			sw_label(ui, "1 2 3", sw_s.font.bold);
 		}
-		swan_row(ui, SWAN_PX(3), SWAN_PY(0.5), SWAN_BG(SWAN_PRIMARY),
-			 SWAN_ROUNDED_FULL) {
-			swan_label(ui, "12:34", SWAN_FONT_BOLD);
+		sw_div(ui, sw_s.flex_row, sw_s.px(3), sw_s.py(0.5),
+		       sw_s.bg.primary, sw_s.rounded.full) {
+			sw_label(ui, "12:34", sw_s.font.bold);
 		}
-		swan_row(ui, SWAN_ITEMS_CENTER, SWAN_FLEX_1, SWAN_JUSTIFY_END) {
-			swan_battery(ui, 87, false);
-			swan_label(ui, "87%");
+		sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.flex_1,
+		       sw_s.justify.end) {
+			sw_battery(ui, 87, false);
+			sw_label(ui, "87%");
 		}
 	}
 
-	swan_row(ui, SWAN_ITEMS_CENTER) {
-		swan_button(ui, "Default");
-		swan_button(ui, "Primary", SWAN_BG(SWAN_PRIMARY));
-		swan_button(ui, "Outline", SWAN_BG(SWAN_SECONDARY),
-			    SWAN_OUTLINE);
-		swan_button(ui, "Ghost", SWAN_GHOST);
-		swan_button(ui, "Delete", SWAN_BG(SWAN_ERROR), SWAN_SM);
+	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+		sw_btn(ui, "Default");
+		sw_btn(ui, "Primary", sw_s.primary);
+		sw_btn(ui, "Outline", sw_s.secondary, sw_s.outline);
+		sw_btn(ui, "Ghost", sw_s.ghost);
+		sw_btn(ui, "Delete", sw_s.error, sw_s.sm);
 	}
 
-	swan_row(ui, SWAN_W_FULL, SWAN_P(2), SWAN_BG(SWAN_WARNING),
-		 SWAN_ROUNDED_MD) {
-		swan_label(ui, "Battery low", SWAN_FONT_BOLD);
-		swan_label(ui, "Plug in soon.");
+	sw_div(ui, sw_s.flex_row, sw_s.w_full, sw_s.p(2), sw_s.bg.warning,
+	       sw_s.rounded.md) {
+		sw_label(ui, "Battery low", sw_s.font.bold);
+		sw_label(ui, "Plug in soon.");
 	}
 
-	swan_row(ui, SWAN_ITEMS_CENTER) {
-		swan_battery(ui, 100, false);
-		swan_battery(ui, 25, false);
-		swan_battery(ui, 10, false);
-		swan_battery(ui, 40, true);
-		swan_label(ui, "muted", SWAN_TEXT(SWAN_MUTED));
-		swan_label(ui, "accent", SWAN_TEXT(SWAN_ACCENT));
+	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+		sw_battery(ui, 100, false);
+		sw_battery(ui, 25, false);
+		sw_battery(ui, 10, false);
+		sw_battery(ui, 40, true);
+		sw_label(ui, "muted", sw_s.text.muted);
+		sw_label(ui, "accent", sw_s.text.accent);
 	}
 }
 
-/* swan_set_theme switches from the next frame, and refuses unknown names. */
-static void theme_switch_draw(struct swan_ui *ui, void *data)
+/* sw_set_theme switches from the next frame, and refuses unknown names. */
+static void theme_switch_draw(sw_ui *ui, void *data)
 {
 	const char **want = data;
-	CHECK(!swan_set_theme(ui, "no-such-theme"));
-	CHECK(swan_set_theme(ui, *want));
-	CHECK(strcmp(swan_theme_name(ui), *want) == 0);
-	swan_label(ui, "hello");
+	CHECK(!sw_set_theme(ui, "no-such-theme"));
+	CHECK(sw_set_theme(ui, *want));
+	CHECK(strcmp(sw_theme_name(ui), *want) == 0);
+	sw_label(ui, "hello");
 }
 
 static void test_default_draw(const char *executable)
 {
-	struct swan_app app = { .name = "Hello" };
-	struct swan_ui ui;
+	sw_app app = { .name = "Hello" };
+	sw_ui ui;
 	uint32_t pixels[120 * 60];
 
 	CHECK(ui_init(&ui, &app));
@@ -401,8 +398,8 @@ static void test_default_draw(const char *executable)
 	ui.height = 60;
 	ui_render(&ui, pixels, 120, 60);
 	CHECK(ui.arena && strcmp(ui.arena, "Hello") == 0);
-	CHECK(pixels[0] == ui.theme->colors[SWAN_BASE_100]);
-	CHECK(pixels[30 * 120 + 40] == ui.theme->colors[SWAN_BASE_200]);
+	CHECK(pixels[0] == ui.theme->colors[sw_c.base_100]);
+	CHECK(pixels[30 * 120 + 40] == ui.theme->colors[sw_c.base_200]);
 	ui_free(&ui);
 
 	app.name = NULL;
@@ -414,43 +411,43 @@ static void test_default_draw(const char *executable)
 static void test_theme_switch(void)
 {
 	const char *want = "light";
-	struct swan_app app = { .draw = theme_switch_draw, .state = &want };
-	struct swan_ui ui;
+	sw_app app = { .draw = theme_switch_draw, .state = &want };
+	sw_ui ui;
 	uint32_t pixels[40 * 30];
 
 	CHECK(ui_init(&ui, &app));
 	ui.width = 40;
 	ui.height = 30;
 	ui_render(&ui, pixels, 40, 30);
-	CHECK(pixels[0] == theme_find("dark")->colors[SWAN_BASE_100]);
+	CHECK(pixels[0] == theme_find("dark")->colors[sw_c.base_100]);
 	CHECK(ui.acted); /* asks for the next frame */
 	ui_render(&ui, pixels, 40, 30);
-	CHECK(pixels[0] == theme_find("light")->colors[SWAN_BASE_100]);
+	CHECK(pixels[0] == theme_find("light")->colors[sw_c.base_100]);
 	CHECK(!ui.acted); /* already light: no more frames */
 	ui_free(&ui);
 
-	CHECK(strcmp(swan_theme_at(0), "dark") == 0);
-	CHECK(swan_theme_at(11) && !swan_theme_at(12) && !swan_theme_at(-1));
+	CHECK(strcmp(sw_theme_at(0), "dark") == 0);
+	CHECK(sw_theme_at(11) && !sw_theme_at(12) && !sw_theme_at(-1));
 }
 
-/* swan_next_theme steps through the built-in themes and wraps, and a custom
+/* sw_next_theme steps through the built-in themes and wraps, and a custom
  * theme goes to the first. Each frame records the name it switched to. */
-static void next_theme_draw(struct swan_ui *ui, void *data)
+static void next_theme_draw(sw_ui *ui, void *data)
 {
 	const char **got = data;
-	*got = swan_next_theme(ui);
-	CHECK(strcmp(swan_theme_name(ui), *got) == 0);
+	*got = sw_next_theme(ui);
+	CHECK(strcmp(sw_theme_name(ui), *got) == 0);
 }
 
 static void test_next_theme(void)
 {
 	const char *got = NULL;
-	struct swan_app app = { .draw = next_theme_draw, .state = &got };
-	struct swan_ui ui;
+	sw_app app = { .draw = next_theme_draw, .state = &got };
+	sw_ui ui;
 	uint32_t pixels[8 * 8];
 	int count = 0;
 
-	while (swan_theme_at(count)) {
+	while (sw_theme_at(count)) {
 		count++;
 	}
 	CHECK(ui_init(&ui, &app));
@@ -458,17 +455,17 @@ static void test_next_theme(void)
 	ui.height = 8;
 	for (int i = 1; i <= count; i++) { /* starts on dark, theme 0 */
 		ui_render(&ui, pixels, 8, 8);
-		CHECK(strcmp(got, swan_theme_at(i % count)) == 0);
+		CHECK(strcmp(got, sw_theme_at(i % count)) == 0);
 	}
 	ui_free(&ui);
 
-	static const struct swan_theme custom = { .name = NULL, .radius = 4 };
+	static const sw_theme custom = { .name = NULL, .radius = 4 };
 	app.custom_theme = &custom;
 	CHECK(ui_init(&ui, &app));
 	ui.width = 8;
 	ui.height = 8;
 	ui_render(&ui, pixels, 8, 8);
-	CHECK(strcmp(got, swan_theme_at(0)) == 0);
+	CHECK(strcmp(got, sw_theme_at(0)) == 0);
 	ui_free(&ui);
 }
 
@@ -497,24 +494,24 @@ static float contrast(uint32_t a, uint32_t b)
 static void test_theme_contrast(void)
 {
 	static const struct {
-		enum swan_color bg, fg;
+		sw_color bg, fg;
 		float min;
 	} pairs[] = {
-		{ SWAN_BASE_100, SWAN_BASE_CONTENT, 4.5f },
-		{ SWAN_BASE_200, SWAN_BASE_CONTENT, 4.5f },
-		{ SWAN_BASE_300, SWAN_BASE_CONTENT, 3 },
-		{ SWAN_BASE_100, SWAN_MUTED, 3 },
-		{ SWAN_BASE_200, SWAN_MUTED, 3 },
-		{ SWAN_PRIMARY, SWAN_PRIMARY_CONTENT, 3 },
-		{ SWAN_SECONDARY, SWAN_SECONDARY_CONTENT, 3 },
-		{ SWAN_ACCENT, SWAN_ACCENT_CONTENT, 3 },
-		{ SWAN_NEUTRAL, SWAN_NEUTRAL_CONTENT, 3 },
-		{ SWAN_INFO, SWAN_INFO_CONTENT, 3 },
-		{ SWAN_SUCCESS, SWAN_SUCCESS_CONTENT, 3 },
-		{ SWAN_WARNING, SWAN_WARNING_CONTENT, 3 },
-		{ SWAN_ERROR, SWAN_ERROR_CONTENT, 3 },
+		{ sw_c.base_100, sw_c.base_content, 4.5f },
+		{ sw_c.base_200, sw_c.base_content, 4.5f },
+		{ sw_c.base_300, sw_c.base_content, 3 },
+		{ sw_c.base_100, sw_c.muted, 3 },
+		{ sw_c.base_200, sw_c.muted, 3 },
+		{ sw_c.primary, sw_c.primary_content, 3 },
+		{ sw_c.secondary, sw_c.secondary_content, 3 },
+		{ sw_c.accent, sw_c.accent_content, 3 },
+		{ sw_c.neutral, sw_c.neutral_content, 3 },
+		{ sw_c.info, sw_c.info_content, 3 },
+		{ sw_c.success, sw_c.success_content, 3 },
+		{ sw_c.warning, sw_c.warning_content, 3 },
+		{ sw_c.error, sw_c.error_content, 3 },
 	};
-	const struct swan_theme *t;
+	const sw_theme *t;
 
 	for (int i = 0; (t = theme_at(i)); i++) {
 		for (size_t p = 0; p < sizeof pairs / sizeof pairs[0]; p++) {
@@ -533,36 +530,36 @@ static void test_theme_contrast(void)
 }
 
 /* Buttons and full-width labels with their text left, centred and right. */
-static void align_draw(struct swan_ui *ui, void *data)
+static void align_draw(sw_ui *ui, void *data)
 {
 	(void)data;
-	swan_col(ui, SWAN_GAP(1)) {
-		swan_button(ui, "Left", SWAN_TEXT_LEFT, SWAN_GHOST);
-		swan_button(ui, "Centre", SWAN_GHOST);
-		swan_button(ui, "Right", SWAN_TEXT_RIGHT, SWAN_GHOST);
-		swan_label(ui, "left");
-		swan_label(ui, "centre", SWAN_TEXT_CENTER);
-		swan_label(ui, "right", SWAN_TEXT_RIGHT);
+	sw_div(ui, sw_s.gap(1)) {
+		sw_btn(ui, "Left", sw_s.text.left, sw_s.ghost);
+		sw_btn(ui, "Centre", sw_s.ghost);
+		sw_btn(ui, "Right", sw_s.text.right, sw_s.ghost);
+		sw_label(ui, "left");
+		sw_label(ui, "centre", sw_s.text.center);
+		sw_label(ui, "right", sw_s.text.right);
 	}
 }
 
-static void dotted_graph_draw(struct swan_ui *ui, void *data)
+static void dotted_graph_draw(sw_ui *ui, void *data)
 {
 	(void)data;
 	float sparse[] = { -5, NAN, 1, 25, 50, 75, 120 };
 	float dense[128] = { 0 };
 	dense[1] = 100;
 	dense[127] = 50;
-	swan_graph(ui, sparse, 7, SWAN_DOTTED, SWAN_BG(SWAN_ACCENT),
-		   SWAN_W_FULL, SWAN_H(6));
-	swan_graph(ui, dense, 128, SWAN_DOTTED, SWAN_W_FULL, SWAN_H(6));
-	swan_graph(ui, NULL, 0, SWAN_DOTTED, SWAN_H_PX(1));
-	swan_graph(ui, dense + 1, 1, SWAN_DOTTED, SWAN_W_PX(1), SWAN_H_PX(1));
+	sw_graph(ui, sparse, 7, sw_s.dotted, sw_s.bg.accent, sw_s.w_full,
+		 sw_s.h(6));
+	sw_graph(ui, dense, 128, sw_s.dotted, sw_s.w_full, sw_s.h(6));
+	sw_graph(ui, NULL, 0, sw_s.dotted, sw_s.h_px(1));
+	sw_graph(ui, dense + 1, 1, sw_s.dotted, sw_s.w_px(1), sw_s.h_px(1));
 }
 
 /* A long decaying tone (reduced to min/max pairs), and a short one (fewer
  * samples than columns), around their centre lines. */
-static void waveform_draw(struct swan_ui *ui, void *data)
+static void waveform_draw(sw_ui *ui, void *data)
 {
 	(void)data;
 	static float tone[20000], few[40];
@@ -572,44 +569,42 @@ static void waveform_draw(struct swan_ui *ui, void *data)
 	for (int i = 0; i < 40; i++) {
 		few[i] = (float)((i % 8) - 4) / 4;
 	}
-	swan_col(ui, SWAN_P(2), SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
-		swan_waveform(ui, tone, 20000, SWAN_W_FULL, SWAN_H(15));
-		swan_waveform(ui, few, 40, SWAN_BG(SWAN_ACCENT));
-		swan_waveform(ui, few, 40, SWAN_DOTTED, SWAN_BG(SWAN_ACCENT));
-		swan_waveform(ui, few, 40, SWAN_FILLED, SWAN_BG(SWAN_ACCENT));
-		swan_waveform(ui, few, 40, SWAN_DOTTED, SWAN_FILLED,
-			      SWAN_BG(SWAN_ACCENT));
+	sw_div(ui, sw_s.p(2), sw_s.bg.base_200, sw_s.rounded.lg) {
+		sw_waveform(ui, tone, 20000, sw_s.w_full, sw_s.h(15));
+		sw_waveform(ui, few, 40, sw_s.bg.accent);
+		sw_waveform(ui, few, 40, sw_s.dotted, sw_s.bg.accent);
+		sw_waveform(ui, few, 40, sw_s.filled, sw_s.bg.accent);
+		sw_waveform(ui, few, 40, sw_s.dotted, sw_s.filled,
+			    sw_s.bg.accent);
 	}
 }
 
 /* A custom drawing sees the final physical size and its own copy of data. */
-static void paint_sample(const struct swan_canvas *canvas, const void *data,
+static void paint_sample(const sw_canvas *canvas, const void *data,
 			 size_t bytes)
 {
 	CHECK(canvas->width == 96 && canvas->height == 15);
 	CHECK(bytes == sizeof(long double));
 	CHECK(*(const long double *)data == 42);
-	swan_canvas_fill(canvas, (struct swan_rect){ -1, -1, 100, 18 },
-			 canvas->color);
+	sw_canvas_fill(canvas, (sw_rect){ -1, -1, 100, 18 }, canvas->color);
 }
 
-static void custom_draw(struct swan_ui *ui, void *data)
+static void custom_draw(sw_ui *ui, void *data)
 {
-	struct swan_rect bounds = swan_window_rect(ui);
+	sw_rect bounds = sw_window_rect(ui);
 	CHECK(bounds.x == 0 && bounds.y == 0 && bounds.w == 80 &&
 	      bounds.h == 40);
 	long double *sample = data;
-	struct swan_drawing drawing = { 4, 10, paint_sample, sample,
-					sizeof *sample };
-	swan_custom(ui, &drawing, SWAN_W_FULL, SWAN_BG(SWAN_ACCENT));
+	sw_drawing drawing = { 4, 10, paint_sample, sample, sizeof *sample };
+	sw_custom(ui, &drawing, sw_s.w_full, sw_s.bg.accent);
 	*sample = 0;
 }
 
 static void test_custom(void)
 {
 	long double sample = 42;
-	struct swan_app app = { .draw = custom_draw, .state = &sample };
-	struct swan_ui ui;
+	sw_app app = { .draw = custom_draw, .state = &sample };
+	sw_ui ui;
 	CHECK(ui_init(&ui, &app));
 	ui.width = 80;
 	ui.height = 40;
@@ -621,8 +616,8 @@ static void test_custom(void)
 		for (int x = 0; x < 120; x++) {
 			bool inside = x >= 12 && x < 108 && y >= 12 && y < 27;
 			CHECK(pixels[y * 120 + x] ==
-			      ui.theme->colors[inside ? SWAN_ACCENT :
-							SWAN_BASE_100]);
+			      ui.theme->colors[inside ? sw_c.accent :
+							sw_c.base_100]);
 		}
 	}
 	ui_free(&ui);
@@ -633,18 +628,18 @@ struct cache_state {
 	int gap;
 };
 
-static void cache_draw(struct swan_ui *ui, void *data)
+static void cache_draw(sw_ui *ui, void *data)
 {
 	struct cache_state *s = data;
-	swan_col(ui, SWAN_CACHE(s->parent), SWAN_GAP_PX(s->gap), SWAN_P(1),
-		 SWAN_ROUNDED_MD,
-		 SWAN_BG(s->parent ? SWAN_BASE_300 : SWAN_BASE_200)) {
-		swan_row(ui, SWAN_CACHE(s->child), SWAN_BG(SWAN_PRIMARY),
-			 SWAN_ROUNDED_SM) {
-			swan_button(ui, s->child ? "New" : "Old", SWAN_W(18));
+	sw_div(ui, sw_s.cache(s->parent), sw_s.gap_px(s->gap), sw_s.p(1),
+	       sw_s.rounded.md,
+	       s->parent ? sw_s.bg.base_300 : sw_s.bg.base_200) {
+		sw_div(ui, sw_s.flex_row, sw_s.cache(s->child), sw_s.bg.primary,
+		       sw_s.rounded.sm) {
+			sw_btn(ui, s->child ? "New" : "Old", sw_s.w(18));
 		}
-		swan_row(ui, SWAN_CACHE(0)) {
-			swan_label(ui, "Still");
+		sw_div(ui, sw_s.flex_row, sw_s.cache(0)) {
+			sw_label(ui, "Still");
 		}
 	}
 }
@@ -654,34 +649,31 @@ struct identity_state {
 	int items[2], clicked;
 };
 
-static void identity_draw(struct swan_ui *ui, void *data)
+static void identity_draw(sw_ui *ui, void *data)
 {
 	struct identity_state *s = data;
 	if (s->banner) {
-		swan_label(ui, "New");
-		if (swan_button(ui, "Action"))
+		sw_label(ui, "New");
+		if (sw_btn(ui, "Action"))
 			s->clicked = -1;
 	}
-	if (swan_button(ui, s->banner ? "Changed" : "Action"))
+	if (sw_btn(ui, s->banner ? "Changed" : "Action"))
 		s->clicked = -2;
 	for (int i = 0; i < 2; i++) {
-		swan_key(ui, s->items[i])
-		{
-			swan_row(ui) {
-				swan_key(ui, 0)
-				{
-					if (swan_button(ui, "Action"))
+		sw_key(ui, s->items[i]) {
+			sw_div(ui, sw_s.flex_row) {
+				sw_key(ui, 0) {
+					if (sw_btn(ui, "Action"))
 						s->clicked = s->items[i];
 				}
 			}
 		}
 	}
 	for (int i = 0; i < 2; i++)
-		swan_button_with(ui, "Repeated", NULL, 0);
+		sw_btn_with(ui, "Repeated", NULL, 0);
 	/* Grow the occurrence table, then reuse it on the next frame. */
 	for (int i = 0; i < 80; i++) {
-		swan_key(ui, 100 + i)
-		{
+		sw_key(ui, 100 + i) {
 		}
 	}
 }
@@ -690,25 +682,25 @@ struct button_state {
 	bool disabled, clicked;
 };
 
-static void button_draw(struct swan_ui *ui, void *data)
+static void button_draw(sw_ui *ui, void *data)
 {
 	struct button_state *s = data;
-	swan_row(ui, SWAN_CACHE(0)) {
-		s->clicked = swan_button(ui, "Drink", SWAN_BG(SWAN_PRIMARY),
-					 SWAN_DISABLED(s->disabled));
+	sw_div(ui, sw_s.flex_row, sw_s.cache(0)) {
+		s->clicked = sw_btn(ui, "Drink", sw_s.primary,
+				    sw_s.disabled(s->disabled));
 	}
 }
 
-static void inactive_draw(struct swan_ui *ui, void *data)
+static void inactive_draw(sw_ui *ui, void *data)
 {
-	swan_backdrop(ui, button_draw, data);
+	sw_backdrop(ui, button_draw, data);
 }
 
 static void test_disabled(void)
 {
 	struct button_state state = { 0 };
-	struct swan_app app = { .draw = button_draw, .state = &state };
-	struct swan_ui ui;
+	sw_app app = { .draw = button_draw, .state = &state };
+	sw_ui ui;
 	CHECK(ui_init(&ui, &app));
 	enum { W = 120, H = 60 };
 	ui.width = W;
@@ -759,8 +751,8 @@ static void test_disabled(void)
 static void test_identity(void)
 {
 	struct identity_state state = { .items = { 1, 2 } };
-	struct swan_app app = { .draw = identity_draw, .state = &state };
-	struct swan_ui ui;
+	sw_app app = { .draw = identity_draw, .state = &state };
+	sw_ui ui;
 	CHECK(ui_init(&ui, &app));
 	enum { W = 160, H = 320 };
 	uint32_t pixels[W * H];
@@ -807,18 +799,17 @@ struct fields {
 	bool changed[2], submitted[2], reverse, hide;
 };
 
-static void fields_draw(struct swan_ui *ui, void *data)
+static void fields_draw(sw_ui *ui, void *data)
 {
 	struct fields *f = data;
 	for (int i = 0; i < 2; i++) {
 		int k = i ^ f->reverse;
 		if (f->hide && !k)
 			continue;
-		swan_key(ui, k)
-		{
-			f->changed[k] = swan_input(
-				ui, f->text[k], sizeof f->text[k], SWAN_W(18));
-			f->submitted[k] = swan_input_submitted(ui);
+		sw_key(ui, k) {
+			f->changed[k] = sw_input(ui, f->text[k],
+						 sizeof f->text[k], sw_s.w(18));
+			f->submitted[k] = sw_input_submitted(ui);
 		}
 	}
 }
@@ -831,26 +822,26 @@ static bool copy_test(void *data, uint32_t serial, const char *text, size_t len)
 	return true;
 }
 
-static void autofocus_draw(struct swan_ui *ui, void *data)
+static void autofocus_draw(sw_ui *ui, void *data)
 {
 	char (*text)[16] = data;
-	swan_input(ui, text[0], 16);
-	swan_input(ui, text[1], 16, SWAN_AUTOFOCUS);
-	swan_input(ui, text[2], 16, SWAN_AUTOFOCUS);
+	sw_input(ui, text[0], 16);
+	sw_input(ui, text[1], 16, sw_s.autofocus);
+	sw_input(ui, text[2], 16, sw_s.autofocus);
 }
 
-static void inactive_fields(struct swan_ui *ui, void *data)
+static void inactive_fields(sw_ui *ui, void *data)
 {
-	swan_backdrop(ui, autofocus_draw, data);
+	sw_backdrop(ui, autofocus_draw, data);
 }
 
 static void test_autofocus(void)
 {
 	char text[3][16] = { "", "ca", "" };
-	struct swan_app app = { .draw = autofocus_draw, .state = text };
-	struct swan_ui ui;
+	sw_app app = { .draw = autofocus_draw, .state = text };
+	sw_ui ui;
 	CHECK(ui_init(&ui, &app));
-	swan__fit(&ui);
+	sw__fit(&ui);
 	CHECK(!ui.focus);
 	uint32_t *pixels = calloc((size_t)ui.width * ui.height, sizeof *pixels);
 	CHECK(pixels);
@@ -882,8 +873,8 @@ static void test_autofocus(void)
 static void test_fields(void)
 {
 	struct fields f = { .text = { "ab", "old" } };
-	struct swan_app app = { .draw = fields_draw, .state = &f };
-	struct swan_ui ui;
+	sw_app app = { .draw = fields_draw, .state = &f };
+	sw_ui ui;
 	CHECK(ui_init(&ui, &app));
 	enum { W = 132, H = 144 };
 	ui.width = 88;
@@ -958,8 +949,8 @@ static void test_fields(void)
 static void test_cache(void)
 {
 	struct cache_state state = { .gap = 4 };
-	struct swan_app app = { .draw = cache_draw, .state = &state };
-	struct swan_ui ui;
+	sw_app app = { .draw = cache_draw, .state = &state };
+	sw_ui ui;
 	CHECK(ui_init(&ui, &app));
 	ui.width = 160;
 	ui.height = 120;
@@ -1012,25 +1003,24 @@ static void test_cache(void)
 	ui_free(&ui);
 }
 
-static void mixed_draw(struct swan_ui *ui, void *data)
+static void mixed_draw(sw_ui *ui, void *data)
 {
 	bool *on = data;
-	swan_label(ui, *on ? "Live" : "Idle");
-	swan_row(ui, SWAN_CACHE(0), SWAN_W(24), SWAN_H(6)) {
-		struct swan_rect r = swan_space(ui, 96, 24);
-		swan_clip_begin(ui, r, 6);
-		swan_fill(ui, r, 0, swan_color(ui, SWAN_PRIMARY));
-		swan_text(ui, 4, 2, "Cached",
-			  swan_color(ui, SWAN_PRIMARY_CONTENT));
-		swan_clip_end(ui);
+	sw_label(ui, *on ? "Live" : "Idle");
+	sw_div(ui, sw_s.flex_row, sw_s.cache(0), sw_s.w(24), sw_s.h(6)) {
+		sw_rect r = sw_space(ui, 96, 24);
+		sw_clip(ui, r, 6) {
+			sw_fill(ui, r, 0, sw_c.primary);
+			sw_text(ui, 4, 2, "Cached", sw_c.primary_content);
+		}
 	}
 }
 
 static void test_mixed_cache(void)
 {
 	bool on = false;
-	struct swan_app app = { .draw = mixed_draw, .state = &on };
-	struct swan_ui ui;
+	sw_app app = { .draw = mixed_draw, .state = &on };
+	sw_ui ui;
 	CHECK(ui_init(&ui, &app));
 	ui.width = 160;
 	ui.height = 120;
@@ -1050,35 +1040,33 @@ struct list_state {
 	int count, key, clicked;
 };
 
-static void list_draw(struct swan_ui *ui, void *data)
+static void list_draw(sw_ui *ui, void *data)
 {
 	struct list_state *list = data;
-	swan_col(ui, SWAN_H(2)) {
+	sw_div(ui, sw_s.h(2)) {
 	}
-	swan_key(ui, list->key)
-	{
-		swan_col(ui, SWAN_OVERFLOW_Y_AUTO, SWAN_FLEX_1, SWAN_GAP(0),
-			 SWAN_CACHE(1)) {
+	sw_key(ui, list->key) {
+		sw_div(ui, sw_s.overflow_y_auto, sw_s.flex_1, sw_s.gap(0),
+		       sw_s.cache(1)) {
 			for (int i = 0; i < list->count; i++) {
-				swan_key(ui, i)
-				{
-					if (swan_button(ui, "item", SWAN_H(6)))
+				sw_key(ui, i) {
+					if (sw_btn(ui, "item", sw_s.h(6)))
 						list->clicked = i;
 				}
 			}
 		}
 	}
-	swan_col(ui, SWAN_H(2)) {
+	sw_div(ui, sw_s.h(2)) {
 	}
 }
 
 static void test_scroll(void)
 {
 	struct list_state list = { .count = 8, .clicked = -1 };
-	struct swan_app app = {
+	sw_app app = {
 		.draw = list_draw, .state = &list, .width = 120, .height = 112
 	};
-	struct swan_ui ui;
+	sw_ui ui;
 	CHECK(ui_init(&ui, &app));
 	ui_set_scale(&ui, 180);
 	enum { W = 180, H = 168 };
@@ -1092,12 +1080,12 @@ static void test_scroll(void)
 	ui.pointer_inside = true;
 	ui.pointer_x = 16;
 	ui.pointer_y = 12;
-	CHECK(!swan__scroll(&ui, 12));
+	CHECK(!sw__scroll(&ui, 12));
 	ui.pointer_y = 40;
 	ui.pressed = ui_widget_at(&ui, 16, 40);
-	CHECK(swan__scroll(&ui, 12.5f));
+	CHECK(sw__scroll(&ui, 12.5f));
 	CHECK(!ui.pressed);
-	CHECK(swan__scroll(&ui, 0.5f));
+	CHECK(sw__scroll(&ui, 0.5f));
 	ui_render_cached(&ui, pixels, W, H, &cache);
 	CHECK(cache.damage_count == 1 && cache.damage[0].h == 96);
 	ui_render_cached(&ui, pixels, W, H, &cache);
@@ -1107,8 +1095,8 @@ static void test_scroll(void)
 	CHECK(ui_widget_at(&ui, 16, 24) == ui.last_hits[0].id);
 	ui_render(&ui, reference, W, H);
 	CHECK(!memcmp(reference, pixels, sizeof pixels));
-	CHECK(pixels[32 * W + 24] == ui.theme->colors[SWAN_BASE_100]);
-	CHECK(pixels[133 * W + 24] == ui.theme->colors[SWAN_BASE_100]);
+	CHECK(pixels[32 * W + 24] == ui.theme->colors[sw_c.base_100]);
+	CHECK(pixels[133 * W + 24] == ui.theme->colors[sw_c.base_100]);
 	ui.released = ui_widget_at(&ui, 16, 40);
 	ui_render(&ui, pixels, W, H);
 	CHECK(list.clicked == 1);
@@ -1116,67 +1104,67 @@ static void test_scroll(void)
 	/* Grab the thumb, drag beyond the bottom, then page up. */
 	ui.pointer_x = 106;
 	ui.pointer_y = 32;
-	CHECK(swan__scroll_press(&ui) && ui.drag_view);
+	CHECK(sw__scroll_press(&ui) && ui.drag_view);
 	ui.pointer_y = 120;
-	CHECK(swan__scroll_drag(&ui));
+	CHECK(sw__scroll_drag(&ui));
 	ui.drag_view = 0;
 	ui_render(&ui, pixels, W, H);
 	CHECK(NEAR(ui.last_hits[7].y + ui.last_hits[7].h, 88));
 	ui.pointer_y = 80;
-	CHECK(!swan__scroll(&ui, 10));
+	CHECK(!sw__scroll(&ui, 10));
 	ui.pointer_y = 28;
-	CHECK(swan__scroll_press(&ui) && !ui.drag_view);
+	CHECK(sw__scroll_press(&ui) && !ui.drag_view);
 	ui_render(&ui, pixels, W, H);
 	CHECK(NEAR(ui.last_hits[0].y, 24 - 64));
 
 	ui.pointer_y = 46;
-	CHECK(swan__scroll_press(&ui) && ui.drag_view);
+	CHECK(sw__scroll_press(&ui) && ui.drag_view);
 	list.key++;
 	ui_render(&ui, pixels, W, H);
 	CHECK(NEAR(ui.last_hits[0].y, 24));
 	CHECK(!ui.drag_view);
-	CHECK(swan__scroll(&ui, 300));
+	CHECK(sw__scroll(&ui, 300));
 	list.count = 1;
 	ui_render(&ui, pixels, W, H);
 	CHECK(NEAR(ui.last_hits[0].y, 24));
 	CHECK(ui_widget_at(&ui, 106, 28) == ui.last_hits[0].id);
-	CHECK(!swan__scroll(&ui, 10) && !swan__scroll_press(&ui));
+	CHECK(!sw__scroll(&ui, 10) && !sw__scroll_press(&ui));
 	list.count = 0;
 	ui_render(&ui, pixels, W, H);
-	CHECK(!ui.last_hit_count && !swan__scroll(&ui, -1));
+	CHECK(!ui.last_hit_count && !sw__scroll(&ui, -1));
 	free(cache.nodes);
 	ui_free(&ui);
 }
 
-static void nested_draw(struct swan_ui *ui, void *data)
+static void nested_draw(sw_ui *ui, void *data)
 {
 	char (*fields)[8] = data;
-	swan_col(ui, SWAN_OVERFLOW_Y_AUTO, SWAN_H(20)) {
-		swan_col(ui, SWAN_OVERFLOW_Y_AUTO, SWAN_H(12)) {
+	sw_div(ui, sw_s.overflow_y_auto, sw_s.h(20)) {
+		sw_div(ui, sw_s.overflow_y_auto, sw_s.h(12)) {
 			for (int i = 0; i < 3; i++)
-				swan_input(ui, fields[i], 8);
+				sw_input(ui, fields[i], 8);
 		}
-		swan_space(ui, 10, 64);
+		sw_space(ui, 10, 64);
 	}
 }
 
 static void test_nested_scroll(void)
 {
 	char fields[3][8] = { "a", "b", "c" };
-	struct swan_app app = {
+	sw_app app = {
 		.draw = nested_draw, .state = fields, .width = 144, .height = 96
 	};
-	struct swan_ui ui;
+	sw_ui ui;
 	CHECK(ui_init(&ui, &app));
 	uint32_t pixels[144 * 96];
 	ui_render(&ui, pixels, 144, 96);
 	ui.pointer_inside = true;
 	ui.pointer_x = ui.pointer_y = 16;
-	CHECK(swan__scroll(&ui, 200));
+	CHECK(sw__scroll(&ui, 200));
 	ui_render(&ui, pixels, 144, 96);
 	CHECK(NEAR(ui.last_hits[2].y, 24));
 	CHECK(NEAR(ui.layout[2].y, 8));
-	CHECK(swan__scroll(&ui, 16));
+	CHECK(sw__scroll(&ui, 16));
 	ui_render(&ui, pixels, 144, 96);
 	CHECK(NEAR(ui.layout[2].y, -8));
 	CHECK(!ui_widget_at(&ui, 16, 7));
@@ -1244,24 +1232,24 @@ int main(int argc, char **argv)
 		m.history[i] =
 			30 + 25 * sinf((float)i / 5) + (float)(i % 7) * 3;
 	}
-	struct swan_app monitor = { .draw = monitor_draw, .state = &m };
+	sw_app monitor = { .draw = monitor_draw, .state = &m };
 	render(&monitor, 420, 260, 120, "monitor", argv[1], argv[2]);
 	render(&monitor, 420, 260, 180, "monitor-1.5x", argv[1], argv[2]);
 	monitor.theme = "light";
 	render(&monitor, 420, 260, 120, "monitor-light", argv[1], argv[2]);
 
-	struct swan_app align = { .draw = align_draw };
+	sw_app align = { .draw = align_draw };
 	render(&align, 200, 190, 120, "text-align", argv[1], argv[2]);
 
-	struct swan_app dotted_graph = { .draw = dotted_graph_draw };
+	sw_app dotted_graph = { .draw = dotted_graph_draw };
 	render(&dotted_graph, 144, 96, 180, "dotted-graph", argv[1], argv[2]);
-	struct swan_app waveform = { .draw = waveform_draw };
+	sw_app waveform = { .draw = waveform_draw };
 	render(&waveform, 300, 300, 120, "waveform", argv[1], argv[2]);
 
 	const char *theme;
-	for (int i = 0; (theme = swan_theme_at(i)); i++) {
+	for (int i = 0; (theme = sw_theme_at(i)); i++) {
 		char name[64];
-		struct swan_app app = { .draw = widgets_draw, .theme = theme };
+		sw_app app = { .draw = widgets_draw, .theme = theme };
 		snprintf(name, sizeof name, "widgets-%s", theme);
 		render(&app, 460, 180, 120, name, argv[1], argv[2]);
 	}

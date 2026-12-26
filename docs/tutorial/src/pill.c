@@ -6,40 +6,37 @@ struct pill {
 };
 
 /* Fixed size: claim space, then draw inside it. */
-static void clock_pill(struct swan_ui *ui, const char *text, int percent)
+static void clock_pill(sw_ui *ui, const char *text, int percent)
 {
-	struct swan_rect r = swan_space(ui, 72, 28);
+	sw_rect r = sw_space(ui, 72, 28);
 	int height = r.h * percent / 100;
+	sw_rect level = { r.x, r.y + r.h - height, r.w, height };
 
-	swan_fill(ui, r, r.h / 2, swan_color(ui, SWAN_BASE_300));
+	sw_fill(ui, r, r.h / 2, sw_c.base_300);
 
-	swan_clip_begin(ui, r, r.h / 2);
-	swan_fill(ui,
-		  (struct swan_rect){ r.x, r.y + r.h - height, r.w, height }, 0,
-		  swan_color(ui, SWAN_NEUTRAL));
-	swan_clip_end(ui);
+	sw_clip(ui, r, r.h / 2) {
+		sw_fill(ui, level, 0, sw_c.neutral);
+	}
 
-	swan_text(ui, r.x + (r.w - swan_text_width(ui, text)) / 2,
-		  r.y + (r.h - swan_text_height(ui)) / 2, text,
-		  swan_color(ui, SWAN_BASE_CONTENT));
+	sw_text(ui, r.x + (r.w - sw_text_width(ui, text)) / 2,
+		r.y + (r.h - sw_text_height(ui)) / 2, text, sw_c.base_content);
 }
 
 /* Any size: swan calls this after layout, in physical pixels. */
-static void paint_marker(const struct swan_canvas *c, const void *data,
-			 size_t bytes)
+static void paint_marker(const sw_canvas *c, const void *data, size_t bytes)
 {
 	const float *at = data; /* 0 to 1 */
 	(void)bytes;
 	int x = (int)(*at * (c->width - 4));
 
-	swan_canvas_fill(c, (struct swan_rect){ 0, c->height / 2, c->width, 1 },
-			 c->content);
-	swan_canvas_fill(c, (struct swan_rect){ x, 0, 4, c->height }, c->color);
+	sw_canvas_fill(c, (sw_rect){ 0, c->height / 2, c->width, 1 },
+		       c->content);
+	sw_canvas_fill(c, (sw_rect){ x, 0, 4, c->height }, c->color);
 }
 
-static void marker(struct swan_ui *ui, float at)
+static void marker(sw_ui *ui, float at)
 {
-	struct swan_drawing drawing = {
+	sw_drawing drawing = {
 		.width = 80,
 		.height = 16,
 		.paint = paint_marker,
@@ -47,19 +44,19 @@ static void marker(struct swan_ui *ui, float at)
 		.bytes = sizeof at,
 	};
 
-	swan_custom(ui, &drawing, SWAN_W_FULL, SWAN_BG(SWAN_PRIMARY));
+	sw_custom(ui, &drawing, sw_s.w_full, sw_s.bg.primary);
 }
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	struct pill *p = data;
 
-	swan_row(ui, SWAN_ITEMS_CENTER) {
+	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
 		clock_pill(ui, "14:05", p->percent);
-		if (swan_button(ui, "-", SWAN_SM) && p->percent >= 10) {
+		if (sw_btn(ui, "-", sw_s.sm) && p->percent >= 10) {
 			p->percent -= 10;
 		}
-		if (swan_button(ui, "+", SWAN_SM) && p->percent <= 90) {
+		if (sw_btn(ui, "+", sw_s.sm) && p->percent <= 90) {
 			p->percent += 10;
 		}
 	}
@@ -69,7 +66,7 @@ static void draw(struct swan_ui *ui, void *data)
 int main(void)
 {
 	struct pill pill = { .percent = 60 };
-	struct swan_app app = {
+	sw_app app = {
 		.name = "pill",
 		.width = 260,
 		.height = 76,
@@ -77,5 +74,5 @@ int main(void)
 		.draw = draw,
 	};
 
-	return swan_run(&app);
+	return sw_run(&app);
 }

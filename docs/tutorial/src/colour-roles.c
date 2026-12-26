@@ -1,42 +1,42 @@
 /* Colour by role: the base layers, the action and hint colours, and status. */
 #include "swan.h"
 
-static void draw(struct swan_ui *ui, void *state)
+static void draw(sw_ui *ui, void *state)
 {
 	(void)state;
 
-	swan_col(ui, SWAN_GAP(1)) {
-		swan_row(ui, SWAN_GAP(1), SWAN_ITEMS_CENTER) {
-			swan_button(ui, "Save", SWAN_BG(SWAN_PRIMARY));
-			swan_button(ui, "Cancel", SWAN_GHOST);
-			swan_label(ui, "Saved 2 min ago", SWAN_TEXT(SWAN_MUTED));
+	sw_div(ui, sw_s.gap(1)) {
+		sw_div(ui, sw_s.flex_row, sw_s.gap(1), sw_s.items.center) {
+			sw_btn(ui, "Save", sw_s.primary);
+			sw_btn(ui, "Cancel", sw_s.ghost);
+			sw_label(ui, "Saved 2 min ago", sw_s.text.muted);
 		}
-		swan_col(ui, SWAN_BG(SWAN_BASE_200), SWAN_P(2), SWAN_ROUNDED_MD) {
-			swan_label(ui, "Base 200 card");
-			swan_label(ui, "Base 300 well", SWAN_BG(SWAN_BASE_300),
-				   SWAN_P(1), SWAN_ROUNDED_MD);
+		sw_div(ui, sw_s.bg.base_200, sw_s.p(2), sw_s.rounded.md) {
+			sw_label(ui, "Base 200 card");
+			sw_label(ui, "Base 300 well", sw_s.bg.base_300,
+				 sw_s.p(1), sw_s.rounded.md);
 		}
-		swan_row(ui, SWAN_GAP(1)) {
-			swan_label(ui, "Info", SWAN_BG(SWAN_INFO), SWAN_P(1),
-				   SWAN_ROUNDED_MD);
-			swan_label(ui, "Success", SWAN_BG(SWAN_SUCCESS), SWAN_P(1),
-				   SWAN_ROUNDED_MD);
-			swan_label(ui, "Warning", SWAN_BG(SWAN_WARNING), SWAN_P(1),
-				   SWAN_ROUNDED_MD);
-			swan_label(ui, "Error", SWAN_BG(SWAN_ERROR), SWAN_P(1),
-				   SWAN_ROUNDED_MD);
+		sw_div(ui, sw_s.flex_row, sw_s.gap(1)) {
+			sw_label(ui, "Info", sw_s.bg.info, sw_s.p(1),
+				 sw_s.rounded.md);
+			sw_label(ui, "Success", sw_s.bg.success, sw_s.p(1),
+				 sw_s.rounded.md);
+			sw_label(ui, "Warning", sw_s.bg.warning, sw_s.p(1),
+				 sw_s.rounded.md);
+			sw_label(ui, "Error", sw_s.bg.error, sw_s.p(1),
+				 sw_s.rounded.md);
 		}
 	}
 }
 
 int main(void)
 {
-	struct swan_app app = {
+	sw_app app = {
 		.name = "colour-roles",
 		.width = 360,
 		.height = 180,
 		.draw = draw,
 	};
 
-	return swan_run(&app);
+	return sw_run(&app);
 }

@@ -6,18 +6,18 @@ struct state {
 	int count;
 };
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	struct state *state = data;
 	char text[32];
 	snprintf(text, sizeof text, "Value: %d", state->count);
-	swan_label(ui, text);
-	swan_row(ui, SWAN_ITEMS_CENTER) {
-		if (swan_button(ui, "Up")) {
+	sw_label(ui, text);
+	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+		if (sw_btn(ui, "Up")) {
 			state->count++;
 		}
 
-		if (swan_button(ui, "Down", SWAN_DISABLED(state->count == 0))) {
+		if (sw_btn(ui, "Down", sw_s.disabled(state->count == 0))) {
 			state->count--;
 		}
 	}
@@ -26,10 +26,10 @@ static void draw(struct swan_ui *ui, void *data)
 int main(void)
 {
 	struct state state = { .count = 0 };
-	struct swan_app app = {
+	sw_app app = {
 		.name = "counter",
 		.draw = draw,
 		.state = &state,
 	};
-	return swan_run(&app);
+	return sw_run(&app);
 }

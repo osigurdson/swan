@@ -7,42 +7,38 @@ struct state {
 	bool reveal;
 };
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	struct state *s = data;
-	swan_label(ui, "Capital cities", SWAN_TEXT_2XL, SWAN_FONT_BOLD);
+	sw_label(ui, "Capital cities", sw_s.text._2xl, sw_s.font.bold);
 
 	const char *country[] = { "Peru", "Finland", "Kenya", "Japan" };
 	const char *city[] = { "Lima", "Helsinki", "Nairobi", "Tokyo" };
-	swan_progress(ui, 25.0f * s->index, SWAN_W_FULL);
+	sw_progress(ui, 25.0f * s->index, sw_s.w_full);
 	if (s->index == 4) {
 		char text[32];
 		snprintf(text, sizeof text, "%d of 4 recalled", s->known);
-		swan_label(ui, text, SWAN_TEXT_LG);
-		if (swan_button(ui, "Try again"))
+		sw_label(ui, text, sw_s.text.lg);
+		if (sw_btn(ui, "Try again"))
 			*s = (struct state){ 0 };
 		return;
 	}
-	swan_key(ui, s->index)
-	{
-		swan_col(ui, SWAN_CENTER, SWAN_H(23), SWAN_BG(SWAN_BASE_200),
-			 SWAN_ROUNDED_XL) {
-			swan_label(ui, country[s->index], SWAN_TEXT_2XL);
+	sw_key(ui, s->index) {
+		sw_div(ui, sw_s.items.center, sw_s.justify.center, sw_s.h(23),
+		       sw_s.bg.base_200, sw_s.rounded.xl) {
+			sw_label(ui, country[s->index], sw_s.text._2xl);
 			if (s->reveal)
-				swan_label(ui, city[s->index],
-					   SWAN_TEXT(SWAN_ACCENT),
-					   SWAN_TEXT_LG);
+				sw_label(ui, city[s->index], sw_s.text.accent,
+					 sw_s.text.lg);
 		}
 		if (!s->reveal) {
-			if (swan_button(ui, "Show answer"))
+			if (sw_btn(ui, "Show answer"))
 				s->reveal = true;
 		} else {
-			swan_row(ui) {
-				bool missed = swan_button(ui, "Missed",
-							  SWAN_FLEX_1,
-							  SWAN_OUTLINE);
-				bool known =
-					swan_button(ui, "Got it", SWAN_FLEX_1);
+			sw_div(ui, sw_s.flex_row) {
+				bool missed = sw_btn(ui, "Missed", sw_s.flex_1,
+						     sw_s.outline);
+				bool known = sw_btn(ui, "Got it", sw_s.flex_1);
 				if (missed || known) {
 					s->known += known;
 					s->index++;
@@ -56,7 +52,7 @@ static void draw(struct swan_ui *ui, void *data)
 int main(void)
 {
 	struct state state = { 0 };
-	struct swan_app app = {
+	sw_app app = {
 		.name = "cards",
 		.theme = "rose-pine",
 		.width = 360,
@@ -64,5 +60,5 @@ int main(void)
 		.draw = draw,
 		.state = &state,
 	};
-	return swan_run(&app);
+	return sw_run(&app);
 }

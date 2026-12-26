@@ -15,7 +15,7 @@ static bool tick(void *p)
 	assert(p == local);
 	return false;
 }
-static void draw(struct swan_ui *ui, void *p)
+static void draw(sw_ui *ui, void *p)
 {
 	(void)ui;
 	assert(p == local);
@@ -40,7 +40,7 @@ int main(void)
 	local = &state;
 	FILE *file = tmpfile();
 	assert(file);
-	int status = swan_run(&(struct swan_app){
+	int status = sw_run(&(sw_app){
 		.name = "hot-test", .poll = tick, .poll_ms = LABEL == 2 ? 10 : 100,
 		.draw = draw, .state = &state
 	});
@@ -58,36 +58,41 @@ cat > stub.c <<'EOF'
 #include <string.h>
 
 static int lines, backdrops;
-void swan_backdrop(struct swan_ui *ui, void (*draw)(struct swan_ui *, void *), void *state)
+void sw_backdrop(sw_ui *ui, void (*draw)(sw_ui *, void *), void *state)
 {
 	backdrops++;
 	draw(ui, state);
 }
-struct swan_rect swan_window_rect(struct swan_ui *ui)
+sw_rect sw_window_rect(sw_ui *ui)
 {
 	(void)ui;
-	return (struct swan_rect){0, 0, 320, 120};
+	return (sw_rect){0, 0, 320, 120};
 }
-int swan_text_height(struct swan_ui *ui) { (void)ui; return 16; }
-int swan_text_width(struct swan_ui *ui, const char *s)
+int sw_text_height(sw_ui *ui) { (void)ui; return 16; }
+int sw_text_width(sw_ui *ui, const char *s)
 {
 	(void)ui;
 	return (int)strlen(s) * 8;
 }
-uint32_t swan_color(struct swan_ui *ui, enum swan_color role)
+uint32_t sw_argb(sw_ui *ui, sw_color role)
 {
 	(void)ui;
 	return role;
 }
-void swan_fill(struct swan_ui *ui, struct swan_rect r, int radius, uint32_t color)
+void sw_fill(sw_ui *ui, sw_rect r, int radius, sw_color color)
 {
 	(void)ui; (void)r; (void)radius;
-	assert(color == SWAN_ERROR || color == SWAN_BASE_200 || color >> 24);
+	assert(color == SW_ERROR || color == SW_BASE_200);
 }
-void swan_text(struct swan_ui *ui, int x, int y, const char *s, uint32_t color)
+void sw_fill_argb(sw_ui *ui, sw_rect r, int radius, uint32_t argb)
+{
+	(void)ui; (void)r; (void)radius;
+	assert(argb >> 24);
+}
+void sw_text(sw_ui *ui, int x, int y, const char *s, sw_color color)
 {
 	(void)ui; (void)x; (void)y;
-	assert(color == (lines ? SWAN_BASE_CONTENT : SWAN_ERROR));
+	assert(color == (lines ? SW_BASE_CONTENT : SW_ERROR));
 	assert(!strcmp(s, lines ? "missing semicolon" : "demo.c:4"));
 	lines++;
 }
@@ -104,7 +109,7 @@ static void publish(const char *name)
 	assert(!rename("current.new", "current"));
 }
 
-int swan_run(const struct swan_app *app)
+int sw_run(const sw_app *app)
 {
 	app->draw(NULL, app->state);
 	assert(app->poll_ms == 25);
@@ -127,7 +132,7 @@ printf '1:11\n1:12\ncleanup 1\n2:11\n2:12\ncleanup 2\n' >expected
 for arg_flag in '' -DSWAN_HOT_ARGS; do
 	for label in 1 2; do
 		${CC:-cc} -std=c11 -Wall -Wextra -Wpedantic -Werror -I"$root/include" \
-			${arg_flag:+"$arg_flag"} -fPIC -shared -Dswan_run=swan_hot_run -DLABEL=$label \
+			${arg_flag:+"$arg_flag"} -fPIC -shared -Dsw_run=sw_hot_run -DLABEL=$label \
 			module.c -o "$label.so"
 	done
 	${CC:-cc} -std=c11 -Wall -Wextra -Wpedantic -Werror -I"$root/include" \
@@ -141,7 +146,7 @@ done
 cat > release.c <<'EOF'
 #include "swan.h"
 #include <assert.h>
-int swan_run(const struct swan_app *app)
+int sw_run(const sw_app *app)
 {
 	assert(app->state);
 	app->draw(NULL, app->state);

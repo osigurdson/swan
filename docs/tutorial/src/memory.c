@@ -23,23 +23,24 @@ static bool poll(void *data)
 	return true;
 }
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	struct ram *r = data;
 	char text[32] = "RAM --";
 
 	if (r->ready)
 		snprintf(text, sizeof text, "RAM %.0f%%", r->memory.percent);
-	swan_col(ui, SWAN_W_FULL, SWAN_H_FULL, SWAN_CENTER, SWAN_GAP(2)) {
-		swan_label(ui, text, SWAN_TEXT_LG, SWAN_FONT_BOLD);
-		swan_progress(ui, r->memory.percent, SWAN_W_PX(200));
+	sw_div(ui, sw_s.w_full, sw_s.h_full, sw_s.items.center,
+	       sw_s.justify.center, sw_s.gap(2)) {
+		sw_label(ui, text, sw_s.text.lg, sw_s.font.bold);
+		sw_progress(ui, r->memory.percent, sw_s.w_px(200));
 	}
 }
 
 int main(void)
 {
 	struct ram ram = { 0 };
-	struct swan_app app = {
+	sw_app app = {
 		.name = "memory",
 		.width = 240,
 		.height = 120,
@@ -49,5 +50,5 @@ int main(void)
 		.poll_ms = 1000,
 	};
 
-	return swan_run(&app);
+	return sw_run(&app);
 }

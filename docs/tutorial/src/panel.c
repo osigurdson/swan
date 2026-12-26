@@ -56,7 +56,7 @@ static bool poll(void *data)
 	return true; /* the graph scrolls on every sample */
 }
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	struct panel *p = data;
 	char percent[16] = "AC";
@@ -65,20 +65,20 @@ static void draw(struct swan_ui *ui, void *data)
 		snprintf(percent, sizeof percent, "%d%%", p->battery);
 	}
 
-	swan_row(ui, SWAN_ITEMS_CENTER, SWAN_PX(2), SWAN_BG(SWAN_BASE_200),
-		 SWAN_ROUNDED_LG, SWAN_H_FULL) {
-		swan_row(ui, SWAN_FLEX_1, SWAN_ITEMS_CENTER) {
-			swan_graph(ui, p->load, HISTORY, SWAN_W(22.5),
-				   SWAN_H(5));
-			swan_label(ui, p->load_text, SWAN_TEXT(SWAN_MUTED),
-				   SWAN_TEXT_XS);
+	sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.px(2),
+	       sw_s.bg.base_200, sw_s.rounded.lg, sw_s.h_full) {
+		sw_div(ui, sw_s.flex_row, sw_s.flex_1, sw_s.items.center) {
+			sw_graph(ui, p->load, HISTORY, sw_s.w(22.5), sw_s.h(5));
+			sw_label(ui, p->load_text, sw_s.text.muted,
+				 sw_s.text.xs);
 		}
-		swan_label(ui, p->clock, SWAN_FONT_BOLD);
-		swan_row(ui, SWAN_FLEX_1, SWAN_JUSTIFY_END, SWAN_ITEMS_CENTER) {
+		sw_label(ui, p->clock, sw_s.font.bold);
+		sw_div(ui, sw_s.flex_row, sw_s.flex_1, sw_s.justify.end,
+		       sw_s.items.center) {
 			if (p->battery >= 0) {
-				swan_battery(ui, p->battery, p->charging);
+				sw_battery(ui, p->battery, p->charging);
 			}
-			swan_label(ui, percent);
+			sw_label(ui, percent);
 		}
 	}
 }
@@ -89,7 +89,7 @@ int main(void)
 
 	long cores = sysconf(_SC_NPROCESSORS_ONLN);
 	panel.cores = cores > 0 ? (int)cores : 1;
-	struct swan_app app = {
+	sw_app app = {
 		.name = "panel",
 		.width = 460,
 		.height = 48,
@@ -99,5 +99,5 @@ int main(void)
 		.poll_ms = 1000,
 	};
 
-	return swan_run(&app);
+	return sw_run(&app);
 }

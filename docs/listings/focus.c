@@ -31,7 +31,7 @@ static bool poll(void *data)
 	return true;
 }
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	struct focus *f = data;
 	char clock[16], done[32];
@@ -39,26 +39,25 @@ static void draw(struct swan_ui *ui, void *data)
 	snprintf(clock, sizeof clock, "%02d:%02d", f->left / 60, f->left % 60);
 	snprintf(done, sizeof done, "%d done today", f->sessions);
 
-	swan_row(ui, SWAN_ITEMS_CENTER, SWAN_W_FULL) {
-		swan_label(ui, "Focus", SWAN_TEXT_LG, SWAN_FONT_BOLD);
-		swan_spacer(ui);
-		swan_label(ui, done, SWAN_TEXT(SWAN_MUTED));
+	sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.w_full) {
+		sw_label(ui, "Focus", sw_s.text.lg, sw_s.font.bold);
+		sw_spacer(ui);
+		sw_label(ui, done, sw_s.text.muted);
 	}
 
-	swan_col(ui, SWAN_W_FULL, SWAN_GROW(1), SWAN_P(4), SWAN_CENTER,
-		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_XL) {
-		swan_label(ui, clock, SWAN_TEXT_2XL, SWAN_FONT_BOLD);
-		swan_progress(ui, 100.0f * (WORK - f->left) / WORK, SWAN_W(55),
-			      SWAN_BG(SWAN_ACCENT));
+	sw_div(ui, sw_s.w_full, sw_s.grow(1), sw_s.p(4), sw_s.items.center,
+	       sw_s.justify.center, sw_s.bg.base_200, sw_s.rounded.xl) {
+		sw_label(ui, clock, sw_s.text._2xl, sw_s.font.bold);
+		sw_progress(ui, 100.0f * (WORK - f->left) / WORK, sw_s.w(55),
+			    sw_s.bg.accent);
 	}
 
-	swan_row(ui, SWAN_W_FULL, SWAN_JUSTIFY_END) {
-		if (swan_button(ui, "Reset", SWAN_GHOST)) {
+	sw_div(ui, sw_s.flex_row, sw_s.w_full, sw_s.justify.end) {
+		if (sw_btn(ui, "Reset", sw_s.ghost)) {
 			f->running = false;
 			f->left = WORK;
 		}
-		if (swan_button(ui, f->running ? "Pause" : "Start",
-				SWAN_BG(SWAN_PRIMARY))) {
+		if (sw_btn(ui, f->running ? "Pause" : "Start", sw_s.primary)) {
 			f->running = !f->running;
 			f->last = time(NULL);
 		}
@@ -68,7 +67,7 @@ static void draw(struct swan_ui *ui, void *data)
 int main(void)
 {
 	struct focus focus = { .left = WORK - 7 * 60 - 18, .sessions = 3 };
-	struct swan_app app = {
+	sw_app app = {
 		.name = "focus",
 		.width = 320,
 		.height = 220,
@@ -78,5 +77,5 @@ int main(void)
 		.poll_ms = 250,
 	};
 
-	return swan_run(&app);
+	return sw_run(&app);
 }

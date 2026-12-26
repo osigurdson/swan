@@ -6,8 +6,7 @@
 enum stage { NEW, BREWING, READY, STAGES };
 static const char *const labels[] = { "New", "Brewing", "Ready" };
 static const char *const actions[] = { "Start", "Mark ready", "Serve" };
-static const enum swan_color colors[] = { SWAN_INFO, SWAN_WARNING,
-					  SWAN_SUCCESS };
+static const sw_color colors[] = { SW_INFO, SW_WARNING, SW_SUCCESS };
 
 struct order {
 	unsigned number;
@@ -37,14 +36,14 @@ static void add_order(struct cafe *cafe, enum stage stage)
 				.stage = stage };
 }
 
-static void header(struct swan_ui *ui, struct cafe *cafe)
+static void header(sw_ui *ui, struct cafe *cafe)
 {
-	swan_row(ui, SWAN_PX(3), SWAN_PY(2), SWAN_ITEMS_CENTER,
-		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
-		swan_label(ui, "Parkside Coffee", SWAN_TEXT_XL, SWAN_FONT_BOLD);
-		swan_spacer(ui);
-		if (swan_button(ui, "+ Add sample order", SWAN_BG(SWAN_PRIMARY),
-				SWAN_DISABLED(cafe->count == CAPACITY))) {
+	sw_div(ui, sw_s.flex_row, sw_s.px(3), sw_s.py(2), sw_s.items.center,
+	       sw_s.bg.base_200, sw_s.rounded.lg) {
+		sw_label(ui, "Parkside Coffee", sw_s.text.xl, sw_s.font.bold);
+		sw_spacer(ui);
+		if (sw_btn(ui, "+ Add sample order", sw_s.primary,
+			   sw_s.disabled(cafe->count == CAPACITY))) {
 			add_order(cafe, NEW);
 			cafe->filter = -1;
 			cafe->view++;
@@ -52,24 +51,23 @@ static void header(struct swan_ui *ui, struct cafe *cafe)
 	}
 }
 
-static void sidebar(struct swan_ui *ui, struct cafe *cafe)
+static void sidebar(sw_ui *ui, struct cafe *cafe)
 {
 	int counts[STAGES] = { 0 };
 	for (int i = 0; i < cafe->count; i++)
 		counts[cafe->orders[i].stage]++;
 
-	swan_col(ui, SWAN_W(38), SWAN_P(2), SWAN_GAP(1), SWAN_BG(SWAN_BASE_200),
-		 SWAN_ROUNDED_LG) {
-		swan_label(ui, "Orders", SWAN_P(2), SWAN_FONT_BOLD);
+	sw_div(ui, sw_s.w(38), sw_s.p(2), sw_s.gap(1), sw_s.bg.base_200,
+	       sw_s.rounded.lg) {
+		sw_label(ui, "Orders", sw_s.p(2), sw_s.font.bold);
 		for (int i = -1; i < STAGES; i++) {
 			char text[32];
 			snprintf(text, sizeof text, "%-8s %2d",
 				 i < 0 ? "All" : labels[i],
 				 i < 0 ? cafe->count : counts[i]);
-			if (swan_button(ui, text, SWAN_TEXT_LEFT,
-					cafe->filter == i ?
-						SWAN_BG(SWAN_PRIMARY) :
-						SWAN_GHOST)) {
+			if (sw_btn(ui, text, sw_s.text.left,
+				   cafe->filter == i ? sw_s.primary :
+						       sw_s.ghost)) {
 				cafe->filter = i;
 				cafe->view++;
 			}
@@ -77,49 +75,47 @@ static void sidebar(struct swan_ui *ui, struct cafe *cafe)
 	}
 }
 
-static bool order_row(struct swan_ui *ui, const struct order *order)
+static bool order_row(sw_ui *ui, const struct order *order)
 {
 	char number[24];
 	snprintf(number, sizeof number, "#%u", order->number);
 	enum stage stage = order->stage;
 	bool clicked = false;
-	swan_row(ui, SWAN_ITEMS_CENTER, SWAN_PX(3), SWAN_PY(2),
-		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
-		swan_label(ui, number, SWAN_TEXT(SWAN_MUTED));
-		swan_label(ui, order->drink, SWAN_FONT_BOLD);
-		swan_spacer(ui);
-		swan_label(ui, labels[stage], SWAN_TEXT(colors[stage]));
-		clicked = swan_button(ui, actions[stage], SWAN_SM, SWAN_W(26),
-				      SWAN_OUTLINE);
+	sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.px(3), sw_s.py(2),
+	       sw_s.bg.base_200, sw_s.rounded.lg) {
+		sw_label(ui, number, sw_s.text.muted);
+		sw_label(ui, order->drink, sw_s.font.bold);
+		sw_spacer(ui);
+		sw_label(ui, labels[stage], sw_s.text_color(colors[stage]));
+		clicked = sw_btn(ui, actions[stage], sw_s.sm, sw_s.w(26),
+				 sw_s.outline);
 	}
 	return clicked;
 }
 
 /* Keep each button attached to its ticket when rows move. Changing the
  * filter gives the list a fresh scroll position. */
-static void queue(struct swan_ui *ui, struct cafe *cafe)
+static void queue(sw_ui *ui, struct cafe *cafe)
 {
 	int selected = -1;
 	bool empty = true;
-	swan_key(ui, cafe->view)
-	{
-		swan_col(ui, SWAN_FLEX_1, SWAN_OVERFLOW_Y_AUTO) {
+	sw_key(ui, cafe->view) {
+		sw_div(ui, sw_s.flex_1, sw_s.overflow_y_auto) {
 			for (int i = cafe->count - 1; i >= 0; i--) {
 				const struct order *order = &cafe->orders[i];
 				if (cafe->filter >= 0 &&
 				    cafe->filter != (int)order->stage)
 					continue;
 				empty = false;
-				swan_key(ui, order->number)
-				{
+				sw_key(ui, order->number) {
 					if (order_row(ui, order))
 						selected = i;
 				}
 			}
 			if (empty)
-				swan_label(ui, "No orders in this view",
-					   SWAN_P(4), SWAN_TEXT_CENTER,
-					   SWAN_TEXT(SWAN_MUTED));
+				sw_label(ui, "No orders in this view",
+					 sw_s.p(4), sw_s.text.center,
+					 sw_s.text.muted);
 		}
 	}
 	if (selected < 0)
@@ -134,25 +130,25 @@ static void queue(struct swan_ui *ui, struct cafe *cafe)
 	cafe->served++;
 }
 
-static void footer(struct swan_ui *ui, const struct cafe *cafe)
+static void footer(sw_ui *ui, const struct cafe *cafe)
 {
 	char status[64];
 	snprintf(status, sizeof status, "%d open  /  %u served", cafe->count,
 		 cafe->served);
-	swan_row(ui, SWAN_PX(2), SWAN_ITEMS_CENTER) {
-		swan_label(ui, status, SWAN_TEXT(SWAN_MUTED));
-		swan_spacer(ui);
-		swan_label(ui, "Theme", SWAN_TEXT(SWAN_MUTED), SWAN_TEXT_XS);
-		if (swan_button(ui, swan_theme_name(ui), SWAN_SM, SWAN_GHOST))
-			swan_next_theme(ui);
+	sw_div(ui, sw_s.flex_row, sw_s.px(2), sw_s.items.center) {
+		sw_label(ui, status, sw_s.text.muted);
+		sw_spacer(ui);
+		sw_label(ui, "Theme", sw_s.text.muted, sw_s.text.xs);
+		if (sw_btn(ui, sw_theme_name(ui), sw_s.sm, sw_s.ghost))
+			sw_next_theme(ui);
 	}
 }
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	struct cafe *cafe = data;
 	header(ui, cafe);
-	swan_row(ui, SWAN_FLEX_1) {
+	sw_div(ui, sw_s.flex_row, sw_s.flex_1) {
 		sidebar(ui, cafe);
 		queue(ui, cafe);
 	}
@@ -168,7 +164,7 @@ int main(void)
 	add_order(&cafe, BREWING);
 	add_order(&cafe, NEW);
 	add_order(&cafe, NEW);
-	return swan_run(&(struct swan_app){
+	return sw_run(&(sw_app){
 		.name = "dashboard",
 		.width = 640,
 		.height = 384,

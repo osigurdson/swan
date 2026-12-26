@@ -29,21 +29,20 @@ struct state {
 	bool packed[TOTAL], remaining;
 };
 
-static void draw_item(struct swan_ui *ui, const char *name, bool *packed)
+static void draw_item(sw_ui *ui, const char *name, bool *packed)
 {
-	swan_row(ui, SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_MD, SWAN_ITEMS_CENTER,
-		 SWAN_PX(3), SWAN_PY(1.5)) {
-		swan_label(ui, name,
-			   SWAN_TEXT(*packed ? SWAN_MUTED : SWAN_BASE_CONTENT));
-		swan_spacer(ui);
-		if (swan_button(ui, *packed ? "Packed" : "Pack", SWAN_SM,
-				SWAN_W(20),
-				*packed ? SWAN_BG(SWAN_SUCCESS) : SWAN_OUTLINE))
+	sw_div(ui, sw_s.flex_row, sw_s.bg.base_200, sw_s.rounded.md,
+	       sw_s.items.center, sw_s.px(3), sw_s.py(1.5)) {
+		sw_label(ui, name,
+			 *packed ? sw_s.text.muted : sw_s.text.base_content);
+		sw_spacer(ui);
+		if (sw_btn(ui, *packed ? "Packed" : "Pack", sw_s.sm, sw_s.w(20),
+			   *packed ? sw_s.success : sw_s.outline))
 			*packed = !*packed;
 	}
 }
 
-static void draw_group(struct swan_ui *ui, struct state *s, int g)
+static void draw_group(sw_ui *ui, struct state *s, int g)
 {
 	bool heading = true;
 	for (int i = 0; i < 6; i++) {
@@ -51,18 +50,17 @@ static void draw_group(struct swan_ui *ui, struct state *s, int g)
 		if (s->remaining && s->packed[k])
 			continue;
 		if (heading) {
-			swan_label(ui, groups[g].title, SWAN_FONT_BOLD,
-				   SWAN_P(2), SWAN_TEXT(SWAN_PRIMARY));
+			sw_label(ui, groups[g].title, sw_s.font.bold, sw_s.p(2),
+				 sw_s.text.primary);
 			heading = false;
 		}
-		swan_key(ui, k)
-		{
+		sw_key(ui, k) {
 			draw_item(ui, groups[g].items[i], &s->packed[k]);
 		}
 	}
 }
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	struct state *s = data;
 	int done = 0;
@@ -71,29 +69,27 @@ static void draw(struct swan_ui *ui, void *data)
 
 	char count[48];
 	snprintf(count, sizeof count, "%d / %d packed", done, TOTAL);
-	swan_row(ui, SWAN_ITEMS_CENTER, SWAN_PX(2), SWAN_PY(1)) {
-		swan_label(ui, "Weekend hike", SWAN_FONT_BOLD, SWAN_TEXT_XL);
-		swan_spacer(ui);
-		swan_label(ui, count, SWAN_TEXT(SWAN_MUTED));
+	sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.px(2), sw_s.py(1)) {
+		sw_label(ui, "Weekend hike", sw_s.font.bold, sw_s.text.xl);
+		sw_spacer(ui);
+		sw_label(ui, count, sw_s.text.muted);
 	}
-	swan_progress(ui, 100.f * done / TOTAL, SWAN_W_FULL,
-		      SWAN_BG(SWAN_SUCCESS));
+	sw_progress(ui, 100.f * done / TOTAL, sw_s.w_full, sw_s.bg.success);
 
-	swan_key(ui, s->remaining)
-	{
-		swan_col(ui, SWAN_OVERFLOW_Y_AUTO, SWAN_FLEX_1, SWAN_GAP(1)) {
+	sw_key(ui, s->remaining) {
+		sw_div(ui, sw_s.overflow_y_auto, sw_s.flex_1, sw_s.gap(1)) {
 			for (int g = 0; g < GROUPS; g++)
 				draw_group(ui, s, g);
 			if (done == TOTAL && s->remaining)
-				swan_label(ui, "All packed!", SWAN_TEXT_CENTER,
-					   SWAN_P(6));
+				sw_label(ui, "All packed!", sw_s.text.center,
+					 sw_s.p(6));
 		}
 	}
-	swan_row(ui, SWAN_ITEMS_CENTER, SWAN_PX(1)) {
+	sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.px(1)) {
 		snprintf(count, sizeof count, "%d left", TOTAL - done);
-		swan_label(ui, count, SWAN_TEXT(SWAN_MUTED));
-		swan_spacer(ui);
-		if (swan_button(ui, s->remaining ? "Show all" : "Hide packed"))
+		sw_label(ui, count, sw_s.text.muted);
+		sw_spacer(ui);
+		if (sw_btn(ui, s->remaining ? "Show all" : "Hide packed"))
 			s->remaining = !s->remaining;
 	}
 }
@@ -106,9 +102,9 @@ int main(void)
 					   [8] = true,
 					   [11] = true,
 					   [18] = true } };
-	return swan_run(&(struct swan_app){ .name = "Packing list",
-					    .width = 380,
-					    .height = 492,
-					    .draw = draw,
-					    .state = &state });
+	return sw_run(&(sw_app){ .name = "Packing list",
+				 .width = 380,
+				 .height = 492,
+				 .draw = draw,
+				 .state = &state });
 }

@@ -1,5 +1,5 @@
 /* CPU usage sampled ten times a second (poll_ms = 100), drawn as a scrolling
- * graph. The graph is a custom component built from swan_space and swan_fill. */
+ * graph. The graph is a custom component built from sw_space and sw_fill. */
 #include "swan.h"
 #include "swan-system.h"
 #include <stdio.h>
@@ -28,12 +28,12 @@ static bool poll(void *data)
 }
 
 /* A custom component: a bar per sample, newest on the right. */
-static void graph(struct swan_ui *ui, const float *history, int count)
+static void graph(sw_ui *ui, const float *history, int count)
 {
 	enum { BAR = 4, GAP = 1, HEIGHT = 64 };
-	struct swan_rect r = swan_space(ui, count * (BAR + GAP) + 8, HEIGHT);
+	sw_rect r = sw_space(ui, count * (BAR + GAP) + 8, HEIGHT);
 
-	swan_fill(ui, r, 8, 0xff2c2c32);
+	sw_fill_argb(ui, r, 8, 0xff2c2c32);
 	for (int i = 0; i < count; i++) {
 		int h = (int)(history[i] * (HEIGHT - 8) + 0.5f);
 		if (h < 1) {
@@ -42,14 +42,14 @@ static void graph(struct swan_ui *ui, const float *history, int count)
 		uint32_t colour = history[i] > 0.8f ? 0xffe06c75 :
 				  history[i] > 0.5f ? 0xffe5c07b :
 						      0xff8fbcbb;
-		swan_fill(ui,
-			  (struct swan_rect){ r.x + 4 + i * (BAR + GAP),
-					      r.y + r.h - 4 - h, BAR, h },
-			  1, colour);
+		sw_fill_argb(ui,
+			     (sw_rect){ r.x + 4 + i * (BAR + GAP),
+					r.y + r.h - 4 - h, BAR, h },
+			     1, colour);
 	}
 }
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	struct cpu *cpu = data;
 	char text[48];
@@ -59,14 +59,14 @@ static void draw(struct swan_ui *ui, void *data)
 			 cpu->history[SAMPLES - 1] * 100, cpu->count);
 	else
 		strcpy(text, "CPU   Sampling...");
-	swan_label(ui, text);
+	sw_label(ui, text);
 	graph(ui, cpu->history, SAMPLES);
 }
 
 int main(void)
 {
 	struct cpu cpu = { 0 };
-	struct swan_app app = {
+	sw_app app = {
 		.name = "cpu",
 		.width = 360,
 		.height = 128,
@@ -76,5 +76,5 @@ int main(void)
 		.poll_ms = 100,
 	};
 
-	return swan_run(&app);
+	return sw_run(&app);
 }

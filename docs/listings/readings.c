@@ -16,7 +16,7 @@ static bool poll(void *data)
 	return true;
 }
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	struct readings *r = data;
 	char cpu[24] = "CPU --", ram[24] = "RAM --";
@@ -24,19 +24,23 @@ static void draw(struct swan_ui *ui, void *data)
 		snprintf(cpu, sizeof cpu, "CPU %.0f%%", r->cpu.percent);
 	if (r->have_ram)
 		snprintf(ram, sizeof ram, "RAM %.0f%%", r->ram.percent);
-	swan_row(ui, SWAN_W_FULL, SWAN_JUSTIFY_BETWEEN) {
-		swan_label(ui, cpu, SWAN_TEXT(SWAN_PRIMARY));
-		swan_label(ui, ram, SWAN_TEXT(SWAN_ACCENT));
+	sw_div(ui, sw_s.flex_row, sw_s.w_full, sw_s.justify.between) {
+		sw_label(ui, cpu, sw_s.text.primary);
+		sw_label(ui, ram, sw_s.text.accent);
 	}
 }
 
 int main(void)
 {
 	struct readings state = { 0 };
-	struct swan_app app = {
-		.name = "readings", .width = 180, .height = 36,
-		.state = &state, .draw = draw,
-		.poll = poll, .poll_ms = 1000,
+	sw_app app = {
+		.name = "readings",
+		.width = 180,
+		.height = 36,
+		.state = &state,
+		.draw = draw,
+		.poll = poll,
+		.poll_ms = 1000,
 	};
-	return swan_run(&app);
+	return sw_run(&app);
 }

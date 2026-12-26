@@ -1,4 +1,4 @@
-/* Built-in themes. Each is a colour per enum swan_color, so a theme is about
+/* Built-in themes. Each is a colour per sw_color, so a theme is about
  * 90 bytes. "dark" keeps swan's original look; "synthwave" is swan's own.
  * The others use colours from the palettes they're named after, all MIT
  * licensed: Nord, Dracula, Catppuccin (Mocha, and Latte for "latte"),
@@ -9,9 +9,9 @@
 #include "ui.h"
 #include <string.h>
 
-#define C(name, value) [SWAN_##name] = 0xff##value
+#define C(name, value) [SW_##name] = 0xff##value
 
-static const struct swan_theme themes[] = {
+static const sw_theme themes[] = {
 	{
 		.name = "dark",
 		.radius = 6,
@@ -218,7 +218,7 @@ static const struct swan_theme themes[] = {
 	},
 };
 
-const struct swan_theme *theme_find(const char *name)
+const sw_theme *theme_find(const char *name)
 {
 	for (size_t i = 0; i < sizeof themes / sizeof themes[0]; i++) {
 		if (strcmp(themes[i].name, name) == 0) {
@@ -228,7 +228,7 @@ const struct swan_theme *theme_find(const char *name)
 	return NULL;
 }
 
-const struct swan_theme *theme_at(int index)
+const sw_theme *theme_at(int index)
 {
 	int count = (int)(sizeof themes / sizeof themes[0]);
 	return index >= 0 && index < count ? &themes[index] : NULL;

@@ -2,38 +2,38 @@
  * every sibling from zero, so the siblings come out the same width. */
 #include "swan.h"
 
-static void draw(struct swan_ui *ui, void *state)
+static void draw(sw_ui *ui, void *state)
 {
 	(void)state;
 
-	swan_col(ui) {
-		swan_label(ui, "A fixed 80 px, then GROW(1) and GROW(2)",
-			   SWAN_TEXT(SWAN_MUTED));
-		swan_row(ui, SWAN_W_FULL, SWAN_GAP(1)) {
-			swan_row(ui, SWAN_W_PX(80), SWAN_BG(SWAN_BASE_300), SWAN_P(1),
-				 SWAN_ROUNDED_MD) {
-				swan_label(ui, "80 px");
+	sw_div(ui) {
+		sw_label(ui, "A fixed 80 px, then GROW(1) and GROW(2)",
+			 sw_s.text.muted);
+		sw_div(ui, sw_s.flex_row, sw_s.w_full, sw_s.gap(1)) {
+			sw_div(ui, sw_s.flex_row, sw_s.w_px(80),
+			       sw_s.bg.base_300, sw_s.p(1), sw_s.rounded.md) {
+				sw_label(ui, "80 px");
 			}
-			swan_row(ui, SWAN_GROW(1), SWAN_BG(SWAN_PRIMARY), SWAN_P(1),
-				 SWAN_ROUNDED_MD) {
-				swan_label(ui, "GROW(1)");
+			sw_div(ui, sw_s.flex_row, sw_s.grow(1), sw_s.bg.primary,
+			       sw_s.p(1), sw_s.rounded.md) {
+				sw_label(ui, "GROW(1)");
 			}
-			swan_row(ui, SWAN_GROW(2), SWAN_BG(SWAN_SECONDARY), SWAN_P(1),
-				 SWAN_ROUNDED_MD) {
-				swan_label(ui, "GROW(2)");
+			sw_div(ui, sw_s.flex_row, sw_s.grow(2),
+			       sw_s.bg.secondary, sw_s.p(1), sw_s.rounded.md) {
+				sw_label(ui, "GROW(2)");
 			}
 		}
 
-		swan_label(ui, "Two FLEX_1 siblings, different labels",
-			   SWAN_TEXT(SWAN_MUTED));
-		swan_row(ui, SWAN_W_FULL, SWAN_GAP(1)) {
-			swan_row(ui, SWAN_FLEX_1, SWAN_BG(SWAN_BASE_300), SWAN_P(1),
-				 SWAN_ROUNDED_MD) {
-				swan_label(ui, "short");
+		sw_label(ui, "Two FLEX_1 siblings, different labels",
+			 sw_s.text.muted);
+		sw_div(ui, sw_s.flex_row, sw_s.w_full, sw_s.gap(1)) {
+			sw_div(ui, sw_s.flex_row, sw_s.flex_1, sw_s.bg.base_300,
+			       sw_s.p(1), sw_s.rounded.md) {
+				sw_label(ui, "short");
 			}
-			swan_row(ui, SWAN_FLEX_1, SWAN_BG(SWAN_BASE_300), SWAN_P(1),
-				 SWAN_ROUNDED_MD) {
-				swan_label(ui, "a longer label");
+			sw_div(ui, sw_s.flex_row, sw_s.flex_1, sw_s.bg.base_300,
+			       sw_s.p(1), sw_s.rounded.md) {
+				sw_label(ui, "a longer label");
 			}
 		}
 	}
@@ -41,12 +41,12 @@ static void draw(struct swan_ui *ui, void *state)
 
 int main(void)
 {
-	struct swan_app app = {
+	sw_app app = {
 		.name = "layout-grow",
 		.width = 360,
 		.height = 160,
 		.draw = draw,
 	};
 
-	return swan_run(&app);
+	return sw_run(&app);
 }

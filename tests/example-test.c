@@ -1,4 +1,4 @@
-/* Linked with an example in place of the window: swan_run renders the app's
+/* Linked with an example in place of the window: sw_run renders the app's
  * first frame and compares it against tests/golden/example-NAME.png. poll
  * isn't called, so examples that read the system still render the same.
  *
@@ -9,11 +9,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-int swan_run(const struct swan_app *app)
+int sw_run(const sw_app *app)
 {
 	const char *golden_dir = getenv("SWAN_GOLDEN_DIR");
 	const char *out_dir = getenv("SWAN_OUT_DIR");
-	struct swan_ui ui;
+	sw_ui ui;
 	char name[128];
 
 	if (!golden_dir || !out_dir) {
@@ -25,7 +25,7 @@ int swan_run(const struct swan_app *app)
 	if (!ui_init(&ui, app)) {
 		return 1;
 	}
-	swan__fit(&ui);
+	sw__fit(&ui);
 	uint32_t *pixels =
 		malloc(sizeof *pixels * (size_t)ui.width * (size_t)ui.height);
 	if (!pixels) {

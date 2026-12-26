@@ -30,7 +30,7 @@ struct frame_cache {
 	int count, capacity;
 	unsigned scale;
 	int width, height;
-	struct swan_theme theme;
+	sw_theme theme;
 	struct rect damage[MAX_DAMAGE];
 	int damage_count;
 };
@@ -64,11 +64,11 @@ struct editor {
 	int scroll;
 };
 
-struct swan_ui {
-	const struct swan_app *app;
+struct sw_ui {
+	const sw_app *app;
 	const char *name;
-	const struct swan_theme *theme;
-	const struct swan_theme *next_theme; /* from swan_set_theme */
+	const sw_theme *theme;
+	const sw_theme *next_theme; /* from sw_set_theme */
 	struct tiny_font *font;
 	unsigned scale120; /* 120 is 1x, 180 is 1.5x */
 	int width, height; /* the window, in logical pixels */
@@ -114,44 +114,43 @@ struct swan_ui {
 	int depth;
 	struct occurrence *sites;
 	int site_count, site_capacity;
-	int draw_node; /* node that swan_fill and friends draw relative to */
+	int draw_node; /* node that sw_fill and friends draw relative to */
 	bool clip_open;
 	bool debug_layout; /* SWAN_DEBUG=layout prints the tree each frame */
 	struct hit *hits, *last_hits;
 	int hit_count, last_hit_count, hit_capacity, last_hit_capacity;
 };
 
-bool swan__scroll(struct swan_ui *ui, float delta);
-bool swan__scroll_press(struct swan_ui *ui);
-bool swan__scroll_drag(struct swan_ui *ui);
-void swan__reveal(struct swan_ui *ui, int node);
+bool sw__scroll(sw_ui *ui, float delta);
+bool sw__scroll_press(sw_ui *ui);
+bool sw__scroll_drag(sw_ui *ui);
+void sw__reveal(sw_ui *ui, int node);
 
-void ui_edit(struct swan_ui *ui, struct edit_event event);
-void ui_point(struct swan_ui *ui, uint64_t id, int x, bool drag);
-void ui_tab(struct swan_ui *ui, bool backwards);
-bool ui_edit_buffer(struct swan_ui *ui, uint64_t id, char *text,
-		    size_t capacity);
+void ui_edit(sw_ui *ui, struct edit_event event);
+void ui_point(sw_ui *ui, uint64_t id, int x, bool drag);
+void ui_tab(sw_ui *ui, bool backwards);
+bool ui_edit_buffer(sw_ui *ui, uint64_t id, char *text, size_t capacity);
 
 /* Pick the theme (SWAN_THEME, then the app's) and open the font. Prints why
  * and returns false if it can't. */
-bool ui_init(struct swan_ui *ui, const struct swan_app *app);
-void swan__fit(struct swan_ui *ui);
-bool swan__shot(struct swan_ui *ui, const char *path);
-void ui_free(struct swan_ui *ui);
-void ui_set_scale(struct swan_ui *ui, unsigned scale120);
+bool ui_init(sw_ui *ui, const sw_app *app);
+void sw__fit(sw_ui *ui);
+bool sw__shot(sw_ui *ui, const char *path);
+void ui_free(sw_ui *ui);
+void ui_set_scale(sw_ui *ui, unsigned scale120);
 
 /* Run draw, lay out and paint into pixels (width x height buffer pixels). */
-void ui_render(struct swan_ui *ui, uint32_t *pixels, int width, int height);
+void ui_render(sw_ui *ui, uint32_t *pixels, int width, int height);
 
-void ui_render_cached(struct swan_ui *ui, uint32_t *pixels, int width,
-		      int height, struct frame_cache *cache);
+void ui_render_cached(sw_ui *ui, uint32_t *pixels, int width, int height,
+		      struct frame_cache *cache);
 
 /* The clickable widget at (x, y) in the last frame, or UI_NO_WIDGET. */
-uint64_t ui_widget_at(const struct swan_ui *ui, int x, int y);
+uint64_t ui_widget_at(const sw_ui *ui, int x, int y);
 
 /* Built-in themes, NULL if name isn't one; and their names for messages. */
-const struct swan_theme *theme_find(const char *name);
-const struct swan_theme *theme_at(int index);
+const sw_theme *theme_find(const char *name);
+const sw_theme *theme_at(int index);
 const char *theme_names(void);
 
 #endif

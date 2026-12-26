@@ -3,7 +3,7 @@
 #include "ui.h"
 #include <string.h>
 
-void ui_point(struct swan_ui *ui, uint64_t id, int x, bool drag)
+void ui_point(sw_ui *ui, uint64_t id, int x, bool drag)
 {
 	if (!drag)
 		ui->focus = UI_NO_WIDGET;
@@ -21,7 +21,7 @@ void ui_point(struct swan_ui *ui, uint64_t id, int x, bool drag)
 	}
 }
 
-void ui_tab(struct swan_ui *ui, bool backwards)
+void ui_tab(sw_ui *ui, bool backwards)
 {
 	int count = ui->last_hit_count;
 	int i = backwards ? 0 : count - 1;
@@ -32,7 +32,7 @@ void ui_tab(struct swan_ui *ui, bool backwards)
 		i = (i + (backwards ? count - 1 : 1)) % count;
 		if (ui->last_hits[i].advance) {
 			ui->focus = ui->last_hits[i].id;
-			swan__reveal(ui, ui->last_hits[i].node);
+			sw__reveal(ui, ui->last_hits[i].node);
 			ui_edit(ui, (struct edit_event){ .op = EDIT_ALL });
 			break;
 		}
@@ -54,7 +54,7 @@ static size_t forward(const char *text, size_t at)
 	return (size_t)(p - text);
 }
 
-static bool edit(struct swan_ui *ui, struct editor *e, char *text, size_t cap,
+static bool edit(sw_ui *ui, struct editor *e, char *text, size_t cap,
 		 const struct edit_event *ev)
 {
 	size_t len = strlen(text), pos = e->cursor;
@@ -122,7 +122,7 @@ static bool edit(struct swan_ui *ui, struct editor *e, char *text, size_t cap,
 	return false;
 }
 
-bool ui_edit_buffer(struct swan_ui *ui, uint64_t id, char *text, size_t cap)
+bool ui_edit_buffer(sw_ui *ui, uint64_t id, char *text, size_t cap)
 {
 	struct editor e = ui->previous_editor.id == id ?
 				  ui->previous_editor :

@@ -6,8 +6,8 @@ Usage: amalgamate.py OUTPUT.c VERSION COMMIT --include DIR... --hide OBJECT.o...
 The result needs both public headers next to it, libwayland-client and libxkbcommon.
 Each source is copied in order and its local headers are inlined the first
 time they're included. The library's internal names (every global the objects
-define that isn't swan_* or swansys_*, from nm) become static, so an app can define its own
-ui_init or canvas_fill without a clash, and only swan_* and swansys_* leaves swan.c.
+define that isn't sw_* or swansys_*, from nm) become static, so an app can define its own
+ui_init or canvas_fill without a clash, and only sw_* and swansys_* leaves swan.c.
 """
 import re
 import subprocess
@@ -35,8 +35,8 @@ for obj in take("--hide"):
                                capture_output=True, text=True).stdout.splitlines():
         parts = line.split()
         if len(parts) == 3 and (
-            not parts[2].startswith(("swan_", "swansys_"))
-            or parts[2].startswith(("swan__", "swansys__"))
+            not parts[2].startswith(("sw_", "swansys_"))
+            or parts[2].startswith(("sw__", "swansys__"))
         ):
             hidden.add(parts[2])
 

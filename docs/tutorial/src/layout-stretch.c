@@ -1,33 +1,34 @@
-/* Items stretch across a row by default. SWAN_ITEMS_CENTER lines them up. */
+/* Items stretch across a row by default. sw_s.items.center lines them up. */
 #include "swan.h"
 
-static void draw(struct swan_ui *ui, void *state)
+static void draw(sw_ui *ui, void *state)
 {
 	(void)state;
 
-	swan_col(ui) {
-		swan_label(ui, "Default: children stretch", SWAN_TEXT(SWAN_MUTED));
-		swan_row(ui, SWAN_H(12), SWAN_BG(SWAN_BASE_200), SWAN_P(1), SWAN_ROUNDED_MD) {
-			swan_label(ui, "Balance");
-			swan_button(ui, "Top up", SWAN_SM, SWAN_BG(SWAN_PRIMARY));
+	sw_div(ui) {
+		sw_label(ui, "Default: children stretch", sw_s.text.muted);
+		sw_div(ui, sw_s.flex_row, sw_s.h(12), sw_s.bg.base_200,
+		       sw_s.p(1), sw_s.rounded.md) {
+			sw_label(ui, "Balance");
+			sw_btn(ui, "Top up", sw_s.sm, sw_s.primary);
 		}
-		swan_label(ui, "SWAN_ITEMS_CENTER", SWAN_TEXT(SWAN_MUTED));
-		swan_row(ui, SWAN_H(12), SWAN_ITEMS_CENTER, SWAN_BG(SWAN_BASE_200),
-			 SWAN_P(1), SWAN_ROUNDED_MD) {
-			swan_label(ui, "Balance");
-			swan_button(ui, "Top up", SWAN_SM, SWAN_BG(SWAN_PRIMARY));
+		sw_label(ui, "sw_s.items.center", sw_s.text.muted);
+		sw_div(ui, sw_s.flex_row, sw_s.h(12), sw_s.items.center,
+		       sw_s.bg.base_200, sw_s.p(1), sw_s.rounded.md) {
+			sw_label(ui, "Balance");
+			sw_btn(ui, "Top up", sw_s.sm, sw_s.primary);
 		}
 	}
 }
 
 int main(void)
 {
-	struct swan_app app = {
+	sw_app app = {
 		.name = "layout-stretch",
 		.width = 320,
 		.height = 180,
 		.draw = draw,
 	};
 
-	return swan_run(&app);
+	return sw_run(&app);
 }

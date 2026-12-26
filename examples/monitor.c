@@ -45,52 +45,48 @@ static bool poll(void *data)
 }
 
 /* A card: name and value on top, a bar underneath. */
-static void meter(struct swan_ui *ui, const char *name, float percent,
-		  const char *value)
+static void meter(sw_ui *ui, const char *name, float percent, const char *value)
 {
-	swan_col(ui, SWAN_FLEX_1, SWAN_P(3), SWAN_BG(SWAN_BASE_200),
-		 SWAN_ROUNDED_LG) {
-		swan_row(ui, SWAN_W_FULL, SWAN_JUSTIFY_BETWEEN) {
-			swan_label(ui, name, SWAN_FONT_BOLD);
-			swan_label(ui, value, SWAN_TEXT(SWAN_MUTED));
+	sw_div(ui, sw_s.flex_1, sw_s.p(3), sw_s.bg.base_200, sw_s.rounded.lg) {
+		sw_div(ui, sw_s.flex_row, sw_s.w_full, sw_s.justify.between) {
+			sw_label(ui, name, sw_s.font.bold);
+			sw_label(ui, value, sw_s.text.muted);
 		}
-		swan_progress(ui, percent, SWAN_W_FULL,
-			      SWAN_BG(percent > 85 ? SWAN_ERROR :
-						     SWAN_PRIMARY));
+		sw_progress(ui, percent, sw_s.w_full,
+			    percent > 85 ? sw_s.bg.error : sw_s.bg.primary);
 	}
 }
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	struct monitor *m = data;
 
-	swan_row(ui, SWAN_ITEMS_CENTER, SWAN_W_FULL) {
-		swan_label(ui, "System", SWAN_TEXT_LG, SWAN_FONT_BOLD);
-		swan_spacer(ui);
-		if (swan_button(ui, m->paused ? "Resume" : "Pause", SWAN_GHOST,
-				SWAN_SM)) {
+	sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.w_full) {
+		sw_label(ui, "System", sw_s.text.lg, sw_s.font.bold);
+		sw_spacer(ui);
+		if (sw_btn(ui, m->paused ? "Resume" : "Pause", sw_s.ghost,
+			   sw_s.sm)) {
 			m->paused = !m->paused;
 		}
 	}
 
-	swan_row(ui, SWAN_W_FULL) {
+	sw_div(ui, sw_s.flex_row, sw_s.w_full) {
 		meter(ui, "CPU", m->cpu, m->cpu_text);
 		meter(ui, "Memory", m->mem, m->mem_text);
 	}
 
-	swan_col(ui, SWAN_W_FULL, SWAN_GROW(1), SWAN_P(3),
-		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
-		swan_label(ui, "CPU, last minute", SWAN_TEXT(SWAN_MUTED),
-			   SWAN_TEXT_XS);
-		swan_graph(ui, m->history, HISTORY, SWAN_W_FULL, SWAN_GROW(1),
-			   SWAN_BG(SWAN_PRIMARY));
+	sw_div(ui, sw_s.w_full, sw_s.grow(1), sw_s.p(3), sw_s.bg.base_200,
+	       sw_s.rounded.lg) {
+		sw_label(ui, "CPU, last minute", sw_s.text.muted, sw_s.text.xs);
+		sw_graph(ui, m->history, HISTORY, sw_s.w_full, sw_s.grow(1),
+			 sw_s.bg.primary);
 	}
 }
 
 int main(void)
 {
 	struct monitor monitor = { 0 };
-	struct swan_app app = {
+	sw_app app = {
 		.name = "monitor",
 		.width = 420,
 		.height = 260,
@@ -100,5 +96,5 @@ int main(void)
 		.poll_ms = 1000,
 	};
 
-	return swan_run(&app);
+	return sw_run(&app);
 }

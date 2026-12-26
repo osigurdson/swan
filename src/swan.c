@@ -43,8 +43,8 @@ struct buffer {
 };
 
 struct window {
-	const struct swan_app *app;
-	struct swan_ui ui;
+	const sw_app *app;
+	sw_ui ui;
 
 	/* Wayland objects. */
 	struct wl_display *display;
@@ -225,13 +225,13 @@ static int bar_pixels(const struct window *win)
 
 static void paint_title(struct window *win, struct buffer *buffer)
 {
-	struct swan_ui *ui = &win->ui;
+	sw_ui *ui = &win->ui;
 	unsigned scale = ui->scale120;
 	struct canvas c = { .pixels = buffer->pixels,
 			    .width = buffer->width,
 			    .height = bar_pixels(win) };
 	const uint32_t *colors = ui->theme->colors;
-	canvas_clear(&c, colors[SWAN_BASE_200]);
+	canvas_clear(&c, colors[SW_BASE_200]);
 	int w = title_button_width(ui->width);
 	int space = ui->width - 3 * w;
 	if (space > 16) {
@@ -240,7 +240,7 @@ static void paint_title(struct window *win, struct buffer *buffer)
 		c.limit = scale_rect(
 			(struct rect){ 8, 0, space - 16, TITLE_HEIGHT }, scale);
 		canvas_text(&c, ui->font, c.limit.x, scale_length(21, scale),
-			    ui->name, colors[SWAN_BASE_CONTENT]);
+			    ui->name, colors[SW_BASE_CONTENT]);
 		c.limited = false;
 	}
 	for (int i = 1; i <= 3 && w >= 12; i++) {
@@ -249,7 +249,7 @@ static void paint_title(struct window *win, struct buffer *buffer)
 		bool hot = win->title_hover == part;
 		bool alert = hot && part == TITLE_CLOSE;
 		uint32_t ink =
-			colors[alert ? SWAN_ERROR_CONTENT : SWAN_BASE_CONTENT];
+			colors[alert ? SW_ERROR_CONTENT : SW_BASE_CONTENT];
 		if (hot)
 			canvas_fill_rounded(
 				&c,
@@ -257,7 +257,7 @@ static void paint_title(struct window *win, struct buffer *buffer)
 							  26 },
 					   scale),
 				scale_length(6, scale),
-				colors[alert ? SWAN_ERROR : SWAN_BASE_300]);
+				colors[alert ? SW_ERROR : SW_BASE_300]);
 		int x = left + w / 2;
 		int stroke = scale_length(1, scale);
 		if (part == TITLE_MIN)
@@ -279,9 +279,8 @@ static void paint_title(struct window *win, struct buffer *buffer)
 					(struct rect){ x - 6, 13, 9, 9 } :
 					(struct rect){ x - 5, 11, 10, 10 },
 				scale);
-			canvas_fill(
-				&c, box,
-				colors[hot ? SWAN_BASE_300 : SWAN_BASE_200]);
+			canvas_fill(&c, box,
+				    colors[hot ? SW_BASE_300 : SW_BASE_200]);
 			canvas_outline(&c, box, stroke, ink);
 		} else {
 			int r = scale_length(4, scale);
@@ -722,7 +721,7 @@ static void pointer_motion(void *data, struct wl_pointer *pointer,
 	(void)pointer;
 	(void)time;
 	update_pointer(win, x, y);
-	if (win->ui.drag_view && swan__scroll_drag(&win->ui))
+	if (win->ui.drag_view && sw__scroll_drag(&win->ui))
 		request_redraw(win, CAUSE_POINTER);
 	/* Only hover changes what's drawn, so moving within a button or
 	 * over empty space doesn't need a frame. */
@@ -753,7 +752,7 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
 		return;
 	}
 	if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
-		if (swan__scroll_press(&win->ui)) {
+		if (sw__scroll_press(&win->ui)) {
 			request_redraw(win, CAUSE_BUTTON);
 			return;
 		}
@@ -778,7 +777,7 @@ static void pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time,
 	(void)pointer;
 	(void)time;
 	if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL &&
-	    swan__scroll(&win->ui, (float)wl_fixed_to_double(value)))
+	    sw__scroll(&win->ui, (float)wl_fixed_to_double(value)))
 		request_redraw(win, CAUSE_POINTER);
 }
 
@@ -896,7 +895,7 @@ static bool modifier(struct window *win, const char *name)
 
 static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
 {
-	struct swan_ui *ui = &win->ui;
+	sw_ui *ui = &win->ui;
 	xkb_keysym_t sym = xkb_state_key_get_one_sym(win->keys, key);
 	struct edit_event ev = { .shift = modifier(win, XKB_MOD_NAME_SHIFT) };
 	if (modifier(win, XKB_MOD_NAME_LOGO) || modifier(win, XKB_MOD_NAME_ALT))
@@ -1230,26 +1229,26 @@ static void cleanup(struct window *win)
 	}
 }
 
-static bool check_app(const struct swan_app *app)
+static bool check_app(const sw_app *app)
 {
 	if (!app) {
-		fail("swan_run: app is NULL; pass a struct swan_app");
+		fail("sw_run: app is NULL; pass a sw_app");
 		return false;
 	}
 	if (app->width < 0 || app->height < 0) {
-		fail("swan_run: app.width and app.height can't be negative (got %d x %d); "
+		fail("sw_run: app.width and app.height can't be negative (got %d x %d); "
 		     "leave them 0 to fit the content",
 		     app->width, app->height);
 		return false;
 	}
 	if (app->poll && app->poll_ms <= 0) {
-		fail("swan_run: app.poll is set but app.poll_ms is %d; set how often to poll, "
+		fail("sw_run: app.poll is set but app.poll_ms is %d; set how often to poll, "
 		     "such as 1000",
 		     app->poll_ms);
 		return false;
 	}
 	if (!app->poll && app->poll_ms != 0) {
-		fail("swan_run: app.poll_ms is set but app.poll is NULL; set your poll "
+		fail("sw_run: app.poll_ms is set but app.poll is NULL; set your poll "
 		     "function or leave poll_ms at 0");
 		return false;
 	}
@@ -1476,7 +1475,7 @@ static bool wait_and_dispatch(struct window *win)
 	return true;
 }
 
-int swan_run(const struct swan_app *app)
+int sw_run(const sw_app *app)
 {
 	if (!check_app(app)) {
 		return 1;
@@ -1495,7 +1494,7 @@ int swan_run(const struct swan_app *app)
 	}
 	const char *shot = getenv("SWAN_SHOT");
 	if (shot && *shot) {
-		status = swan__shot(&win->ui, shot) ? 0 : 1;
+		status = sw__shot(&win->ui, shot) ? 0 : 1;
 		goto done;
 	}
 	win->ui.clipboard = &win->clipboard;
@@ -1525,7 +1524,7 @@ int swan_run(const struct swan_app *app)
 		win->next_poll = now_ms() + app->poll_ms;
 	}
 
-	swan__fit(&win->ui);
+	sw__fit(&win->ui);
 	win->want_width = win->ui.width;
 	win->want_height = win->ui.height;
 	open_window(win);

@@ -41,7 +41,7 @@ static const char *const note_names[12] = { "E",  "F", "F#", "G",  "G#", "A",
 
 struct track {
 	const char *name;
-	enum swan_color color;
+	sw_color color;
 	bool steps[SECTIONS][STEPS];
 	bool mute, solo;
 	int volume; /* 0 to 100 */
@@ -345,16 +345,16 @@ static bool poll(void *data)
 
 /* Switch to the theme after the current one, back to the first after the
  * last. */
-static void next_theme(struct swan_ui *ui)
+static void next_theme(sw_ui *ui)
 {
-	const char *current = swan_theme_name(ui), *name;
+	const char *current = sw_theme_name(ui), *name;
 	int i = 0;
 
-	while ((name = swan_theme_at(i)) && strcmp(name, current) != 0) {
+	while ((name = sw_theme_at(i)) && strcmp(name, current) != 0) {
 		i++;
 	}
-	name = swan_theme_at(i + 1);
-	swan_set_theme(ui, name ? name : swan_theme_at(0));
+	name = sw_theme_at(i + 1);
+	sw_set_theme(ui, name ? name : sw_theme_at(0));
 }
 
 /* The waveform and position change on steps, edits and play/stop. */
@@ -364,7 +364,7 @@ static uint32_t position_version(const struct daw *daw)
 	       (daw->playing ? daw->step : STEPS);
 }
 
-static void transport(struct swan_ui *ui, struct daw *daw)
+static void transport(sw_ui *ui, struct daw *daw)
 {
 	char bpm[16], position[32];
 
@@ -373,53 +373,51 @@ static void transport(struct swan_ui *ui, struct daw *daw)
 		 section_names[song[daw->bar]], daw->step / 4 + 1,
 		 daw->step % 4 + 1);
 
-	swan_row(ui, SWAN_CACHE(position_version(daw)), SWAN_PX(3), SWAN_PY(2),
-		 SWAN_ITEMS_CENTER, SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
-		swan_label(ui, "03 - Cygnus FX", SWAN_TEXT_LG, SWAN_FONT_BOLD);
-		swan_spacer(ui);
+	sw_div(ui, sw_s.flex_row, sw_s.cache(position_version(daw)), sw_s.px(3),
+	       sw_s.py(2), sw_s.items.center, sw_s.bg.base_200,
+	       sw_s.rounded.lg) {
+		sw_label(ui, "03 - Cygnus FX", sw_s.text.lg, sw_s.font.bold);
+		sw_spacer(ui);
 		/* Shows the theme; click for the next one. */
-		if (swan_button(ui, swan_theme_name(ui), SWAN_SM, SWAN_GHOST)) {
+		if (sw_btn(ui, sw_theme_name(ui), sw_s.sm, sw_s.ghost)) {
 			next_theme(ui);
 		}
-		if (swan_button(ui, daw->playing ? "Stop" : "Play",
-				SWAN_BG(daw->playing ? SWAN_ERROR :
-						       SWAN_SUCCESS))) {
+		if (sw_btn(ui, daw->playing ? "Stop" : "Play",
+			   daw->playing ? sw_s.error : sw_s.success)) {
 			if (daw->playing) {
 				daw->playing = false;
 			} else {
 				play_from(daw, 0);
 			}
 		}
-		swan_row(ui, SWAN_GAP(1), SWAN_ITEMS_CENTER) {
-			if (swan_button(ui, "-", SWAN_SM, SWAN_GHOST,
-					SWAN_W(7)) &&
+		sw_div(ui, sw_s.flex_row, sw_s.gap(1), sw_s.items.center) {
+			if (sw_btn(ui, "-", sw_s.sm, sw_s.ghost, sw_s.w(7)) &&
 			    daw->bpm > 60) {
 				daw->bpm -= 5;
 				daw->edits++;
 			}
-			swan_label(ui, bpm, SWAN_W(16));
-			if (swan_button(ui, "+", SWAN_SM, SWAN_GHOST,
-					SWAN_W(7)) &&
+			sw_label(ui, bpm, sw_s.w(16));
+			if (sw_btn(ui, "+", sw_s.sm, sw_s.ghost, sw_s.w(7)) &&
 			    daw->bpm < 200) {
 				daw->bpm += 5;
 				daw->edits++;
 			}
 		}
-		swan_label(ui, position, SWAN_W(22.5), SWAN_TEXT(SWAN_MUTED));
+		sw_label(ui, position, sw_s.w(22.5), sw_s.text.muted);
 	}
 }
 
 /* The song as a row of sections; click one to play from there. */
-static void arrangement(struct swan_ui *ui, struct daw *daw)
+static void arrangement(sw_ui *ui, struct daw *daw)
 {
-	swan_row(ui, SWAN_CACHE(daw->bar), SWAN_GAP(1), SWAN_ITEMS_CENTER) {
-		swan_label(ui, "Song", SWAN_W(12), SWAN_TEXT(SWAN_MUTED));
+	sw_div(ui, sw_s.flex_row, sw_s.cache(daw->bar), sw_s.gap(1),
+	       sw_s.items.center) {
+		sw_label(ui, "Song", sw_s.w(12), sw_s.text.muted);
 		for (int b = 0; b < BARS; b++) {
 			bool here = b == daw->bar;
-			if (swan_button(ui, section_names[song[b]], SWAN_SM,
-					SWAN_FLEX_1,
-					here ? SWAN_BG(SWAN_PRIMARY) :
-					       SWAN_BG(SWAN_BASE_200))) {
+			if (sw_btn(ui, section_names[song[b]], sw_s.sm,
+				   sw_s.flex_1,
+				   here ? sw_s.primary : sw_s.bg.base_200)) {
 				play_from(daw, b);
 			}
 		}
@@ -427,73 +425,70 @@ static void arrangement(struct swan_ui *ui, struct daw *daw)
 }
 
 /* Name, mute and solo, volume, and a meter. */
-static void track_header(struct swan_ui *ui, struct daw *daw, struct track *t)
+static void track_header(sw_ui *ui, struct daw *daw, struct track *t)
 {
 	char volume[8];
 
 	snprintf(volume, sizeof volume, "%d", t->volume);
-	swan_col(ui, SWAN_W(47.5), SWAN_GAP(1.5)) {
-		swan_row(ui, SWAN_ITEMS_CENTER, SWAN_GAP(1)) {
-			swan_label(ui, t->name, SWAN_FONT_BOLD,
-				   SWAN_TEXT(t->color), SWAN_FLEX_1);
-			if (swan_button(ui, "M", SWAN_SM, SWAN_W(7),
-					t->mute ? SWAN_BG(SWAN_WARNING) :
-						  SWAN_GHOST)) {
+	sw_div(ui, sw_s.w(47.5), sw_s.gap(1.5)) {
+		sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.gap(1)) {
+			sw_label(ui, t->name, sw_s.font.bold,
+				 sw_s.text_color(t->color), sw_s.flex_1);
+			if (sw_btn(ui, "M", sw_s.sm, sw_s.w(7),
+				   t->mute ? sw_s.warning : sw_s.ghost)) {
 				t->mute = !t->mute;
 				daw->edits++;
 			}
-			if (swan_button(ui, "S", SWAN_SM, SWAN_W(7),
-					t->solo ? SWAN_BG(SWAN_INFO) :
-						  SWAN_GHOST)) {
+			if (sw_btn(ui, "S", sw_s.sm, sw_s.w(7),
+				   t->solo ? sw_s.info : sw_s.ghost)) {
 				t->solo = !t->solo;
 				daw->edits++;
 			}
 		}
-		swan_row(ui, SWAN_ITEMS_CENTER, SWAN_GAP(1)) {
-			if (swan_button(ui, "-", SWAN_SM, SWAN_GHOST,
-					SWAN_W(6)) &&
+		sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.gap(1)) {
+			if (sw_btn(ui, "-", sw_s.sm, sw_s.ghost, sw_s.w(6)) &&
 			    t->volume > 0) {
 				t->volume -= 10;
 				daw->edits++;
 			}
-			swan_progress(ui, (float)t->volume, SWAN_FLEX_1,
-				      SWAN_BG(audible(daw, t) ? t->color :
-								SWAN_NEUTRAL));
-			if (swan_button(ui, "+", SWAN_SM, SWAN_GHOST,
-					SWAN_W(6)) &&
+			sw_progress(ui, (float)t->volume, sw_s.flex_1,
+				    sw_s.bg_color(audible(daw, t) ?
+							  t->color :
+							  sw_c.neutral));
+			if (sw_btn(ui, "+", sw_s.sm, sw_s.ghost, sw_s.w(6)) &&
 			    t->volume < 100) {
 				t->volume += 10;
 				daw->edits++;
 			}
-			swan_label(ui, volume, SWAN_W(7), SWAN_TEXT_XS,
-				   SWAN_TEXT(SWAN_MUTED));
+			sw_label(ui, volume, sw_s.w(7), sw_s.text.xs,
+				 sw_s.text.muted);
 		}
-		swan_col(ui, SWAN_CACHE(daw->meters)) {
-			swan_progress(ui, t->level, SWAN_W_FULL, SWAN_SM,
-				      SWAN_BG(SWAN_SUCCESS));
+		sw_div(ui, sw_s.cache(daw->meters)) {
+			sw_progress(ui, t->level, sw_s.w_full, sw_s.sm,
+				    sw_s.bg.success);
 		}
 	}
 }
 
 /* The centre pad toggles the step. Pitch edits also work on rests. */
-static void bass_step(struct swan_ui *ui, struct daw *daw, enum section section,
-		      int i, struct swan_style look, struct swan_style shape)
+static void bass_step(sw_ui *ui, struct daw *daw, enum section section, int i,
+		      sw_style look, sw_style shape)
 {
 	bool *on = &daw->tracks[BASS].steps[section][i];
 	signed char *note = &daw->notes[section][i];
 	int delta = 0;
 
-	swan_col(ui, SWAN_GAP_PX(1), SWAN_W(6.5)) {
-		if (swan_button(ui, "+", SWAN_GHOST, SWAN_H(5), SWAN_TEXT_XS)) {
+	sw_div(ui, sw_s.gap_px(1), sw_s.w(6.5)) {
+		if (sw_btn(ui, "+", sw_s.ghost, sw_s.h(5), sw_s.text.xs)) {
 			delta = 1;
 		}
-		if (swan_button(ui, note_names[*note], look, shape, SWAN_H(6),
-				SWAN_ROUNDED_SM, SWAN_TEXT_XS,
-				*on ? SWAN_FONT_BOLD : SWAN_TEXT(SWAN_MUTED))) {
+		if (sw_btn(ui, note_names[*note], look, shape, sw_s.h(6),
+			   sw_s.rounded.sm, sw_s.text.xs,
+			   *on ? sw_s.font.bold : sw_s.text.muted)) {
 			*on = !*on;
 			daw->edits++;
 		}
-		if (swan_button(ui, "-", SWAN_GHOST, SWAN_H(5), SWAN_TEXT_XS)) {
+		if (sw_btn(ui, "-", sw_s.ghost, sw_s.h(5), sw_s.text.xs)) {
 			delta = -1;
 		}
 	}
@@ -504,17 +499,18 @@ static void bass_step(struct swan_ui *ui, struct daw *daw, enum section section,
 }
 
 /* The current section's 16 steps, in four groups of four. */
-static void track_steps(struct swan_ui *ui, struct daw *daw, int k)
+static void track_steps(sw_ui *ui, struct daw *daw, int k)
 {
 	struct track *t = &daw->tracks[k];
 	enum section section = song[daw->bar];
 
-	swan_row(ui, SWAN_GAP(3), SWAN_ITEMS_CENTER) {
+	sw_div(ui, sw_s.flex_row, sw_s.gap(3), sw_s.items.center) {
 		for (int beat = 0; beat < 4; beat++) {
 			int active = daw->playing && daw->step / 4 == beat ?
 					     daw->step % 4 + 1 :
 					     0;
-			swan_row(ui, SWAN_CACHE(active), SWAN_GAP(1)) {
+			sw_div(ui, sw_s.flex_row, sw_s.cache(active),
+			       sw_s.gap(1)) {
 				for (int i = beat * 4; i < beat * 4 + 4; i++) {
 					bool here = daw->playing &&
 						    daw->step == i;
@@ -522,24 +518,23 @@ static void track_steps(struct swan_ui *ui, struct daw *daw, int k)
 					/* On: the track's colour. Under the
 					 * playhead: white if on, an outline if
 					 * off. */
-					struct swan_style look =
-						on ? SWAN_BG(here ? SWAN_BASE_CONTENT :
-								    t->color) :
-						here ?
-						     SWAN_BG(SWAN_BASE_CONTENT) :
-						     SWAN_BG(SWAN_BASE_300);
-					struct swan_style shape =
-						here && !on ? SWAN_OUTLINE :
-							      SWAN_ROUNDED_SM;
+					sw_style look =
+						on   ? sw_s.bg_color(
+							       here ? sw_c.base_content :
+								      t->color) :
+						here ? sw_s.bg.base_content :
+						       sw_s.bg.base_300;
+					sw_style shape =
+						here && !on ? sw_s.outline :
+							      sw_s.rounded.sm;
 					if (k == BASS) {
 						bass_step(ui, daw, section, i,
 							  look, shape);
-					} else if (swan_button(ui, "", look,
-							       shape,
-							       SWAN_W(6.5),
-							       SWAN_H(8.5),
-							       SWAN_ROUNDED_SM,
-							       SWAN_TEXT_XS)) {
+					} else if (sw_btn(ui, "", look, shape,
+							  sw_s.w(6.5),
+							  sw_s.h(8.5),
+							  sw_s.rounded.sm,
+							  sw_s.text.xs)) {
 						t->steps[section][i] = !on;
 						daw->edits++;
 					}
@@ -601,7 +596,7 @@ struct wave_key {
 	int volume[TRACKS];
 };
 
-static void master(struct swan_ui *ui, const struct daw *daw)
+static void master(sw_ui *ui, const struct daw *daw)
 {
 	static float bar[MAX_SAMPLES];
 	static struct wave_key cached;
@@ -625,23 +620,21 @@ static void master(struct swan_ui *ui, const struct daw *daw)
 	}
 	int played = daw->playing ? count * (daw->step + 1) / STEPS : count;
 
-	swan_col(ui, SWAN_CACHE(position_version(daw)), SWAN_P(2.5),
-		 SWAN_GAP(1.5), SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
-		swan_label(ui, "Master", SWAN_FONT_BOLD);
-		swan_row(ui, SWAN_GAP(0)) {
-			swan_waveform(ui, bar, played, SWAN_W(0),
-				      SWAN_GROW(played), SWAN_H(17.5),
-				      SWAN_DOTTED, SWAN_FILLED,
-				      SWAN_BG(SWAN_PRIMARY));
-			swan_waveform(ui, bar + played, count - played,
-				      SWAN_W(0), SWAN_GROW(count - played),
-				      SWAN_H(17.5), SWAN_DOTTED, SWAN_FILLED,
-				      SWAN_BG(SWAN_NEUTRAL));
+	sw_div(ui, sw_s.cache(position_version(daw)), sw_s.p(2.5),
+	       sw_s.gap(1.5), sw_s.bg.base_200, sw_s.rounded.lg) {
+		sw_label(ui, "Master", sw_s.font.bold);
+		sw_div(ui, sw_s.flex_row, sw_s.gap(0)) {
+			sw_waveform(ui, bar, played, sw_s.w(0),
+				    sw_s.grow(played), sw_s.h(17.5),
+				    sw_s.dotted, sw_s.filled, sw_s.bg.primary);
+			sw_waveform(ui, bar + played, count - played, sw_s.w(0),
+				    sw_s.grow(count - played), sw_s.h(17.5),
+				    sw_s.dotted, sw_s.filled, sw_s.bg.neutral);
 		}
 	}
 }
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	struct daw *daw = data;
 
@@ -650,9 +643,10 @@ static void draw(struct swan_ui *ui, void *data)
 	transport(ui, daw);
 	arrangement(ui, daw);
 	for (int k = 0; k < TRACKS; k++) {
-		swan_row(ui, SWAN_CACHE(daw->edits * SECTIONS + song[daw->bar]),
-			 SWAN_P(2.5), SWAN_GAP(4), SWAN_ITEMS_CENTER,
-			 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
+		sw_div(ui, sw_s.flex_row,
+		       sw_s.cache(daw->edits * SECTIONS + song[daw->bar]),
+		       sw_s.p(2.5), sw_s.gap(4), sw_s.items.center,
+		       sw_s.bg.base_200, sw_s.rounded.lg) {
 			track_header(ui, daw, &daw->tracks[k]);
 			track_steps(ui, daw, k);
 		}
@@ -691,10 +685,10 @@ int main(void)
 	struct daw daw = {
 		.bpm = 128,
 		.tracks = {
-			{ .name = "Kick", .color = SWAN_PRIMARY, .volume = 90 },
-			{ .name = "Snare", .color = SWAN_SECONDARY, .volume = 80 },
-			{ .name = "Hats", .color = SWAN_ACCENT, .volume = 50 },
-			{ .name = "Bass", .color = SWAN_WARNING, .volume = 80 },
+			{ .name = "Kick", .color = sw_c.primary, .volume = 90 },
+			{ .name = "Snare", .color = sw_c.secondary, .volume = 80 },
+			{ .name = "Hats", .color = sw_c.accent, .volume = 50 },
+			{ .name = "Bass", .color = sw_c.warning, .volume = 80 },
 		},
 	};
 
@@ -713,7 +707,7 @@ int main(void)
 	drums(&daw, 2, CHORUS, "xxxxxxxxxxxxxxxx");
 	bass(&daw, CHORUS, ".AA.CA.AGA.A.EA.");
 
-	struct swan_app app = {
+	sw_app app = {
 		.name = "Swan DAW",
 		.width = 740,
 		.height = 600,
@@ -726,7 +720,7 @@ int main(void)
 	const char *shot = getenv("SWAN_SHOT");
 	if (!shot || !*shot)
 		audio_start(&daw);
-	int status = swan_run(&app);
+	int status = sw_run(&app);
 	audio_stop(&daw);
 	pthread_mutex_destroy(&daw.lock);
 	return status;

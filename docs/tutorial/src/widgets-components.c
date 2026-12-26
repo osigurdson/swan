@@ -10,23 +10,23 @@ struct readings {
 	float wave[SAMPLES]; /* -1 to 1 */
 };
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	struct readings *r = data;
 
-	swan_row(ui, SWAN_ITEMS_CENTER) {
-		swan_battery(ui, 80, false);
-		swan_battery(ui, 22, false);
-		swan_battery(ui, 9, false);
-		swan_battery(ui, 50, true);
+	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+		sw_battery(ui, 80, false);
+		sw_battery(ui, 22, false);
+		sw_battery(ui, 9, false);
+		sw_battery(ui, 50, true);
 	}
-	swan_row(ui) {
-		swan_graph(ui, r->history, BARS, SWAN_FLEX_1, SWAN_H(12));
-		swan_waveform(ui, r->wave, SAMPLES, SWAN_FLEX_1, SWAN_H(12),
-			      SWAN_BG(SWAN_ACCENT));
+	sw_div(ui, sw_s.flex_row) {
+		sw_graph(ui, r->history, BARS, sw_s.flex_1, sw_s.h(12));
+		sw_waveform(ui, r->wave, SAMPLES, sw_s.flex_1, sw_s.h(12),
+			    sw_s.bg.accent);
 	}
-	swan_waveform(ui, r->wave, SAMPLES, SWAN_DOTTED, SWAN_FILLED,
-		      SWAN_W_FULL, SWAN_H(12));
+	sw_waveform(ui, r->wave, SAMPLES, sw_s.dotted, sw_s.filled, sw_s.w_full,
+		    sw_s.h(12));
 }
 
 int main(void)
@@ -38,7 +38,7 @@ int main(void)
 	for (int i = 0; i < SAMPLES; i++)
 		state.wave[i] = sinf(i * 0.09f) * sinf(i * 0.008f);
 
-	struct swan_app app = {
+	sw_app app = {
 		.name = "widgets-components",
 		.width = 440,
 		.height = 148,
@@ -46,5 +46,5 @@ int main(void)
 		.draw = draw,
 	};
 
-	return swan_run(&app);
+	return sw_run(&app);
 }

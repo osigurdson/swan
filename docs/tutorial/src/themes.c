@@ -3,50 +3,49 @@
 
 #include <string.h>
 
-static void swatch(struct swan_ui *ui, const char *name, enum swan_color color)
+static void swatch(sw_ui *ui, const char *name, sw_color color)
 {
-	swan_label(ui, name, SWAN_FLEX_1, SWAN_PY(2), SWAN_BG(color),
-		   SWAN_ROUNDED_MD, SWAN_TEXT_CENTER, SWAN_TEXT_XS);
+	sw_label(ui, name, sw_s.flex_1, sw_s.py(2), sw_s.bg_color(color),
+		 sw_s.rounded.md, sw_s.text.center, sw_s.text.xs);
 }
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	(void)data;
-	const char *name = swan_theme_name(ui);
+	const char *name = sw_theme_name(ui);
 	int current = 0, count = 0;
-	while (swan_theme_at(count)) {
-		if (strcmp(name, swan_theme_at(count)) == 0)
+	while (sw_theme_at(count)) {
+		if (strcmp(name, sw_theme_at(count)) == 0)
 			current = count;
 		count++;
 	}
 
-	swan_row(ui) {
-		swatch(ui, "primary", SWAN_PRIMARY);
-		swatch(ui, "secondary", SWAN_SECONDARY);
-		swatch(ui, "accent", SWAN_ACCENT);
-		swatch(ui, "neutral", SWAN_NEUTRAL);
+	sw_div(ui, sw_s.flex_row) {
+		swatch(ui, "primary", sw_c.primary);
+		swatch(ui, "secondary", sw_c.secondary);
+		swatch(ui, "accent", sw_c.accent);
+		swatch(ui, "neutral", sw_c.neutral);
 	}
-	swan_row(ui) {
-		swatch(ui, "info", SWAN_INFO);
-		swatch(ui, "success", SWAN_SUCCESS);
-		swatch(ui, "warning", SWAN_WARNING);
-		swatch(ui, "error", SWAN_ERROR);
+	sw_div(ui, sw_s.flex_row) {
+		swatch(ui, "info", sw_c.info);
+		swatch(ui, "success", sw_c.success);
+		swatch(ui, "warning", sw_c.warning);
+		swatch(ui, "error", sw_c.error);
 	}
-	swan_row(ui, SWAN_ITEMS_CENTER) {
-		swan_label(ui, name, SWAN_FONT_BOLD);
-		swan_spacer(ui);
-		if (swan_button(ui, "Prev", SWAN_SM, SWAN_OUTLINE))
-			swan_set_theme(ui, swan_theme_at((current + count - 1) %
-							 count));
-		if (swan_button(ui, "Next", SWAN_SM))
-			swan_set_theme(ui,
-				       swan_theme_at((current + 1) % count));
+	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+		sw_label(ui, name, sw_s.font.bold);
+		sw_spacer(ui);
+		if (sw_btn(ui, "Prev", sw_s.sm, sw_s.outline))
+			sw_set_theme(
+				ui, sw_theme_at((current + count - 1) % count));
+		if (sw_btn(ui, "Next", sw_s.sm))
+			sw_set_theme(ui, sw_theme_at((current + 1) % count));
 	}
 }
 
 int main(void)
 {
-	struct swan_app app = {
+	sw_app app = {
 		.name = "themes",
 		.width = 400,
 		.height = 128,
@@ -54,5 +53,5 @@ int main(void)
 		.draw = draw,
 	};
 
-	return swan_run(&app);
+	return sw_run(&app);
 }

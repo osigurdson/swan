@@ -22,24 +22,23 @@ static bool poll(void *data)
 	return true;
 }
 
-static void light(struct swan_ui *ui, uint32_t color)
+static void light(sw_ui *ui, sw_color color)
 {
-	swan_fill(ui, swan_space(ui, 32, 32), 0, color);
+	sw_fill(ui, sw_space(ui, 32, 32), 0, color);
 }
 
 /* Draw the state. No clock reads here. */
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	struct blink *blink = data;
 
-	swan_row(ui, SWAN_ITEMS_CENTER) {
-		swan_label(ui, blink->on ? "Blinking" : "Stopped");
+	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+		sw_label(ui, blink->on ? "Blinking" : "Stopped");
 		for (int i = 0; i < LIGHTS; i++) {
-			light(ui, blink->on && blink->lit == i ?
-					  swan_color(ui, SWAN_WARNING) :
-					  swan_color(ui, SWAN_BASE_300));
+			light(ui, blink->on && blink->lit == i ? sw_c.warning :
+								 sw_c.base_300);
 		}
-		if (swan_button(ui, blink->on ? "Stop" : "Start")) {
+		if (sw_btn(ui, blink->on ? "Stop" : "Start")) {
 			blink->on = !blink->on;
 		}
 	}
@@ -48,7 +47,7 @@ static void draw(struct swan_ui *ui, void *data)
 int main(void)
 {
 	struct blink blink = { .on = true };
-	struct swan_app app = {
+	sw_app app = {
 		.name = "blink",
 		.state = &blink,
 		.draw = draw,
@@ -56,5 +55,5 @@ int main(void)
 		.poll_ms = 100,
 	};
 
-	return swan_run(&app);
+	return sw_run(&app);
 }

@@ -32,28 +32,28 @@ static bool poll(void *data)
 	return true;
 }
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	struct meter *m = data;
 
-	swan_row(ui, SWAN_ITEMS_CENTER) {
-		swan_label(ui, "Memory", SWAN_FONT_BOLD);
-		swan_label(ui, m->text, SWAN_TEXT(SWAN_MUTED));
-		swan_spacer(ui);
-		if (swan_button(ui, m->paused ? "Resume" : "Pause", SWAN_SM,
-				SWAN_GHOST)) {
+	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+		sw_label(ui, "Memory", sw_s.font.bold);
+		sw_label(ui, m->text, sw_s.text.muted);
+		sw_spacer(ui);
+		if (sw_btn(ui, m->paused ? "Resume" : "Pause", sw_s.sm,
+			   sw_s.ghost)) {
 			m->paused = !m->paused;
 		}
 	}
-	swan_progress(ui, m->used, SWAN_W_FULL,
-		      SWAN_BG(m->used > 85 ? SWAN_ERROR : SWAN_PRIMARY));
-	swan_graph(ui, m->history, HISTORY, SWAN_W_FULL, SWAN_GROW(1));
+	sw_progress(ui, m->used, sw_s.w_full,
+		    m->used > 85 ? sw_s.bg.error : sw_s.bg.primary);
+	sw_graph(ui, m->history, HISTORY, sw_s.w_full, sw_s.grow(1));
 }
 
 int main(void)
 {
 	struct meter meter = { 0 };
-	struct swan_app app = {
+	sw_app app = {
 		.name = "meter",
 		.width = 360,
 		.height = 160,
@@ -63,5 +63,5 @@ int main(void)
 		.poll_ms = 1000,
 	};
 
-	return swan_run(&app);
+	return sw_run(&app);
 }

@@ -11,8 +11,8 @@ static float graph_percent(float value)
 	return value > 100 ? 100 : value;
 }
 
-static void paint_dotted_graph(const struct swan_canvas *canvas,
-			       const void *data, size_t bytes)
+static void paint_dotted_graph(const sw_canvas *canvas, const void *data,
+			       size_t bytes)
 {
 	const float *values = data;
 	int count = (int)(bytes / sizeof *values);
@@ -35,18 +35,17 @@ static void paint_dotted_graph(const struct swan_canvas *canvas,
 		if (peak > 0 && !level)
 			level = 1;
 		for (int y = 0; y < rows; y++) {
-			struct swan_rect dot = { left + x * DOT_PITCH,
-						 top + y * DOT_PITCH, DOT_SIZE,
-						 DOT_SIZE };
-			swan_canvas_fill(canvas, dot,
-					 y >= rows - level ? canvas->color :
-							     canvas->track);
+			sw_rect dot = { left + x * DOT_PITCH,
+					top + y * DOT_PITCH, DOT_SIZE,
+					DOT_SIZE };
+			sw_canvas_fill(canvas, dot,
+				       y >= rows - level ? canvas->color :
+							   canvas->track);
 		}
 	}
 }
 
-static void paint_graph(const struct swan_canvas *canvas, const void *data,
-			size_t bytes)
+static void paint_graph(const sw_canvas *canvas, const void *data, size_t bytes)
 {
 	const float *values = data;
 	int count = (int)(bytes / sizeof *values);
@@ -61,25 +60,23 @@ static void paint_graph(const struct swan_canvas *canvas, const void *data,
 		if (h < 1) {
 			h = 1;
 		}
-		swan_canvas_fill(canvas,
-				 (struct swan_rect){ x0, canvas->height - h,
-						     x1 - x0, h },
-				 canvas->color);
+		sw_canvas_fill(canvas,
+			       (sw_rect){ x0, canvas->height - h, x1 - x0, h },
+			       canvas->color);
 	}
 }
 
-void swan_graph_with(struct swan_ui *ui, const float *values, int count,
-		     const struct swan_style *styles, int style_count)
+void sw_graph_with(sw_ui *ui, const float *values, int count,
+		   const sw_style *styles, int style_count)
 {
 	if (count < 0 || (count && !values) ||
 	    (size_t)count > SIZE_MAX / sizeof *values) {
-		fputs("swan_graph: pass an array and its length\n", stderr);
+		fputs("sw_graph: pass an array and its length\n", stderr);
 		abort();
 	}
-	struct swan_drawing drawing = { 160, 48, paint_graph, values,
-					(size_t)count * sizeof *values };
-	for (int i = 0; i < style_count; i++)
-		if (styles[i].kind == SWAN__DOTTED)
-			drawing.paint = paint_dotted_graph;
-	swan_custom_with(ui, &drawing, styles, style_count);
+	sw_drawing drawing = { 160, 48, paint_graph, values,
+			       (size_t)count * sizeof *values };
+	if (has_style(styles, style_count, SW__DOTTED))
+		drawing.paint = paint_dotted_graph;
+	sw_custom_with(ui, &drawing, styles, style_count);
 }

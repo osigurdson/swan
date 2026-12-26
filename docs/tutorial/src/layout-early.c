@@ -8,28 +8,28 @@ struct inbox {
 	bool empty;
 };
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	struct inbox *box = data;
 	char text[32];
 
-	swan_row(ui, SWAN_ITEMS_CENTER, SWAN_BG(SWAN_BASE_200), SWAN_P(1),
-		 SWAN_ROUNDED_MD) {
-		swan_label(ui, "Inbox", SWAN_FONT_BOLD);
+	sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.bg.base_200,
+	       sw_s.p(1), sw_s.rounded.md) {
+		sw_label(ui, "Inbox", sw_s.font.bold);
 		if (box->empty) {
-			swan_row_end(ui);
+			sw_div_end(ui);
 			return;
 		}
-		swan_spacer(ui);
+		sw_spacer(ui);
 		snprintf(text, sizeof text, "%d unread", box->unread);
-		swan_label(ui, text, SWAN_TEXT(SWAN_MUTED));
+		sw_label(ui, text, sw_s.text.muted);
 	}
 }
 
 int main(void)
 {
 	struct inbox box = { .unread = 3, .empty = true };
-	struct swan_app app = {
+	sw_app app = {
 		.name = "layout-early",
 		.width = 320,
 		.height = 80,
@@ -37,5 +37,5 @@ int main(void)
 		.draw = draw,
 	};
 
-	return swan_run(&app);
+	return sw_run(&app);
 }

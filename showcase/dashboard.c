@@ -275,17 +275,17 @@ static float nice_max(float v)
 	return 10 * p;
 }
 
-/* Drawing. Every chart is a stock swan_graph (values 0 to 100) and every
- * meter a swan_progress. */
+/* Drawing. Every chart is a stock sw_graph (values 0 to 100) and every
+ * meter a sw_progress. */
 
 /* A raised panel. */
-#define CARD(ui, ...)                                                        \
-	swan_col(ui, SWAN_P_PX(16), SWAN_GAP_PX(10), SWAN_BG(SWAN_BASE_200), \
-		 SWAN_ROUNDED(12), __VA_ARGS__)
+#define CARD(ui, ...)                                                \
+	sw_div(ui, sw_s.p_px(16), sw_s.gap_px(10), sw_s.bg.base_200, \
+	       sw_s.rounded.px(12), __VA_ARGS__)
 
-#define MUTED SWAN_TEXT(SWAN_MUTED), SWAN_TEXT_SM
+#define MUTED sw_s.text.muted, sw_s.text.sm
 
-/* Scale values to 0-100 of max, for swan_graph. */
+/* Scale values to 0-100 of max, for sw_graph. */
 static void scale(float *out, const float *in, int count, float max)
 {
 	for (int i = 0; i < count; i++) {
@@ -319,9 +319,9 @@ struct layout {
 	bool tabs, tile_graphs;
 };
 
-static struct layout layout_for(struct swan_ui *ui)
+static struct layout layout_for(sw_ui *ui)
 {
-	struct swan_rect r = swan_window_rect(ui);
+	sw_rect r = sw_window_rect(ui);
 	struct layout l = {
 		.width = r.w >= 1000 ? WIDE :
 			 r.w >= 640  ? MEDIUM :
@@ -340,67 +340,67 @@ struct tile {
 	const char *name;
 	char value[32], detail[64];
 	float minute[60];
-	enum swan_color color;
+	sw_color color;
 };
 
-static void tile(struct swan_ui *ui, const struct tile *t, bool graph)
+static void tile(sw_ui *ui, const struct tile *t, bool graph)
 {
-	CARD(ui, SWAN_FLEX_1, SWAN_GAP_PX(4))
+	CARD(ui, sw_s.flex_1, sw_s.gap_px(4))
 	{
-		swan_label(ui, t->name, MUTED);
-		swan_label(ui, t->value, SWAN_TEXT_XL, SWAN_FONT_BOLD);
-		swan_label(ui, t->detail, MUTED);
+		sw_label(ui, t->name, MUTED);
+		sw_label(ui, t->value, sw_s.text.xl, sw_s.font.bold);
+		sw_label(ui, t->detail, MUTED);
 		if (graph) {
-			swan_graph(ui, t->minute, 60, SWAN_W_FULL,
-				   SWAN_H_PX(32), SWAN_BG(t->color));
+			sw_graph(ui, t->minute, 60, sw_s.w_full, sw_s.h_px(32),
+				 sw_s.bg_color(t->color));
 		}
 	}
 }
 
 /* Narrow windows put the system line under the header, not beside it. */
-static void header(struct swan_ui *ui, struct state *s, const struct layout *l)
+static void header(sw_ui *ui, struct state *s, const struct layout *l)
 {
 	bool narrow = l->width == NARROW;
 	char sub[160];
 
 	snprintf(sub, sizeof sub, "%s  \u00b7  %s  \u00b7  %d threads",
 		 s->kernel, s->uptime, s->online);
-	swan_row(ui, SWAN_ITEMS_CENTER, SWAN_PX_PX(4), SWAN_GAP_PX(12)) {
-		swan_col(ui, SWAN_GAP_PX(2)) {
-			swan_label(ui, s->host, SWAN_TEXT_XL, SWAN_FONT_BOLD);
+	sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.px_px(4),
+	       sw_s.gap_px(12)) {
+		sw_div(ui, sw_s.gap_px(2)) {
+			sw_label(ui, s->host, sw_s.text.xl, sw_s.font.bold);
 			if (!narrow) {
-				swan_label(ui, sub, MUTED);
+				sw_label(ui, sub, MUTED);
 			}
 		}
-		swan_spacer(ui);
-		swan_row(ui, SWAN_GAP_PX(6), SWAN_PX_PX(12), SWAN_PY_PX(6),
-			 SWAN_ITEMS_CENTER, SWAN_BG(SWAN_BASE_200),
-			 SWAN_ROUNDED_FULL) {
-			swan_label(ui, "\uf111", SWAN_TEXT(SWAN_SUCCESS),
-				   SWAN_TEXT_SM);
-			swan_label(ui, "Live", SWAN_TEXT_SM);
+		sw_spacer(ui);
+		sw_div(ui, sw_s.flex_row, sw_s.gap_px(6), sw_s.px_px(12),
+		       sw_s.py_px(6), sw_s.items.center, sw_s.bg.base_200,
+		       sw_s.rounded.full) {
+			sw_label(ui, "\uf111", sw_s.text.success, sw_s.text.sm);
+			sw_label(ui, "Live", sw_s.text.sm);
 		}
-		swan_label(ui, s->clock, SWAN_TEXT_LG, SWAN_FONT_BOLD);
-		if (swan_button(ui, swan_theme_name(ui), SWAN_SM, SWAN_OUTLINE,
-				SWAN_W_PX(110))) {
-			swan_next_theme(ui);
+		sw_label(ui, s->clock, sw_s.text.lg, sw_s.font.bold);
+		if (sw_btn(ui, sw_theme_name(ui), sw_s.sm, sw_s.outline,
+			   sw_s.w_px(110))) {
+			sw_next_theme(ui);
 		}
 	}
 	if (narrow) {
-		swan_row(ui, SWAN_PX_PX(4)) {
-			swan_label(ui, sub, MUTED);
+		sw_div(ui, sw_s.flex_row, sw_s.px_px(4)) {
+			sw_label(ui, sub, MUTED);
 		}
 	}
 }
 
-static void tiles(struct swan_ui *ui, struct state *s, const struct layout *l)
+static void tiles(sw_ui *ui, struct state *s, const struct layout *l)
 {
 	const int last = HISTORY - 1, minute = HISTORY - 60;
 	struct tile t[4] = {
-		{ .name = "CPU", .color = SWAN_PRIMARY },
-		{ .name = "Memory", .color = SWAN_SECONDARY },
-		{ .name = "Network", .color = SWAN_ACCENT },
-		{ .name = "Load", .color = SWAN_INFO },
+		{ .name = "CPU", .color = sw_c.primary },
+		{ .name = "Memory", .color = sw_c.secondary },
+		{ .name = "Network", .color = sw_c.accent },
+		{ .name = "Load", .color = sw_c.info },
 	};
 	char a[24], b[24];
 
@@ -435,7 +435,7 @@ static void tiles(struct swan_ui *ui, struct state *s, const struct layout *l)
 	      nice_max((float)(s->cores_count ? s->cores_count : 1)));
 
 	if (l->tile_columns == 4) {
-		swan_row(ui, SWAN_GAP_PX(12)) {
+		sw_div(ui, sw_s.flex_row, sw_s.gap_px(12)) {
 			for (int i = 0; i < 4; i++) {
 				tile(ui, &t[i], l->tile_graphs);
 			}
@@ -443,7 +443,7 @@ static void tiles(struct swan_ui *ui, struct state *s, const struct layout *l)
 		return;
 	}
 	for (int pair = 0; pair < 4; pair += 2) {
-		swan_row(ui, SWAN_GAP_PX(12)) {
+		sw_div(ui, sw_s.flex_row, sw_s.gap_px(12)) {
 			tile(ui, &t[pair], l->tile_graphs);
 			tile(ui, &t[pair + 1], l->tile_graphs);
 		}
@@ -451,55 +451,53 @@ static void tiles(struct swan_ui *ui, struct state *s, const struct layout *l)
 }
 
 /* A title on the left, a muted note on the right. */
-static void title(struct swan_ui *ui, const char *name, const char *note)
+static void title(sw_ui *ui, const char *name, const char *note)
 {
-	swan_row(ui, SWAN_ITEMS_CENTER) {
-		swan_label(ui, name, SWAN_FONT_BOLD);
-		swan_spacer(ui);
-		swan_label(ui, note, MUTED);
+	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+		sw_label(ui, name, sw_s.font.bold);
+		sw_spacer(ui);
+		sw_label(ui, note, MUTED);
 	}
 }
 
 /* A labelled graph: the scale's top and bottom down the left. */
-static void chart(struct swan_ui *ui, const float *values, int count,
-		  const char *top, enum swan_color color)
+static void chart(sw_ui *ui, const float *values, int count, const char *top,
+		  sw_color color)
 {
-	swan_row(ui, SWAN_GROW(1), SWAN_GAP_PX(8)) {
-		swan_col(ui, SWAN_JUSTIFY_BETWEEN, SWAN_W_PX(56)) {
-			swan_label(ui, top, MUTED, SWAN_TEXT_RIGHT,
-				   SWAN_W_FULL);
-			swan_label(ui, "0", MUTED, SWAN_TEXT_RIGHT,
-				   SWAN_W_FULL);
+	sw_div(ui, sw_s.flex_row, sw_s.grow(1), sw_s.gap_px(8)) {
+		sw_div(ui, sw_s.justify.between, sw_s.w_px(56)) {
+			sw_label(ui, top, MUTED, sw_s.text.right, sw_s.w_full);
+			sw_label(ui, "0", MUTED, sw_s.text.right, sw_s.w_full);
 		}
-		swan_graph(ui, values, count, SWAN_FLEX_1, SWAN_H_FULL,
-			   SWAN_BG(color));
+		sw_graph(ui, values, count, sw_s.flex_1, sw_s.h_full,
+			 sw_s.bg_color(color));
 	}
 }
 
-static void time_axis(struct swan_ui *ui)
+static void time_axis(sw_ui *ui)
 {
-	swan_row(ui) {
-		swan_label(ui, "", SWAN_W_PX(56));
-		swan_label(ui, "2 min ago", MUTED);
-		swan_spacer(ui);
-		swan_label(ui, "now", MUTED);
+	sw_div(ui, sw_s.flex_row) {
+		sw_label(ui, "", sw_s.w_px(56));
+		sw_label(ui, "2 min ago", MUTED);
+		sw_spacer(ui);
+		sw_label(ui, "now", MUTED);
 	}
 }
 
-static void cpu_card(struct swan_ui *ui, struct state *s, int grow)
+static void cpu_card(sw_ui *ui, struct state *s, int grow)
 {
 	char note[48];
 
 	snprintf(note, sizeof note, "All logical CPUs");
-	CARD(ui, SWAN_GROW(grow))
+	CARD(ui, sw_s.grow(grow))
 	{
 		title(ui, "CPU usage", note);
-		chart(ui, s->busy, HISTORY, "100%", SWAN_PRIMARY);
+		chart(ui, s->busy, HISTORY, "100%", sw_c.primary);
 		time_axis(ui);
 	}
 }
 
-static void cores_card(struct swan_ui *ui, struct state *s, int grow)
+static void cores_card(sw_ui *ui, struct state *s, int grow)
 {
 	char note[32], busiest[32];
 	int top = 0, busy = 0;
@@ -510,20 +508,20 @@ static void cores_card(struct swan_ui *ui, struct state *s, int grow)
 	}
 	snprintf(note, sizeof note, "%d of %d over 50%%", busy, s->cores_count);
 	snprintf(busiest, sizeof busiest, "cpu%d at %.0f%%", top, s->core[top]);
-	CARD(ui, SWAN_GROW(grow))
+	CARD(ui, sw_s.grow(grow))
 	{
 		title(ui, "Per core", note);
-		swan_graph(ui, s->core, s->cores_count, SWAN_W_FULL,
-			   SWAN_FLEX_1, SWAN_BG(SWAN_PRIMARY));
-		swan_row(ui) {
-			swan_label(ui, "Busiest", MUTED);
-			swan_spacer(ui);
-			swan_label(ui, busiest, SWAN_TEXT_SM, SWAN_FONT_BOLD);
+		sw_graph(ui, s->core, s->cores_count, sw_s.w_full, sw_s.flex_1,
+			 sw_s.bg.primary);
+		sw_div(ui, sw_s.flex_row) {
+			sw_label(ui, "Busiest", MUTED);
+			sw_spacer(ui);
+			sw_label(ui, busiest, sw_s.text.sm, sw_s.font.bold);
 		}
 	}
 }
 
-static void network_card(struct swan_ui *ui, struct state *s, int grow)
+static void network_card(sw_ui *ui, struct state *s, int grow)
 {
 	float max = net_max(s, 0), rx[HISTORY], tx[HISTORY];
 	char top[24], down[40], up[40], rate[24];
@@ -536,65 +534,65 @@ static void network_card(struct swan_ui *ui, struct state *s, int grow)
 	format_bytes(rate, sizeof rate, s->tx[HISTORY - 1], "/s");
 	snprintf(up, sizeof up, "\u2191 Up  %s", rate);
 
-	CARD(ui, SWAN_GROW(grow))
+	CARD(ui, sw_s.grow(grow))
 	{
 		title(ui, "Network", "one scale for both");
-		swan_label(ui, down, SWAN_TEXT_SM);
-		chart(ui, rx, HISTORY, top, SWAN_ACCENT);
-		swan_label(ui, up, SWAN_TEXT_SM);
-		chart(ui, tx, HISTORY, top, SWAN_INFO);
+		sw_label(ui, down, sw_s.text.sm);
+		chart(ui, rx, HISTORY, top, sw_c.accent);
+		sw_label(ui, up, sw_s.text.sm);
+		chart(ui, tx, HISTORY, top, sw_c.info);
 		time_axis(ui);
 	}
 }
 
 /* A name and a value over a thin bar. */
-static void meter(struct swan_ui *ui, const char *name, const char *value,
-		  float percent, enum swan_color color)
+static void meter(sw_ui *ui, const char *name, const char *value, float percent,
+		  sw_color color)
 {
-	swan_col(ui, SWAN_GAP_PX(6)) {
-		swan_row(ui) {
-			swan_label(ui, name, SWAN_TEXT_SM);
-			swan_spacer(ui);
-			swan_label(ui, value, MUTED);
+	sw_div(ui, sw_s.gap_px(6)) {
+		sw_div(ui, sw_s.flex_row) {
+			sw_label(ui, name, sw_s.text.sm);
+			sw_spacer(ui);
+			sw_label(ui, value, MUTED);
 		}
-		swan_progress(ui, percent, SWAN_W_FULL, SWAN_H_PX(6),
-			      SWAN_BG(color));
+		sw_progress(ui, percent, sw_s.w_full, sw_s.h_px(6),
+			    sw_s.bg_color(color));
 	}
 }
 
-static void memory_card(struct swan_ui *ui, struct state *s, int grow)
+static void memory_card(sw_ui *ui, struct state *s, int grow)
 {
 	double total = s->mem_total ? (double)s->mem_total : 1;
 	char a[24], b[24], value[64];
 
-	CARD(ui, SWAN_GROW(grow), SWAN_GAP_PX(14))
+	CARD(ui, sw_s.grow(grow), sw_s.gap_px(14))
 	{
 		format_gib(a, sizeof a, total);
 		title(ui, "Memory", a);
 
 		format_gib(a, sizeof a, (double)s->mem_used);
 		meter(ui, "Used", a, (float)(100 * s->mem_used / total),
-		      SWAN_SECONDARY);
+		      sw_c.secondary);
 		format_gib(a, sizeof a, s->mem_available);
 		meter(ui, "Available", a,
-		      (float)(100 * s->mem_available / total), SWAN_SECONDARY);
+		      (float)(100 * s->mem_available / total), sw_c.secondary);
 		if (s->swap_total) {
 			format_gib(a, sizeof a, (double)s->swap_used);
 			format_gib(b, sizeof b, (double)s->swap_total);
 			snprintf(value, sizeof value, "%s of %s", a, b);
 			meter(ui, "Swap", value,
 			      (float)(100.0 * s->swap_used / s->swap_total),
-			      SWAN_SECONDARY);
+			      sw_c.secondary);
 		}
 	}
 }
 
-static void disks_card(struct swan_ui *ui, struct state *s, int grow)
+static void disks_card(sw_ui *ui, struct state *s, int grow)
 {
 	char note[16];
 
 	snprintf(note, sizeof note, "%d mounted", s->disk_count);
-	CARD(ui, SWAN_GROW(grow), SWAN_GAP_PX(14))
+	CARD(ui, sw_s.grow(grow), sw_s.gap_px(14))
 	{
 		title(ui, "Disks", note);
 		for (int i = 0; i < s->disk_count; i++) {
@@ -606,22 +604,21 @@ static void disks_card(struct swan_ui *ui, struct state *s, int grow)
 			snprintf(value, sizeof value, "%s / %s", used, size);
 			/* Status colours only when a disk is nearly full. */
 			meter(ui, d->mount, value, pct,
-			      pct >= 95 ? SWAN_ERROR :
-			      pct >= 85 ? SWAN_WARNING :
-					  SWAN_PRIMARY);
+			      pct >= 95 ? sw_c.error :
+			      pct >= 85 ? sw_c.warning :
+					  sw_c.primary);
 		}
 	}
 }
 
 /* A segmented control for the tabs. */
-static void tab_bar(struct swan_ui *ui, struct state *s)
+static void tab_bar(sw_ui *ui, struct state *s)
 {
-	swan_row(ui, SWAN_P_PX(4), SWAN_GAP_PX(4), SWAN_BG(SWAN_BASE_200),
-		 SWAN_ROUNDED(10)) {
+	sw_div(ui, sw_s.flex_row, sw_s.p_px(4), sw_s.gap_px(4),
+	       sw_s.bg.base_200, sw_s.rounded.px(10)) {
 		for (int i = 0; i < TABS; i++) {
-			if (swan_button(ui, tab_names[i], SWAN_SM, SWAN_FLEX_1,
-					i == s->tab ? SWAN_BG(SWAN_PRIMARY) :
-						      SWAN_GHOST)) {
+			if (sw_btn(ui, tab_names[i], sw_s.sm, sw_s.flex_1,
+				   i == s->tab ? sw_s.primary : sw_s.ghost)) {
 				s->tab = i;
 			}
 		}
@@ -629,35 +626,34 @@ static void tab_bar(struct swan_ui *ui, struct state *s)
 }
 
 /* The CPU cards: side by side, or stacked in a narrow window. */
-static void cpu_group(struct swan_ui *ui, struct state *s,
-		      const struct layout *l)
+static void cpu_group(sw_ui *ui, struct state *s, const struct layout *l)
 {
 	if (l->width == NARROW) {
 		cpu_card(ui, s, 1);
 		cores_card(ui, s, 1);
 		return;
 	}
-	swan_row(ui, SWAN_GROW(1), SWAN_GAP_PX(12)) {
+	sw_div(ui, sw_s.flex_row, sw_s.grow(1), sw_s.gap_px(12)) {
 		cpu_card(ui, s, 2);
 		cores_card(ui, s, 1);
 	}
 }
 
 /* Side by side even when narrow: stacked, they're too tall to fit. */
-static void storage_group(struct swan_ui *ui, struct state *s)
+static void storage_group(sw_ui *ui, struct state *s)
 {
-	swan_row(ui, SWAN_GAP_PX(12)) {
+	sw_div(ui, sw_s.flex_row, sw_s.gap_px(12)) {
 		memory_card(ui, s, 1);
 		disks_card(ui, s, 1);
 	}
 }
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	struct state *s = data;
 	struct layout l = layout_for(ui);
 
-	swan_col(ui, SWAN_GROW(1), SWAN_P_PX(8), SWAN_GAP_PX(12)) {
+	sw_div(ui, sw_s.grow(1), sw_s.p_px(8), sw_s.gap_px(12)) {
 		header(ui, s, &l);
 		tiles(ui, s, &l);
 		if (l.tabs) {
@@ -675,7 +671,8 @@ static void draw(struct swan_ui *ui, void *data)
 			}
 		} else if (l.width == WIDE) {
 			cpu_group(ui, s, &l);
-			swan_row(ui, SWAN_GROW(1), SWAN_GAP_PX(12)) {
+			sw_div(ui, sw_s.flex_row, sw_s.grow(1),
+			       sw_s.gap_px(12)) {
 				network_card(ui, s, 2);
 				memory_card(ui, s, 1);
 				disks_card(ui, s, 1);
@@ -707,7 +704,7 @@ int main(void)
 		find_sensor(&state, "/sys/class/thermal/thermal_zone*/type",
 			    "type", "temp");
 
-	struct swan_app app = {
+	sw_app app = {
 		.name = "dashboard",
 		.width = 1080,
 		.height = 720,
@@ -716,5 +713,5 @@ int main(void)
 		.poll = sample,
 		.poll_ms = 1000,
 	};
-	return swan_run(&app);
+	return sw_run(&app);
 }

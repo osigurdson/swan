@@ -21,12 +21,12 @@ cat >clock.c <<'C'
 
 int main(void)
 {
-	struct swan_app app = {
+	sw_app app = {
 		.name = "Clock Test",
 		.width = 120,
 		.height = 60,
 	};
-	return swan_run(&app);
+	return sw_run(&app);
 }
 C
 cat >plain.c <<'C'
@@ -34,8 +34,8 @@ cat >plain.c <<'C'
 
 int main(void)
 {
-	struct swan_app app = {.width = 120, .height = 60};
-	return swan_run(&app);
+	sw_app app = {.width = 120, .height = 60};
+	return sw_run(&app);
 }
 C
 cat >clock.svg <<'SVG'

@@ -1,36 +1,38 @@
 /* Padding goes inside a container's background; sizes fix a container's box. */
 #include "swan.h"
 
-static void draw(struct swan_ui *ui, void *state)
+static void draw(sw_ui *ui, void *state)
 {
 	(void)state;
 
-	swan_col(ui) {
-		swan_label(ui, "SWAN_P(2): 8 px all round", SWAN_TEXT(SWAN_MUTED));
-		swan_row(ui, SWAN_BG(SWAN_BASE_200), SWAN_P(2), SWAN_ROUNDED_MD) {
-			swan_label(ui, "padded");
+	sw_div(ui) {
+		sw_label(ui, "sw_s.p(2): 8 px all round", sw_s.text.muted);
+		sw_div(ui, sw_s.flex_row, sw_s.bg.base_200, sw_s.p(2),
+		       sw_s.rounded.md) {
+			sw_label(ui, "padded");
 		}
-		swan_label(ui, "SWAN_PX(6) and SWAN_PY(1)", SWAN_TEXT(SWAN_MUTED));
-		swan_row(ui, SWAN_BG(SWAN_BASE_200), SWAN_PX(6), SWAN_PY(1),
-			 SWAN_ROUNDED_MD) {
-			swan_label(ui, "padded");
+		sw_label(ui, "sw_s.px(6) and sw_s.py(1)", sw_s.text.muted);
+		sw_div(ui, sw_s.flex_row, sw_s.bg.base_200, sw_s.px(6),
+		       sw_s.py(1), sw_s.rounded.md) {
+			sw_label(ui, "padded");
 		}
-		swan_label(ui, "SWAN_W_PX(120) and SWAN_H(10)", SWAN_TEXT(SWAN_MUTED));
-		swan_row(ui, SWAN_W_PX(120), SWAN_H(10), SWAN_ITEMS_CENTER,
-			 SWAN_BG(SWAN_BASE_200), SWAN_P(1), SWAN_ROUNDED_MD) {
-			swan_label(ui, "fixed");
+		sw_label(ui, "sw_s.w_px(120) and sw_s.h(10)", sw_s.text.muted);
+		sw_div(ui, sw_s.flex_row, sw_s.w_px(120), sw_s.h(10),
+		       sw_s.items.center, sw_s.bg.base_200, sw_s.p(1),
+		       sw_s.rounded.md) {
+			sw_label(ui, "fixed");
 		}
 	}
 }
 
 int main(void)
 {
-	struct swan_app app = {
+	sw_app app = {
 		.name = "layout-spacing",
 		.width = 320,
 		.height = 240,
 		.draw = draw,
 	};
 
-	return swan_run(&app);
+	return sw_run(&app);
 }

@@ -17,7 +17,7 @@ static bool poll(void *data)
 	return true;
 }
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	struct cache *c = data;
 	char ticks[32], level[32];
@@ -25,25 +25,24 @@ static void draw(struct swan_ui *ui, void *data)
 	snprintf(ticks, sizeof ticks, "tick %u", c->ticks);
 	snprintf(level, sizeof level, "level %d%%", c->level);
 
-	swan_col(ui, SWAN_CACHE(c->level_version), SWAN_P(2),
-		 SWAN_BG(SWAN_BASE_200)) {
-		swan_label(ui, level);
-		swan_progress(ui, c->level, SWAN_W_FULL);
-		if (swan_button(ui, "Raise", SWAN_SM)) {
+	sw_div(ui, sw_s.cache(c->level_version), sw_s.p(2), sw_s.bg.base_200) {
+		sw_label(ui, level);
+		sw_progress(ui, c->level, sw_s.w_full);
+		if (sw_btn(ui, "Raise", sw_s.sm)) {
 			c->level = (c->level + 10) % 110;
 			c->level_version++;
 		}
 	}
-	swan_row(ui, SWAN_CACHE(c->ticks_version), SWAN_P(2),
-		 SWAN_BG(SWAN_BASE_200)) {
-		swan_label(ui, ticks);
+	sw_div(ui, sw_s.flex_row, sw_s.cache(c->ticks_version), sw_s.p(2),
+	       sw_s.bg.base_200) {
+		sw_label(ui, ticks);
 	}
 }
 
 int main(void)
 {
 	struct cache cache = { .level = 40 };
-	struct swan_app app = {
+	sw_app app = {
 		.name = "cache",
 		.width = 280,
 		.height = 160,
@@ -53,5 +52,5 @@ int main(void)
 		.poll_ms = 100,
 	};
 
-	return swan_run(&app);
+	return sw_run(&app);
 }

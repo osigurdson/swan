@@ -1,23 +1,23 @@
 /* Progress bars in three sizes. */
 #include "swan.h"
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	(void)data;
 
-	swan_progress(ui, 35, SWAN_SM, SWAN_W_FULL);
-	swan_progress(ui, 60, SWAN_W_FULL);
-	swan_progress(ui, 85, SWAN_LG, SWAN_W_FULL, SWAN_BG(SWAN_WARNING));
+	sw_progress(ui, 35, sw_s.sm, sw_s.w_full);
+	sw_progress(ui, 60, sw_s.w_full);
+	sw_progress(ui, 85, sw_s.lg, sw_s.w_full, sw_s.bg.warning);
 }
 
 int main(void)
 {
-	struct swan_app app = {
+	sw_app app = {
 		.name = "widgets-progress",
 		.width = 320,
 		.height = 60,
 		.draw = draw,
 	};
 
-	return swan_run(&app);
+	return sw_run(&app);
 }

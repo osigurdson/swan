@@ -24,20 +24,21 @@ static bool poll(void *data)
 	return true;
 }
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	struct clock_state *c = data;
 
-	swan_col(ui, SWAN_H_FULL, SWAN_CENTER, SWAN_GAP(0.5)) {
-		swan_label(ui, c->time, SWAN_TEXT_2XL, SWAN_FONT_BOLD);
-		swan_label(ui, c->date, SWAN_TEXT(SWAN_MUTED));
+	sw_div(ui, sw_s.h_full, sw_s.items.center, sw_s.justify.center,
+	       sw_s.gap(0.5)) {
+		sw_label(ui, c->time, sw_s.text._2xl, sw_s.font.bold);
+		sw_label(ui, c->date, sw_s.text.muted);
 	}
 }
 
 int main(void)
 {
 	struct clock_state state = { 0 };
-	struct swan_app app = {
+	sw_app app = {
 		.name = "clock",
 		.width = 240,
 		.height = 80,
@@ -47,5 +48,5 @@ int main(void)
 		.poll_ms = 250,
 	};
 
-	return swan_run(&app);
+	return sw_run(&app);
 }

@@ -6,9 +6,9 @@
 #include <stdlib.h>
 #include <time.h>
 
-int swan_run(const struct swan_app *app)
+int sw_run(const sw_app *app)
 {
-	struct swan_ui ui;
+	sw_ui ui;
 	const char *polls = getenv("SHOT_POLLS");
 	int n = polls ? atoi(polls) : 1;
 
@@ -19,7 +19,7 @@ int swan_run(const struct swan_app *app)
 	if (!ui_init(&ui, app)) {
 		return 1;
 	}
-	swan__fit(&ui);
+	sw__fit(&ui);
 	ui_set_scale(&ui, 360);
 	int w = ui.width * 3, h = ui.height * 3;
 	uint32_t *px = malloc(sizeof *px * (size_t)w * (size_t)h);

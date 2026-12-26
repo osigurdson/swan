@@ -5,7 +5,7 @@
 #include <stdlib.h>
 
 /* Each display column spans its samples' minimum and maximum. */
-static void paint_columns(const struct swan_canvas *canvas, const void *data,
+static void paint_columns(const sw_canvas *canvas, const void *data,
 			  size_t bytes, bool dotted)
 {
 	const float *pairs = data;
@@ -21,17 +21,15 @@ static void paint_columns(const struct swan_canvas *canvas, const void *data,
 		width = dot_count(canvas->width);
 		left = dot_offset(canvas->width, width);
 		for (int x = 0; x < width; x++) {
-			swan_canvas_fill(canvas,
-					 (struct swan_rect){
-						 left + x * DOT_PITCH, center,
-						 DOT_SIZE, DOT_SIZE },
-					 baseline);
+			sw_canvas_fill(canvas,
+				       (sw_rect){ left + x * DOT_PITCH, center,
+						  DOT_SIZE, DOT_SIZE },
+				       baseline);
 		}
 	} else {
-		swan_canvas_fill(canvas,
-				 (struct swan_rect){ 0, canvas->height / 2,
-						     width, 1 },
-				 baseline);
+		sw_canvas_fill(canvas,
+			       (sw_rect){ 0, canvas->height / 2, width, 1 },
+			       baseline);
 	}
 	if (!buckets) {
 		return;
@@ -67,34 +65,33 @@ static void paint_columns(const struct swan_canvas *canvas, const void *data,
 			if (top == canvas->height) {
 				top--;
 			}
-			swan_canvas_fill(
-				canvas,
-				(struct swan_rect){
-					x, top, 1,
-					bottom - top > 1 ? bottom - top : 1 },
-				canvas->color);
+			sw_canvas_fill(canvas,
+				       (sw_rect){ x, top, 1,
+						  bottom - top > 1 ?
+							  bottom - top :
+							  1 },
+				       canvas->color);
 			continue;
 		}
 		int top = (int)((1 - hi) * mid + 0.5f);
 		int bottom = (int)((1 - lo) * mid + 0.5f);
 		for (int row = top; row <= bottom; row++) {
 			int y = center + (row - mid) * DOT_PITCH;
-			swan_canvas_fill(
-				canvas,
-				(struct swan_rect){ left + x * DOT_PITCH, y,
-						    DOT_SIZE, DOT_SIZE },
-				canvas->color);
+			sw_canvas_fill(canvas,
+				       (sw_rect){ left + x * DOT_PITCH, y,
+						  DOT_SIZE, DOT_SIZE },
+				       canvas->color);
 		}
 	}
 }
 
-static void paint_waveform(const struct swan_canvas *canvas, const void *data,
+static void paint_waveform(const sw_canvas *canvas, const void *data,
 			   size_t bytes)
 {
 	paint_columns(canvas, data, bytes, false);
 }
 
-static void paint_dotted(const struct swan_canvas *canvas, const void *data,
+static void paint_dotted(const sw_canvas *canvas, const void *data,
 			 size_t bytes)
 {
 	paint_columns(canvas, data, bytes, true);
@@ -104,18 +101,15 @@ static void paint_dotted(const struct swan_canvas *canvas, const void *data,
  * more than a column each at 2x on a wide window, and 16 KB to copy. */
 enum { WAVE_BUCKETS = 2048 };
 
-void swan_waveform_with(struct swan_ui *ui, const float *samples, int count,
-			const struct swan_style *styles, int style_count)
+void sw_waveform_with(sw_ui *ui, const float *samples, int count,
+		      const sw_style *styles, int style_count)
 {
 	if (count < 0 || (count && !samples)) {
-		fputs("swan_waveform: pass an array and its length\n", stderr);
+		fputs("sw_waveform: pass an array and its length\n", stderr);
 		abort();
 	}
-	bool dotted = false, filled = false;
-	for (int i = 0; i < style_count; i++) {
-		dotted |= styles[i].kind == SWAN__DOTTED;
-		filled |= styles[i].kind == SWAN__FILLED;
-	}
+	bool dotted = has_style(styles, style_count, SW__DOTTED);
+	bool filled = has_style(styles, style_count, SW__FILLED);
 	float pairs[2 * WAVE_BUCKETS];
 	int buckets = count < WAVE_BUCKETS ? count : WAVE_BUCKETS;
 
@@ -137,9 +131,7 @@ void swan_waveform_with(struct swan_ui *ui, const float *samples, int count,
 		pairs[2 * b] = pair[0];
 		pairs[2 * b + 1] = pair[1];
 	}
-	struct swan_drawing drawing = { 160, 48,
-					dotted ? paint_dotted : paint_waveform,
-					pairs,
-					(size_t)buckets * 2 * sizeof *pairs };
-	swan_custom_with(ui, &drawing, styles, style_count);
+	sw_drawing drawing = { 160, 48, dotted ? paint_dotted : paint_waveform,
+			       pairs, (size_t)buckets * 2 * sizeof *pairs };
+	sw_custom_with(ui, &drawing, styles, style_count);
 }

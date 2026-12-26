@@ -25,75 +25,74 @@ struct app {
 };
 
 /* A small card with a name and a big number. */
-static void stat(struct swan_ui *ui, const char *name, const char *value)
+static void stat(sw_ui *ui, const char *name, const char *value)
 {
-	swan_col(ui, SWAN_FLEX_1, SWAN_P(3), SWAN_GAP(1),
-		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
-		swan_label(ui, name, SWAN_TEXT(SWAN_MUTED), SWAN_TEXT_XS);
-		swan_label(ui, value, SWAN_TEXT_LG, SWAN_FONT_BOLD);
+	sw_div(ui, sw_s.flex_1, sw_s.p(3), sw_s.gap(1), sw_s.bg.base_200,
+	       sw_s.rounded.lg) {
+		sw_label(ui, name, sw_s.text.muted, sw_s.text.xs);
+		sw_label(ui, value, sw_s.text.lg, sw_s.font.bold);
 	}
 }
 
 /* A settings line: a name on the left, an on/off button on the right. */
-static bool setting(struct swan_ui *ui, const char *name, bool on)
+static bool setting(sw_ui *ui, const char *name, bool on)
 {
 	bool clicked = false;
 
-	swan_row(ui, SWAN_P(3), SWAN_ITEMS_CENTER, SWAN_JUSTIFY_BETWEEN,
-		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
-		swan_label(ui, name);
-		clicked = swan_button(ui, on ? "On" : "Off", SWAN_SM,
-				      SWAN_BG(on ? SWAN_SUCCESS : SWAN_NEUTRAL));
+	sw_div(ui, sw_s.flex_row, sw_s.p(3), sw_s.items.center,
+	       sw_s.justify.between, sw_s.bg.base_200, sw_s.rounded.lg) {
+		sw_label(ui, name);
+		clicked = sw_btn(ui, on ? "On" : "Off", sw_s.sm,
+				 on ? sw_s.bg.success : sw_s.bg.neutral);
 	}
 	return clicked;
 }
 
-static void header(struct swan_ui *ui, struct app *app)
+static void header(sw_ui *ui, struct app *app)
 {
-	swan_row(ui, SWAN_PX(3), SWAN_PY(2), SWAN_ITEMS_CENTER,
-		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
-		swan_label(ui, "Dashboard", SWAN_TEXT_LG, SWAN_FONT_BOLD);
-		swan_spacer(ui);
-		if (swan_button(ui, "Save", SWAN_BG(SWAN_PRIMARY), SWAN_SM)) {
+	sw_div(ui, sw_s.flex_row, sw_s.px(3), sw_s.py(2), sw_s.items.center,
+	       sw_s.bg.base_200, sw_s.rounded.lg) {
+		sw_label(ui, "Dashboard", sw_s.text.lg, sw_s.font.bold);
+		sw_spacer(ui);
+		if (sw_btn(ui, "Save", sw_s.primary, sw_s.sm)) {
 			app->saves++;
 		}
 	}
 }
 
-static void sidebar(struct swan_ui *ui, struct app *app)
+static void sidebar(sw_ui *ui, struct app *app)
 {
-	swan_col(ui, SWAN_W(35), SWAN_P(2), SWAN_GAP(1),
-		 SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG) {
+	sw_div(ui, sw_s.w(35), sw_s.p(2), sw_s.gap(1), sw_s.bg.base_200,
+	       sw_s.rounded.lg) {
 		for (int i = 0; i < PAGES; i++) {
 			bool active = app->page == (enum page)i;
-			if (swan_button(ui, page_names[i],
-					active ? SWAN_BG(SWAN_PRIMARY) :
-						 SWAN_GHOST)) {
+			if (sw_btn(ui, page_names[i],
+				   active ? sw_s.primary : sw_s.ghost)) {
 				app->page = (enum page)i;
 			}
 		}
 	}
 }
 
-static void content(struct swan_ui *ui, struct app *app)
+static void content(sw_ui *ui, struct app *app)
 {
-	swan_col(ui, SWAN_FLEX_1, SWAN_P(2), SWAN_GAP(3)) {
-		swan_label(ui, page_names[app->page], SWAN_TEXT_2XL, SWAN_FONT_BOLD);
+	sw_div(ui, sw_s.flex_1, sw_s.p(2), sw_s.gap(3)) {
+		sw_label(ui, page_names[app->page], sw_s.text._2xl,
+			 sw_s.font.bold);
 
 		switch (app->page) {
 		case OVERVIEW: {
 			char saves[16];
 			snprintf(saves, sizeof saves, "%d", app->saves);
-			swan_row(ui) {
+			sw_div(ui, sw_s.flex_row) {
 				stat(ui, "Uptime", "3d 4h");
 				stat(ui, "Load", "0.42");
 				stat(ui, "Saves", saves);
 			}
-			swan_label(ui, "Disk", SWAN_TEXT(SWAN_MUTED));
-			swan_progress(ui, 64, SWAN_W_FULL);
-			swan_label(ui, "Memory", SWAN_TEXT(SWAN_MUTED));
-			swan_progress(ui, 91, SWAN_W_FULL,
-				      SWAN_BG(SWAN_WARNING));
+			sw_label(ui, "Disk", sw_s.text.muted);
+			sw_progress(ui, 64, sw_s.w_full);
+			sw_label(ui, "Memory", sw_s.text.muted);
+			sw_progress(ui, 91, sw_s.w_full, sw_s.bg.warning);
 			break;
 		}
 		case SETTINGS:
@@ -105,9 +104,9 @@ static void content(struct swan_ui *ui, struct app *app)
 			}
 			break;
 		case ABOUT:
-			swan_label(ui, "A swan layout example.");
-			swan_label(ui, "Header, side panel, content, footer.",
-				   SWAN_TEXT(SWAN_MUTED));
+			sw_label(ui, "A swan layout example.");
+			sw_label(ui, "Header, side panel, content, footer.",
+				 sw_s.text.muted);
 			break;
 		default:
 			break;
@@ -115,24 +114,24 @@ static void content(struct swan_ui *ui, struct app *app)
 	}
 }
 
-static void footer(struct swan_ui *ui, struct app *app)
+static void footer(sw_ui *ui, struct app *app)
 {
 	char status[32];
 
 	snprintf(status, sizeof status, "%d saved", app->saves);
-	swan_row(ui, SWAN_PX(3), SWAN_ITEMS_CENTER) {
-		swan_label(ui, status, SWAN_TEXT(SWAN_MUTED), SWAN_TEXT_XS);
-		swan_spacer(ui);
-		swan_label(ui, "v0.1", SWAN_TEXT(SWAN_MUTED), SWAN_TEXT_XS);
+	sw_div(ui, sw_s.flex_row, sw_s.px(3), sw_s.items.center) {
+		sw_label(ui, status, sw_s.text.muted, sw_s.text.xs);
+		sw_spacer(ui);
+		sw_label(ui, "v0.1", sw_s.text.muted, sw_s.text.xs);
 	}
 }
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	struct app *app = data;
 
 	header(ui, app);
-	swan_row(ui, SWAN_GROW(1)) { /* fills the height between */
+	sw_div(ui, sw_s.flex_row, sw_s.grow(1)) { /* fills the height between */
 		sidebar(ui, app);
 		content(ui, app);
 	}
@@ -142,7 +141,7 @@ static void draw(struct swan_ui *ui, void *data)
 int main(void)
 {
 	struct app app = { .page = OVERVIEW, .notifications = true };
-	struct swan_app swan = {
+	sw_app swan = {
 		.name = "dashboard",
 		.width = 640,
 		.height = 400,
@@ -150,5 +149,5 @@ int main(void)
 		.draw = draw,
 	};
 
-	return swan_run(&swan);
+	return sw_run(&swan);
 }

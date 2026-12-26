@@ -86,19 +86,19 @@ static int shot_option(const char *name, int max)
 	return (int)n;
 }
 
-bool swan__shot(struct swan_ui *ui, const char *path)
+bool sw__shot(sw_ui *ui, const char *path)
 {
 	int scale = shot_option("SWAN_SHOT_SCALE", 8);
 	int polls = shot_option("SWAN_SHOT_POLLS", 10000);
 	if (!scale || !polls)
 		return false;
-	const struct swan_app *app = ui->app;
+	const sw_app *app = ui->app;
 	if (app->poll)
 		for (int i = 0; i < polls; i++)
 			app->poll(app->state);
 
 	/* Measure at 1x like a new window, then scale its backing buffer. */
-	swan__fit(ui);
+	sw__fit(ui);
 	if (ui->width > 16384 / scale || ui->height > 16384 / scale) {
 		fprintf(stderr,
 			"swan: screenshot exceeds 16384 pixels per side\n");

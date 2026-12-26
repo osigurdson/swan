@@ -35,21 +35,26 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
 
 - `draw` only reads the state. Reading files, clocks and devices goes in `poll`. Both run on the
   UI thread, so neither may block.
-- Leaving a `swan_row`, `swan_col` or `swan_key` block with `return`, `break` or `goto` skips its
-  close: call `swan_row_end`, `swan_col_end` or `swan_key_end` first.
-- In loops over items that can change, wrap each item in `swan_key(ui, item->id) { ... }`.
-- W, H, P, PX, PY and GAP use Tailwind 4 units (4 logical px each). `SWAN_P(2)` adds 8 px.
-  Append `_PX` for pixels, as in `SWAN_W_PX(70)`.
-- Rows and columns start with an 8 px gap. The window has 8 px padding. Labels default to
-  `SWAN_TEXT_SM` (14 px).
-- Use theme colours (`SWAN_BG(SWAN_BASE_200)`), not RGB.
-- For a scrolling list, use `swan_col(ui, SWAN_OVERFLOW_Y_AUTO, SWAN_FLEX_1)` inside a
-  height-limited column or window. Keep headers and footers outside the list.
+- Leaving a `sw_div`, `sw_key` or `sw_clip` block with `return`, `break` or `goto` skips its
+  close: call `sw_div_end`, `sw_key_end` or `sw_clip_end` first.
+- In loops over items that can change, wrap each item in `sw_key(ui, item->id) { ... }`.
+- Styles are Tailwind's names as members of `sw_s`: `flex-row` is `sw_s.flex_row`, `p-2` is
+  `sw_s.p(2)`, `font-bold` is `sw_s.font.bold`. `flex` is never written: a `sw_div` is one already,
+  and it stacks its children.
+- w, h, p, px, py and gap use Tailwind 4 units (4 logical px each). `sw_s.p(2)` adds 8 px.
+  Append `_px` for pixels, as in `sw_s.w_px(70)`.
+- Unlike Tailwind, a div starts with an 8 px gap. The window has 8 px padding. Labels default to
+  `sw_s.text.sm` (14 px).
+- Use theme colours (`sw_s.bg.base_200`, `sw_s.text.muted`), not raw ones. `sw_s.primary` and
+  `sw_s.error` are for buttons only, like `btn-primary`.
+- `sw_s.sm` and `sw_s.lg` are control sizes. For text, use `sw_s.text.lg`.
+- For a scrolling list, use `sw_div(ui, sw_s.overflow_y_auto, sw_s.flex_1)` inside a
+  height-limited div or window. Keep headers and footers outside the list.
 - Quit with `exit(0)`.
 - The font has only ASCII and @GLYPHS@. Anything else, emoji and icons included, shows as a box.
 
 ## Not available
 
-Images, other fonts, keyboard shortcuts outside `swan_input`, docking to a screen
+Images, other fonts, keyboard shortcuts outside `sw_input`, docking to a screen
 edge, more than one window, and widgets not in `swan.h`. Tell the user rather than working
 around them.

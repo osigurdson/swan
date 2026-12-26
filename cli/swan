@@ -515,7 +515,7 @@ explain_link_errors() {
 		printf '%s\n' "$missing" | while read -r sym where; do
 			where=$(pretty "$where")
 			case $sym in
-			swan_*|swansys_*)
+			sw_*|swan_*|swansys_*)
 				header=swan.h
 				case $sym in swansys_*) header=swan-system.h ;; esac
 				error "$where: $sym isn't in swan $version."
@@ -564,7 +564,7 @@ compile() {
 	fi
 	pc_libs="$ARCHIVE $wl_libs -lm -Wl,--gc-sections"
 	if [ "$kind" = hot ]; then
-		flags="$flags -fPIC -shared -Dswan_run=swan_hot_run -Wl,--require-defined=main"
+		flags="$flags -fPIC -shared -Dsw_run=sw_hot_run -Dswan_run=swan_hot_run -Wl,--require-defined=main"
 		pc_libs="$wl_libs -lm"
 	fi
 	# Libraries a UI asks for in a comment: swan-pkg: libpulse-simple
@@ -732,9 +732,9 @@ wait_for_change() {
 hot_app() {
 	[ -f "$LIB/templates/hot-host.c" ] || return 1
 	# Vendored projects may predate the host's input-blocking overlay.
-	grep -q swan_backdrop "$INC/swan.h" || return 1
+	grep -Eq '(sw|swan)_backdrop' "$INC/swan.h" || return 1
 	source_file=$(first_source)
-	grep -Eq 'swan_run[[:space:]]*\(' "$source_file" || return 1
+	grep -Eq '(sw|swan)_run[[:space:]]*\(' "$source_file" || return 1
 	if grep -q custom_theme "$source_file"; then
 		return 1
 	fi
@@ -1026,7 +1026,7 @@ cmd_build() {
 	done
 }
 
-# The app's title: the .name its swan_app sets on its own line, or nothing.
+# The app's title: the .name its sw_app sets on its own line, or nothing.
 app_title() {
 	sed -n 's/^[[:space:]]*\.name[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$1" | head -n1
 }
@@ -1116,7 +1116,7 @@ install_add() {
 	install_icon "$name"
 	title=$(app_title "$(first_source)")
 	if [ -z "$title" ]; then
-		note "no .name in $(pretty "$(first_source)"), so the menu shows $name. Put .name = \"...\" on its own line in swan_app to change it."
+		note "no .name in $(pretty "$(first_source)"), so the menu shows $name. Put .name = \"...\" on its own line in sw_app to change it."
 		title=$name
 	fi
 	install_desktop "$name" "$title"

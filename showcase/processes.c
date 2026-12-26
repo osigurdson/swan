@@ -253,13 +253,13 @@ static double displayed_cpu(const struct state *s, double cpu)
 	return s->divide_cpu && s->cores > 1 ? cpu / s->cores : cpu;
 }
 
-static void sort_header(struct swan_ui *ui, struct state *s, enum order column,
+static void sort_header(sw_ui *ui, struct state *s, enum order column,
 			const char *label, int width)
 {
 	enum order *order = s->comparing ? &s->compare_order : &s->order;
 	bool selected = *order == column;
-	if (swan_button(ui, label, SWAN_SM, SWAN_W_PX(width),
-			selected ? SWAN_BG(SWAN_PRIMARY) : SWAN_OUTLINE)) {
+	if (sw_btn(ui, label, sw_s.sm, sw_s.w_px(width),
+		   selected ? sw_s.primary : sw_s.outline)) {
 		*order = selected && s->comparing ? SAVED_ORDER : column;
 		s->page = 0;
 		if (!s->comparing)
@@ -267,10 +267,10 @@ static void sort_header(struct swan_ui *ui, struct state *s, enum order column,
 	}
 }
 
-static bool process_row(struct swan_ui *ui, struct state *s,
+static bool process_row(sw_ui *ui, struct state *s,
 			const struct swansys_process *p)
 {
-	bool narrow = swan_window_rect(ui).w < 500;
+	bool narrow = sw_window_rect(ui).w < 500;
 	int cpu_width = narrow ? 56 : 84, pss_width = narrow ? 80 : 102,
 	    action = narrow ? 38 : 72;
 	bool clicked = false;
@@ -279,39 +279,35 @@ static bool process_row(struct swan_ui *ui, struct state *s,
 		snprintf(cpu, sizeof cpu, "%.1f", displayed_cpu(s, p->cpu));
 	if (p && p->has_pss)
 		snprintf(pss, sizeof pss, "%.1f", p->pss_kib / 1024.0);
-	enum swan_color color = p ? SWAN_BASE_CONTENT : SWAN_MUTED;
-	swan_row(ui, SWAN_ITEMS_CENTER, SWAN_H(6.5)) {
-		swan_label(ui,
-			   p		? p->pid :
-			   s->comparing ? "Count" :
-					  "PID",
-			   SWAN_W_PX(narrow ? 46 : 66), SWAN_TEXT_XS,
-			   SWAN_TEXT(color));
-		swan_label(ui, p ? p->name : "Process", SWAN_FLEX_1,
-			   SWAN_TEXT_XS, SWAN_TEXT(color));
+	sw_color color = p ? sw_c.base_content : sw_c.muted;
+	sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.h(6.5)) {
+		sw_label(ui,
+			 p	      ? p->pid :
+			 s->comparing ? "Count" :
+					"PID",
+			 sw_s.w_px(narrow ? 46 : 66), sw_s.text.xs,
+			 sw_s.text_color(color));
+		sw_label(ui, p ? p->name : "Process", sw_s.flex_1, sw_s.text.xs,
+			 sw_s.text_color(color));
 		if (p) {
-			swan_label(ui, cpu, SWAN_W_PX(cpu_width),
-				   SWAN_TEXT_RIGHT, SWAN_TEXT_XS,
-				   SWAN_TEXT(color));
-			swan_label(ui, pss, SWAN_W_PX(pss_width),
-				   SWAN_TEXT_RIGHT, SWAN_TEXT_XS,
-				   SWAN_TEXT(color));
+			sw_label(ui, cpu, sw_s.w_px(cpu_width), sw_s.text.right,
+				 sw_s.text.xs, sw_s.text_color(color));
+			sw_label(ui, pss, sw_s.w_px(pss_width), sw_s.text.right,
+				 sw_s.text.xs, sw_s.text_color(color));
 		} else {
 			sort_header(ui, s, CPU_FIRST, "CPU %", cpu_width);
 			sort_header(ui, s, PSS_FIRST, "PSS (MiB)", pss_width);
 		}
 		if (!p)
-			swan_label(ui, narrow ? "List" : "Compare",
-				   SWAN_TEXT_XS, SWAN_W_PX(action),
-				   SWAN_TEXT(SWAN_MUTED));
+			sw_label(ui, narrow ? "List" : "Compare", sw_s.text.xs,
+				 sw_s.w_px(action), sw_s.text.muted);
 		else {
 			bool saved = lookup(s, p->name) < s->saved;
-			clicked = swan_button(
-				ui,
-				narrow ? (saved ? "-" : "+") :
-					 (saved ? "Remove" : "Add"),
-				SWAN_SM, SWAN_W_PX(action),
-				saved ? SWAN_BG(SWAN_PRIMARY) : SWAN_OUTLINE);
+			clicked = sw_btn(ui,
+					 narrow ? (saved ? "-" : "+") :
+						  (saved ? "Remove" : "Add"),
+					 sw_s.sm, sw_s.w_px(action),
+					 saved ? sw_s.primary : sw_s.outline);
 		}
 	}
 	return clicked;
@@ -328,40 +324,36 @@ static uint64_t row_key(const struct swansys_process *p, bool comparing)
 	return key | (UINT64_C(1) << 63);
 }
 
-static void processes(struct swan_ui *ui, struct state *s, int per_page)
+static void processes(sw_ui *ui, struct state *s, int per_page)
 {
-	bool narrow = swan_window_rect(ui).w < 500;
-	swan_col(ui, SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_XL, SWAN_P(3),
-		 SWAN_GAP(1)) {
-		swan_row(ui, SWAN_ITEMS_CENTER) {
+	bool narrow = sw_window_rect(ui).w < 500;
+	sw_div(ui, sw_s.bg.base_200, sw_s.rounded.xl, sw_s.p(3), sw_s.gap(1)) {
+		sw_div(ui, sw_s.flex_row, sw_s.items.center) {
 			if (s->comparing) {
-				swan_label(ui, "Compare", SWAN_FONT_BOLD);
+				sw_label(ui, "Compare", sw_s.font.bold);
 				if (!narrow)
-					swan_label(ui, "Totals by process name",
-						   SWAN_TEXT_XS,
-						   SWAN_TEXT(SWAN_MUTED));
-				swan_spacer(ui);
+					sw_label(ui, "Totals by process name",
+						 sw_s.text.xs, sw_s.text.muted);
+				sw_spacer(ui);
 			} else {
 				if (!narrow)
-					swan_label(ui, "Processes",
-						   SWAN_FONT_BOLD);
-				if (swan_input(ui, s->query, sizeof s->query,
-					       SWAN_FLEX_1))
+					sw_label(ui, "Processes",
+						 sw_s.font.bold);
+				if (sw_input(ui, s->query, sizeof s->query,
+					     sw_s.flex_1))
 					s->page = 0;
-				if (swan_button(ui, "Clear", SWAN_SM,
-						SWAN_GHOST)) {
+				if (sw_btn(ui, "Clear", sw_s.sm, sw_s.ghost)) {
 					s->query[0] = 0;
 					s->page = 0;
 				}
 			}
-			if (swan_button(ui,
-					narrow ? (s->divide_cpu ? "All CPUs" :
-								  "Per core") :
-					s->divide_cpu ? "Divide by cores: On" :
-							"Divide by cores: Off",
-					SWAN_SM,
-					s->divide_cpu ? SWAN_BG(SWAN_PRIMARY) :
-							SWAN_OUTLINE))
+			if (sw_btn(ui,
+				   narrow ? (s->divide_cpu ? "All CPUs" :
+							     "Per core") :
+				   s->divide_cpu ? "Divide by cores: On" :
+						   "Divide by cores: Off",
+				   sw_s.sm,
+				   s->divide_cpu ? sw_s.primary : sw_s.outline))
 				s->divide_cpu = !s->divide_cpu;
 		}
 		size_t count = s->comparing ? s->saved : 0;
@@ -383,18 +375,18 @@ static void processes(struct swan_ui *ui, struct state *s, int per_page)
 			}
 		}
 		char toggle[64] = { 0 };
-		swan_col(ui, SWAN_H_PX(per_page * 26), SWAN_GAP(0)) {
+		sw_div(ui, sw_s.h_px(per_page * 26), sw_s.gap(0)) {
 			if (s->comparing && count && !rows)
-				swan_label(ui, "Out of memory");
+				sw_label(ui, "Out of memory");
 			else if (!count)
-				swan_label(
+				sw_label(
 					ui,
 					s->comparing ?
 						"Use Add in Processes to save apps here." :
 					s->incomplete ?
 						"Process list unavailable" :
 						"No matching processes",
-					SWAN_TEXT_XS);
+					sw_s.text.xs);
 			size_t skip = s->page * per_page, shown = 0;
 			size_t limit = s->comparing ? s->saved : s->table.count;
 			for (size_t i = 0;
@@ -408,8 +400,7 @@ static void processes(struct swan_ui *ui, struct state *s, int per_page)
 					continue;
 				}
 				const struct swansys_process *p = &rows[i];
-				swan_key(ui, row_key(p, s->comparing))
-				{
+				sw_key(ui, row_key(p, s->comparing)) {
 					if (process_row(ui, s, p))
 						strcpy(toggle, p->name);
 				}
@@ -435,25 +426,24 @@ static void processes(struct swan_ui *ui, struct state *s, int per_page)
 				 s->table.count,
 				 s->incomplete ? " (partial)" : "", s->page + 1,
 				 last + 1);
-		swan_row(ui, SWAN_ITEMS_CENTER) {
-			swan_label(ui,
-				   s->error	  ? s->error :
-				   s->save_failed ? "Save failed" :
-						    summary,
-				   SWAN_TEXT_XS, SWAN_TEXT(SWAN_MUTED));
-			swan_spacer(ui);
+		sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+			sw_label(ui,
+				 s->error	? s->error :
+				 s->save_failed ? "Save failed" :
+						  summary,
+				 sw_s.text.xs, sw_s.text.muted);
+			sw_spacer(ui);
 			char mode[48];
 			snprintf(mode, sizeof mode, "Compare (%zu)", s->saved);
-			if (swan_button(ui,
-					s->comparing ? "All processes" : mode,
-					SWAN_SM, SWAN_BG(SWAN_PRIMARY))) {
+			if (sw_btn(ui, s->comparing ? "All processes" : mode,
+				   sw_s.sm, sw_s.primary)) {
 				s->comparing = !s->comparing;
 				s->page = 0;
 			}
-			if (swan_button(ui, "Back", SWAN_SM, SWAN_OUTLINE) &&
+			if (sw_btn(ui, "Back", sw_s.sm, sw_s.outline) &&
 			    s->page)
 				s->page--;
-			if (swan_button(ui, "More", SWAN_SM) && s->page < last)
+			if (sw_btn(ui, "More", sw_s.sm) && s->page < last)
 				s->page++;
 		}
 	}
@@ -531,81 +521,80 @@ static bool sample(void *data)
 	return true;
 }
 
-static void chart(struct swan_ui *ui, const char *name, const struct metric *m,
-		  enum swan_color color, const char *temperature)
+static void chart(sw_ui *ui, const char *name, const struct metric *m,
+		  sw_color color, const char *temperature)
 {
-	swan_col(ui, SWAN_FLEX_1, SWAN_P(3.5), SWAN_BG(SWAN_BASE_200),
-		 SWAN_ROUNDED_XL) {
-		swan_row(ui, SWAN_ITEMS_CENTER) {
-			swan_label(ui, name, SWAN_FONT_BOLD, SWAN_TEXT_LG);
+	sw_div(ui, sw_s.flex_1, sw_s.p(3.5), sw_s.bg.base_200,
+	       sw_s.rounded.xl) {
+		sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+			sw_label(ui, name, sw_s.font.bold, sw_s.text.lg);
 			if (temperature && *temperature)
-				swan_label(ui, temperature, SWAN_FONT_BOLD);
-			if (swan_window_rect(ui).w >=
+				sw_label(ui, temperature, sw_s.font.bold);
+			if (sw_window_rect(ui).w >=
 			    (temperature && *temperature ? 480 : 420))
-				swan_label(ui, m->detail, SWAN_TEXT_XS,
-					   SWAN_TEXT(SWAN_MUTED));
-			swan_spacer(ui);
-			swan_label(ui, m->value, SWAN_TEXT_2XL, SWAN_FONT_BOLD,
-				   SWAN_TEXT(color));
+				sw_label(ui, m->detail, sw_s.text.xs,
+					 sw_s.text.muted);
+			sw_spacer(ui);
+			sw_label(ui, m->value, sw_s.text._2xl, sw_s.font.bold,
+				 sw_s.text_color(color));
 		}
-		swan_graph(ui, m->history, SAMPLES, SWAN_DOTTED, SWAN_W_FULL,
-			   SWAN_FLEX_1, SWAN_BG(color));
+		sw_graph(ui, m->history, SAMPLES, sw_s.dotted, sw_s.w_full,
+			 sw_s.flex_1, sw_s.bg_color(color));
 	}
 }
 
-static void theme_controls(struct swan_ui *ui)
+static void theme_controls(sw_ui *ui)
 {
-	const char *name = swan_theme_name(ui);
+	const char *name = sw_theme_name(ui);
 	int current = -1, count = 0;
-	for (const char *item; (item = swan_theme_at(count)); count++)
+	for (const char *item; (item = sw_theme_at(count)); count++)
 		if (!strcmp(item, name))
 			current = count;
 	if (current < 0 || !count)
 		return;
 	char label[48];
 	snprintf(label, sizeof label, "Theme · %s", name);
-	if (swan_button(ui, label, SWAN_SM, SWAN_GHOST, SWAN_OUTLINE))
-		swan_set_theme(ui, swan_theme_at((current + 1) % count));
+	if (sw_btn(ui, label, sw_s.sm, sw_s.ghost, sw_s.outline))
+		sw_set_theme(ui, sw_theme_at((current + 1) % count));
 }
 
-static void draw(struct swan_ui *ui, void *data)
+static void draw(sw_ui *ui, void *data)
 {
 	struct state *s = data;
-	struct swan_rect window = swan_window_rect(ui);
+	sw_rect window = sw_window_rect(ui);
 	bool compact = window.h < 600;
 	if (compact) {
-		swan_row(ui, SWAN_BG(SWAN_BASE_200), SWAN_ROUNDED_LG, SWAN_P(2),
-			 SWAN_ITEMS_CENTER) {
-			swan_label(ui, "CPU", SWAN_FONT_BOLD);
-			swan_label(ui, s->cpu.value, SWAN_TEXT(SWAN_PRIMARY),
-				   SWAN_FONT_BOLD);
+		sw_div(ui, sw_s.flex_row, sw_s.bg.base_200, sw_s.rounded.lg,
+		       sw_s.p(2), sw_s.items.center) {
+			sw_label(ui, "CPU", sw_s.font.bold);
+			sw_label(ui, s->cpu.value, sw_s.text.primary,
+				 sw_s.font.bold);
 			if (s->temperature[0] && window.w >= 320)
-				swan_label(ui, s->temperature, SWAN_FONT_BOLD);
-			swan_spacer(ui);
-			swan_label(ui, "Memory", SWAN_FONT_BOLD);
-			swan_label(ui, s->memory.value, SWAN_TEXT(SWAN_ACCENT),
-				   SWAN_FONT_BOLD);
+				sw_label(ui, s->temperature, sw_s.font.bold);
+			sw_spacer(ui);
+			sw_label(ui, "Memory", sw_s.font.bold);
+			sw_label(ui, s->memory.value, sw_s.text.accent,
+				 sw_s.font.bold);
 		}
 	} else {
-		swan_row(ui, SWAN_ITEMS_CENTER) {
-			swan_label(ui, "Processes", SWAN_TEXT_XL,
-				   SWAN_FONT_BOLD);
-			swan_spacer(ui);
-			swan_label(ui,
-				   window.w < 420 ? "60 s" : "Last 60 seconds",
-				   SWAN_TEXT_XS, SWAN_TEXT(SWAN_MUTED));
+		sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+			sw_label(ui, "Processes", sw_s.text.xl, sw_s.font.bold);
+			sw_spacer(ui);
+			sw_label(ui,
+				 window.w < 420 ? "60 s" : "Last 60 seconds",
+				 sw_s.text.xs, sw_s.text.muted);
 		}
-		chart(ui, "CPU", &s->cpu, SWAN_PRIMARY, s->temperature);
-		chart(ui, "Memory", &s->memory, SWAN_ACCENT, NULL);
+		chart(ui, "CPU", &s->cpu, sw_c.primary, s->temperature);
+		chart(ui, "Memory", &s->memory, sw_c.accent, NULL);
 	}
 	bool details = window.h >= 410 && window.w >= 400;
 	if (details)
-		swan_row(ui, SWAN_ITEMS_CENTER) {
-			swan_label(ui, "Uptime", SWAN_TEXT(SWAN_MUTED));
-			swan_label(ui, s->uptime, SWAN_FONT_BOLD);
-			swan_spacer(ui);
-			swan_label(ui, "Load (1 min)", SWAN_TEXT(SWAN_MUTED));
-			swan_label(ui, s->load, SWAN_FONT_BOLD);
+		sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+			sw_label(ui, "Uptime", sw_s.text.muted);
+			sw_label(ui, s->uptime, sw_s.font.bold);
+			sw_spacer(ui);
+			sw_label(ui, "Load (1 min)", sw_s.text.muted);
+			sw_label(ui, s->load, sw_s.font.bold);
 		}
 	// Reserve room for the summary, controls, footer and root padding.
 	int per_page = compact ? (window.h - 230 - (details ? 28 : 0)) / 26 : 6;
@@ -613,11 +602,11 @@ static void draw(struct swan_ui *ui, void *data)
 		per_page = 1;
 	processes(ui, s, per_page);
 	if (compact)
-		swan_spacer(ui);
-	swan_row(ui, SWAN_W_FULL, SWAN_ITEMS_CENTER) {
-		swan_label(ui, "Swan system monitor", SWAN_TEXT_XS,
-			   SWAN_TEXT(SWAN_MUTED));
-		swan_spacer(ui);
+		sw_spacer(ui);
+	sw_div(ui, sw_s.flex_row, sw_s.w_full, sw_s.items.center) {
+		sw_label(ui, "Swan system monitor", sw_s.text.xs,
+			 sw_s.text.muted);
+		sw_spacer(ui);
 		theme_controls(ui);
 	}
 }
@@ -625,7 +614,7 @@ static void draw(struct swan_ui *ui, void *data)
 int main(void)
 {
 	struct state state = { .order = PSS_FIRST };
-	struct swan_app app = {
+	sw_app app = {
 		.name = "processes",
 		.width = 660,
 		.height = 700,
@@ -641,7 +630,7 @@ int main(void)
 	if (!state.sensor[0])
 		find_sensor(&state, "/sys/class/thermal/thermal_zone*/type",
 			    "type", "temp");
-	int result = swan_run(&app);
+	int result = sw_run(&app);
 	save_names(&state);
 	if (state.dirty)
 		fprintf(stderr, "Could not save compare list\n");

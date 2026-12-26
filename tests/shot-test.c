@@ -11,26 +11,26 @@ static bool tick(void *state)
 	return false;
 }
 
-static void draw(struct swan_ui *ui, void *state)
+static void draw(sw_ui *ui, void *state)
 {
 	int polls = *(int *)state;
-	swan_row(ui, SWAN_P(1), SWAN_BG(SWAN_PRIMARY), SWAN_ROUNDED_MD) {
-		swan_space(ui, 30 + polls, 17);
+	sw_div(ui, sw_s.flex_row, sw_s.p(1), sw_s.bg.primary, sw_s.rounded.md) {
+		sw_space(ui, 30 + polls, 17);
 	}
-	swan_space(ui, 10, 5);
+	sw_space(ui, 10, 5);
 }
 
 static void check_shot(const char *path, int width, int height, int scale,
 		       int polls)
 {
 	int state = 0;
-	struct swan_app app = { .width = width,
-				.height = height,
-				.draw = draw,
-				.state = &state,
-				.poll = tick,
-				.poll_ms = 1000 };
-	assert(swan_run(&app) == 0);
+	sw_app app = { .width = width,
+		       .height = height,
+		       .draw = draw,
+		       .state = &state,
+		       .poll = tick,
+		       .poll_ms = 1000 };
+	assert(sw_run(&app) == 0);
 	assert(state == polls);
 	int w, h, channels;
 	unsigned char *rgb = stbi_load(path, &w, &h, &channels, 3);
@@ -40,7 +40,7 @@ static void check_shot(const char *path, int width, int height, int scale,
 	int logical_h = height ? height : 54;
 	assert(w == logical_w * scale && h == logical_h * scale);
 
-	struct swan_ui ui;
+	sw_ui ui;
 	assert(ui_init(&ui, &app));
 	ui.width = logical_w;
 	ui.height = logical_h;
