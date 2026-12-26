@@ -212,12 +212,13 @@ $(DIST)/licenses/%: fonts/%
 # Rewritten only when its contents change, so an unchanged dist stays a no-op.
 # source= changes with any edit, so the swan command knows to rebuild its
 # cached library even when the version and commit are the same.
+# Its own temporary file, as two swan builds may run this at once.
 $(DIST)/VERSION: FORCE
-	@mkdir -p $(@D)
-	@printf 'version=%s\ncommit=%s\nsource=%s\n' '$(SWAN_VERSION)' \
+	@mkdir -p $(@D) $(BUILD); tmp=$(BUILD)/VERSION.$$$$; \
+	printf 'version=%s\ncommit=%s\nsource=%s\n' '$(SWAN_VERSION)' \
 		"$$(git describe --always --dirty 2>/dev/null || echo unknown)" \
-		"$$(cat $(SOURCES) $(SYSTEM_SOURCES) $(HEADERS) $(SYSTEM_HEADERS) $(COMPONENTS) include/swan-icons.h fonts/default.tvf | cksum | cut -d' ' -f1)" > $@.tmp
-	@if cmp -s $@.tmp $@; then rm $@.tmp; else mv $@.tmp $@; fi
+		"$$(cat $(SOURCES) $(SYSTEM_SOURCES) $(HEADERS) $(SYSTEM_HEADERS) $(COMPONENTS) include/swan-icons.h fonts/default.tvf | cksum | cut -d' ' -f1)" > $$tmp; \
+	if cmp -s $$tmp $@; then rm $$tmp; else mv $$tmp $@; fi
 FORCE:
 
 # make install: the swan command and this version of swan. Run as a normal
