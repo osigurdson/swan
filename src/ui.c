@@ -589,6 +589,21 @@ static void begin_view(sw_ui *ui, int id, uint64_t key)
 	ui->layout[id].scroll = &view->scroll;
 }
 
+/* Views are listed last first. Put the old ones back in the order draw made
+ * them, so begin_view finds each at the front instead of the far end. */
+static struct viewport *reverse_views(struct viewport *view)
+{
+	struct viewport *reversed = NULL;
+
+	while (view) {
+		struct viewport *next = view->next;
+		view->next = reversed;
+		reversed = view;
+		view = next;
+	}
+	return reversed;
+}
+
 static void free_views(struct viewport *view)
 {
 	while (view) {
@@ -1723,7 +1738,7 @@ void ui_render(sw_ui *ui, uint32_t *pixels, int width, int height)
 
 static void build_frame(sw_ui *ui)
 {
-	ui->old_views = ui->views;
+	ui->old_views = reverse_views(ui->views);
 	ui->views = NULL;
 	ui->has_cache = false;
 	if (ui->next_theme) {

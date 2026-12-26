@@ -380,6 +380,55 @@ static void widgets_draw(sw_ui *ui, void *data)
 	}
 }
 
+/* Scroll areas keep their offsets as others come, go and move. */
+struct many_views {
+	int keys[5], count;
+};
+
+static void many_views_draw(sw_ui *ui, void *data)
+{
+	const struct many_views *m = data;
+
+	for (int i = 0; i < m->count; i++) {
+		sw_key(ui, m->keys[i]) {
+			sw_div(ui, sw_s.h(5), sw_s.overflow_y_auto) {
+				sw_space(ui, 10, 100);
+			}
+		}
+	}
+}
+
+static void test_many_views(void)
+{
+	static const struct many_views frames[] = {
+		{ { 1, 2, 3, 4 }, 4 }, /* the same again */
+		{ { 1, 3, 4 }, 3 }, /* one gone */
+		{ { 4, 1, 3 }, 3 }, /* moved */
+		{ { 4, 9, 1, 3 }, 4 }, /* one new, at the top */
+	};
+	struct many_views m = frames[0];
+	sw_app app = { .name = "views", .draw = many_views_draw, .state = &m };
+	sw_ui ui;
+	static uint32_t pixels[200 * 200];
+
+	CHECK(ui_init(&ui, &app));
+	ui.width = ui.height = 200;
+	ui_render(&ui, pixels, 200, 200);
+	/* Children of the window: a view, its space, a view, its space... */
+	for (int i = 0; i < m.count; i++)
+		ui.layout[1 + 2 * i].scroll->offset = 10.0f * (float)m.keys[i];
+	for (size_t f = 0; f < sizeof frames / sizeof *frames; f++) {
+		m = frames[f];
+		ui_render(&ui, pixels, 200, 200);
+		for (int i = 0; i < m.count; i++) {
+			float want = m.keys[i] == 9 ? 0 :
+						      10.0f * (float)m.keys[i];
+			CHECK(NEAR(ui.layout[1 + 2 * i].scroll->offset, want));
+		}
+	}
+	ui_free(&ui);
+}
+
 /* Styles in bundles, grids and directions, checked through whole frames. */
 static void styles_draw(sw_ui *ui, void *data)
 {
@@ -1351,6 +1400,7 @@ int main(int argc, char **argv)
 	test_centred_clock();
 	test_grid();
 	test_scroll_shrinks();
+	test_many_views();
 	test_bundles();
 	test_misuse();
 	test_window_sizes();
