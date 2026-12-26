@@ -24,7 +24,7 @@ SIZES = {}
 STEP = """#include "swan.h"
 #include <stdio.h>
 #include <string.h>
-struct counter { int clicks; bool open; int volume, bass; float x, y; };
+struct counter { int clicks; bool open; int size, volume, bass, picked, tab, guests; float x, y; char name[32]; };
 %s
 int main(void)
 {
@@ -37,7 +37,7 @@ BODY = "static void draw(sw_ui *ui, void *data)\n{\n\t(void)data;\n%s}\n"
 
 def program(path, theme, state):
     head, code = path.read_text().split("\n", 1)
-    if not code.startswith("static "):
+    if not re.match(r"static \w+ \w+\(", code):
         code = BODY % code
     for name in re.findall(r"\+([\w-]+)", head):
         first = path.with_name(name + ".c").read_text().split("\n", 1)[1]
@@ -48,7 +48,7 @@ def program(path, theme, state):
         args = ", ".join(f"&((struct counter *)data)->{f}" for f in fields)
         code += BODY % f"\t{call}(ui, {args});\n"
     start = {"volume": "40", "bass": "70", "x": "0.3", "y": "0.6", **dict(s.split("=") for s in state.split(",") if s)}
-    return STEP % (code, ", ".join(f".{k} = {v}" for k, v in start.items()), theme or "dark")
+    return STEP % (code, ", ".join(f'.{k} = "{v}"' if k == "name" else f".{k} = {v}" for k, v in start.items()), theme or "dark")
 
 
 STEPS = {}
