@@ -20,3 +20,7 @@ steps in `tutorial/steps/`, which hold only the lines the book shows. The search
 figure replays Tab, typing `cal` and Enter. Screenshots that show the clock,
 load or battery can vary between runs. Check the result against the surrounding
 text when updating a listing.
+
+The shaders are built and drawn by `cli/swan`, so their figures also need slangc
+and a Vulkan driver. To draw only some figures, give parts of their names, such as
+`python3 docs/figures.py pond gpu-`.

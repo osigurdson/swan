@@ -2,16 +2,20 @@
 """Render each program the book shows to figures/NAME.png, headless.
 
 Uses tutorial/shot.c in place of the Wayland window, so every figure is the
-real program drawn by the real library.   python3 docs/figures.py
+real program drawn by the real library. Shaders are built and drawn by the swan
+command instead, which needs slangc and a Vulkan driver.
+
+    python3 docs/figures.py             every figure
+    python3 docs/figures.py pond gpu-   only those with these in their names
 """
-import os, re, subprocess, tempfile
+import os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-POLLS = {"meter": 60, "cache": 42, "focus": 1, "readings": 2}
+POLLS = {"meter": 60, "cache": 42, "focus": 1, "readings": 2, "pond": 12}
 SOURCES = {p.stem: p for d in ("tutorial/src", "listings") for p in (HERE / d).glob("*.c")}
 
 SIZES = {}
@@ -38,12 +42,14 @@ BODY = "static void draw(sw_ui *ui, void *data)\n{\n\t(void)data;\n%s}\n"
 
 def program(path, theme, state):
     head, code = path.read_text().split("\n", 1)
-    if not re.match(r"static \w+ \w+\(", code):
+    if not re.match(r"static \w+ \w+\(|SW_SHADER\(", code):
         code = BODY % code
     for name in re.findall(r"\+([\w-]+)", head):
         first = path.with_name(name + ".c").read_text().split("\n", 1)[1]
         code = first.split("static void draw(")[0] + code
-    if "void draw(" not in code:
+    if "SW_SHADER(" in code:
+        code += BODY % "\tsw_shader(ui, pond, sw_s.flex_1);\n"
+    elif "void draw(" not in code:
         fields = ("x", "y") if "float *x" in code else ("volume",)
         call = re.findall(r"^static \w+ (\w+)", code, re.M)[-1]
         args = ", ".join(f"&((struct counter *)data)->{f}" for f in fields)
@@ -61,7 +67,7 @@ for path in sorted((HERE / "tutorial/steps").glob("*.c")):
         STEPS[name], SIZES[name] = program(path, theme, state), size
 SOURCES["search"] = ROOT / "examples/search.c"
 (HERE / "figures").mkdir(exist_ok=True)
-subprocess.run(["make", "-s", "-C", str(ROOT), "all"], check=True)
+subprocess.run(["make", "-s", "-C", str(ROOT), "all", "dist"], check=True)
 lib = [HERE / "tutorial/shot.c", *sorted((ROOT / "components").glob("*.c")),
        *(ROOT / "src" / f"{s}.c" for s in ("ui", "edit", "layout", "themes", "canvas", "path", "tiny-font")),
        ROOT / ".build/generated/font-default.c"]
@@ -69,7 +75,28 @@ env = {k: v for k, v in os.environ.items() if k != "SWAN_THEME"}
 cc = ["cc", "-std=c11", "-O1", f"-I{ROOT}/include", f"-I{ROOT}/src", f"-I{ROOT}/.build/generated"]
 
 
+def shader(tmp, name, src):
+    """A folder of its own, since swan builds the .c files beside each other."""
+    app = tmp / f"swan-{name}"
+    app.mkdir()
+    (app / ".swan-local").write_text(str(ROOT))
+    code = Path(src).read_text()
+    if name in SIZES:
+        w, h = SIZES[name].split("x")
+        code = code.replace(".draw = draw", f".width = {w}, .height = {h}, .draw = draw")
+    (app / "app.c").write_text(code)
+    built = subprocess.run([ROOT / "cli/swan", "build", "app"], cwd=app, capture_output=True, text=True)
+    if built.returncode:
+        sys.exit(f"{name}: {built.stderr}")
+    subprocess.run([app / "app"], check=True, env={**env, "SWAN_SHOT_SCALE": "2",
+                   "SWAN_SHOT_POLLS": str(POLLS.get(name, 1)), "SWAN_SHOT": str(app / "app.png")})
+    Image.open(app / "app.png").convert("RGB").save(HERE / "figures" / f"{name}.png")
+    return name
+
+
 def figure(tmp, objects, name, src):
+    if "SW_SHADER(" in Path(src).read_text():
+        return shader(tmp, name, src)
     exe, raw = tmp / name, tmp / (name + ".raw")
     subprocess.run([*cc, "-o", exe, src, *objects, ROOT / ".build/libswan.a", "-lm"], check=True)
     subprocess.run([exe], check=True, env={**env, "SHOT_OUT": str(raw),
@@ -87,6 +114,8 @@ with tempfile.TemporaryDirectory() as t, ThreadPoolExecutor(os.cpu_count()) as p
     for name, code in STEPS.items():
         SOURCES[name] = tmp / f"{name}.c"
         SOURCES[name].write_text(code)
+    SOURCES = {name: src for name, src in SOURCES.items()
+               if not sys.argv[1:] or any(part in name for part in sys.argv[1:])}
     objects = [tmp / f"lib-{src.stem}.o" for src in lib]
     list(pool.map(lambda job: subprocess.run([*cc, "-c", "-o", *job], check=True), zip(objects, lib)))
     for name in pool.map(lambda job: figure(tmp, objects, *job), sorted(SOURCES.items())):

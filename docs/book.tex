@@ -19,7 +19,7 @@
   backgroundcolor=\color{paper}, frame=single, rulecolor=\color{paper!80!black},
   tabsize=4, showstringspaces=false, breaklines=true, columns=fullflexible,
   aboveskip=1em, belowskip=0.5em, xleftmargin=0.5em, xrightmargin=0.5em,
-  morekeywords={bool,uint32_t,size_t},
+  morekeywords={bool,uint32_t,size_t,float2,float3,float4},
   literate={°}{{\textdegree}}1,
 }
 
@@ -80,6 +80,10 @@
 \newcommand{\themed}[2]{\begin{minipage}{112pt}\centering
   \fbox{\includegraphics[width=104pt]{figures/step-theme-card-#1.png}}\\[2pt]\small\code{#2}\end{minipage}}
 
+% The pond in another theme: \pond{-size number, or nothing for the first}{theme}.
+\newcommand{\pond}[2]{\begin{minipage}{108pt}\centering
+  \fbox{\includegraphics[width=98pt]{figures/step-gpu-fade#1.png}}\\[2pt]\small\code{#2}\end{minipage}}
+
 \title{\includegraphics[width=0.4\textwidth]{figures/swan-logo.pdf}\\[1.5em]{\Huge\textbf{Swan}}\\[0.6em]\Large Small, fast Wayland apps in plain C}
 \author{}
 \date{}
@@ -104,9 +108,8 @@ looking app without much effort.
 
 \section*{What makes Swan different}
 \begin{itemize}
-  \item \textbf{No toolkit runtime.} Swan draws on the CPU into Wayland shared
-    memory. There is no GPU context, no scripting engine and no event-loop framework 
-    to carry around. 
+  \item \textbf{No toolkit runtime.} An app is one small executable, with no scripting engine
+    and no event-loop framework to carry around.
   \item \textbf{Layout like Tailwind, color like DaisyUI.} One container, \code{sw\_div}, with
     styles you may already know: \code{flex-row} is \code{sw\_s.flex\_row} and \code{p-2} is
     \code{sw\_s.p(2)}. Colors are theme \emph{roles} such as \code{sw\_c.primary}, never hex
@@ -115,6 +118,8 @@ looking app without much effort.
     function that draws the current state, and swan calls it again whenever something changes.
   \item \textbf{Frugal.} Buffers are reused, only changed regions are repainted, and parts of a
     window can be cached entirely if needed.
+  \item \textbf{Shaders when you want them.} A few lines are enough to draw with the GPU, in the
+    colors of your theme. Apps without a shader don't contain any of it.
 \end{itemize}
 
 %--------------------------------------------------------------------
@@ -1104,6 +1109,252 @@ Two rules keep it correct:
 \emph{painting}, which is the expensive part.
 
 %--------------------------------------------------------------------
+\chapter{Drawing with shaders}\label{chap:shaders}
+
+A shader is a small function that decides the color of one pixel. The GPU runs it for every pixel, thousands
+at a time, so it can draw things that would be slow in any other way: light, water, clouds, fractals.
+
+You don't need to know any graphics to write one. This chapter starts with a single line. By the end you will have
+a pond with ripples that follow the mouse.
+
+Shaders are written in a language called Slang. It looks a lot like C. They are still experimental in Swan, so
+the details may change.
+
+\section{What you need}
+Shaders need a few more tools than the rest of Swan. \code{swan doctor} lists them under ``Shaders'', and
+gives you the command to install what is missing. You also need a GPU with a Vulkan driver, which most Linux
+desktops already have.
+
+\section{Your first shader}
+This is a whole shader:
+
+\lstinputlisting[firstline=3,lastline=7]{tutorial/src/pond-start.c}
+
+\code{SW\_SHADER} gives it a name, \code{pond}. What is inside isn't C, but Slang. \code{main} is called for
+each pixel, and returns its color.
+
+A \code{float4} is four numbers: red, green, blue, and how solid the color is. \code{f.theme.primary} is the
+first three, your theme's primary color. The \code{1} means completely solid. So this shader says: ``whichever pixel
+you are, be primary.''
+
+To see it, put it in an app. In your project's folder, make a new file called \code{pond.c}:
+
+\noindent\begin{minipage}{\linewidth}
+\program{tutorial/src/pond-start.c}{pond-start}
+\end{minipage}
+
+\code{sw\_shader} draws it. It takes styles like everything else, and \code{sw\_s.flex\_1} lets it fill the
+window. Run the app, and leave it running:
+
+\begin{lstlisting}[language=sh]
+$ swan run pond.c --watch
+\end{lstlisting}
+
+\shot[0.27]{pond-start}{\code{pond.c}: every pixel gets the same color}
+
+Try \code{f.theme.accent} instead, and save. All of the colors in \code{sw\_c} are there. The names are written
+a little differently: \code{sw\_c.base\_300} is \code{f.theme.base300}.
+
+From here on, we only change the shader. The rest of the file stays as it is.
+
+\section{Where am I?}
+Every pixel runs the same code, so how can they get different colors? Each one knows where it is. \code{f.uv.x}
+is 0 at the left edge and 1 at the right:
+
+\step{gpu-blend}{6}
+
+\code{mixOKLab} mixes two colors. The last number says how much of the second one to use. So the left is all
+primary, the right is all accent, and the middle is half of each.
+
+Change \code{f.uv.x} to \code{f.uv.y}, and it goes from top to bottom.
+
+\section{A circle}
+\code{f.at} says where the pixel is too, but measured from the middle, where it is 0,~0. The top is $-1$ and the
+bottom is 1. \code{length} turns that into a distance, and with a distance you can make a circle:
+
+\step{gpu-circle}{6}
+
+Read it as one pixel would: ``How far am I from the middle? Less than 0.6? Then I'm primary.''
+
+That is how most shaders work. You don't draw a circle. You ask each pixel whether it is in one.
+
+\section{Soft edges}
+\code{smoothstep} goes smoothly from 0 to 1. Here that happens between 0.3 and 0.8. We use it for the fourth
+number, so the circle fades away and the window shows behind it:
+
+\step[6]{gpu-soft}{5}
+
+Bring 0.3 and 0.8 closer together, and the edge gets sharper.
+
+\section{Glow}
+The theme has a color for every amount of light. \code{f.theme.glow(0)} is the background, and
+\code{f.theme.glow(1)} is the brightest. The middle of the window should be brightest, so give it \code{1.0 - d}:
+
+\step{gpu-glow}{5}
+
+\section{Rings}
+Now for the water. \code{sin} goes up and down as its number grows. Give it the distance, and you get rings:
+
+\step[6]{gpu-rings}{5}
+
+\code{sin} gives numbers from $-1$ to 1. The next line turns them into light from 0 to 0.8. A bigger number than 30
+makes more rings.
+
+Real ripples fade as they spread. \code{exp(-1.5 * d)} is 1 in the middle and gets smaller further out:
+
+\step[7]{gpu-fade}{6}
+
+\section{Make it move}
+\code{f.time} is the number of seconds since the start. Take some of it away inside \code{sin}, and the rings
+travel outwards:
+
+\step{gpu-move}{5}
+
+Save it, and nothing moves yet. As you saw in Chapter~\ref{chap:system}, Swan only draws when something has changed.
+Tell it that something always has, with a \code{poll} that returns true. Put this above \code{main}:
+
+\begin{lstlisting}
+static bool tick(void *data) {
+    (void)data;
+    return true;
+}
+\end{lstlisting}
+
+And add two lines to \code{sw\_app}:
+
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}
+        .poll = tick,
+        .poll_ms = 33,
+\end{lstlisting}
+\end{minipage}
+
+Now you have ripples, 30 times a second. Change the \code{-} before \code{5.0} to a \code{+}, and they run
+inwards.
+
+\section{When something is wrong}
+Mistakes in a shader are found when it is built, just like mistakes in C. Write \code{f.tme} instead of
+\code{f.time}, and save. The message shows in the window, over the last version that worked. The terminal has a bit
+more:
+
+\begin{lstlisting}[language={},columns=fixed,basewidth=0.46em]
+error[E30027]: member not found
+ --> pond.c:6:45
+  |
+6 | float wave = sin(30.0 * d - 5.0 * f.tme);
+  |                                     ^^^ 'tme' is not a member of 'SwanFragment'.
+\end{lstlisting}
+
+If you use clang-format, put \code{// clang-format off} above the shader and \code{// clang-format on} below it. It
+takes Slang for C, and makes a mess of it.
+
+\pagebreak[4]
+\section{Follow the mouse}
+So far the shader decides everything by itself. To tell it something from your app, put it in a struct:
+
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}
+struct stone {
+    float x, y;
+    float time;
+    int rings;
+};
+\end{lstlisting}
+\end{minipage}
+
+The shader takes the struct as a second argument, and \code{sw\_shader\_data} sends it. This is the whole
+program:
+
+\program{tutorial/src/pond.c}{pond}
+\shot[0.27]{pond}{\code{pond.c}, with a slider for the rings}
+
+Move the mouse over the water, and drag the slider. Here is what changed:
+
+\begin{itemize}
+\item \code{distance} measures from the stone, not from the middle.
+\item \code{s.rings} has replaced the 30, so the slider can change it.
+\item \code{s.time} has replaced \code{f.time}, which stays at 0 when you use \code{sw\_shader\_data}. Now \code{tick} moves
+  the clock. If it stopped adding to it, the water would freeze.
+\item \code{sw\_s.pointer} tells you where the mouse is, in pixels from the top left. The two lines below it turn
+  that into the shader's numbers, with 0,~0 in the middle.
+\end{itemize}
+
+The struct has to be in the same file as the shader. It can hold \code{float}, \code{int} and \code{uint32\_t}, and
+arrays of them.
+
+\section{Your theme comes along}
+Press the Theme button, and the water changes with the rest of the app. The shader never names a color of its own, only
+the theme's:
+
+\begin{center}
+\pond{}{dark}\hfill\pond{-2}{light}\hfill\pond{-3}{synthwave}\hfill\pond{-4}{gruvbox}
+\end{center}
+
+On a light theme \code{glow} goes from light to dark, so it still stands out.
+
+\section{Things to try}
+Go back to the simple \code{pond.c}, the one with \code{f.time}, and try these in it.
+
+\code{f.theme.bands} goes round and round through the theme's colors. It is good for stripes and patterns:
+
+\step{gpu-bands}{6}
+
+\code{frac} keeps only what is after the decimal point. So 0.3, 1.3 and 2.3 all become 0.3, and one spot becomes many:
+
+\step{gpu-grid}{4}
+
+A loop adds several things together. Here are three stones in the pond, and the ripples cross:
+
+\step{gpu-rain}{5}
+
+\noindent\begin{minipage}{\linewidth}
+These are the functions you will use most:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\code{length(p)}, \code{distance(a, b)} & how far from 0,~0, or between two points \\
+\code{sin(x)}, \code{cos(x)} & up and down, from $-1$ to 1 \\
+\code{smoothstep(a, b, x)} & from 0 to 1 as \code{x} goes from \code{a} to \code{b} \\
+\code{saturate(x)} & keeps a number between 0 and 1 \\
+\code{frac(x)}, \code{floor(x)} & the part after the decimal point, and before it \\
+\code{lerp(a, b, t)} & mixes two numbers; for colors, use \code{mixOKLab} \\
+\code{lighten(c, 0.1)}, \code{darken(c, 0.1)} & a lighter or darker color \\
+\end{tabular}
+\end{center}
+\end{minipage}
+
+\section{Good to know}
+\begin{itemize}
+\item \textbf{It is part of the layout.} Give a shader a size, put it in a card, or scroll it, as you would with a label.
+  An app can have several, each with its own name.
+\item \textbf{Keep it out of cached blocks.} In a div with \code{sw\_s.cache}, a moving shader can stand still.
+\item \textbf{It can have its own file.} Move the Slang code to \code{pond.slang}, and in the C file write this instead:\\
+  \code{SW\_SHADER\_FILE(pond, "pond.slang");}\\
+  It still ends up inside your app.
+\item \textbf{People who run your app need Vulkan too.} They don't need the tools, only the driver. Without one,
+  the app prints a message and closes.
+\item \textbf{Standalone projects need one more thing.} Make them with \code{swan init -{}-project -{}-gpu}, and
+  see Appendix~\ref{app:project}.
+\end{itemize}
+
+\section{Where to go from here}
+The showcase in Swan's source has bigger ones. Run them with \code{-{}-watch} and change a line:
+
+\begin{lstlisting}[language=sh]
+$ cd showcase
+$ ../cli/swan run shaders --watch
+\end{lstlisting}
+
+\begin{itemize}
+\item \code{shaders} is a page with six small ones, each about as long as the pond.
+\item \code{fractal} is a Mandelbrot set that you can zoom into.
+\item \code{sparks} moves 60,000 particles with \code{SW\_SHADER\_PARTICLES}, which keeps them on the GPU.
+\item \code{nebula} shows every process on your computer as an orb.
+\end{itemize}
+
+The comments above \code{SW\_SHADER} in \code{swan.h} have the rest.
+
+%--------------------------------------------------------------------
 \chapter{Installing your app}\label{chap:install}
 
 \code{swan run} is for working on an app. When it is ready for everyday use, install it:
@@ -1198,6 +1449,7 @@ Hyprland, that is \code{exec-once = NAME}. Other compositors have a similar sett
   \item Read and run the examples, which put everything in this book together:
     \url{https://github.com/osigurdson/swan/tree/main/examples}. Start with \code{blink},
     \code{battery}, \code{cpu}, \code{dashboard}, \code{monitor} or \code{search}.
+  \item Draw something with the GPU. Chapter~\ref{chap:shaders} starts with one line.
   \item Make a control of your own. Appendix~\ref{app:controls} shows how.
   \item Build release binaries with \code{swan build}. The linker drops
     components you do not use.
@@ -1625,6 +1877,8 @@ command installed.
   \item[\code{.gitignore}] Ignores \code{.build/} and the app executables.
   \item[\code{AGENTS.md}] A guide for coding agents, in its project version. See
     Appendix~\ref{app:agents}.
+  \item[\code{swan-gpu/}] What shaders need to build, added with \code{-{}-gpu}. People who build your project
+    need Slang, Vulkan and Python 3 too. See Chapter~\ref{chap:shaders}.
   \item[\code{.git/}] A new repository with no commits. Swan skips it with \code{-{}-no-git}, inside an
     existing repository, or when git is not installed.
 \end{description}
