@@ -37,7 +37,8 @@ static bool bars(sw_ui *ui, int *value, sw_style style)
 	return *value != old;
 }
 /* So that it takes no styles, one or several, as sw_btn does. */
-#define bars(ui, value, ...) bars(ui, value, SW_STYLE(__VA_ARGS__))
+#define bars(...) bars_args(__VA_ARGS__, )
+#define bars_args(ui, value, ...) bars(ui, value, SW_STYLE(__VA_ARGS__))
 
 static float unit(float value)
 {
@@ -64,7 +65,8 @@ static bool pad(sw_ui *ui, float *x, float *y, sw_style style)
 		DOT / 2, p.down ? sw_c.primary : sw_c.secondary);
 	return *x != old_x || *y != old_y;
 }
-#define pad(ui, x, y, ...) pad(ui, x, y, SW_STYLE(__VA_ARGS__))
+#define pad(...) pad_args(__VA_ARGS__, )
+#define pad_args(ui, x, y, ...) pad(ui, x, y, SW_STYLE(__VA_ARGS__))
 
 static void draw(sw_ui *ui, void *data)
 {

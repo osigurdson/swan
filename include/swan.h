@@ -350,7 +350,8 @@ typedef struct sw_pointer {
  * sw_btn does, with a macro of the same name after the function:
  *
  *     static void pad(sw_ui *ui, int *x, sw_style style) { ... }
- *     #define pad(ui, x, ...) pad(ui, x, SW_STYLE(__VA_ARGS__))
+ *     #define pad(...) pad_args(__VA_ARGS__, )
+ *     #define pad_args(ui, x, ...) pad(ui, x, SW_STYLE(__VA_ARGS__))
  *
  *     pad(ui, &x);
  *     pad(ui, &x, sw_s.w_full, sw_s.rounded.xl);
@@ -888,7 +889,8 @@ void *sw_remember_bytes(sw_ui *ui, const char *type, size_t size);
  * of their sw_space and their order, so when one above comes or goes, a drag
  * could move to another. Give the line of the caller, and it can't:
  *
- *     #define pad(ui, x, ...) \
+ *     #define pad(...) pad_args(__VA_ARGS__, )
+ *     #define pad_args(ui, x, ...) \
  *             pad(ui, x, SW_STYLE(sw_s.id(SW_HERE), __VA_ARGS__)) */
 #define SW_HERE SW__SITE
 

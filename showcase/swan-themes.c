@@ -35,7 +35,7 @@ struct picker {
 	struct theme *themes;
 	int count;
 	int selected; /* shown in this window, or -1 */
-	char current[64], error[256];
+	char current[64], error[PATH_MAX + 256];
 	bool chosen; /* current is from here, and not from Omarchy */
 	char query[64], filtered[64]; /* and what is filtered already */
 
