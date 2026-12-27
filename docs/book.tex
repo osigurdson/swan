@@ -1261,8 +1261,39 @@ A loop adds several things together. Here are three stones in the pond, and the 
 
 \step{gpu-rain}{5}
 
+\section{What you can use}
+\code{SwanFragment} is what Swan tells the shader about its pixel. This is all of it:
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\code{f.uv} & \code{float2} & where the pixel is: 0,~0 top left, 1,~1 bottom right \\
+\code{f.at} & \code{float2} & from the middle: $-1$ at the top, 1 at the bottom \\
+\code{f.size} & \code{float2} & how big the drawing is, in the screen's own pixels \\
+\code{f.time} & \code{float} & seconds since the app started \\
+\code{f.theme} & \code{SwanTheme} & every color in the theme, and \code{glow} and \code{bands} \\
+\code{f.primary}, \code{f.accent} & \code{float3} & short for \code{f.theme.primary} and \code{f.theme.accent} \\
+\code{f.light}, \code{f.tint} & \code{float} & only for particles, as in \code{showcase/sparks.c} \\
+\end{tabular}
+\end{center}
+
 \noindent\begin{minipage}{\linewidth}
-These are the functions you will use most:
+Swan has some functions for colors too:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\code{mixOKLab(a, b, t)} & mixes two colors without going gray \\
+\code{lighten(c, 0.1)}, \code{darken(c, 0.1)} & a lighter or darker color \\
+\code{saturateColor(c, 0.1)} & a stronger color \\
+\code{toOKLab}, \code{fromOKLab}, \code{toOKLCH}, \code{fromOKLCH} & for doing your own math on colors \\
+\end{tabular}
+\end{center}
+\end{minipage}
+
+\noindent\begin{minipage}{\linewidth}
+The rest comes from Slang (\url{https://shader-slang.org}). It has a
+\href{https://docs.shader-slang.org/en/latest/external/slang/docs/user-guide/}{guide to the language} and a
+\href{https://docs.shader-slang.org/en/latest/external/core-module-reference/}{list of every function}. You will use
+these the most:
 
 \begin{center}
 \begin{tabular}{@{}ll@{}}
@@ -1271,8 +1302,7 @@ These are the functions you will use most:
 \code{smoothstep(a, b, x)} & from 0 to 1 as \code{x} goes from \code{a} to \code{b} \\
 \code{saturate(x)} & keeps a number between 0 and 1 \\
 \code{frac(x)}, \code{floor(x)} & the part after the decimal point, and before it \\
-\code{lerp(a, b, t)} & mixes two numbers; for colors, use \code{mixOKLab} \\
-\code{lighten(c, 0.1)}, \code{darken(c, 0.1)} & a lighter or darker color \\
+\code{lerp(a, b, t)} & mixes two numbers \\
 \end{tabular}
 \end{center}
 \end{minipage}
