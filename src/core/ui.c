@@ -102,6 +102,7 @@ struct node {
 	struct rect region;
 	unsigned char kind, size, variant, text_px;
 	unsigned char align; /* ALIGN_*, or ALIGN_DEFAULT for the kind's own */
+	unsigned char bg_alpha; /* from sw_s.bg_opacity */
 	bool bold, has_bg, text_px_set, has_text, disabled;
 	bool one_line, truncate; /* a label that doesn't wrap */
 	/* A sw_textarea is a div that scrolls, with field, around an input as
@@ -356,6 +357,7 @@ static int add_node(sw_ui *ui, enum kind kind, const char *call)
 		.size = SIZE_MD,
 		.text_px = TEXT_PX,
 		.radius = -1,
+		.bg_alpha = 255,
 		.text_at = NO_TEXT,
 		.content = inherited,
 		.parent_content = inherited,
@@ -481,6 +483,24 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		l->pad[LAYOUT_TOP] = l->pad[LAYOUT_BOTTOM] =
 			style_number(s, call, "sw_s.py");
 		break;
+	case SW__ABSOLUTE:
+		l->absolute = true;
+		break;
+	case SW__LEFT:
+	case SW__TOP:
+	case SW__RIGHT:
+	case SW__BOTTOM:
+	case SW__INSET:
+		if (!isfinite(s.value))
+			misuse(call,
+			       "sw_s.inset, top, right, bottom and left need a finite number");
+		for (int side = 0; side < 4; side++) {
+			if (s.kind == SW__INSET || s.kind == SW__LEFT + side) {
+				l->inset[side] = s.value;
+				l->pin |= (unsigned char)(1 << side);
+			}
+		}
+		break;
 	case SW__OVERFLOW_Y_AUTO:
 		if (!l->container)
 			misuse(call, "sw_s.overflow_y_auto needs a sw_div");
@@ -549,6 +569,15 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		n->bg = theme_color(ui, s.value, call);
 		n->bg_content =
 			ui->theme->colors[content_of((sw_color)(int)s.value)];
+		break;
+	case SW__BG_OPACITY:
+		if (!(s.value >= 0 && s.value <= 100))
+			misuse(call, "sw_s.bg_opacity is %g; pass 0 to 100",
+			       (double)s.value);
+		if (n->kind == K_INPUT || n->kind == K_CUSTOM || n->field)
+			misuse(call,
+			       "sw_s.bg_opacity is for divs, labels and sw_space");
+		n->bg_alpha = (unsigned char)(s.value * 2.55f + 0.5f);
 		break;
 	case SW__TEXT:
 		n->has_text = true;
@@ -646,6 +675,17 @@ static void apply_styles(sw_ui *ui, int id, const sw_style *styles, int count,
 	n->content = n->has_text ? n->text :
 		     n->has_bg	 ? (edge ? n->bg : n->bg_content) :
 				   n->parent_content;
+	/* Contrast and hover colours are mixed from the solid colour. */
+	if (n->has_bg) {
+		n->bg = (n->bg & 0xffffff) | (uint32_t)n->bg_alpha << 24;
+		n->has_bg = n->bg_alpha > 0;
+	}
+	if (l->absolute) {
+		layout_detach(ui->layout, id);
+	} else if (l->pin) {
+		misuse(call,
+		       "sw_s.inset, top, right, bottom and left need sw_s.absolute");
+	}
 	/* The kinds with a call site of their own do this themselves. */
 	if (n->pointer_count && n->kind != K_DIV && n->kind != K_SPACE) {
 		n->identity = identity(ui, "pointer", n->kind);
@@ -2153,10 +2193,68 @@ static bool points_at(const sw_ui *ui, int id)
 	       y >= l->y && y < l->y + l->height && in_views(ui, id, x, y);
 }
 
+/* Is node inside around, or the same? A parent comes before its children. */
+static bool inside(const sw_ui *ui, int node, int around)
+{
+	while (node > around)
+		node = ui->layout[node].parent;
+	return node == around;
+}
+
+/* What has the pointer, rather than what is painted below it: the topmost
+ * widget there in the last frame that takes the mouse or shows more than text,
+ * or 0. *hit is its entry in last_hits, or -1. */
+static int node_at(const sw_ui *ui, float x, float y, int *hit)
+{
+	int h = ui->last_hit_count - 1;
+
+	/* Both are in the order they were made, and the last is on top. */
+	for (int id = ui->count - 1; id > 0; id--) {
+		const struct node *n = &ui->nodes[id];
+		const struct layout_node *l = &ui->layout[id];
+
+		while (h >= 0 && ui->last_hits[h].node > id)
+			h--;
+		bool takes = h >= 0 && ui->last_hits[h].node == id;
+		if (!takes && !n->has_bg && n->kind != K_SPACE &&
+		    n->kind != K_CUSTOM)
+			continue;
+		if (x >= l->x && x < l->x + l->width && y >= l->y &&
+		    y < l->y + l->height && in_views(ui, id, x, y)) {
+			*hit = takes ? h : -1;
+			return id;
+		}
+	}
+	*hit = -1;
+	return 0;
+}
+
+/* The next view after v, or the first, that the wheel and the thumb can reach.
+ * *from starts at -1. What covers a view keeps it, unless it is inside. */
+static struct viewport *view_under(const sw_ui *ui, struct viewport *v,
+				   int *from)
+{
+	int hit;
+
+	if (*from < 0)
+		*from = node_at(ui, (float)ui->pointer_x, (float)ui->pointer_y,
+				&hit);
+	for (v = v ? v->next : ui->views; v; v = v->next) {
+		if (points_at(ui, v->node) &&
+		    (v->node > *from || inside(ui, *from, v->node))) {
+			*from = v->node;
+			return v;
+		}
+	}
+	return NULL;
+}
+
 bool sw__scroll(sw_ui *ui, float delta)
 {
-	for (struct viewport *v = ui->views; v; v = v->next) {
-		if (points_at(ui, v->node) && move_view(&v->scroll, delta)) {
+	int from = -1;
+
+	for (struct viewport *v = NULL; (v = view_under(ui, v, &from));) {
+		if (move_view(&v->scroll, delta)) {
 			ui->pressed = UI_NO_WIDGET;
 			return true;
 		}
@@ -2174,9 +2272,11 @@ static struct viewport *view_of(const sw_ui *ui, int node)
 
 bool sw__scroll_side(sw_ui *ui, float delta)
 {
-	for (struct viewport *v = ui->views; v; v = v->next) {
+	int from = -1;
+
+	for (struct viewport *v = NULL; (v = view_under(ui, v, &from));) {
 		float to = fminf(v->side_max, fmaxf(0, v->side + delta));
-		if (to != v->side && points_at(ui, v->node)) {
+		if (to != v->side) {
 			v->side = to;
 			return true;
 		}
@@ -2275,10 +2375,11 @@ static float thumb_top(const struct layout_node *l)
 
 bool sw__scroll_press(sw_ui *ui)
 {
-	for (struct viewport *v = ui->views; v; v = v->next) {
+	int from = -1;
+
+	for (struct viewport *v = NULL; (v = view_under(ui, v, &from));) {
 		const struct layout_node *l = &ui->layout[v->node];
-		if (v->scroll.max <= 0 || !points_at(ui, v->node) ||
-		    ui->pointer_x < l->x + view_width(l))
+		if (v->scroll.max <= 0 || ui->pointer_x < l->x + view_width(l))
 			continue;
 		float inset = ui->pointer_y - thumb_top(l);
 		if (inset < 0 || inset >= thumb_height(l)) {
@@ -3702,20 +3803,20 @@ void ui_render_settled(sw_ui *ui, uint32_t *pixels, int width, int height,
 
 uint64_t ui_widget_at(const sw_ui *ui, int x, int y)
 {
-	float px = (float)x, py = (float)y;
+	int hit, node = node_at(ui, (float)x, (float)y, &hit);
 
-	/* Last first: a widget comes after the div it is in. */
-	for (int i = ui->last_hit_count - 1; i >= 0; i--) {
+	if (hit >= 0)
+		return ui->last_hits[hit].id;
+	/* A panel keeps the pointer from what it covers, but not from the div
+	 * it is in, as an event bubbles in a browser. */
+	for (int i = ui->last_hit_count - 1; node > 0 && i >= 0; i--) {
 		const struct hit *h = &ui->last_hits[i];
-		if (px >= h->x && px < h->x + h->w && py >= h->y &&
-		    py < h->y + h->h && in_views(ui, h->node, px, py)) {
+		if (h->node < node && inside(ui, node, h->node))
 			return h->id;
-		}
 	}
 	return UI_NO_WIDGET;
 }
 
-/* The frame says what was held at the click, even if it is let go before. */
 static void keep_mods(sw_ui *ui)
 {
 	ui->click_mods = ui->mods;

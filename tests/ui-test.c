@@ -805,12 +805,25 @@ static void div_color_draw(sw_ui *ui, void *data)
 		sw_label(ui, "one");
 }
 
+static void inset_misuse_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_label(ui, "x", sw_s.top(2));
+}
+
+static void opacity_misuse_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_label(ui, "x", sw_s.bg.primary, sw_s.bg_opacity(101));
+}
+
 static void test_misuse(void)
 {
 	void (*const draws[])(sw_ui *, void *) = {
 		intent_draw,	      sideways_draw,	   truncate_btn_draw,
 		remember_window_draw, remember_twice_draw, stepper_draw,
-		div_color_draw,	      path_misuse_draw,	   icon_label_draw
+		div_color_draw,	      path_misuse_draw,	   icon_label_draw,
+		inset_misuse_draw,    opacity_misuse_draw
 	};
 
 	for (size_t i = 0; i < sizeof draws / sizeof *draws; i++) {
@@ -2400,6 +2413,207 @@ static void test_pointer(void)
 	ui_free(&ui);
 }
 
+/* An absolute child is placed in its parent's box and takes no room there. */
+static void test_absolute(void)
+{
+	for (int dir = LAYOUT_COL; dir <= LAYOUT_ROW; dir++) {
+		struct layout_node n[8];
+		int count = 0;
+		int root = add_box(n, &count, -1, LAYOUT_COL);
+		int box = add_box(n, &count, root, (unsigned char)dir);
+		for (int side = 0; side < 4; side++)
+			n[box].pad[side] = 10;
+		n[box].gap = 8;
+		int first = add(n, &count, box, 50, 20);
+		int cover = add_box(n, &count, box, LAYOUT_COL);
+		int inner = add(n, &count, cover, 30, 10);
+		int last = add(n, &count, box, 60, 30);
+		int corner = add(n, &count, box, 16, 12);
+		int loose = add(n, &count, box, 500, 4);
+		layout_detach(n, cover);
+		layout_detach(n, corner);
+		layout_detach(n, loose);
+		layout_detach(n, loose); /* twice is once */
+		n[cover].pin = 15;
+		n[cover].pad[LAYOUT_LEFT] = 5;
+		n[corner].pin = 1 << LAYOUT_RIGHT | 1 << LAYOUT_BOTTOM;
+		n[corner].inset[LAYOUT_RIGHT] = 3;
+		n[corner].inset[LAYOUT_BOTTOM] = -4;
+		n[loose].shrinks = true;
+		n[loose].min_w = 40;
+		lay_out(n, count, 200, 300);
+
+		float w = 200, h = dir == LAYOUT_ROW ? 50 : 78;
+		CHECK(n[box].last_child == last);
+		CHECK(NEAR(n[box].width, w) || dir == LAYOUT_COL ||
+		      NEAR(n[box].width, 138));
+		w = n[box].width;
+		CHECK(NEAR(n[box].height, h));
+		CHECK(dir == LAYOUT_ROW ? NEAR(n[last].x, 68) :
+					  NEAR(n[last].y, 38));
+		CHECK(NEAR(n[first].x, 10) && NEAR(n[first].y, 10));
+		CHECK(NEAR(n[cover].x, 0) && NEAR(n[cover].y, 0));
+		CHECK(NEAR(n[cover].width, w) && NEAR(n[cover].height, h));
+		CHECK(NEAR(n[inner].x, 5) && NEAR(n[inner].y, 0));
+		CHECK(NEAR(n[corner].x, w - 3 - 16));
+		CHECK(NEAR(n[corner].y, h + 4 - 12));
+		CHECK(NEAR(n[corner].width, 16) && NEAR(n[corner].height, 12));
+		/* What can wrap keeps to the room between the paddings. */
+		CHECK(NEAR(n[loose].x, 10) && NEAR(n[loose].width, w - 20));
+
+		/* Unpinned, it goes where an only child would. */
+		n[box].justify = LAYOUT_END;
+		n[box].items = LAYOUT_CENTER;
+		n[corner].pin = 0;
+		lay_out(n, count, 200, 300);
+		w = n[box].width;
+		if (dir == LAYOUT_ROW) {
+			CHECK(NEAR(n[corner].x, w - 10 - 16));
+			CHECK(NEAR(n[corner].y, (h - 12) / 2));
+		} else {
+			CHECK(NEAR(n[corner].x, (w - 16) / 2));
+			CHECK(NEAR(n[corner].y, h - 10 - 12));
+		}
+	}
+
+	/* It scrolls along, and doesn't make its parent scroll. */
+	struct layout_node n[4];
+	struct layout_scroll scroll = { .offset = 7 };
+	int count = 0;
+	int view = add_box(n, &count, -1, LAYOUT_COL);
+	n[view].scroll = &scroll;
+	add(n, &count, view, 50, 120);
+	int mark = add(n, &count, view, 10, 900);
+	layout_detach(n, mark);
+	n[mark].pin = 1 << LAYOUT_TOP | 1 << LAYOUT_RIGHT;
+	lay_out(n, count, 100, 80);
+	CHECK(NEAR(scroll.max, 40) && NEAR(scroll.offset, 7));
+	CHECK(NEAR(n[mark].y, -7));
+	CHECK(NEAR(n[mark].x, 100 - SCROLL_GUTTER - 10));
+}
+
+struct layers_state {
+	sw_pointer scene, card;
+	int clicks;
+	float opacity;
+	uint32_t scene_color;
+	bool scrolls, spill;
+	int at;
+};
+
+/* A scene of 128 by 96 from (8, 8), with a layer of widgets over it. */
+static void layers_draw(sw_ui *ui, void *data)
+{
+	struct layers_state *s = data;
+	sw_div(ui, sw_s.flex_1, sw_s.gap(0)) {
+		if (s->scrolls) {
+			sw_div(ui, sw_s.flex_1, sw_s.overflow_y_auto)
+				for (int i = 0; i < 9; i++)
+					sw_label(ui, "Under");
+		} else {
+			sw_rect r = sw_space(ui, 0, 0, sw_s.w_full, sw_s.flex_1,
+					     sw_s.pointer(&s->scene));
+			sw_fill_argb(ui, r, 0, s->scene_color);
+		}
+		if (s->spill) {
+			sw_space(ui, 0, 0);
+			sw_fill(ui, (sw_rect){ s->at, -20, 9, 9 }, 0,
+				sw_c.error);
+		}
+		sw_div(ui, sw_s.absolute, sw_s.inset(0), sw_s.p(2)) {
+			/* A clickable card with a panel inside. */
+			sw_div(ui, sw_s.pointer(&s->card), sw_s.flex_row,
+			       sw_s.h_px(40), sw_s.w_px(100), sw_s.cache(0)) {
+				sw_div(ui, sw_s.w_px(40), sw_s.rounded.lg,
+				       sw_s.bg.base_300,
+				       sw_s.bg_opacity(s->opacity)) {
+				}
+				if (sw_btn(ui, "Go", sw_s.sm))
+					s->clicks++;
+			}
+			sw_div(ui, sw_s.absolute, sw_s.left(2), sw_s.bottom(2),
+			       sw_s.w_px(40), sw_s.h_px(20), sw_s.bg.primary,
+			       sw_s.bg_opacity(50)) {
+			}
+		}
+	}
+}
+
+/* Click at a place, and say who got it: s, c or -. */
+static char who(sw_ui *ui, struct layers_state *s, uint32_t *pixels, int x,
+		int y)
+{
+	move_to(ui, x, y);
+	settle(ui, pixels);
+	press(ui);
+	let_go(ui);
+	ui_render(ui, pixels, 144, 112);
+	char got = s->scene.clicked ? 's' : s->card.clicked ? 'c' : '-';
+	settle(ui, pixels);
+	return got;
+}
+
+static void test_layers(void)
+{
+	struct layers_state s = { .opacity = 50, .scene_color = 0xff204060 };
+	sw_app app = {
+		.draw = layers_draw, .state = &s, .width = 144, .height = 112
+	};
+	sw_ui ui;
+	uint32_t pixels[144 * 112], reference[144 * 112];
+	CHECK(ui_init(&ui, &app));
+	settle(&ui, pixels);
+
+	/* The layer lets the scene have the mouse, but a panel doesn't. */
+	CHECK(who(&ui, &s, pixels, 120, 80) == 's');
+	CHECK(who(&ui, &s, pixels, 30, 90) == '-');
+	CHECK(!s.scene.over);
+	/* One inside a card leaves the click to the card, not the scene. */
+	CHECK(who(&ui, &s, pixels, 30, 30) == 'c');
+	CHECK(s.card.over && !s.scene.over);
+	CHECK(who(&ui, &s, pixels, 80, 30) == '-' && s.clicks == 1);
+	/* Without its background it isn't there, but the card still is. */
+	s.opacity = 0;
+	CHECK(who(&ui, &s, pixels, 30, 30) == 'c');
+	s.opacity = 50;
+
+	/* Half of each colour, and the scene shows beside it. */
+	settle(&ui, pixels);
+	uint32_t panel = ui.theme->colors[SW_PRIMARY],
+		 got = pixels[90 * 144 + 30];
+	for (int shift = 0; shift < 24; shift += 8) {
+		int half = (int)((panel >> shift & 255) +
+				 (s.scene_color >> shift & 255)) /
+			   2;
+		CHECK(abs((int)(got >> shift & 255) - half) <= 2);
+	}
+	CHECK(got >> 24 == 255 && pixels[90 * 144 + 100] == s.scene_color);
+
+	/* What changes under a cached panel shows through it, also a drawing
+	 * that leaves its space and moves. */
+	struct frame_cache c = { 0 };
+	ui_render_cached(&ui, pixels, 144, 112, &c);
+	s.spill = true;
+	ui_render_cached(&ui, pixels, 144, 112, &c);
+	for (int i = 0; i < 12; i++) {
+		s.scene_color += 0x050301;
+		s.at = i < 9 ? 10 * i : 200;
+		ui_render_cached(&ui, pixels, 144, 112, &c);
+		ui_render(&ui, reference, 144, 112);
+		CHECK(!memcmp(reference, pixels, sizeof pixels));
+	}
+	free(c.nodes);
+
+	/* A panel keeps the wheel from a list below it; a plain layer not. */
+	s = (struct layers_state){ .opacity = 50, .scrolls = true };
+	settle(&ui, pixels);
+	move_to(&ui, 30, 90);
+	CHECK(!sw__scroll(&ui, 10));
+	move_to(&ui, 90, 90);
+	CHECK(sw__scroll(&ui, 10));
+	ui_free(&ui);
+}
+
 struct held_state {
 	char text[16];
 	bool w, left, field;
@@ -3297,6 +3511,8 @@ int main(int argc, char **argv)
 	test_nested_scroll();
 	test_scroll_into_view();
 	test_pointer();
+	test_absolute();
+	test_layers();
 	test_held();
 	test_holes();
 	test_clicks();

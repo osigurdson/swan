@@ -48,6 +48,11 @@ struct layout_node {
 	bool shrinks_first; /* and before its siblings give up any */
 	float w, h; /* for LAYOUT_FIXED */
 	float pad[4];
+	/* Out of the flow: placed in its parent's box, over its siblings. pin
+	 * has a bit, 1 << LAYOUT_LEFT and so on, for each side in inset. */
+	bool absolute;
+	unsigned char pin;
+	float inset[4];
 	float gap, grow;
 	/* Leaves: set by the caller before layout_measure. Containers: set by
 	 * layout_measure. Includes padding. */
@@ -65,6 +70,9 @@ struct layout_node layout_default(void);
 
 /* Append child as the last child of parent. */
 void layout_append(struct layout_node *nodes, int parent, int child);
+
+/* Make child absolute: its parent's children no longer include it. */
+void layout_detach(struct layout_node *nodes, int child);
 
 /* Natural sizes, children first. */
 void layout_measure(struct layout_node *nodes, int count);

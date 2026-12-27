@@ -54,6 +54,8 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
   short value that must stay whole, such as "2 GB", use `sw_s.whitespace_nowrap`.
 - For a scrolling list, use `sw_div(ui, sw_s.overflow_y_auto, sw_s.flex_1)` inside a
   height-limited div or window. Keep headers and footers outside the list.
+- To put widgets over a shader, use `sw_s.absolute` and `sw_s.inset(0)`. If the shader moves, give
+  their panel `sw_s.cache(version)`, or it is painted again for every frame.
 - Quit with `exit(0)`.
 - The font has ASCII, the letters of European languages (Latin, Greek and Cyrillic) and of
   Vietnamese, and @GLYPHS@. Anything else, emoji included, shows as a box.

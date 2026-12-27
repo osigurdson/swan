@@ -38,6 +38,10 @@ static void draw(sw_ui *ui, void *data)
 	sw_space(ui, 0, 0);
 	sw_fill(ui, (sw_rect){ 20, -60, 120, 40 }, 12, sw_c.base_200);
 	sw_text(ui, 30, -50, "On top", sw_c.base_content);
+	/* A see-through one, laid over both. */
+	sw_div(ui, sw_s.absolute, sw_s.left_px(120), sw_s.top_px(20), sw_s.p(2),
+		 sw_s.bg.base_100, sw_s.bg_opacity(50), sw_s.rounded.lg)
+		sw_label(ui, "Glass");
 	/* Scrolled, on a rounded card, partly out of view. */
 	sw_div(ui, sw_s.w(60), sw_s.h(40), sw_s.p(2), sw_s.bg.base_200,
 		 sw_s.rounded.lg, sw_s.overflow_y_auto) {

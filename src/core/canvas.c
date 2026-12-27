@@ -13,21 +13,19 @@ static uint32_t premultiply(uint32_t argb, unsigned coverage)
 	return a << 24 | r << 16 | g << 8 | b;
 }
 
-/* Source-over: src is premultiplied. */
+/* Source-over: src is premultiplied. Two channels at a time, without a branch,
+ * so that a see-through fill is vectorized. For every v here, v / 255 is
+ * (v + 1 + (v >> 8)) >> 8. */
 static uint32_t over(uint32_t src, uint32_t dst)
 {
-	unsigned keep = 255 - (src >> 24);
-	uint32_t out = 0;
+	const uint32_t two = 0xff00ff;
+	uint32_t keep = 255 - (src >> 24);
+	uint32_t rb = (dst & two) * keep + 0x7f007f;
+	uint32_t ag = (dst >> 8 & two) * keep + 0x7f007f;
 
-	if (keep == 0) {
-		return src;
-	}
-	for (int shift = 0; shift < 32; shift += 8) {
-		unsigned s = (src >> shift) & 0xff;
-		unsigned d = (dst >> shift) & 0xff;
-		out |= (uint32_t)(s + (d * keep + 127) / 255) << shift;
-	}
-	return out;
+	rb = (rb + 0x10001 + (rb >> 8 & two)) >> 8 & two;
+	ag = (ag + 0x10001 + (ag >> 8 & two)) & ~two;
+	return src + (rb | ag);
 }
 
 /* Premultiplied, so all four channels fade alike. */

@@ -39,6 +39,30 @@ void layout_append(struct layout_node *nodes, int parent, int child)
 	p->last_child = child;
 }
 
+void layout_detach(struct layout_node *nodes, int child)
+{
+	struct layout_node *p = &nodes[nodes[child].parent];
+	int before = LAYOUT_NONE, c = p->first_child;
+
+	nodes[child].absolute = true;
+	while (c != LAYOUT_NONE && c != child) {
+		before = c;
+		c = nodes[c].next_sibling;
+	}
+	if (c == LAYOUT_NONE) {
+		return;
+	}
+	if (before == LAYOUT_NONE) {
+		p->first_child = nodes[c].next_sibling;
+	} else {
+		nodes[before].next_sibling = nodes[c].next_sibling;
+	}
+	if (p->last_child == c) {
+		p->last_child = before;
+	}
+	nodes[c].next_sibling = LAYOUT_NONE;
+}
+
 /* The tallest of the grid row starting at child c. Sets *next to the first
  * child of the row after it. */
 static float grid_row(const struct layout_node *nodes, int c, int columns,
@@ -448,6 +472,79 @@ static void arrange_children(struct layout_node *nodes, int i)
 	}
 }
 
+/* One axis of an absolute child, in the padding box from start, size long.
+ * near and far are the insets there. An edge that isn't pinned falls where
+ * align would put an only child, between the paddings. */
+static void place_axis(float start, float size, const float inset[2],
+		       const bool pinned[2], const float pad[2],
+		       unsigned char mode, unsigned char align, float natural,
+		       float least, float *at, float *length)
+{
+	bool loose = !pinned[0] && !pinned[1];
+	float near = pinned[0] ? inset[0] : loose ? pad[0] : 0;
+	float far = pinned[1] ? inset[1] : loose ? pad[1] : 0;
+	float room = clamp0(size - near - far);
+
+	if (mode == LAYOUT_FULL) {
+		*length = size;
+	} else if (mode == LAYOUT_AUTO && pinned[0] && pinned[1]) {
+		*length = room;
+	} else {
+		*length = natural > room && least < natural ?
+				  (least > room ? least : room) :
+				  natural;
+	}
+	if (pinned[0]) {
+		*at = start + near;
+	} else if (pinned[1]) {
+		*at = start + size - far - *length;
+	} else {
+		float spare = size - near - far - *length;
+		*at = start + near +
+		      (align == LAYOUT_CENTER ? spare / 2 :
+		       align == LAYOUT_END    ? spare :
+						0);
+	}
+}
+
+/* As absolute in CSS, with every parent as relative. The parent comes first in
+ * the array, so its own place is already known. */
+static void arrange_absolute(struct layout_node *nodes, int i)
+{
+	struct layout_node *n = &nodes[i];
+	const struct layout_node *p = &nodes[n->parent];
+	bool row = p->dir == LAYOUT_ROW && !p->columns;
+	bool bar = p->scroll && p->scroll->max > 0;
+
+	for (int axis = 0; axis < 2; axis++) {
+		bool across = axis == 0;
+		int near = across ? LAYOUT_LEFT : LAYOUT_TOP;
+		int far = across ? LAYOUT_RIGHT : LAYOUT_BOTTOM;
+		const float inset[] = { n->inset[near], n->inset[far] };
+		const float pad[] = { p->pad[near], p->pad[far] };
+		const bool pinned[] = { n->pin >> near & 1, n->pin >> far & 1 };
+		unsigned char align = p->columns && across ? LAYOUT_START :
+				      p->columns || across != row ? p->items :
+								    p->justify;
+
+		if (across) {
+			place_axis(p->x,
+				   bar ? clamp0(p->width - SCROLL_GUTTER) :
+					 p->width,
+				   inset, pinned, pad, n->w_mode, align,
+				   n->natural_w,
+				   gives_way(n, true) ? n->min_w : n->natural_w,
+				   &n->x, &n->width);
+		} else {
+			place_axis(p->y - (p->scroll ? p->scroll->offset : 0),
+				   p->height, inset, pinned, pad, n->h_mode,
+				   align, n->natural_h,
+				   gives_way(n, false) ? 0 : n->natural_h,
+				   &n->y, &n->height);
+		}
+	}
+}
+
 void layout_arrange(struct layout_node *nodes, int count, float x, float y,
 		    float w, float h)
 {
@@ -459,6 +556,9 @@ void layout_arrange(struct layout_node *nodes, int count, float x, float y,
 	nodes[0].width = clamp0(w);
 	nodes[0].height = clamp0(h);
 	for (int i = 0; i < count; i++) {
+		if (nodes[i].absolute) {
+			arrange_absolute(nodes, i);
+		}
 		if (nodes[i].columns > 0) {
 			arrange_grid(nodes, i);
 		} else if (nodes[i].container) {

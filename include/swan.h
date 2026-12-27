@@ -28,7 +28,7 @@
  * differ: a div is always a flexbox or a grid, so "flex" is never written,
  * and it has an 8 px gap between children unless a style says otherwise.
  *
- * w, h, p, px, py and gap use Tailwind 4 units (4 logical pixels each), so
+ * w, h, p, px, py, gap and inset use Tailwind 4 units (4 logical pixels each), so
  * sw_s.px(1.5) pads both sides by 6 px. Append _px for logical pixels, as in
  * sw_s.w_px(70). Window and drawing coordinates stay in logical pixels.
  * Text uses the built-in font (JetBrains Mono Nerd Font). */
@@ -317,6 +317,27 @@ struct sw__styles {
 		sw_style start, center, end, stretch;
 	} items;
 
+	/* Lay a widget over what came before it in its div, which is laid out as
+	 * if it weren't there. inset, top, right, bottom and left are how far
+	 * its edges are from the div's, whose padding doesn't count. inset
+	 * sets all four. Opposite edges stretch a div, so inset(0) covers it:
+	 *
+	 *     sw_div(ui, sw_s.flex_1) {
+	 *       sw_shader(ui, lake, sw_s.flex_1);
+	 *       sw_div(ui, sw_s.absolute, sw_s.inset(0), sw_s.p(3)) { ... }
+	 *     }
+	 *
+	 * A minus moves an edge outside. There is no "relative" to write: it is
+	 * always the div around it. Later widgets are on top, so put these last.
+	 * A background, control or drawing keeps the mouse from what it covers,
+	 * unless that is a div around it. Plain divs and labels let it through. */
+	sw_style absolute;
+	sw_style (*inset)(float n), (*inset_px)(float n);
+	sw_style (*top)(float n), (*right)(float n);
+	sw_style (*bottom)(float n), (*left)(float n);
+	sw_style (*top_px)(float n), (*right_px)(float n);
+	sw_style (*bottom_px)(float n), (*left_px)(float n);
+
 	/* Scroll a div that stacks its children, or a grid, when they don't
 	 * fit. Give it a height, flex_1 or grow in a bounded parent. Wheel and
 	 * touchpad input follow the pointer. Drag the thumb or click its track
@@ -352,6 +373,10 @@ struct sw__styles {
 		sw_style transparent; /* no background, whatever came before */
 	} bg;
 	sw_style (*bg_color)(sw_color color), (*text_color)(sw_color color);
+	/* How solid the background of a div, label or sw_space is, from 0 to
+	 * 100 percent: bg-base-100/50 is sw_s.bg.base_100, sw_s.bg_opacity(50).
+	 * What is inside stays solid. */
+	sw_style (*bg_opacity)(float percent);
 
 	struct {
 		/* 12, 14 (the default), 16, 18, 20 and 24 px. A C name can't
@@ -926,6 +951,13 @@ enum sw__style_kind {
 	SW__H_AUTO,
 	SW__ICON, /* id is the path */
 	SW__ARRAY, /* count styles at list[0] */
+	SW__ABSOLUTE,
+	SW__LEFT, /* these four in the order of LAYOUT_LEFT */
+	SW__TOP,
+	SW__RIGHT,
+	SW__BOTTOM,
+	SW__INSET,
+	SW__BG_OPACITY,
 };
 
 static inline sw_style sw__style(enum sw__style_kind kind, float value)
@@ -954,6 +986,17 @@ SW__NUMBER(gap_px, SW__GAP, 1)
 SW__NUMBER(grow, SW__GROW, 1)
 SW__NUMBER(text_px, SW__TEXT_SIZE, 1)
 SW__NUMBER(rounded_px, SW__ROUNDED, 1)
+SW__NUMBER(left, SW__LEFT, 4)
+SW__NUMBER(top, SW__TOP, 4)
+SW__NUMBER(right, SW__RIGHT, 4)
+SW__NUMBER(bottom, SW__BOTTOM, 4)
+SW__NUMBER(inset, SW__INSET, 4)
+SW__NUMBER(left_px, SW__LEFT, 1)
+SW__NUMBER(top_px, SW__TOP, 1)
+SW__NUMBER(right_px, SW__RIGHT, 1)
+SW__NUMBER(bottom_px, SW__BOTTOM, 1)
+SW__NUMBER(inset_px, SW__INSET, 1)
+SW__NUMBER(bg_opacity, SW__BG_OPACITY, 1)
 
 static inline sw_style sw__grid_cols(int n)
 {
@@ -1061,6 +1104,17 @@ static const struct sw__styles sw_s SW__UNUSED = {
 		   .center = SW__IS(SW__ITEMS, 1),
 		   .end = SW__IS(SW__ITEMS, 2),
 		   .stretch = SW__IS(SW__ITEMS, 4) },
+	.absolute = SW__IS(SW__ABSOLUTE, 1),
+	.inset = sw__inset,
+	.inset_px = sw__inset_px,
+	.top = sw__top,
+	.top_px = sw__top_px,
+	.right = sw__right,
+	.right_px = sw__right_px,
+	.bottom = sw__bottom,
+	.bottom_px = sw__bottom_px,
+	.left = sw__left,
+	.left_px = sw__left_px,
 	.overflow_y_auto = SW__IS(SW__OVERFLOW_Y_AUTO, 1),
 	.scroll_into_view = sw__scroll_into_view,
 	.pointer = sw__pointer,
@@ -1069,6 +1123,7 @@ static const struct sw__styles sw_s SW__UNUSED = {
 	.icon = sw__icon,
 	.bg = { SW__ROLE_STYLES(SW__BG), .transparent = SW__IS(SW__BG, -1) },
 	.bg_color = sw__bg_color,
+	.bg_opacity = sw__bg_opacity,
 	.text_color = sw__text_color,
 	.text = { .xs = SW__IS(SW__TEXT_SIZE, 12),
 		  .sm = SW__IS(SW__TEXT_SIZE, 14),
