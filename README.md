@@ -15,7 +15,7 @@
 
 ## Learn it with the Swan book
 
-You only need to know a little C, and it is easy to get started.
+You only need to know a little C, and it is easy to get started. Download the swan cli and build your first app in 30 seconds.
 
 [![Four pages of the Swan book, with code beside the window it makes](docs/gallery/book.png)](docs/book.pdf)
 
