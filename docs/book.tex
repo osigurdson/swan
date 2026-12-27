@@ -1088,9 +1088,11 @@ Some things can tell you when they change, and then you don't need a timer:
 \end{itemize}
 
 The kernel does not report changes in \code{/proc} and \code{/sys}, so CPU and memory readings
-still need a timer. A battery reports its charger at once but perhaps not every percent, so
-\code{examples/battery.c} watches the device and also checks every 30 seconds.
+still need a timer. A battery reports its charger at once but perhaps not every percent. So the battery
+example, \code{examples/battery.c}, watches the device and also checks every 30 seconds.
+
 Every call returns an id, and \code{sw\_cancel(io, id)} stops it.
+Section~\ref{sec:uring} shows how the waiting works.
 
 Callbacks are for looking at the world, not for moving things. Something that moves by its own rules, such as a
 weight on a spring, goes in another function, \code{step}:
@@ -1140,6 +1142,92 @@ CPU was idle. The window shows dashes until then.
 Swan Sys has readers for disks, the network, the battery, temperature, uptime and processes. Each one
 follows the same pattern. Appendix~\ref{app:system} lists them, with the rules for keeping state between
 readings and for keeping the window responsive.
+
+\section{Under the hood: io\_uring}\label{sec:uring}
+An idle Swan app is asleep. It has to wake up when you move the mouse, when a timer is due, when a file
+changes and when a pipe has data, and it should use no CPU until then. Swan waits for all of these in one
+place, with a part of Linux called \emph{io\_uring}. You never call it yourself, but knowing how it works
+explains the rules for \code{sw\_read}.
+
+\subsection*{Two queues}
+The usual way to read is to ask the kernel and wait for the answer. With io\_uring, a program and the
+kernel share a piece of memory that holds two queues, each a ring that starts again at the front when it
+reaches the end. That is where the name comes from.
+
+\begin{itemize}
+\item The \textbf{submission queue} holds requests: ``read up to 256 bytes from this pipe into this
+  buffer.''
+\item The \textbf{completion queue} holds results: ``that read is done, and it got 64 bytes.''
+\end{itemize}
+
+One system call hands over new requests and sleeps until there is a result. The older \code{poll} only says
+that a file is \emph{ready}, and the program must then read it. It is also no help with ordinary files,
+which always count as ready even when the disk is slow. With io\_uring, the read itself happens while the
+app does something else.
+
+\subsection*{What Swan does with it}
+Each app has one ring, and one loop that goes round like this:
+
+\begin{enumerate}
+\item Draw a frame, if something changed.
+\item Put the new requests in the submission queue: tell me when the compositor has sent something, and
+  do the reads that the app asked for.
+\item Sleep until a result arrives or the next timer is due.
+\item Collect the results, and handle the mouse, the keyboard and other messages from the compositor.
+\item Run your callbacks. If one returns \code{true}, there is a frame to draw.
+\end{enumerate}
+
+These are the calls from the start of this chapter, and what is behind them:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\code{sw\_every} & no request: the next timer decides how long to sleep \\
+\code{sw\_read} & a read from your file, pipe or socket \\
+\code{sw\_watch} & a read from \emph{inotify}, where the kernel reports changed files \\
+\code{sw\_watch\_devices} & a read from a \emph{netlink} socket, where it reports devices \\
+\end{tabular}
+\end{center}
+
+Pasting text uses \code{sw\_read} too, so a slow program on the other end can't freeze your window.
+
+Your callbacks run one at a time, on the same thread as \code{draw} and never during it. So you don't need
+locks, but a callback that takes long still holds everything up. The readers in Swan Sys are ordinary
+function calls and don't use the ring.
+
+\subsection*{Example: Following a command}
+This app shows what \code{ping} prints, as it prints it. \code{popen} starts the command and gives us a pipe
+to read from:
+
+\drawfn{listings/ping.c}{ping}{7}{32}
+
+There is no timer. The app sleeps until \code{ping} prints something. Two rules follow from how the ring works:
+
+\begin{itemize}
+\item \textbf{Leave the buffer alone until the callback runs.} The kernel can write to it at any time before
+  that, so it belongs in your state and not in a local variable of \code{start}. Here \code{got} copies the
+  text out before it asks for more, because \code{draw} can run while the next read is waiting.
+\item \textbf{One request, one result.} \code{sw\_read} calls back once, so \code{got} asks again.
+  When \code{n} is 0 the command has ended, and a negative \code{n} is an error.
+\end{itemize}
+
+To stop early, keep the id that \code{sw\_read} returns and pass it to \code{sw\_cancel}. When that returns,
+the kernel is done with the buffer, and you can free it and close the file.
+
+\subsection*{When it isn't there}
+Swan needs Linux 5.11 or later. Some systems also turn io\_uring off, and containers often block it.
+The app then says so and stops, as there is no second way to wait. To see whether it is turned off:
+
+\begin{lstlisting}[language={}]
+$ sysctl kernel.io_uring_disabled
+kernel.io_uring_disabled = 0
+\end{lstlisting}
+
+0 means that every program may use it, 1 that only some may, and 2 that none may. Kernels before 6.6
+don't have this setting. \code{swan shot} works without io\_uring. It runs the timers but no reads, so
+\code{ping.c} would show ``Waiting...''.
+
+There is nothing to install. The code that talks to the ring is \code{src/core/io.c}, and the parts of the
+\emph{liburing} library that it needs are built into Swan.
 
 %--------------------------------------------------------------------
 \chapter{Making it cheap: caching}
