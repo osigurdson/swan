@@ -18,8 +18,9 @@ struct battery {
 
 /* Read the battery and the clock; report a change only when something shown
  * on screen changed. */
-static bool poll(void *data)
+static bool tick(sw_io *io, void *data)
 {
+	(void)io;
 	struct battery *b = data;
 	struct battery next = { 0 };
 	time_t now = time(NULL);
@@ -121,6 +122,12 @@ static void draw(sw_ui *ui, void *data)
 	}
 }
 
+static void start(sw_io *io, void *data)
+{
+	(void)data;
+	sw_every(io, 1000, tick);
+}
+
 int main(void)
 {
 	struct battery battery = { .percent = -1 };
@@ -130,8 +137,7 @@ int main(void)
 		.height = 128,
 		.state = &battery,
 		.draw = draw,
-		.poll = poll,
-		.poll_ms = 1000,
+		.start = start,
 	};
 
 	return sw_run(&app);

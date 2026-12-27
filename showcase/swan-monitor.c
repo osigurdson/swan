@@ -623,8 +623,9 @@ static void invent(struct monitor *m)
 	m->lake.hours = 10 + 10 / 60.0f;
 }
 
-static bool sample(void *data)
+static bool sample(sw_io *io, void *data)
 {
+	(void)io;
 	struct monitor *m = data;
 	m->samples++;
 	if (m->invented) {
@@ -917,6 +918,12 @@ static void draw(sw_ui *ui, void *data)
 	m->hovered = m->pointed;
 }
 
+static void start(sw_io *io, void *data)
+{
+	(void)data;
+	sw_every(io, 1000, sample);
+}
+
 int main(void)
 {
 	static struct monitor monitor = {
@@ -935,8 +942,7 @@ int main(void)
 		.theme = "nord",
 		.state = &monitor,
 		.draw = draw,
-		.poll = sample,
-		.poll_ms = 1000,
+		.start = start,
 		.step = step,
 		.steps_per_second = STEPS, /* a monitor shouldn't be the load */
 	};

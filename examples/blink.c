@@ -10,8 +10,9 @@ struct blink {
 };
 
 /* Read the clock. Only report a change when the lit light moves on. */
-static bool poll(void *data)
+static bool tick(sw_io *io, void *data)
 {
+	(void)io;
 	struct blink *blink = data;
 	int lit = (int)(time(NULL) % LIGHTS);
 
@@ -44,6 +45,12 @@ static void draw(sw_ui *ui, void *data)
 	}
 }
 
+static void start(sw_io *io, void *data)
+{
+	(void)data;
+	sw_every(io, 100, tick);
+}
+
 int main(void)
 {
 	struct blink blink = { .on = true };
@@ -51,8 +58,7 @@ int main(void)
 		.name = "blink",
 		.state = &blink,
 		.draw = draw,
-		.poll = poll,
-		.poll_ms = 100,
+		.start = start,
 	};
 
 	return sw_run(&app);

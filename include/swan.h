@@ -2,10 +2,12 @@
  *
  * An app is a state struct and two functions:
  *
- * - poll reads the system (the time, a battery level, ...) into the state on a
- *   fixed schedule, and returns true if anything changed.
+ * - start says what the app reacts to: timers, files that change, and data
+ *   to read. Each has a callback that updates the state and returns true if
+ *   anything shown changed.
  * - draw shows the state with widget calls. It runs after input, and after
- *   poll reports a change. It should only read the state, not the system.
+ *   a callback reports a change. It should only read the state, not the
+ *   system.
  *
  * Widgets return true when the user acted on them, so draw can change the
  * state directly.
@@ -40,6 +42,7 @@
 #include <stddef.h>
 
 typedef struct sw_ui sw_ui;
+typedef struct sw_io sw_io; /* where events are set up; see Events below */
 
 /* A rectangle in logical pixels. */
 typedef struct sw_rect {
@@ -121,22 +124,22 @@ typedef struct sw_app {
 	const char *
 		name; /* window title and app id; defaults to the executable name */
 	/* Logical pixels. Each zero dimension fits the initial content after
-	 * poll. Set a size for content that grows later. Tiling compositors
+	 * start. Set a size for content that grows later. Tiling compositors
 	 * may choose another size. */
 	int width, height;
-	void *state; /* passed to poll and draw; may be NULL */
+	void *state; /* passed to start, draw and callbacks; may be NULL */
 	void (*draw)(sw_ui *ui, void *state); /* NULL shows the name in a box */
 
-	/* Optional. Called once before the first draw, then every poll_ms
-	 * milliseconds. Return true if the state changed and needs drawing. */
-	bool (*poll)(void *state);
-	int poll_ms;
+	/* Optional. Called once, before the first draw, to set up timers and
+	 * other events; see Events below. io is valid until sw_run returns,
+	 * so keep it in the state to add or cancel events from draw. */
+	void (*start)(sw_io *io, void *state);
 
 	/* Optional, for motion that the app works out, such as springs. Move
 	 * everything by one small step of the same size each time, and return
 	 * true while anything still moves. swan calls it steps_per_second times
 	 * a second (0 means 60) however often it draws, then draws. After false
-	 * it stops, until input or poll makes swan draw again. It also stops
+	 * it stops, until input or an event makes swan draw again. It also stops
 	 * while the window is hidden. */
 	bool (*step)(void *state);
 	int steps_per_second;
@@ -154,15 +157,46 @@ typedef struct sw_app {
 } sw_app;
 
 /* Open the window and run until it is closed. Returns 0 on a clean exit, or
- * nonzero on error. SWAN_SHOT=out.png renders the initial content without
- * Wayland and exits. SWAN_SHOT_SCALE and SWAN_SHOT_POLLS default to 1.
- * SWAN_SHOT_TIME shows it after that many seconds, with their steps done. */
+ * nonzero on error. Needs io_uring (Linux 5.11 or later, and not blocked by
+ * the system or a container).
+ *
+ * SWAN_SHOT=out.png renders the initial content without Wayland or io_uring
+ * and exits. It runs each timer SWAN_SHOT_TICKS times first, and doesn't wait
+ * for sw_read or sw_watch. SWAN_SHOT_SCALE and SWAN_SHOT_TICKS default
+ * to 1. SWAN_SHOT_TIME shows it after that many seconds, with their steps
+ * done. */
 int sw_run(const sw_app *app);
 
 /* Seconds since the app's first frame: the same clock as f.time in a shader. It
  * stays the same throughout a frame. To show how long ago something happened,
  * keep the time it did. */
 float sw_time(sw_ui *ui);
+
+/* Events.
+ *
+ * Callbacks run on the thread that called sw_run, never during draw, so
+ * they can change the state freely but shouldn't block. Return true to draw
+ * again. Each call returns an id for sw_cancel, or 0 on failure. */
+
+/* Call fn before the next draw, then every ms milliseconds. */
+int sw_every(sw_io *io, int ms, bool (*fn)(sw_io *io, void *state));
+
+/* Read up to len bytes from a file, pipe or socket without blocking, then
+ * call fn once. n is the number of bytes, 0 at the end, or a negative errno.
+ * Call sw_read again from fn for more. Keep fd open and buf in place until
+ * fn runs or sw_cancel returns. */
+int sw_read(sw_io *io, int fd, void *buf, size_t len,
+	    bool (*fn)(sw_io *io, void *state, ptrdiff_t n));
+
+/* Call fn each time the file at path is written, created, replaced or
+ * deleted, or when an entry of the folder at path is. It isn't called for the
+ * file as it is now. The kernel doesn't report changes in /proc and /sys: use
+ * sw_every for those. */
+int sw_watch(sw_io *io, const char *path, bool (*fn)(sw_io *io, void *state));
+
+/* Stop a timer, read or watch. Its callback isn't called again. Does nothing
+ * if it already finished. */
+void sw_cancel(sw_io *io, int id);
 
 /* Current window bounds in logical pixels, including root padding.
  * During initial measurement, dimensions that fit the content are zero.
@@ -193,6 +227,14 @@ void sw_release_surfaces(sw_ui *ui);
  * draw. Input is blocked for this frame. Subsequent sw_fill and sw_text
  * calls use window coordinates, even if draw ended with sw_space. */
 void sw_backdrop(sw_ui *ui, void (*draw)(sw_ui *, void *), void *state);
+
+/* For swan run --watch: events with their own state, all cancelled by
+ * sw_io_close. call must run run(arg), and can do it on another thread as
+ * long as it waits for it to finish. */
+sw_io *sw_io_open(sw_io *parent, void *state,
+		  void (*call)(void *data, void (*run)(void *arg), void *arg),
+		  void *data);
+void sw_io_close(sw_io *io);
 #endif
 
 /* Styles. */
@@ -544,7 +586,7 @@ void sw_highlight(sw_ui *ui, size_t from, size_t to, sw_color color);
 bool sw_shortcut(sw_ui *ui, const char *keys);
 /* Is this key down now? For moving while it is held: one key, by the same names,
  * whatever Shift, Ctrl and Alt do. None are while a text field has the focus.
- * Keep the answer in your state, and move in poll:
+ * Keep the answer in your state, and move in a timer:
  *
  *     s->move = sw_key_held(ui, "d") - sw_key_held(ui, "a"); */
 bool sw_key_held(sw_ui *ui, const char *key);
@@ -819,7 +861,7 @@ void sw_canvas_blit(const sw_canvas *canvas, const uint32_t *pixels);
  * circles stay round.
  *
  * f.time is sw_time(ui), the seconds since the app's first frame. A shader that
- * uses it moves by itself, up to max_fps, without poll or draw; one that
+ * uses it moves by itself, up to max_fps, without events or draw; one that
  * doesn't runs again only when something changes. It stops while it is out of
  * view. To pause it or show another moment, give the time yourself, 0 or more:
  *     sw_shader_at(ui, name, seconds, ...)

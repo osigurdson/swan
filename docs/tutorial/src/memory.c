@@ -1,4 +1,4 @@
-/* One reader: poll reads RAM, and draw shows the percentage and a bar. */
+/* One reader: tick reads RAM, and draw shows the percentage and a bar. */
 #include "swan.h"
 #include "swan-system.h"
 #include <stdio.h>
@@ -8,8 +8,9 @@ struct ram {
 	bool ready;
 };
 
-static bool poll(void *data)
+static bool tick(sw_io *io, void *data)
 {
+	(void)io;
 	struct ram *r = data;
 	struct swansys_memory next;
 
@@ -37,6 +38,12 @@ static void draw(sw_ui *ui, void *data)
 	}
 }
 
+static void start(sw_io *io, void *data)
+{
+	(void)data;
+	sw_every(io, 1000, tick);
+}
+
 int main(void)
 {
 	struct ram ram = { 0 };
@@ -46,8 +53,7 @@ int main(void)
 		.height = 120,
 		.state = &ram,
 		.draw = draw,
-		.poll = poll,
-		.poll_ms = 1000,
+		.start = start,
 	};
 
 	return sw_run(&app);

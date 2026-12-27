@@ -1,4 +1,4 @@
-/* Linux process monitor. Sample Linux metrics in poll and render a sortable table. */
+/* Linux process monitor. Sample Linux metrics on a timer and render a sortable table. */
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <glob.h>
@@ -117,8 +117,8 @@ static size_t lookup(const struct state *s, const char *name)
 	return s->saved;
 }
 
-// Walking a process's page tables dominates polling time. Stagger full-list
-// reads by PID, but refresh focused results on every poll. Expire hidden
+// Walking a process's page tables dominates sampling time. Stagger full-list
+// reads by PID, but refresh focused results on every sample. Expire hidden
 // readings and never reuse a sample after PID reuse.
 static void update_pss(const struct state *s, struct swansys_process *p)
 {
@@ -493,8 +493,9 @@ static void find_sensor(struct state *s, const char *pattern,
 	globfree(&files);
 }
 
-static bool sample(void *data)
+static bool sample(sw_io *io, void *data)
 {
+	(void)io;
 	struct state *s = data;
 	save_names(s);
 	read_cpu(s);
@@ -611,6 +612,12 @@ static void draw(sw_ui *ui, void *data)
 	}
 }
 
+static void start(sw_io *io, void *data)
+{
+	(void)data;
+	sw_every(io, 1000, sample);
+}
+
 int main(void)
 {
 	struct state state = { .order = PSS_FIRST };
@@ -620,8 +627,7 @@ int main(void)
 		.height = 700,
 		.state = &state,
 		.draw = draw,
-		.poll = sample,
-		.poll_ms = 1000,
+		.start = start,
 		.theme = "catppuccin",
 	};
 	load_names(&state);

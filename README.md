@@ -91,7 +91,10 @@ Both directories build against this checkout through `.swan-local`:
 
 ## Building Swan
 
-Needs `wayland-client`, `xkbcommon`, `wayland-protocols` and `wayland-scanner`.
+Needs `wayland-client`, `xkbcommon`, `wayland-protocols` and `wayland-scanner`. liburing is included.
+
+Apps need io_uring: Linux 5.11 or later, and not blocked by the `kernel.io_uring_disabled` sysctl or a
+container's seccomp profile. `swan shot` works without it.
 
 ```sh
 make            # .build/libswan.a and compile_commands.json

@@ -248,7 +248,7 @@ static void draw(sw_ui *ui, void *data) {
 
 Swan calls the draw function when the application needs to be re-drawn. This can
 happen on keyboard / mouse events and also when the app receives new data using
-poll (more on poll later!).
+a timer or another event (more on those later!).
 
 Finally, we lay out the label and button using a \code{sw\_div}. If you've used HTML and Tailwind
 this should be familiar. If not, know that a div is a box that holds other things, and that it stacks
@@ -1068,15 +1068,27 @@ $ ../cli/swan run components
 \chapter{Reading the system}\label{chap:system}
 
 \code{draw} should only \emph{show} state. It must not read the clock, a file or a socket. That
-work belongs in \code{poll}, which swan calls once before the first draw and then every
-\code{poll\_ms} milliseconds. It reads the world into your state and returns \code{true} if anything
-changed.
+work belongs in callbacks. Swan calls your \code{start} function once, and \code{start} says what the
+app reacts to. Most apps need one line: \code{sw\_every(io, 1000, tick)} calls \code{tick} before the
+first draw and then every 1000 milliseconds. \code{tick} reads the world into your state and returns
+\code{true} if anything changed.
 
-That return value is the whole trick. If \code{poll} returns \code{false}, swan does not draw, and an
+That return value is the whole trick. If a callback returns \code{false}, swan does not draw, and an
 idle bar costs close to nothing.
 
-\code{poll} is for looking at the world, not for moving things. Something that moves by its own rules, such as a
-weight on a spring, goes in a third function, \code{step}:
+Some things can tell you when they change, and then you don't need a timer:
+
+\begin{itemize}
+\item \code{sw\_watch(io, path, fn)} calls \code{fn} each time a file or folder changes.
+\item \code{sw\_read(io, fd, buf, len, fn)} reads from a pipe, socket or file without blocking, and
+  calls \code{fn} when the data is in \code{buf}. Call it again from \code{fn} for more.
+\end{itemize}
+
+The kernel does not report changes in \code{/proc} and \code{/sys}, so CPU, memory and battery readings
+still need a timer. Every call returns an id, and \code{sw\_cancel(io, id)} stops it.
+
+Callbacks are for looking at the world, not for moving things. Something that moves by its own rules, such as a
+weight on a spring, goes in another function, \code{step}:
 
 \begin{lstlisting}
 static bool step(void *data) {
@@ -1088,40 +1100,41 @@ static bool step(void *data) {
 \end{lstlisting}
 
 Set it as \code{.step} in \code{sw\_app}. Swan calls it 60 times a second, however often it draws, so the speed is the
-same on every machine. When it returns \code{false}, Swan stops calling it until a click, a key or \code{poll} makes
+same on every machine. When it returns \code{false}, Swan stops calling it until a click, a key or a callback makes
 the app draw again.
 
 \section{A clock}
 The clock builds a \emph{candidate} state, compares it with the current one, and copies it over only if
-they differ. It polls four times a second, but it redraws only when the time or date changes.
+they differ. Its timer runs four times a second, but it redraws only when the time or date changes.
 
-\drawfn{tutorial/src/clock.c}{clock}{11}{25}
+\drawfn{tutorial/src/clock.c}{clock}{11}{26}
+\drawfn{tutorial/src/clock.c}{clock-start}{39}{43}
 \shot{clock}{\code{clock.c}}
 
 \section{Example: Reading memory usage}
 Linux readings come from \code{swan-system.h}, which we call Swan Sys. A reader is a function that fills
-a struct you own. Call it in \code{poll}, check the return value, and keep the result in your state.
+a struct you own. Call it from a timer, check the return value, and keep the result in your state.
 This example reads RAM with one function, \code{swansys\_read\_memory}.
 
-The poll function compares only the whole percentage the window shows, so the window redraws when that
+The callback compares only the whole percentage the window shows, so the window redraws when that
 number changes and not on every read. Until the first successful read, \code{draw} shows dashes.
 
-\drawfn{tutorial/src/memory.c}{memory-poll}{11}{24}
-\drawfn{tutorial/src/memory.c}{memory-draw}{26}{38}
+\drawfn{tutorial/src/memory.c}{memory-tick}{11}{25}
+\drawfn{tutorial/src/memory.c}{memory-draw}{27}{39}
 \shot[0.4]{memory}{\code{memory.c}: RAM as a percentage and a bar}
 
 \section{Two samples for CPU}
-Memory use is a snapshot. CPU use measures change over time. On the first poll, the reader saves the
+Memory use is a snapshot. CPU use measures change over time. On the first call, the reader saves the
 counters with \code{swansys\_read\_cpu}. On the second, it can say how much of the interval the CPU
 spent busy. Until \code{ready} is true there is no percentage to show, and drawing zero would claim the
 CPU was idle. The window shows dashes until then.
 
-\drawfn{listings/readings.c}{readings-poll}{11}{17}
-\shot[0.4]{readings}{\code{readings.c} after the second poll: CPU and RAM}
+\drawfn{listings/readings.c}{readings-tick}{11}{18}
+\shot[0.4]{readings}{\code{readings.c} after the second reading: CPU and RAM}
 
 Swan Sys has readers for disks, the network, the battery, temperature, uptime and processes. Each one
 follows the same pattern. Appendix~\ref{app:system} lists them, with the rules for keeping state between
-polls and for keeping the window responsive.
+readings and for keeping the window responsive.
 
 %--------------------------------------------------------------------
 \chapter{Making it cheap: caching}
@@ -1829,7 +1842,7 @@ ends for free.
 
 \chapter{Swan Sys Reference}\label{app:system}
 
-Swan Sys is the optional part of swan that reads Linux. You never need it: \code{poll} can read
+Swan Sys is the optional part of swan that reads Linux. You never need it: a callback can read
 anything with ordinary C, as the clock in Chapter~\ref{chap:system} does. The readers save you
 parsing \code{/proc} and \code{/sys} for common values. Swan Sys comes in \code{swan-system.h}, and every
 reader is synchronous: the call finishes before it returns and fills a struct you own. The readers
@@ -1837,7 +1850,7 @@ are optional. Each one is its own object in \code{libswan.a}, so an app that cal
 links only those.
 
 \section{Rules for every reader}
-Zero-initialize each struct and keep it between polls. Readers that compare two samples, such as CPU,
+Zero-initialize each struct and keep it between calls. Readers that compare two samples, such as CPU,
 rates and processes, report \code{ready} or a similar flag and say nothing until a second reading exists.
 Check the return value before you use a reading. A missing battery or sensor is normal.
 
@@ -1856,7 +1869,7 @@ Check the return value before you use a reading. A missing battery or sensor is 
 \code{swansys\_read\_host(\&h)} & Host name and kernel release. \\
 \code{swansys\_read\_uptime(\&u)} & Seconds since boot, the CPU count and load averages over 1, 5 and 15 minutes. \\
 \code{swansys\_read\_processes(\&table)} & CPU and resident memory (RSS) for every process. False if the scan was incomplete. \\
-\code{swansys\_read\_pss(\&process)} & Proportional memory for one process. Expensive, so spread calls across polls. \\
+\code{swansys\_read\_pss(\&process)} & Proportional memory for one process. Expensive, so spread calls over time. \\
 \code{swansys\_free\_processes(\&table)} & Frees the table. Call it when the app exits. \\
 \end{tabular}
 \end{center}
@@ -1869,13 +1882,14 @@ If the name changes or a counter goes down, the reader starts again and \code{re
 \code{swansys\_read\_processes} skips processes that have vanished or that you cannot read. The table
 is valid until the next read or free, so you can sort it, but do not copy a live table. PSS divides shared
 pages among the processes that use them. It costs more to collect, so the process monitor in
-\code{showcase/processes.c} spreads \code{swansys\_read\_pss} calls across polls, and reuses the table
+\code{showcase/processes.c} spreads \code{swansys\_read\_pss} calls across samples, and reuses the table
 between scans.
 
 \section{Keeping the window responsive}
-Swan runs \code{poll} on the UI thread, so a slow read can delay a click. Network mounts, disk scans and
+Swan runs callbacks on the UI thread, so a slow read can delay a click. Network mounts, disk scans and
 the process list are the usual suspects. Run those on a worker thread, and copy the latest finished
-snapshot into your state in \code{poll}.
+snapshot into your state from a callback. For a pipe, a socket or a slow file, \code{sw\_read} does
+the waiting for you.
 
 \section{What gets linked}
 An unused reader adds no code to your binary. To check, build a debug copy with \code{swan build -{}-debug}

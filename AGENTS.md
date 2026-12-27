@@ -6,8 +6,8 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
 
 - `include/`: the public API. `swan.h` (UI, `sw_ui` is opaque) and `swan-system.h`.
 - `src/core/`: the library's core. All of `src/` is built into `.build/libswan.a`.
-  `swan.c` is the window, input and poll loop; `ui.c` builds the frame tree, `layout.c` does flex
-  layout over a flat node array (no drawing), `themes.c` holds the themes, `canvas.c` and
+  `swan.c` is the window, input and frames; `io.c` is the event loop, on io_uring; `ui.c` builds
+  the frame tree, `layout.c` does flex layout over a flat node array (no drawing), `themes.c` holds the themes, `canvas.c` and
   `tiny-font.c` draw pixels and glyphs, `shot.c` makes headless PNGs. `surface.c` puts drawings on
   Wayland surfaces of their own, below the window and seen through holes in it; only apps with
   shaders link it.
@@ -74,8 +74,9 @@ Before calling a change done, run `make test && make check && make examples`. Th
   `src/`. If an app needs something swan can't do, add a public `sw_*` call. Don't work around
   it with a special case.
 - Internal functions are `static` or use the `sw__` prefix, and never appear in `swan.h`.
-- `draw` only shows state. Reading the system belongs in `poll`, and motion the app works out in
-  `step`. Shaders that use `f.time` move by themselves.
+- `draw` only shows state. Reading the system belongs in the callbacks that `start` sets up, and
+  motion the app works out in `step`. Shaders that use `f.time` move by themselves.
+- `third_party/liburing` is vendored. `README.swan.md` there lists our changes; don't make others.
 - Keep release binaries small. Check the size of anything that adds weight; the README gives the
   expected size of an optimised example.
 

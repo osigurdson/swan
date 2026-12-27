@@ -43,14 +43,16 @@ SW_SHADER_PARTICLES(sparks, 500,
 	}
 );
 /* Ends on the reference frame only if changed data runs the shader again. */
-static bool tick(void *data)
+static bool tick(sw_io *io, void *data)
 {
+	(void)io;
 	float *mix = data;
 	if (*mix >= 1)
 		return false;
 	*mix += 0.25f;
 	return true;
 }
+static void start(sw_io *io, void *data) { (void)data; sw_every(io, 50, tick); }
 static void draw(sw_ui *ui, void *data)
 {
 	struct fade fade = { *(float *)data };
@@ -64,13 +66,13 @@ static void draw(sw_ui *ui, void *data)
 int main(void)
 {
 	float mix = 0;
-	sw_app app = { .name = "pair", .draw = draw, .poll = tick,
-				.poll_ms = 50, .state = &mix };
+	sw_app app = { .name = "pair", .draw = draw, .start = start,
+				 .state = &mix };
 	return sw_run(&app);
 }
 END
 "$root/cli/swan" build pair
-SWAN_SHOT_POLLS=4 SWAN_SHOT=reference.png ./pair
+SWAN_SHOT_TICKS=4 SWAN_SHOT=reference.png ./pair
 unset DISPLAY WAYLAND_DISPLAY SWAYSOCK
 export XDG_RUNTIME_DIR="$dir" WLR_BACKENDS=headless WLR_RENDERER=gles2
 export WLR_LIBINPUT_NO_DEVICES=1

@@ -5,7 +5,7 @@
 #include <limits.h>
 #include <time.h>
 
-/* Synchronous Linux readers. Zero-initialize state and reuse it across polls.
+/* Synchronous Linux readers. Zero-initialize state and reuse it across calls.
  * All percentages are 0..100 unless noted. Memory sizes are in KiB. */
 struct swansys_cpu {
 	float percent;
@@ -84,7 +84,7 @@ struct swansys_process {
 	unsigned long long rss_kib;
 	unsigned long pss_kib;
 	bool has_pss;
-	unsigned pss_age; /* polls since last attempt, UINT_MAX if never */
+	unsigned pss_age; /* table reads since last attempt, UINT_MAX if never */
 	unsigned long long ticks, start;
 };
 struct swansys_processes {

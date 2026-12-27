@@ -19,8 +19,9 @@ cat >pace.c <<'END'
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
-struct pace { int polls, frames; double start; };
-static bool tick(void *data) { ((struct pace *)data)->polls++; return true; }
+struct pace { int ticks, frames; double start; };
+static bool tick(sw_io *io, void *data) { (void)io; ((struct pace *)data)->ticks++; return true; }
+static void start(sw_io *io, void *data) { (void)data; sw_every(io, 5, tick); }
 static void draw(sw_ui *ui, void *data)
 {
 	struct pace *p = data;
@@ -28,7 +29,7 @@ static void draw(sw_ui *ui, void *data)
 	clock_gettime(CLOCK_MONOTONIC, &t);
 	double now = (double)t.tv_sec + (double)t.tv_nsec / 1e9;
 	char text[16];
-	snprintf(text, sizeof text, "%d", p->polls);
+	snprintf(text, sizeof text, "%d", p->ticks);
 	sw_label(ui, text);
 	/* Let the window settle, then count two seconds. */
 	if (++p->frames == 20)
@@ -43,7 +44,7 @@ int main(int argc, char **argv)
 {
 	struct pace pace = { 0 };
 	return sw_run(&(sw_app){ .name = "pace", .width = 200, .height = 100,
-		.state = &pace, .draw = draw, .poll = tick, .poll_ms = 5,
+		.state = &pace, .draw = draw, .start = start,
 		.max_fps = argc > 1 ? atoi(argv[1]) : 0 });
 }
 END

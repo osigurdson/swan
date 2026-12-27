@@ -1,4 +1,4 @@
-/* A clock: poll reads the time, draw shows it. */
+/* A clock: tick reads the time, draw shows it. */
 #include "swan.h"
 #include <string.h>
 #include <time.h>
@@ -8,8 +8,9 @@ struct clock_state {
 	char date[32];
 };
 
-static bool poll(void *data)
+static bool tick(sw_io *io, void *data)
 {
+	(void)io;
 	struct clock_state *c = data;
 	struct clock_state next = { 0 };
 	time_t now = time(NULL);
@@ -35,6 +36,12 @@ static void draw(sw_ui *ui, void *data)
 	}
 }
 
+static void start(sw_io *io, void *data)
+{
+	(void)data;
+	sw_every(io, 250, tick);
+}
+
 int main(void)
 {
 	struct clock_state state = { 0 };
@@ -44,8 +51,7 @@ int main(void)
 		.height = 80,
 		.state = &state,
 		.draw = draw,
-		.poll = poll,
-		.poll_ms = 250,
+		.start = start,
 	};
 
 	return sw_run(&app);

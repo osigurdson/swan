@@ -27,15 +27,16 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
 - More files in one app: `NAME_SOURCES` in the Makefile. Libraries: `NAME_PKGS`.
 <!-- end -->
 - For Linux metrics, include `swan-system.h` and use the `swansys_` prefix for functions
-  and structs. Readers are synchronous. Keep slow reads off the UI thread.
+  and structs. Readers are synchronous. Keep slow ones off the UI thread.
 - To use POSIX functions (`clock_gettime`, `opendir`), put `#define _POSIX_C_SOURCE 200809L`
   before the includes.
 
 ## Rules
 
-- `draw` only reads the state. Reading files, clocks and devices goes in `poll`, and moving things
-  goes in `step`. A shader that uses `f.time` moves without either. Both run on the
-  UI thread, so neither may block.
+- `draw` only reads the state. Reading files, clocks and devices goes in callbacks that `start` sets
+  up: `sw_every` for clocks, `/proc` and `/sys`, `sw_watch` for files that change, and
+  `sw_read` for pipes, sockets and slow files. Moving things goes in
+  `step`; a shader that uses `f.time` moves by itself. All run on the UI thread, so none may block.
 - Leaving a `sw_div`, `sw_key` or `sw_clip` block with `return`, `break` or `goto` skips its
   close: call `sw_div_end`, `sw_key_end` or `sw_clip_end` first.
 - In loops over items that can change, wrap each item in `sw_key(ui, item->id) { ... }`.

@@ -1,6 +1,8 @@
 /* Headless first frame. PNG with one stored deflate block per scanline,
  * so we only need one row of scratch space and no compression library. */
+#define _GNU_SOURCE
 #include "ui.h"
+#include "io.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -86,16 +88,15 @@ static int shot_option(const char *name, int max)
 	return (int)n;
 }
 
-bool sw__shot(sw_ui *ui, const char *path)
+bool sw__shot(sw_ui *ui, struct io_loop *loop, const char *path)
 {
 	int scale = shot_option("SWAN_SHOT_SCALE", 8);
-	int polls = shot_option("SWAN_SHOT_POLLS", 10000);
-	if (!scale || !polls)
+	int ticks = shot_option("SWAN_SHOT_TICKS", 10000);
+	if (!scale || !ticks)
 		return false;
 	const sw_app *app = ui->app;
-	if (app->poll)
-		for (int i = 0; i < polls; i++)
-			app->poll(app->state);
+	for (int i = 0; i < ticks; i++)
+		io_tick(loop);
 
 	const char *text = getenv("SWAN_SHOT_TIME");
 	if (text && *text) {

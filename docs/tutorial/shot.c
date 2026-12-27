@@ -1,8 +1,9 @@
 /* Stands in for swan.c: renders a tutorial app to raw pixels, without a
- * compositor, for the screenshots. SHOT_POLLS calls poll that many times.
+ * compositor, for the screenshots. SHOT_TICKS runs its timers that many times.
  * SHOT_SIZE, such as 680x120, replaces the app's size. */
 #define _POSIX_C_SOURCE 200809L
 #include "ui.h"
+#include "io.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -10,11 +11,16 @@
 int sw_run(const sw_app *app)
 {
 	sw_ui ui;
-	const char *polls = getenv("SHOT_POLLS");
-	int n = polls ? atoi(polls) : 1;
+	const char *ticks = getenv("SHOT_TICKS");
+	int n = ticks ? atoi(ticks) : 1;
+	struct io_loop loop = { 0 };
+	sw_io io = { .loop = &loop, .state = app->state };
 
-	for (int i = 0; app->poll && i < n; i++) {
-		app->poll(app->state);
+	if (app->start) {
+		app->start(&io, app->state);
+	}
+	for (int i = 0; app->start && i < n; i++) {
+		io_tick(&loop);
 		nanosleep(&(struct timespec){ 0, 20000000 }, NULL);
 	}
 	if (!ui_init(&ui, app)) {
@@ -43,6 +49,7 @@ int sw_run(const sw_app *app)
 	fwrite(px, sizeof *px, (size_t)w * (size_t)h, f);
 	fclose(f);
 	free(px);
+	io_loop_close(&loop);
 	ui_free(&ui);
 	return 0;
 }

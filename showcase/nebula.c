@@ -22,7 +22,7 @@
  * switches colours (by name or by CPU heat), space pauses sampling and
  * Escape deselects.
  *
- * poll reads /proc, step runs the physics 30 times a second, and draw only
+ * tick reads /proc, step runs the physics 30 times a second, and draw only
  * shows state. The shaders take their own time from f.time. Screenshots use invented processes. */
 #define _POSIX_C_SOURCE 200809L
 #include "swan.h"
@@ -66,7 +66,7 @@ struct nebula {
 	struct swansys_processes table;
 	struct orb orbs[MAX_ORBS];
 	int count;
-	int polls; /* two a second */
+	int ticks; /* two a second */
 	unsigned samples; /* counts process samples, for sw_s.cache */
 	bool paused, sampled;
 	bool invented; /* for screenshots */
@@ -91,7 +91,7 @@ struct nebula {
 	float field_w, field_h;
 	float travel; /* how far the pointer moved while pressed */
 
-	/* From the field's keys, for poll. */
+	/* From the field's keys, for tick. */
 	int pan_x, pan_y, zooming;
 
 	char query[64];
@@ -245,7 +245,7 @@ static void invent_cores(struct nebula *n)
 	n->core_count = 8;
 	for (int c = 0; c < n->core_count; c++)
 		for (int i = 0; i < RIBBON; i++) {
-			float t = (float)(i + n->polls);
+			float t = (float)(i + n->ticks);
 			float wave = sinf(0.13f * t + (float)c * 1.7f) *
 				     sinf(0.047f * t + (float)(c * c));
 			n->ribbon[c][i] = (unsigned char)(255 * wave * wave);
@@ -421,13 +421,14 @@ static void ease_camera(struct nebula *n)
 	n->zoom *= powf(n->tzoom / n->zoom, 0.06f);
 }
 
-static bool poll(void *data)
+static bool tick(sw_io *io, void *data)
 {
+	(void)io;
 	struct nebula *n = data;
 
 	if (n->paused)
 		return false;
-	if (n->polls % 2 == 0) {
+	if (n->ticks % 2 == 0) {
 		bool first = !n->sampled;
 		sample_processes(n);
 		/* Settle the first layout before showing it, so the field
@@ -436,7 +437,7 @@ static bool poll(void *data)
 			push(n);
 	}
 	sample_cores(n);
-	n->polls++;
+	n->ticks++;
 	return true;
 }
 
@@ -1239,6 +1240,12 @@ static void draw(sw_ui *ui, void *data)
 	steer(ui, n, &p);
 }
 
+static void start(sw_io *io, void *data)
+{
+	(void)data;
+	sw_every(io, 500, tick);
+}
+
 int main(void)
 {
 	static struct nebula nebula; /* large: kept off the stack */
@@ -1258,8 +1265,7 @@ int main(void)
 		.height = 720,
 		.state = &nebula,
 		.draw = draw,
-		.poll = poll,
-		.poll_ms = 500,
+		.start = start,
 		.step = step,
 		.steps_per_second = 30,
 	};

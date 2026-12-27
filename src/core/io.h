@@ -1,0 +1,50 @@
+/* Internal: event sources (timers, reads, watched files) on one io_uring.
+ *
+ * The loop waits on the ring for everything, the Wayland socket included.
+ * Each sw_io is a scope with its own state pointer: one for the app,
+ * one for the window, and one per module when swan run --watch reloads code. */
+#ifndef SWAN_IO_H
+#define SWAN_IO_H
+
+#include "swan.h"
+#include "liburing.h"
+
+struct io_loop;
+struct io_op;
+
+struct sw_io {
+	struct io_loop *loop;
+	void *state; /* passed to every callback */
+	/* Optional: runs run(arg) somewhere else, such as another thread. */
+	void (*call)(void *data, void (*run)(void *arg), void *arg);
+	void *data;
+	sw_io *next; /* scopes from sw_io_open, freed with the loop */
+};
+
+/* Zero-initialize. Timers work without a ring, which is how screenshots run
+ * where io_uring is blocked. Reads only start once the ring is open. */
+struct io_loop {
+	struct io_uring ring;
+	bool open;
+	struct io_op *ops;
+	sw_io *scopes;
+	int last_id;
+	bool display_armed, display_ready;
+};
+
+int64_t io_now(void); /* monotonic ms */
+
+/* 0, or a negative errno. */
+int io_loop_open(struct io_loop *loop);
+/* Cancels everything. No buffer passed to sw_read is used afterwards. */
+void io_loop_close(struct io_loop *loop);
+
+/* Submit reads, then wait until something is ready or wake ms pass (-1 for no
+ * limit). *display is set when display_fd has input. 0 or a negative errno. */
+int io_wait(struct io_loop *loop, int display_fd, int64_t wake, bool *display);
+/* Run the callbacks that are due. True if any of them asked for a redraw. */
+bool io_dispatch(struct io_loop *loop);
+/* For screenshots: run each timer once, whether or not it's due. */
+bool io_tick(struct io_loop *loop);
+
+#endif

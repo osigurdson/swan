@@ -1,5 +1,5 @@
 /* Linked with an example in place of the window: sw_run renders the app's
- * first frame and compares it against tests/golden/example-NAME.png. poll
+ * first frame and compares it against tests/golden/example-NAME.png. start
  * isn't called, so examples that read the system still render the same.
  *
  * SWAN_GOLDEN_DIR and SWAN_OUT_DIR say where the images go. */

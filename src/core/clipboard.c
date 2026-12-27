@@ -135,6 +135,32 @@ void clipboard_open(struct clipboard *c, struct wl_seat *seat)
 	wl_data_device_add_listener(c->device, &listener, c);
 }
 
+static void stop_reading(struct clipboard *c)
+{
+	if (c->fd < 0)
+		return;
+	sw_cancel(c->io, c->read);
+	close(c->fd);
+	c->fd = -1;
+}
+
+/* Only between reads, since it can move the buffer. */
+static bool read_more(struct clipboard *c)
+{
+	if (c->received == c->room) {
+		size_t room = c->room ? 2 * c->room : PIPE_BUF;
+		char *more = realloc(c->incoming, room + 1);
+		if (!more)
+			return false;
+		c->incoming = more;
+		c->room = room;
+	}
+	c->read = sw_read(c->io, c->fd, c->incoming + c->received,
+			  c->room - c->received, c->pasted);
+	return c->read;
+}
+
+/* The event loop is already closed, and its reads with it. */
 void clipboard_close(struct clipboard *c)
 {
 	if (c->fd >= 0)
@@ -174,42 +200,31 @@ void clipboard_paste(struct clipboard *c, uint64_t id, bool many)
 	int fds[2];
 	if (!id || !c->mime || pipe2(fds, O_CLOEXEC) < 0)
 		return;
-	if (c->fd >= 0)
-		close(c->fd);
+	stop_reading(c);
 	c->received = 0;
 	c->fd = fds[0];
 	c->target = id;
 	c->many = many;
 	wl_data_offer_receive(c->selection, c->mime, fds[1]);
 	close(fds[1]);
+	if (!read_more(c))
+		stop_reading(c);
 }
 
-/* Called only after poll reports data. Take all of it up to MOST bytes, or for
- * a single line only as much as that needs. */
-bool clipboard_read(struct clipboard *c, sw_ui *ui)
+/* Take all of it up to MOST bytes, or for a single line only as much as that
+ * needs. */
+bool clipboard_read(struct clipboard *c, sw_ui *ui, ptrdiff_t n)
 {
-	if (c->received == c->room) {
-		size_t room = c->room ? 2 * c->room : PIPE_BUF;
-		char *more = realloc(c->incoming, room + 1);
-		if (more) {
-			c->incoming = more;
-			c->room = room;
-		}
-	}
-	char *buf = c->incoming;
-	ssize_t n =
-		buf ? read(c->fd, buf + c->received, c->room - c->received) :
-		      -1;
-	if (n < 0 && buf && errno == EINTR)
-		return false;
 	if (n > 0) {
-		const char *new = buf + c->received;
+		const char *new = c->incoming + c->received;
 		c->received += (size_t)n;
 		if (c->received < MOST &&
 		    (c->many || (!memchr(new, '\n', (size_t)n) &&
-				 !memchr(new, '\r', (size_t)n))))
+				 !memchr(new, '\r', (size_t)n))) &&
+		    read_more(c))
 			return false;
 	}
+	char *buf = c->incoming;
 	close(c->fd);
 	c->fd = -1;
 	char *text = NULL;

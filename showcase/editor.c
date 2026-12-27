@@ -495,8 +495,9 @@ static void read_folder(struct state *s, const char *path)
 }
 
 /* Take in what other programs change, unless it was edited here too. */
-static bool poll(void *data)
+static bool tick(sw_io *io, void *data)
 {
+	(void)io;
 	struct state *s = data;
 	struct stat st;
 	bool changed = false;
@@ -777,26 +778,32 @@ static void draw(sw_ui *ui, void *data)
 	}
 }
 
+static void start(sw_io *io, void *data)
+{
+	(void)data;
+	sw_every(io, 2000, tick);
+}
+
 int main(int argc, char **argv)
 {
 	static struct state s = { .current = -1 };
 	char path[PATH_MAX];
-	const char *start = argc > 1 ? argv[1] : ".";
+	const char *target = argc > 1 ? argv[1] : ".";
 	struct stat st;
 
-	if (!realpath(start, path)) {
+	if (!realpath(target, path)) {
 		/* A new file, in a folder that is there. */
 		char folder[PATH_MAX], real[PATH_MAX];
-		snprintf(folder, sizeof folder, "%s", start);
+		snprintf(folder, sizeof folder, "%s", target);
 		char *slash = strrchr(folder, '/');
-		const char *name = slash ? strrchr(start, '/') + 1 : start;
+		const char *name = slash ? strrchr(target, '/') + 1 : target;
 		if (slash)
 			slash[1] = 0;
 		if (errno != ENOENT || !*name ||
 		    !realpath(slash ? folder : ".", real) ||
 		    snprintf(path, sizeof path, "%s/%s", real, name) >=
 			    (int)sizeof path) {
-			perror(start);
+			perror(target);
 			return 1;
 		}
 	}
@@ -815,8 +822,7 @@ int main(int argc, char **argv)
 		.height = 600,
 		.state = &s,
 		.draw = draw,
-		.poll = poll,
-		.poll_ms = 2000,
+		.start = start,
 	};
 	int result = sw_run(&app);
 

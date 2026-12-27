@@ -30,8 +30,9 @@ static bool read_line(const char *path, char *line, int size)
 	return ok;
 }
 
-static bool poll(void *data)
+static bool tick(sw_io *io, void *data)
 {
+	(void)io;
 	struct panel *p = data;
 	char line[128];
 	float load = 0;
@@ -88,6 +89,12 @@ static void draw(sw_ui *ui, void *data)
 	}
 }
 
+static void start(sw_io *io, void *data)
+{
+	(void)data;
+	sw_every(io, 1000, tick);
+}
+
 int main(void)
 {
 	struct panel panel = { .battery = -1 };
@@ -100,8 +107,7 @@ int main(void)
 		.height = 48,
 		.state = &panel,
 		.draw = draw,
-		.poll = poll,
-		.poll_ms = 1000,
+		.start = start,
 	};
 
 	return sw_run(&app);

@@ -6,7 +6,7 @@
  *
  * swan draws; sound comes from PulseAudio (or PipeWire's PulseAudio
  * server). An audio thread runs the sequencer at 48 kHz and synthesises the
- * instruments; poll reads its playhead for the UI. The two threads share
+ * instruments; tick reads its playhead for the UI. The two threads share
  * the state under one lock. Without a sound server it still runs, silently.
  *
  * swan-pkg: libpulse-simple */
@@ -57,7 +57,7 @@ struct daw {
 	int step; /* the step under the playhead */
 	uint32_t edits; /* pattern, mixer or tempo changed */
 	uint32_t meters; /* meter refreshes between steps */
-	int meter_ticks; /* polls since the last meter redraw */
+	int meter_ticks; /* ticks since the last meter redraw */
 	double clock_now;
 	double started; /* seconds, when play was pressed (silent mode) */
 
@@ -294,8 +294,9 @@ static void play_from(struct daw *daw, int bar)
 
 /* Move the playhead (from the audio, or the clock when silent), and let
  * the meters fall. */
-static bool poll(void *data)
+static bool tick(sw_io *io, void *data)
 {
+	(void)io;
 	struct daw *daw = data;
 	bool changed = false;
 
@@ -320,7 +321,7 @@ static bool poll(void *data)
 		}
 	}
 	/* Show hits immediately with the playhead. Between steps, refresh
-	 * the meters every 60 ms while keeping the same decay per poll. */
+	 * the meters every 60 ms while keeping the same decay per tick. */
 	bool falling = false;
 	for (int i = 0; i < TRACKS; i++) {
 		struct track *t = &daw->tracks[i];
@@ -681,6 +682,12 @@ static void bass(struct daw *daw, enum section s, const char *steps)
 	}
 }
 
+static void start(sw_io *io, void *data)
+{
+	(void)data;
+	sw_every(io, 20, tick);
+}
+
 int main(void)
 {
 	struct daw daw = {
@@ -714,8 +721,7 @@ int main(void)
 		.height = 600,
 		.state = &daw,
 		.draw = draw,
-		.poll = poll,
-		.poll_ms = 20,
+		.start = start,
 	};
 	pthread_mutex_init(&daw.lock, NULL);
 	const char *shot = getenv("SWAN_SHOT");

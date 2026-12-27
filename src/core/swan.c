@@ -1,11 +1,13 @@
-/* swan: one regular xdg-shell window drawn into wl_shm, input, and the app's
- * poll schedule. The frame (widgets, layout, painting) lives in ui.c.
+/* swan: one regular xdg-shell window drawn into wl_shm, input, and the event
+ * loop. The frame (widgets, layout, painting) lives in ui.c, and the
+ * io_uring that everything waits on lives in io.c.
  *
  * Only the functions declared in swan.h are exported; the Makefile hides the
  * rest of the library's symbols. */
 #define _GNU_SOURCE
 #include "swan.h"
 #include "ui.h"
+#include "io.h"
 #include "titlebar.h"
 #include "xdg-decoration-unstable-v1-client-protocol.h"
 #include "clipboard.h"
@@ -16,7 +18,6 @@
 #include <errno.h>
 #include <linux/input-event-codes.h>
 #include <math.h>
-#include <poll.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,6 +47,8 @@ struct buffer {
 struct window {
 	const sw_app *app;
 	sw_ui ui;
+	struct io_loop loop;
+	sw_io io, app_io; /* our own events, and the app's */
 
 	/* Wayland objects. */
 	struct wl_display *display;
@@ -100,7 +103,6 @@ struct window {
 	 * changes. */
 	uint64_t hover;
 	int64_t last_frame; /* monotonic ms when the last frame was drawn */
-	int64_t next_poll; /* monotonic ms of the next poll call, or -1 for none */
 	bool stepping; /* app.step has more to do */
 	bool stepped; /* and its last call moved something */
 	double step_at; /* monotonic seconds of the next step */
@@ -122,14 +124,6 @@ static void fail(const char *fmt, ...)
 	fputc('\n', stderr);
 }
 
-static int64_t now_ms(void)
-{
-	struct timespec ts;
-
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
-
 static double now_seconds(void)
 {
 	struct timespec ts;
@@ -142,7 +136,7 @@ enum {
 	CAUSE_CONFIGURE = 1,
 	CAUSE_POINTER = 2,
 	CAUSE_BUTTON = 4,
-	CAUSE_POLL = 8,
+	CAUSE_EVENT = 8,
 	CAUSE_ACTION = 16,
 	CAUSE_KEY = 32,
 	CAUSE_STEP = 64,
@@ -158,7 +152,7 @@ static void request_redraw(struct window *win, unsigned cause)
 static void log_frame(struct window *win, const struct buffer *buffer)
 {
 	static const char *const names[] = { "configure", "pointer", "button",
-					     "poll",	  "action",  "key",
+					     "event",	  "action",  "key",
 					     "step",	  "motion" };
 	struct timespec wall;
 
@@ -434,13 +428,13 @@ static int64_t frame_wait(const struct window *win)
 	    (!win->needs_redraw && !win->stepping && !moving)) {
 		return -1;
 	}
-	/* A release event will wake poll when drawing can resume. */
+	/* A release event will wake us when drawing can resume. */
 	if ((win->needs_redraw || win->stepping) && win->buffers[0].busy &&
 	    win->buffers[1].busy) {
 		return -1;
 	}
 	int fps = win->app->max_fps > 0 ? win->app->max_fps : DEFAULT_FPS;
-	int64_t left = win->last_frame + 1000 / fps - now_ms();
+	int64_t left = win->last_frame + 1000 / fps - io_now();
 	if (!win->needs_redraw && !moving) {
 		double due = win->step_at - 0.5 * step_seconds(win->app) -
 			     now_seconds();
@@ -799,13 +793,13 @@ static bool selecting(const struct window *win)
 /* The pointer is held still past the edge of a text. */
 static void keep_selecting(struct window *win)
 {
-	if (!win->drag_at || now_ms() < win->drag_at)
+	if (!win->drag_at || io_now() < win->drag_at)
 		return;
 	if (!selecting(win)) {
 		win->drag_at = 0;
 		return;
 	}
-	win->drag_at = now_ms() + DRAG_MS;
+	win->drag_at = io_now() + DRAG_MS;
 	if (win->ui.event_count) /* the last one isn't drawn yet */
 		return;
 	size_t cursor = win->ui.editor.cursor;
@@ -834,7 +828,7 @@ static void pointer_motion(void *data, struct wl_pointer *pointer,
 	/* Once past an edge, the timer sets the pace, not the mouse. */
 	if (selecting(win) && !win->drag_at) {
 		if (ui_drag_text(&win->ui)) {
-			win->drag_at = now_ms() + DRAG_MS;
+			win->drag_at = io_now() + DRAG_MS;
 			win->drag_cursor = SIZE_MAX;
 		}
 		request_redraw(win, CAUSE_POINTER);
@@ -875,7 +869,7 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
 		}
 		ui_press(&win->ui, id);
 		win->repeat_at = 0;
-		win->blink_at = now_ms() + 550;
+		win->blink_at = io_now() + 550;
 		ui_point(&win->ui, id, win->ui.pointer_x, win->ui.pointer_y,
 			 false);
 	} else {
@@ -996,7 +990,7 @@ static void keyboard_enter(void *data, struct wl_keyboard *keyboard,
 	(void)keys;
 	struct window *win = data;
 	win->keyboard_active = true;
-	win->blink_at = now_ms() + 550;
+	win->blink_at = io_now() + 550;
 	win->ui.caret_hidden = false;
 	if (win->ui.has_inputs)
 		request_redraw(win, CAUSE_KEY);
@@ -1247,9 +1241,9 @@ static void keyboard_key(void *data, struct wl_keyboard *keyboard,
 	if (repeat && win->ui.focus && win->repeat_rate > 0 &&
 	    xkb_keymap_key_repeats(xkb_state_get_keymap(win->keys), key)) {
 		win->repeat_key = key;
-		win->repeat_at = now_ms() + win->repeat_delay;
+		win->repeat_at = io_now() + win->repeat_delay;
 	}
-	win->blink_at = now_ms() + 550;
+	win->blink_at = io_now() + 550;
 	request_redraw(win, CAUSE_KEY);
 }
 
@@ -1440,6 +1434,7 @@ static const struct wl_registry_listener registry_listener = {
 static void cleanup(struct window *win)
 {
 	release_keyboard(win);
+	io_loop_close(&win->loop);
 	clipboard_close(&win->clipboard);
 	ui_free(&win->ui);
 	if (win->frame) {
@@ -1512,17 +1507,6 @@ static bool check_app(const sw_app *app)
 		fail("sw_run: app.width and app.height can't be negative (got %d x %d); "
 		     "leave them 0 to fit the content",
 		     app->width, app->height);
-		return false;
-	}
-	if (app->poll && app->poll_ms <= 0) {
-		fail("sw_run: app.poll is set but app.poll_ms is %d; set how often to poll, "
-		     "such as 1000",
-		     app->poll_ms);
-		return false;
-	}
-	if (!app->poll && app->poll_ms != 0) {
-		fail("sw_run: app.poll_ms is set but app.poll is NULL; set your poll "
-		     "function or leave poll_ms at 0");
 		return false;
 	}
 	if (app->steps_per_second < 0 ||
@@ -1701,7 +1685,7 @@ static void show_frame(struct window *win)
 	sw_ui *ui = &win->ui;
 	double now = now_seconds();
 
-	win->last_frame = now_ms();
+	win->last_frame = io_now();
 	if (!ui->clock_started) {
 		ui->clock_started = true;
 		ui->clock_start = now;
@@ -1715,27 +1699,31 @@ static void show_frame(struct window *win)
 	}
 }
 
-/* Call the app's poll on its own fixed schedule, which redraws for input
- * don't move. If poll reports a change, redraw. */
-static void run_poll(struct window *win)
+static bool pasted(sw_io *io, void *window, ptrdiff_t n)
 {
-	int64_t now = now_ms();
+	struct window *win = window;
 
-	if (win->next_poll < 0 || now < win->next_poll) {
-		return;
-	}
-	win->next_poll += win->app->poll_ms;
-	if (win->next_poll <= now) {
-		/* Fell behind (a slow poll, or the machine slept): don't catch
-		 * up with a burst of calls. */
-		win->next_poll = now + win->app->poll_ms;
-	}
-	if (win->app->poll(win->app->state)) {
-		request_redraw(win, CAUSE_POLL);
-	}
+	(void)io;
+	return clipboard_read(&win->clipboard, &win->ui, n);
 }
 
-/* Wait for Wayland events or the redraw timer, then dispatch. */
+static bool open_loop(struct window *win)
+{
+	int error = io_loop_open(&win->loop);
+
+	if (error == -EPERM || error == -EACCES) {
+		fail("io_uring is blocked on this system, and swan needs it; check "
+		     "the kernel.io_uring_disabled sysctl, or the container's "
+		     "seccomp profile");
+	} else if (error == -ENOSYS) {
+		fail("swan needs io_uring from Linux 5.11 or later");
+	} else if (error < 0) {
+		fail("can't set up io_uring: %s", strerror(-error));
+	}
+	return error == 0;
+}
+
+/* Wait for Wayland events, the app's events or a deadline, then dispatch. */
 static bool wait_and_dispatch(struct window *win)
 {
 	while (wl_display_prepare_read(win->display) != 0) {
@@ -1745,48 +1733,35 @@ static bool wait_and_dispatch(struct window *win)
 	}
 	wl_display_flush(win->display);
 
-	/* Wake for the next poll, or for a frame held back by the cap. */
-	int64_t wake = -1;
-	if (win->next_poll >= 0) {
-		int64_t left = win->next_poll - now_ms();
-		wake = left < 0 ? 0 : left;
-	}
-	int64_t frame = frame_wait(win);
-	if (frame >= 0 && (wake < 0 || frame < wake)) {
-		wake = frame;
-	}
+	/* Wake for a frame held back by the cap, or the text field. io_wait
+	 * adds the app's timers. */
+	int64_t wake = frame_wait(win);
 	if (win->keyboard_active && win->ui.focus) {
 		int64_t deadline = win->repeat_at ? win->repeat_at :
 						    win->blink_at;
-		int64_t left = deadline - now_ms();
+		int64_t left = deadline - io_now();
 		if (wake < 0 || left < wake)
 			wake = left < 0 ? 0 : left;
 	}
 	if (win->drag_at) {
-		int64_t left = win->drag_at - now_ms();
+		int64_t left = win->drag_at - io_now();
 		if (wake < 0 || left < wake)
 			wake = left < 0 ? 0 : left;
 	}
-	int timeout = (int)wake;
 
-	struct pollfd fds[2] = {
-		{ .fd = wl_display_get_fd(win->display), .events = POLLIN },
-		{ .fd = win->clipboard.fd, .events = POLLIN }
-	};
-	int ready = poll(fds, 2, timeout);
-	if (ready > 0 && fds[1].revents &&
-	    clipboard_read(&win->clipboard, &win->ui))
-		request_redraw(win, CAUSE_KEY);
-	if (ready > 0 && fds[0].revents) {
+	bool display;
+	int error = io_wait(&win->loop, wl_display_get_fd(win->display), wake,
+			    &display);
+	if (display) {
 		if (wl_display_read_events(win->display) < 0) {
 			return false;
 		}
 	} else {
 		wl_display_cancel_read(win->display);
-		if (ready < 0 && errno != EINTR) {
-			fail("poll failed: %s", strerror(errno));
-			return false;
-		}
+	}
+	if (error < 0) {
+		fail("waiting on io_uring failed: %s", strerror(-error));
+		return false;
 	}
 	if (wl_display_dispatch_pending(win->display) < 0) {
 		return false;
@@ -1794,7 +1769,7 @@ static bool wait_and_dispatch(struct window *win)
 
 	keep_selecting(win);
 	if (win->keyboard_active && win->ui.focus) {
-		int64_t now = now_ms();
+		int64_t now = io_now();
 		if (win->repeat_at && now >= win->repeat_at) {
 			type_key(win, win->repeat_key, 0);
 			win->repeat_at = now + 1000 / win->repeat_rate;
@@ -1806,7 +1781,9 @@ static bool wait_and_dispatch(struct window *win)
 			request_redraw(win, CAUSE_KEY);
 		}
 	}
-	run_poll(win);
+	if (io_dispatch(&win->loop)) {
+		request_redraw(win, CAUSE_EVENT);
+	}
 	return true;
 }
 
@@ -1821,7 +1798,11 @@ int sw_run(const sw_app *app)
 		fail("out of memory");
 		return 1;
 	}
+	win->io = (sw_io){ .loop = &win->loop, .state = win };
+	win->app_io = (sw_io){ .loop = &win->loop, .state = app->state };
 	win->clipboard.fd = -1;
+	win->clipboard.io = &win->io;
+	win->clipboard.pasted = pasted;
 	int status = 0;
 	if (!ui_init(&win->ui, app)) {
 		status = 1;
@@ -1829,7 +1810,10 @@ int sw_run(const sw_app *app)
 	}
 	const char *shot = getenv("SWAN_SHOT");
 	if (shot && *shot) {
-		status = sw__shot(&win->ui, shot) ? 0 : 1;
+		if (app->start) {
+			app->start(&win->app_io, app->state);
+		}
+		status = sw__shot(&win->ui, &win->loop, shot) ? 0 : 1;
 		goto done;
 	}
 	win->ui.clipboard = &win->clipboard;
@@ -1842,22 +1826,22 @@ int sw_run(const sw_app *app)
 	load_size(win);
 	win->ui.width = win->want_width;
 	win->ui.height = win->want_height;
-	win->next_poll = -1;
 	win->hover = UI_NO_WIDGET;
 	win->running = true;
 	const char *debug = getenv("SWAN_DEBUG");
 	win->debug = debug && *debug && strcmp(debug, "0") != 0;
 
-	if (!wayland_connect(win)) {
+	if (!open_loop(win) || !wayland_connect(win)) {
 		status = 1;
 		goto done;
 	}
 
-	/* Poll once before the first frame, so draw starts from real state. */
-	if (app->poll) {
-		app->poll(app->state);
-		win->next_poll = now_ms() + app->poll_ms;
+	/* Run new timers once before the first frame, so draw starts from
+	 * real state. */
+	if (app->start) {
+		app->start(&win->app_io, app->state);
 	}
+	io_dispatch(&win->loop);
 
 	sw__fit(&win->ui);
 	win->want_width = win->ui.width;

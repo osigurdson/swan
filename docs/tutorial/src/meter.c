@@ -13,8 +13,9 @@ struct meter {
 	bool paused;
 };
 
-static bool poll(void *data)
+static bool tick(sw_io *io, void *data)
 {
+	(void)io;
 	struct meter *m = data;
 	struct swansys_memory memory;
 
@@ -50,6 +51,12 @@ static void draw(sw_ui *ui, void *data)
 	swc_graph(ui, m->history, HISTORY, sw_s.w_full, sw_s.grow(1));
 }
 
+static void start(sw_io *io, void *data)
+{
+	(void)data;
+	sw_every(io, 1000, tick);
+}
+
 int main(void)
 {
 	struct meter meter = { 0 };
@@ -59,8 +66,7 @@ int main(void)
 		.height = 160,
 		.state = &meter,
 		.draw = draw,
-		.poll = poll,
-		.poll_ms = 1000,
+		.start = start,
 	};
 
 	return sw_run(&app);

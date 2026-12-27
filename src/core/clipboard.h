@@ -11,13 +11,16 @@ struct clipboard {
 	const char *mime;
 	char *copy, *incoming;
 	size_t received, room;
-	int fd;
+	int fd, read; /* the pipe, and the sw_read on it */
 	uint64_t target;
 	bool many; /* does the target take more than one line? */
+	sw_io *io; /* its state is the window */
+	bool (*pasted)(sw_io *io, void *window, ptrdiff_t n);
 };
 void clipboard_open(struct clipboard *c, struct wl_seat *seat);
 void clipboard_close(struct clipboard *c);
 bool clipboard_copy(void *data, uint32_t serial, const char *text, size_t len);
 void clipboard_paste(struct clipboard *c, uint64_t target, bool many);
-bool clipboard_read(struct clipboard *c, sw_ui *ui);
+/* Finish a read from c->pasted. True if the text field changed. */
+bool clipboard_read(struct clipboard *c, sw_ui *ui, ptrdiff_t n);
 #endif

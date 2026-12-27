@@ -78,12 +78,12 @@ Omit NAME for a single app. Pass arguments to the app after --.'
 	shot)
 		description='Render an app to NAME.png in the current directory without Wayland.
 Omit NAME for a single app. Set SWAN_SHOT_SCALE for higher resolution
-SWAN_SHOT_POLLS to sample the app several times before drawing, or
+SWAN_SHOT_TICKS to run its timers several times before drawing, or
 SWAN_SHOT_TIME to show it after that many seconds.'
 		args=' [NAME] [more.c...] [flags] [-- app args...]'
 		examples='  swan shot monitor
   swan shot bar -o preview.png
-  SWAN_SHOT_SCALE=2 SWAN_SHOT_POLLS=10 swan shot cpu'
+  SWAN_SHOT_SCALE=2 SWAN_SHOT_TICKS=10 swan shot cpu'
 		flags='  -o FILE              Set the output PNG path'
 		;;
 	build)

@@ -5,38 +5,44 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-static bool tick(void *state)
+static bool tick(sw_io *io, void *state)
 {
+	(void)io;
 	++*(int *)state;
 	return false;
 }
 
+static void start(sw_io *io, void *state)
+{
+	(void)state;
+	assert(sw_every(io, 1000, tick));
+}
+
 static void draw(sw_ui *ui, void *state)
 {
-	int polls = *(int *)state;
+	int ticks = *(int *)state;
 	sw_div(ui, sw_s.flex_row, sw_s.p(1), sw_s.bg.primary, sw_s.rounded.md) {
-		sw_space(ui, 30 + polls, 17);
+		sw_space(ui, 30 + ticks, 17);
 	}
 	sw_space(ui, 10, 5);
 }
 
 static void check_shot(const char *path, int width, int height, int scale,
-		       int polls)
+		       int ticks)
 {
 	int state = 0;
 	sw_app app = { .width = width,
 		       .height = height,
 		       .draw = draw,
 		       .state = &state,
-		       .poll = tick,
-		       .poll_ms = 1000 };
+		       .start = start };
 	assert(sw_run(&app) == 0);
-	assert(state == polls);
+	assert(state == ticks);
 	int w, h, channels;
 	unsigned char *rgb = stbi_load(path, &w, &h, &channels, 3);
 	assert(rgb);
 	/* Root padding (16), row padding (8), root gap (8) and two spaces. */
-	int logical_w = width ? width : 54 + polls;
+	int logical_w = width ? width : 54 + ticks;
 	int logical_h = height ? height : 54;
 	assert(w == logical_w * scale && h == logical_h * scale);
 
@@ -91,7 +97,7 @@ int main(int argc, char **argv)
 	setenv("WAYLAND_DISPLAY", "/nonexistent/swan-test", 1);
 	setenv("SWAN_SHOT", argv[1], 1);
 	unsetenv("SWAN_SHOT_SCALE");
-	unsetenv("SWAN_SHOT_POLLS");
+	unsetenv("SWAN_SHOT_TICKS");
 	unsetenv("SWAN_THEME");
 	unsetenv("SWAN_SHOT_TIME");
 	check_steps(0, 30);
@@ -101,7 +107,7 @@ int main(int argc, char **argv)
 	check_shot(argv[1], 100, 0, 1, 1);
 	setenv("SWAN_THEME", "light", 1);
 	setenv("SWAN_SHOT_SCALE", "2", 1);
-	setenv("SWAN_SHOT_POLLS", "3", 1);
+	setenv("SWAN_SHOT_TICKS", "3", 1);
 	check_shot(argv[1], 0, 70, 2, 3);
 	check_shot(argv[1], 120, 80, 2, 3);
 	puts("shot-test: ok");

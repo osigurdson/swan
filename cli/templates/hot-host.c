@@ -8,7 +8,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #include <unistd.h>
 #include <sys/types.h>
 
@@ -24,8 +23,11 @@ struct hot_module {
 #else
 	int (*entry)(void);
 #endif
-	enum { HOT_DRAW, HOT_POLL, HOT_STEP, HOT_STOP } command;
+	enum { HOT_DRAW, HOT_START, HOT_CALL, HOT_STEP, HOT_STOP } command;
 	sw_ui *ui;
+	sw_io *io; /* cancels the module's events when it closes */
+	void (*run)(void *arg);
+	void *arg;
 	bool changed;
 	int status;
 	void *handle;
@@ -39,15 +41,8 @@ struct hot_host {
 	int argc;
 	char **argv;
 	char *seen;
-	int64_t next_poll;
+	sw_io *io; /* set while the window runs */
 };
-
-static int64_t hot_now(void)
-{
-	struct timespec t;
-	clock_gettime(CLOCK_MONOTONIC, &t);
-	return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
-}
 
 static _Thread_local struct hot_module *running;
 
@@ -66,8 +61,11 @@ int sw_hot_run(const sw_app *app)
 		case HOT_DRAW:
 			app->draw(m->ui, app->state);
 			break;
-		case HOT_POLL:
-			m->changed = app->poll(app->state);
+		case HOT_START:
+			app->start(m->io, app->state);
+			break;
+		case HOT_CALL:
+			m->run(m->arg);
 			break;
 		case HOT_STEP:
 			m->changed = app->step(app->state);
@@ -98,6 +96,9 @@ static int hot_close(struct hot_module *m, int status)
 {
 	if (!m)
 		return status;
+	/* While main's buffers are still there for sw_read. */
+	if (m->io)
+		sw_io_close(m->io);
 	if (m->app) {
 		m->status = status;
 		m->command = HOT_STOP;
@@ -153,8 +154,7 @@ static struct hot_module *hot_open(const struct hot_host *h)
 	}
 	pthread_barrier_wait(&m->handoff);
 	const sw_app *a = m->app;
-	if (!a || !a->draw || a->width < 0 || a->height < 0 ||
-	    (a->poll ? a->poll_ms <= 0 : a->poll_ms != 0) || a->max_fps < 0 ||
+	if (!a || !a->draw || a->width < 0 || a->height < 0 || a->max_fps < 0 ||
 	    a->steps_per_second < 0 || (!a->step && a->steps_per_second) ||
 	    a->custom_theme) {
 		fprintf(stderr,
@@ -196,6 +196,35 @@ static void hot_restart(struct hot_host *h, struct hot_module *new)
 	exit(1);
 }
 
+/* Release main from sw_hot_run, then wait for the callback to finish. */
+static void dispatch(struct hot_module *m)
+{
+	pthread_barrier_wait(&m->handoff);
+	pthread_barrier_wait(&m->handoff);
+}
+
+/* Run a callback of the module on its own thread. */
+static void call_module(void *data, void (*run)(void *arg), void *arg)
+{
+	struct hot_module *m = data;
+	m->run = run;
+	m->arg = arg;
+	m->command = HOT_CALL;
+	dispatch(m);
+}
+
+static void start_module(struct hot_host *h)
+{
+	struct hot_module *m = h->current;
+	if (!h->io || !m || !m->app->start)
+		return;
+	m->io = sw_io_open(h->io, m->app->state, call_module, m);
+	if (!m->io)
+		return;
+	m->command = HOT_START;
+	dispatch(m);
+}
+
 static bool hot_update(struct hot_host *h)
 {
 	FILE *file = fopen(h->manifest, "r");
@@ -234,20 +263,10 @@ static bool hot_update(struct hot_host *h)
 		hot_close(h->current, 0);
 	}
 	h->current = new;
-	/* Check for edits at least every 25 ms without slowing faster apps. */
-	int interval = a->poll_ms;
-	h->app.poll_ms = interval && interval < 25 ? interval : 25;
 	h->app.max_fps = a->max_fps;
 	h->app.steps_per_second = a->steps_per_second;
-	h->next_poll = 0;
+	start_module(h);
 	return true;
-}
-
-/* Release main from sw_hot_run, then wait for the callback to finish. */
-static void dispatch(struct hot_module *m)
-{
-	pthread_barrier_wait(&m->handoff);
-	pthread_barrier_wait(&m->handoff);
 }
 
 /* Prefer word breaks, but split long identifiers on UTF-8 boundaries. */
@@ -360,24 +379,22 @@ static void hot_draw(sw_ui *ui, void *data)
 	}
 }
 
-static bool hot_poll(void *data)
+static bool hot_changed(sw_io *io, void *data)
+{
+	(void)io;
+	return hot_update(data);
+}
+
+static void hot_start(sw_io *io, void *data)
 {
 	struct hot_host *h = data;
-	bool changed = hot_update(h);
-	struct hot_module *m = h->current;
-	if (!m || *h->seen == '!')
-		return changed;
-	const sw_app *a = m->app;
-	int64_t now = hot_now();
-	if (a->poll && now >= h->next_poll) {
-		h->next_poll += a->poll_ms;
-		if (h->next_poll <= now)
-			h->next_poll = now + a->poll_ms;
-		m->command = HOT_POLL;
-		dispatch(m);
-		changed |= m->changed;
-	}
-	return changed;
+	h->io = io;
+	if (!sw_watch(io, h->manifest, hot_changed))
+		fprintf(stderr, "swan: hot reload: can't watch %s\n",
+			h->manifest);
+	start_module(h);
+	/* A build can finish between main reading the manifest and the watch. */
+	hot_update(h);
 }
 
 static bool hot_step(void *data)
@@ -404,11 +421,8 @@ int main(int argc, char **argv)
 	}
 	const sw_app error_window = { .name = "Swan build error",
 				      .width = 560,
-				      .height = 160,
-				      .poll_ms = 25 };
+				      .height = 160 };
 	const sw_app *a = h.current ? h.current->app : &error_window;
-	if (!h.current)
-		h.app.poll_ms = error_window.poll_ms;
 	/* The first module can be unloaded, so do not keep its strings. */
 	char *name = a->name ? strdup(a->name) : NULL;
 	char *theme = a->theme ? strdup(a->theme) : NULL;
@@ -425,9 +439,13 @@ int main(int argc, char **argv)
 	h.app.height = a->height;
 	h.app.state = &h;
 	h.app.draw = hot_draw;
-	h.app.poll = hot_poll;
+	h.app.start = hot_start;
 	h.app.step = hot_step;
 	int status = sw_run(&h.app);
+	/* sw_run already cancelled every event and freed the module's io. */
+	h.io = NULL;
+	if (h.current)
+		h.current->io = NULL;
 	status = hot_close(h.current, status);
 	free(h.seen);
 	free(name);

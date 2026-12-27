@@ -1,4 +1,4 @@
-/* Live Linux system dashboard. Poll gathers samples and draw presents them. */
+/* Live Linux system dashboard. A timer gathers samples and draw presents them. */
 #define _GNU_SOURCE
 #include "swan.h"
 #include "swan-system.h"
@@ -222,8 +222,9 @@ static void read_misc(struct state *s)
 			  -1;
 }
 
-static bool sample(void *data)
+static bool sample(sw_io *io, void *data)
 {
+	(void)io;
 	struct state *s = data;
 
 	read_cpu(s, true);
@@ -598,6 +599,12 @@ static void draw(sw_ui *ui, void *data)
 	}
 }
 
+static void start(sw_io *io, void *data)
+{
+	(void)data;
+	sw_every(io, 1000, sample);
+}
+
 int main(void)
 {
 	static struct state state = { .host = "System dashboard" };
@@ -623,8 +630,7 @@ int main(void)
 		.height = 720,
 		.state = &state,
 		.draw = draw,
-		.poll = sample,
-		.poll_ms = 1000,
+		.start = start,
 	};
 	return sw_run(&app);
 }

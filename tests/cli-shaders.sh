@@ -224,7 +224,8 @@ SW_SHADER_PARTICLES(dots, 2,
         return float4(f.tint > 0.5 ? f.theme.success : f.theme.error, 1);
     }
 );
-static bool tick(void *state) { ++*(uint32_t *)state; return true; }
+static bool tick(sw_io *io, void *state) { (void)io; ++*(uint32_t *)state; return true; }
+static void start(sw_io *io, void *data) { (void)data; sw_every(io, 10, tick); }
 static void draw(sw_ui *ui, void *state)
 {
     struct push push = { 0.25f };
@@ -238,14 +239,14 @@ int main(void)
 {
     uint32_t steps = 0;
     sw_app app = { .width = 96, .height = 130, .draw = draw,
-                            .poll = tick, .poll_ms = 10, .state = &steps };
+                            .start = start, .state = &steps };
     return sw_run(&app);
 }
 EOF
 "$swan" build dots
 pixel() { magick dots.png -format "%[pixel:p{$1,$2}]" info:; }
 for n in 1 4; do
-    SWAN_SHOT_POLLS=$n SWAN_SHOT=dots.png ./dots
+    SWAN_SHOT_TICKS=$n SWAN_SHOT=dots.png ./dots
     x=$((8 + 10 + 10 * n)) # -0.75 is 10 px in, and a step is 10 px
     y=$(magick dots.png -format '%[fx:h]' info:)
     test "$y" = 130
@@ -254,7 +255,7 @@ for n in 1 4; do
     test "$(pixel $((x - 12)) 28)" = "$(pixel 20 104)"
 done
 cp dots.png again.png
-SWAN_SHOT_POLLS=4 SWAN_SHOT=dots.png ./dots
+SWAN_SHOT_TICKS=4 SWAN_SHOT=dots.png ./dots
 cmp dots.png again.png
 sed 's/void step(/void move(/' dots.c >wrong.c
 refuse 'dots needs void step(inout Particle p, SwanStep s)'

@@ -6,8 +6,9 @@ struct state {
 	int first, watch;
 };
 /* Simulate a departure every three seconds. */
-static bool tick(void *data)
+static bool tick(sw_io *io, void *data)
 {
+	(void)io;
 	struct state *s = data;
 	s->first = (s->first + 1) % 4;
 	return true;
@@ -43,6 +44,12 @@ static void draw(sw_ui *ui, void *data)
 	}
 }
 
+static void start(sw_io *io, void *data)
+{
+	(void)data;
+	sw_every(io, 3000, tick);
+}
+
 int main(void)
 {
 	struct state state = { .watch = 2 };
@@ -53,8 +60,7 @@ int main(void)
 		.height = 218,
 		.draw = draw,
 		.state = &state,
-		.poll = tick,
-		.poll_ms = 3000,
+		.start = start,
 	};
 	return sw_run(&app);
 }

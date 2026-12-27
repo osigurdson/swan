@@ -1,6 +1,6 @@
 /* A small system monitor: CPU and memory, and a minute of CPU history.
  *
- * poll reads /proc once a second; draw only shows the state. Try it in
+ * tick reads /proc once a second; draw only shows the state. Try it in
  * another theme: SWAN_THEME=light swan run monitor */
 #include "swan.h"
 #include "swan-system.h"
@@ -17,8 +17,9 @@ struct monitor {
 	bool paused;
 };
 
-static bool poll(void *data)
+static bool tick(sw_io *io, void *data)
 {
+	(void)io;
 	struct monitor *m = data;
 	if (m->paused)
 		return false;
@@ -83,6 +84,12 @@ static void draw(sw_ui *ui, void *data)
 	}
 }
 
+static void start(sw_io *io, void *data)
+{
+	(void)data;
+	sw_every(io, 1000, tick);
+}
+
 int main(void)
 {
 	struct monitor monitor = { 0 };
@@ -92,8 +99,7 @@ int main(void)
 		.height = 260,
 		.state = &monitor,
 		.draw = draw,
-		.poll = poll,
-		.poll_ms = 1000,
+		.start = start,
 	};
 
 	return sw_run(&app);

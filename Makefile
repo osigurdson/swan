@@ -35,17 +35,23 @@ PROTOCOL_HEADERS := $(PROTOCOLS:%=$(GEN)/%-client-protocol.h)
 PROTOCOL_OBJECTS := $(PROTOCOLS:%=$(OBJ)/%-protocol.o)
 
 LIB := $(BUILD)/libswan.a
-SOURCES := src/core/swan.c src/core/surface.c src/core/shot.c src/core/clipboard.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
+SOURCES := src/core/swan.c src/core/io.c src/core/surface.c src/core/shot.c src/core/clipboard.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
+# The part of liburing that src/core/io.c uses, compiled in (third_party/liburing).
+URING := third_party/liburing
+URING_SOURCES := $(URING)/setup.c $(URING)/queue.c $(URING)/register.c
+URING_HEADERS := $(shell find $(URING) -name '*.h')
+URING_OBJECTS := $(URING_SOURCES:$(URING)/%.c=$(OBJ)/uring-%.o)
+URING_CFLAGS := -isystem $(URING)/include
 COMPONENT_HEADERS := $(wildcard src/components/*.h)
 COMPONENTS := $(wildcard src/components/*.c)
 SYSTEM_SOURCES := $(wildcard src/system/*.c)
 SYSTEM_OBJECTS := $(SYSTEM_SOURCES:src/system/%.c=$(OBJ)/system-%.o)
 PUBLIC_HEADERS := include/swan.h include/swan-system.h include/swan-icons.h
-HEADERS := include/swan.h $(wildcard src/core/*.h) $(COMPONENT_HEADERS)
+HEADERS := include/swan.h $(wildcard src/core/*.h) $(COMPONENT_HEADERS) $(URING_HEADERS)
 SYSTEM_HEADERS := include/swan-system.h $(wildcard src/system/*.h)
 FONT_SOURCE := $(GEN)/font-default.c
 LIB_OBJECTS := $(SOURCES:src/core/%.c=$(OBJ)/%.o) $(COMPONENTS:src/components/%.c=$(OBJ)/component-%.o) \
-	$(OBJ)/font-default.o $(PROTOCOL_OBJECTS)
+	$(OBJ)/font-default.o $(PROTOCOL_OBJECTS) $(URING_OBJECTS)
 # One section per function and variable, as swan build compiles swan.c, so an
 # app's --gc-sections drops whatever it never calls, components included.
 $(LIB_OBJECTS) $(SYSTEM_OBJECTS): CFLAGS += -ffunction-sections -fdata-sections
@@ -79,7 +85,11 @@ $(OBJ)/canvas.o: private CFLAGS += -ftree-vectorize
 $(OBJ)/canvas.o: Makefile
 
 $(OBJ)/%.o: src/core/%.c $(HEADERS) $(PROTOCOL_HEADERS) | $(OBJ)
-	$(CC) $(CFLAGS) -Iinclude -Isrc/core -I$(GEN) $(WAYLAND_CFLAGS) -c -o $@ $<
+	$(CC) $(CFLAGS) -Iinclude -Isrc/core -I$(GEN) $(URING_CFLAGS) $(WAYLAND_CFLAGS) -c -o $@ $<
+
+# Vendored code, so its warnings aren't ours to fix.
+$(OBJ)/uring-%.o: $(URING)/%.c $(URING_HEADERS) | $(OBJ)
+	$(CC) $(CFLAGS) -w -D_GNU_SOURCE -I$(URING) -I$(URING)/include -c -o $@ $<
 
 # Shipped components see only include/, like an app, so they can only use
 # what an app could.
@@ -144,7 +154,7 @@ showcase:
 # Only deterministic frames. Never publish a screenshot of the local process list.
 gallery:
 	@mkdir -p $(BUILD)/gallery docs/gallery
-	@set -e; unset SWAN_THEME SWAN_SHOT_SCALE SWAN_SHOT_POLLS; \
+	@set -e; unset SWAN_THEME SWAN_SHOT_SCALE SWAN_SHOT_TICKS; \
 	for src in examples/departures examples/swatches examples/packing showcase/daw showcase/editor; do \
 		name=$${src##*/}; png=$(abspath $(BUILD))/gallery/$$name.png; \
 		if [ "$$name" = editor ]; then \
@@ -181,6 +191,7 @@ DIST_FILES := $(DIST)/lib/libswan.a $(DIST)/swan.h $(DIST)/swan-system.h $(DIST)
 	$(CLI_EXAMPLES:%=$(DIST)/examples/%.c) \
 	$(DIST)/licenses/LICENSE $(DIST)/licenses/OFL.txt $(DIST)/licenses/NERD-FONTS-LICENSE.txt \
 	$(DIST)/licenses/THEMES-LICENSES.txt $(DIST)/licenses/LUCIDE-LICENSE.txt \
+	$(DIST)/licenses/LIBURING-LICENSE.txt \
 	$(DIST)/VERSION
 dist:
 	@$(MAKE) --no-print-directory BUILD=$(BUILD)/dist-build DIST=$(DIST) OPT="$(DIST_OPT)" dist-files
@@ -198,13 +209,13 @@ $(DIST)/%.h: include/%.h
 # The amalgamation. Generated definitions (protocol tables, the font) come first.
 # The objects tell it which internal names to make static: everything global
 # but sw_*, swc_* and swansys_*, the same rule libswan.a enforces with objcopy.
-AMALGAMATION_SOURCES := $(PROTOCOLS:%=$(GEN)/%-protocol.c) $(FONT_SOURCE) $(SOURCES) $(COMPONENTS) $(SYSTEM_SOURCES)
-SWAN_LICENSES := LICENSE fonts/OFL.txt fonts/NERD-FONTS-LICENSE.txt third_party/themes/THEMES-LICENSES.txt
+AMALGAMATION_SOURCES := $(PROTOCOLS:%=$(GEN)/%-protocol.c) $(FONT_SOURCE) $(SOURCES) $(COMPONENTS) $(SYSTEM_SOURCES) $(URING_SOURCES)
+SWAN_LICENSES := LICENSE fonts/OFL.txt fonts/NERD-FONTS-LICENSE.txt third_party/themes/THEMES-LICENSES.txt $(URING)/LICENSE
 $(DIST)/swan.c: tools/amalgamate.py $(AMALGAMATION_SOURCES) $(HEADERS) $(SYSTEM_HEADERS) $(PROTOCOL_HEADERS) \
 		$(LIB_OBJECTS) $(SYSTEM_OBJECTS) $(SWAN_LICENSES) $(DIST)/VERSION
 	@mkdir -p $(@D)
 	$(PYTHON) tools/amalgamate.py $@.tmp $(SWAN_VERSION) "$$(sed -n 's/^commit=//p' $(DIST)/VERSION)" \
-		--include src/core src/system src/components $(GEN) --hide $(LIB_OBJECTS) $(SYSTEM_OBJECTS) --license $(SWAN_LICENSES) \
+		--include src/core src/system src/components $(GEN) $(URING) $(URING)/include --hide $(LIB_OBJECTS) $(SYSTEM_OBJECTS) --license $(SWAN_LICENSES) \
 		--sources $(AMALGAMATION_SOURCES)
 	mv $@.tmp $@
 
@@ -223,6 +234,8 @@ $(DIST)/licenses/THEMES-LICENSES.txt: third_party/themes/THEMES-LICENSES.txt
 	install -Dm644 $< $@
 $(DIST)/licenses/LUCIDE-LICENSE.txt: third_party/lucide/LICENSE
 	install -Dm644 $< $@
+$(DIST)/licenses/LIBURING-LICENSE.txt: $(URING)/LICENSE
+	install -Dm644 $< $@
 $(DIST)/licenses/%: fonts/%
 	install -Dm644 $< $@
 # Rewritten only when its contents change, so an unchanged dist stays a no-op.
@@ -233,7 +246,7 @@ $(DIST)/VERSION: FORCE
 	@mkdir -p $(@D) $(BUILD); tmp=$(BUILD)/VERSION.$$$$; \
 	printf 'version=%s\ncommit=%s\nsource=%s\n' '$(SWAN_VERSION)' \
 		"$$(git describe --always --dirty 2>/dev/null || echo unknown)" \
-		"$$(cat $(SOURCES) $(SYSTEM_SOURCES) $(HEADERS) $(SYSTEM_HEADERS) $(COMPONENTS) include/swan-icons.h fonts/default.tvf | cksum | cut -d' ' -f1)" > $$tmp; \
+		"$$(cat $(SOURCES) $(SYSTEM_SOURCES) $(HEADERS) $(SYSTEM_HEADERS) $(COMPONENTS) $(URING_SOURCES) include/swan-icons.h fonts/default.tvf | cksum | cut -d' ' -f1)" > $$tmp; \
 	if cmp -s $$tmp $@; then rm $$tmp; else mv $$tmp $@; fi
 FORCE:
 
@@ -388,19 +401,25 @@ EXAMPLE_ENV := SWAN_GOLDEN_DIR=tests/golden SWAN_OUT_DIR=$(TEST_BIN)
 
 # Exercise sw_run itself without connecting to a compositor.
 SHOT_SOURCES := tests/shot-test.c $(SOURCES) $(FONT_SOURCE)
-$(TEST_BIN)/shot-test: $(SHOT_SOURCES) $(HEADERS) $(PROTOCOL_HEADERS) $(PROTOCOL_OBJECTS) $(TEST_BIN)/stb.o | $(TEST_BIN)
-	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -Isrc/core -I$(GEN) -Ithird_party/stb $(WAYLAND_CFLAGS) \
-		-o $@ $(SHOT_SOURCES) $(PROTOCOL_OBJECTS) $(TEST_BIN)/stb.o $(WAYLAND_LIBS) -lm
+$(TEST_BIN)/shot-test: $(SHOT_SOURCES) $(HEADERS) $(PROTOCOL_HEADERS) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o | $(TEST_BIN)
+	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -Isrc/core -I$(GEN) -Ithird_party/stb $(URING_CFLAGS) $(WAYLAND_CFLAGS) \
+		-o $@ $(SHOT_SOURCES) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o $(WAYLAND_LIBS) -lm
+
+# Timers, reads and watches on a real ring, without a window.
+$(TEST_BIN)/io-test: tests/io-test.c src/core/io.c $(HEADERS) $(URING_OBJECTS) | $(TEST_BIN)
+	$(CC) $(CFLAGS) $(TEST_SANITIZE) -DSWAN_BACKDROP -Iinclude -Isrc/core $(URING_CFLAGS) \
+		-o $@ tests/io-test.c src/core/io.c $(URING_OBJECTS) -pthread
 
 $(TEST_BIN)/system-test: tests/system-test.c $(SYSTEM_SOURCES) $(SYSTEM_HEADERS) | $(TEST_BIN)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -DSWAN_PROC_ROOT='"proc"' -DSWAN_BLOCK_ROOT='"block"' -DSWAN_POWER_ROOT='"power"' -o $@ tests/system-test.c $(SYSTEM_SOURCES)
 
-test: $(TEST_BIN)/system-test $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/shot-test $(EXAMPLE_TEST_BINS)
+test: $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/shot-test $(EXAMPLE_TEST_BINS)
 	@sh tests/cli-help.sh
 	@sh tests/hot-reload.sh
 	@sh tests/cli-install.sh
 	@sh tests/cli-project.sh
 	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; cd "$$dir" && $(abspath $(TEST_BIN))/system-test
+	$(TEST_BIN)/io-test
 	$(TEST_BIN)/shot-test $(TEST_BIN)/shot.png
 	$(TEST_BIN)/text-test tests/golden $(TEST_BIN)
 	$(TEST_BIN)/ui-test tests/golden $(TEST_BIN)
@@ -417,11 +436,11 @@ compile-commands: compile_commands.json
 compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(SYSTEM_SOURCES) $(wildcard tests/*.c src/components/*.c)
 	@{ echo '['; sep=''; \
 	for f in $(SOURCES) $(SYSTEM_SOURCES); do \
-		printf '%b  {"directory": "%s", "file": "%s", "command": "%s %s -Iinclude -Isrc/core -I$(GEN) -c %s"}' \
+		printf '%b  {"directory": "%s", "file": "%s", "command": "%s %s -Iinclude -Isrc/core -I$(GEN) $(URING_CFLAGS) -c %s"}' \
 			"$$sep" '$(CURDIR)' "$$f" '$(CC)' '$(COMPILE_CFLAGS)' "$$f"; sep=',\n'; \
 	done; \
 	for f in $(wildcard tests/*.c); do \
-		printf ',\n  {"directory": "%s", "file": "%s", "command": "%s %s -Iinclude -Isrc/core -Ithird_party/stb -c %s"}' \
+		printf ',\n  {"directory": "%s", "file": "%s", "command": "%s %s -Iinclude -Isrc/core -Ithird_party/stb $(URING_CFLAGS) -c %s"}' \
 			'$(CURDIR)' "$$f" '$(CC)' '$(CFLAGS)' "$$f"; \
 	done; \
 	for f in $(wildcard src/components/*.c); do \
@@ -432,7 +451,7 @@ compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(SYSTEM_SOURCES) $(wildcard
 	@echo "wrote $@"
 
 # tiny-font.c keeps mib's formatting so it stays easy to compare with mib.
-FORMAT_FILES := $(SYSTEM_SOURCES) $(wildcard src/system/*.h) include/swan-system.h src/core/swan.c src/core/surface.c src/core/clipboard.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/canvas.c src/core/path.c cli/templates/starter.c cli/templates/hot-host.c cli/templates/shader-runtime.c cli/templates/shader-runtime.h cli/templates/shader-present.h $(wildcard src/components/*.c) $(COMPONENT_HEADERS) $(filter-out src/core/tiny-font.h,$(wildcard src/core/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
+FORMAT_FILES := $(SYSTEM_SOURCES) $(wildcard src/system/*.h) include/swan-system.h src/core/swan.c src/core/io.c src/core/surface.c src/core/clipboard.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/canvas.c src/core/path.c cli/templates/starter.c cli/templates/hot-host.c cli/templates/shader-runtime.c cli/templates/shader-runtime.h cli/templates/shader-present.h $(wildcard src/components/*.c) $(COMPONENT_HEADERS) $(filter-out src/core/tiny-font.h,$(wildcard src/core/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
 format:
 	$(CLANG_FORMAT) -i $(FORMAT_FILES)
 format-check:

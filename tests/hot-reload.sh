@@ -14,10 +14,17 @@ cat > module.c <<'EOF'
 #define WIDTH 0
 #endif
 static _Thread_local int *local;
-static bool tick(void *p)
+static bool tick(sw_io *io, void *p)
+{
+	(void)io;
+	assert(p == local);
+	printf("tick %d\n", LABEL);
+	return false;
+}
+static void start(sw_io *io, void *p)
 {
 	assert(p == local);
-	return false;
+	sw_every(io, 1000, tick);
 }
 #if LABEL == 2
 static bool step(void *p)
@@ -52,7 +59,7 @@ int main(void)
 	FILE *file = tmpfile();
 	assert(file);
 	int status = sw_run(&(sw_app){
-		.name = NAME, .width = WIDTH, .poll = tick, .poll_ms = LABEL == 2 ? 10 : 100,
+		.name = NAME, .width = WIDTH, .start = start,
 		.max_fps = LABEL == 2 ? 60 : 0,
 #if LABEL == 2
 		.step = step, .steps_per_second = 90,
@@ -75,6 +82,50 @@ cat > stub.c <<'EOF'
 struct sw_ui { int releases; };
 static sw_ui window;
 static int lines, backdrops;
+
+/* Just enough of io.c: one watch for the host, and one timer per module. */
+typedef bool (*event_fn)(sw_io *io, void *state);
+struct sw_io {
+	void *state, *data;
+	void (*call)(void *data, void (*run)(void *arg), void *arg);
+	event_fn timer, watch;
+};
+static sw_io host, *module;
+static int opened;
+int sw_every(sw_io *io, int ms, event_fn fn)
+{
+	assert(io != &host && ms == 1000);
+	io->timer = fn;
+	return 1;
+}
+int sw_watch(sw_io *io, const char *path, event_fn fn)
+{
+	assert(io == &host && strstr(path, "/current"));
+	io->watch = fn;
+	return 1;
+}
+sw_io *sw_io_open(sw_io *parent, void *state,
+	void (*call)(void *data, void (*run)(void *arg), void *arg), void *data)
+{
+	assert(parent == &host && !module);
+	module = calloc(1, sizeof *module);
+	assert(module);
+	*module = (sw_io){ .state = state, .call = call, .data = data };
+	opened++;
+	return module;
+}
+void sw_io_close(sw_io *io)
+{
+	assert(io == module);
+	free(module);
+	module = NULL;
+}
+static void begin(const sw_app *app)
+{
+	host.state = app->state;
+	app->start(&host, app->state);
+	assert(host.watch && opened == 1);
+}
 void sw_release_surfaces(sw_ui *ui)
 {
 	assert(ui == &window);
@@ -119,6 +170,16 @@ void sw_text(sw_ui *ui, int x, int y, const char *s, sw_color color)
 	lines++;
 }
 
+static void run_timer(void *arg)
+{
+	sw_io *io = arg;
+	assert(!io->timer(io, io->state));
+}
+static void fire(void)
+{
+	assert(module && module->timer);
+	module->call(module->data, run_timer, module);
+}
 static void publish(const char *name)
 {
 	FILE *f = fopen("current.new", "w");
@@ -133,28 +194,34 @@ static void publish(const char *name)
 
 int sw_run(const sw_app *app)
 {
+	begin(app);
+	fire();
 	app->draw(&window, app->state);
-	assert(app->poll_ms == 25 && app->max_fps == 0);
+	assert(app->max_fps == 0);
 	assert(!app->step(app->state) && !app->steps_per_second);
 	publish("!demo.c:4: error: missing semicolon");
-	assert(app->poll(app->state));
+	assert(host.watch(&host, app->state));
 	app->draw(&window, app->state);
 	assert(lines == 2 && backdrops == 1);
 	assert(!window.releases);
 	publish("2.so");
-	assert(app->poll(app->state));
+	assert(host.watch(&host, app->state));
+	assert(opened == 2);
+	fire();
 	app->draw(&window, app->state);
 	assert(lines == 2 && backdrops == 1);
-	assert(app->poll_ms == 10 && app->max_fps == 60);
+	assert(app->max_fps == 60);
 	assert(window.releases == 1);
 	assert(app->step(app->state) && app->steps_per_second == 90);
 	publish("missing.so");
-	assert(!app->poll(app->state));
+	assert(!host.watch(&host, app->state));
+	fire();
 	app->draw(&window, app->state);
+	sw_io_close(module); /* sw_run frees every scope */
 	return 0;
 }
 EOF
-printf '1:11\n1:12\ncleanup 1\n2:11\n2:12\ncleanup 2\n' >expected
+printf 'tick 1\n1:11\n1:12\ncleanup 1\ntick 2\n2:11\ntick 2\n2:12\ncleanup 2\n' >expected
 for arg_flag in '' -DSWAN_HOT_ARGS; do
 	for label in 1 2; do
 		${CC:-cc} -std=c11 -Wall -Wextra -Wpedantic -Werror -I"$root/include" \
@@ -172,6 +239,11 @@ done
 cat > release.c <<'EOF'
 #include "swan.h"
 #include <assert.h>
+int sw_every(sw_io *io, int ms, bool (*fn)(sw_io *io, void *state))
+{
+	(void)io; (void)ms; (void)fn;
+	return 1;
+}
 int sw_run(const sw_app *app)
 {
 	assert(app->state);
@@ -196,13 +268,16 @@ cat > window.c <<'EOF'
 int sw_run(const sw_app *app)
 {
 	const char *size = getenv("SWAN_SIZE_FILE");
+	begin(app);
 	app->draw(&window, app->state);
 	printf("%s %d %d %s\n", app->name, app->width, getpid() == atoi(getenv("HOT_PID")),
 	       access(size, F_OK) ? "own size" : "kept size");
-	if (!strcmp(app->name, "wide"))
+	if (!strcmp(app->name, "wide")) {
+		sw_io_close(module);
 		return 0;
+	}
 	publish(strcmp(app->name, "hot-test") ? "wide.so" : "named.so");
-	app->poll(app->state);
+	host.watch(&host, app->state);
 	assert(!"a new window");
 	return 1;
 }

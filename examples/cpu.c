@@ -1,4 +1,4 @@
-/* CPU usage sampled ten times a second (poll_ms = 100), drawn as a scrolling
+/* CPU usage sampled ten times a second (sw_every), drawn as a scrolling
  * graph. The graph is a custom component built from sw_space and sw_fill. */
 #include "swan.h"
 #include "swan-system.h"
@@ -14,8 +14,9 @@ struct cpu {
 };
 
 /* Every 100 ms: take a sample and scroll the history. */
-static bool poll(void *data)
+static bool tick(sw_io *io, void *data)
 {
+	(void)io;
 	struct cpu *cpu = data;
 	if (!swansys_read_cpu(&cpu->counters) || !cpu->counters.ready)
 		return false;
@@ -63,6 +64,12 @@ static void draw(sw_ui *ui, void *data)
 	graph(ui, cpu->history, SAMPLES);
 }
 
+static void start(sw_io *io, void *data)
+{
+	(void)data;
+	sw_every(io, 100, tick);
+}
+
 int main(void)
 {
 	struct cpu cpu = { 0 };
@@ -72,8 +79,7 @@ int main(void)
 		.height = 128,
 		.state = &cpu,
 		.draw = draw,
-		.poll = poll,
-		.poll_ms = 100,
+		.start = start,
 	};
 
 	return sw_run(&app);

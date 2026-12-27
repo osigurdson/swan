@@ -12,8 +12,9 @@ struct focus {
 	time_t last;
 };
 
-static bool poll(void *data)
+static bool tick(sw_io *io, void *data)
 {
+	(void)io;
 	struct focus *f = data;
 	time_t now = time(NULL);
 
@@ -64,6 +65,12 @@ static void draw(sw_ui *ui, void *data)
 	}
 }
 
+static void start(sw_io *io, void *data)
+{
+	(void)data;
+	sw_every(io, 250, tick);
+}
+
 int main(void)
 {
 	struct focus focus = { .left = WORK - 7 * 60 - 18, .sessions = 3 };
@@ -73,8 +80,7 @@ int main(void)
 		.height = 220,
 		.state = &focus,
 		.draw = draw,
-		.poll = poll,
-		.poll_ms = 250,
+		.start = start,
 	};
 
 	return sw_run(&app);
