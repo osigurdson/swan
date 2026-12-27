@@ -191,8 +191,17 @@ int sw_read(sw_io *io, int fd, void *buf, size_t len,
 /* Call fn each time the file at path is written, created, replaced or
  * deleted, or when an entry of the folder at path is. It isn't called for the
  * file as it is now. The kernel doesn't report changes in /proc and /sys: use
- * sw_every for those. */
+ * sw_watch_devices or sw_every for those. */
 int sw_watch(sw_io *io, const char *path, bool (*fn)(sw_io *io, void *state));
+
+/* Call fn each time the kernel reports a device added, removed or changed.
+ * subsystem picks a kind, named as in /sys/class or /sys/bus: "power_supply"
+ * for chargers and batteries, "usb", "block", "net", "drm" for monitors, or
+ * NULL for all. One action often reports several times, so read what you show
+ * again and return true only if it differs. Some hardware doesn't report every
+ * change, such as battery percent: add a slow sw_every for those. */
+int sw_watch_devices(sw_io *io, const char *subsystem,
+		     bool (*fn)(sw_io *io, void *state));
 
 /* Stop a timer, read or watch. Its callback isn't called again. Does nothing
  * if it already finished. */

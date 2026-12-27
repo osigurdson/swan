@@ -6,11 +6,13 @@
 #define _GNU_SOURCE
 #include "io.h"
 #include <errno.h>
+#include <linux/netlink.h>
 #include <limits.h>
 #include <poll.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/inotify.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -46,10 +48,10 @@ struct io_op {
 	size_t len;
 	int result;
 
-	/* Watches read their own inotify fd. A function pointer, so apps that
+	/* Watches read their own inotify fd or netlink socket. A function pointer, so apps that
 	 * never watch a file don't link this. */
 	bool (*changed)(const struct io_op *op);
-	char *name; /* the entry to look for, or NULL for any */
+	char *name; /* the entry or subsystem to look for, or NULL for any */
 	_Alignas(struct inotify_event) char events[];
 };
 
@@ -299,7 +301,8 @@ static bool op_run(struct io_loop *loop, struct io_op *op)
 	struct call call = { .op = op };
 	bool run = true;
 	/* A read finishes once. A failed watch reports it, then stops too. */
-	bool last = op->read_fn || (op->changed && op->result <= 0);
+	bool last = op->read_fn ||
+		    (op->changed && op->result <= 0 && op->result != -ENOBUFS);
 
 	if (op->changed && !last) {
 		run = op->changed(op);
@@ -450,6 +453,61 @@ int sw_watch(sw_io *io, const char *path, bool (*fn)(sw_io *io, void *state))
 	op->len = WATCH_BUFFER;
 	op->name = name;
 	op->changed = watch_changed;
+	op->fn = fn;
+	return op->id;
+}
+
+/* A device event is one datagram: "add@/devices/...", then KEY=value strings,
+ * each ending in a NUL. */
+static bool device_changed(const struct io_op *op)
+{
+	static const char key[] = "SUBSYSTEM=";
+
+	/* ENOBUFS: events came faster than we read them, so any may be lost. */
+	if (!op->name || op->result < 0) {
+		return true;
+	}
+	const char *at = op->events, *end = at + op->result;
+	while (at < end) {
+		size_t len = strnlen(at, (size_t)(end - at));
+		if (len == sizeof key - 1 + strlen(op->name) &&
+		    !memcmp(at, key, sizeof key - 1) &&
+		    !memcmp(at + sizeof key - 1, op->name, strlen(op->name))) {
+			return true;
+		}
+		at += len + 1;
+	}
+	return false;
+}
+
+int sw_watch_devices(sw_io *io, const char *subsystem,
+		     bool (*fn)(sw_io *io, void *state))
+{
+	/* Group 1 is the kernel's own events; udev repeats them on group 2.
+	 * Only root can send to it, so the sender needs no check. */
+	struct sockaddr_nl address = { .nl_family = AF_NETLINK,
+				       .nl_groups = 1 };
+	char *name = subsystem ? strdup(subsystem) : NULL;
+	int fd = socket(AF_NETLINK, SOCK_DGRAM | SOCK_CLOEXEC,
+			NETLINK_KOBJECT_UEVENT);
+	struct io_op *op = NULL;
+
+	if (fd >= 0 && (name || !subsystem) &&
+	    bind(fd, (struct sockaddr *)&address, sizeof address) == 0) {
+		op = op_new(io, OP_READ, WATCH_BUFFER);
+	}
+	if (!op) {
+		free(name);
+		if (fd >= 0) {
+			close(fd);
+		}
+		return 0;
+	}
+	op->fd = fd;
+	op->buf = op->events;
+	op->len = WATCH_BUFFER;
+	op->name = name;
+	op->changed = device_changed;
 	op->fn = fn;
 	return op->id;
 }

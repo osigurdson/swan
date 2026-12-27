@@ -1080,12 +1080,17 @@ Some things can tell you when they change, and then you don't need a timer:
 
 \begin{itemize}
 \item \code{sw\_watch(io, path, fn)} calls \code{fn} each time a file or folder changes.
+\item \code{sw\_watch\_devices(io, "power\_supply", fn)} calls \code{fn} when the kernel reports a
+  device added, removed or changed, such as a charger plugged in. Other names include \code{"usb"},
+  \code{"block"} and \code{"net"}.
 \item \code{sw\_read(io, fd, buf, len, fn)} reads from a pipe, socket or file without blocking, and
   calls \code{fn} when the data is in \code{buf}. Call it again from \code{fn} for more.
 \end{itemize}
 
-The kernel does not report changes in \code{/proc} and \code{/sys}, so CPU, memory and battery readings
-still need a timer. Every call returns an id, and \code{sw\_cancel(io, id)} stops it.
+The kernel does not report changes in \code{/proc} and \code{/sys}, so CPU and memory readings
+still need a timer. A battery reports its charger at once but perhaps not every percent, so
+\code{examples/battery.c} watches the device and also checks every 30 seconds.
+Every call returns an id, and \code{sw\_cancel(io, id)} stops it.
 
 Callbacks are for looking at the world, not for moving things. Something that moves by its own rules, such as a
 weight on a spring, goes in another function, \code{step}:

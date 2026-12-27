@@ -1,6 +1,6 @@
 # liburing in swan
 
-The part of [liburing](https://github.com/axboe/liburing) 2.15 (commit `d41bf92`) that `src/io.c`
+The part of [liburing](https://github.com/axboe/liburing) 2.15 (commit `d41bf92`) that `src/core/io.c`
 uses, under its MIT licence. swan compiles it in, so apps don't need the system's liburing.
 
 Changes from upstream:

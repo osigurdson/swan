@@ -60,9 +60,11 @@ bool swansys_read_temperature(float *celsius, const char *path);
 
 struct swansys_battery_info {
 	int percent; /* -1 if unavailable */
-	bool charging, full;
+	/* All false when plugged in but holding, such as at a charge limit. */
+	bool charging, full, discharging;
+	bool plugged; /* external power is connected, battery or not */
 };
-/* First readable system battery. */
+/* First readable system battery. False without one, but plugged is still set. */
 bool swansys_read_battery(struct swansys_battery_info *battery);
 
 struct swansys_host {

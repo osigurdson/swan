@@ -13,28 +13,47 @@
 struct battery {
 	int percent; /* -1 if there's no battery */
 	bool charging;
+	const char *power; /* what the charger is doing */
 	char clock[8];
 };
 
-/* Read the battery and the clock; report a change only when something shown
- * on screen changed. */
-static bool tick(sw_io *io, void *data)
+/* Report a change only when something shown on screen changed. */
+static bool read_battery(sw_io *io, void *data)
 {
 	(void)io;
 	struct battery *b = data;
-	struct battery next = { 0 };
-	time_t now = time(NULL);
-
 	struct swansys_battery_info info;
 	swansys_read_battery(&info);
-	next.percent = info.percent;
-	next.charging = info.charging || info.full;
-	strftime(next.clock, sizeof next.clock, "%H:%M", localtime(&now));
+	bool charging = info.charging || info.full;
 
-	if (memcmp(&next, b, sizeof next) == 0) {
+	const char *power = info.charging    ? "charging" :
+			    info.full	     ? "full" :
+			    info.discharging ? "discharging" :
+			    info.plugged     ? "plugged in, not charging" :
+					       "";
+
+	if (b->percent == info.percent && b->charging == charging &&
+	    b->power == power) {
 		return false;
 	}
-	*b = next;
+	b->percent = info.percent;
+	b->charging = charging;
+	b->power = power;
+	return true;
+}
+
+static bool read_clock(sw_io *io, void *data)
+{
+	(void)io;
+	struct battery *b = data;
+	char clock[sizeof b->clock];
+	time_t now = time(NULL);
+
+	strftime(clock, sizeof clock, "%H:%M", localtime(&now));
+	if (strcmp(clock, b->clock) == 0) {
+		return false;
+	}
+	strcpy(b->clock, clock);
 	return true;
 }
 
@@ -102,6 +121,7 @@ static void draw(sw_ui *ui, void *data)
 		sw_label(ui, "This laptop");
 		battery_icon(ui, b->percent, b->charging);
 		sw_label(ui, percent);
+		sw_label(ui, b->power, sw_s.text.muted);
 	}
 
 	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
@@ -125,12 +145,16 @@ static void draw(sw_ui *ui, void *data)
 static void start(sw_io *io, void *data)
 {
 	(void)data;
-	sw_every(io, 1000, tick);
+	sw_every(io, 1000, read_clock);
+	/* The kernel reports the charger straight away. Not every battery
+	 * reports each percent, so check now and then too. */
+	sw_watch_devices(io, "power_supply", read_battery);
+	sw_every(io, 30000, read_battery);
 }
 
 int main(void)
 {
-	struct battery battery = { .percent = -1 };
+	struct battery battery = { .percent = -1, .power = "" };
 	sw_app app = {
 		.name = "battery",
 		.width = 420,

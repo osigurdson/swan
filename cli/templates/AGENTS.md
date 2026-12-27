@@ -34,9 +34,10 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
 ## Rules
 
 - `draw` only reads the state. Reading files, clocks and devices goes in callbacks that `start` sets
-  up: `sw_every` for clocks, `/proc` and `/sys`, `sw_watch` for files that change, and
-  `sw_read` for pipes, sockets and slow files. Moving things goes in
-  `step`; a shader that uses `f.time` moves by itself. All run on the UI thread, so none may block.
+  up: `sw_every` for clocks, `/proc` and `/sys`, `sw_watch` for files that change,
+  `sw_watch_devices` for chargers, USB and other hardware, and `sw_read` for pipes, sockets and slow
+  files. Moving things goes in `step`; a shader that uses `f.time` moves by itself. All run on the
+  UI thread, so none may block.
 - Leaving a `sw_div`, `sw_key` or `sw_clip` block with `return`, `break` or `goto` skips its
   close: call `sw_div_end`, `sw_key_end` or `sw_clip_end` first.
 - In loops over items that can change, wrap each item in `sw_key(ui, item->id) { ... }`.

@@ -125,7 +125,29 @@ int main(void)
 	       !b.full);
 	put("power/BAT3/uevent",
 	    "POWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_CAPACITY=42\nPOWER_SUPPLY_SCOPE=Device\n");
-	assert(!swansys_read_battery(&b) && !b.charging);
+	assert(!swansys_read_battery(&b) && !b.charging && !b.plugged);
+	/* Holding at a charge limit, then unplugged. */
+	put("power/BAT3/uevent",
+	    "POWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_CAPACITY=90\nPOWER_SUPPLY_STATUS=Not charging\n");
+	assert(!mkdir("power/AC", 0700));
+	put("power/AC/uevent",
+	    "POWER_SUPPLY_TYPE=Mains\nPOWER_SUPPLY_ONLINE=1\n");
+	assert(swansys_read_battery(&b) && b.percent == 90 && b.plugged &&
+	       !b.charging && !b.full && !b.discharging);
+	put("power/BAT3/uevent",
+	    "POWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_CAPACITY=90\nPOWER_SUPPLY_STATUS=Discharging\n");
+	put("power/AC/uevent",
+	    "POWER_SUPPLY_TYPE=Mains\nPOWER_SUPPLY_ONLINE=0\n");
+	assert(swansys_read_battery(&b) && b.discharging && !b.plugged);
+	/* A charging mouse doesn't mean the computer is plugged in. */
+	put("power/AC/uevent",
+	    "POWER_SUPPLY_TYPE=USB\nPOWER_SUPPLY_ONLINE=1\nPOWER_SUPPLY_SCOPE=Device\n");
+	assert(swansys_read_battery(&b) && !b.plugged);
+	/* A desktop has external power and no battery. */
+	put("power/BAT3/uevent", "");
+	put("power/AC/uevent",
+	    "POWER_SUPPLY_TYPE=Mains\nPOWER_SUPPLY_ONLINE=1\n");
+	assert(!swansys_read_battery(&b) && b.percent == -1 && b.plugged);
 	struct swansys_uptime u;
 	assert(swansys_read_uptime(&u) && u.cores > 0);
 	puts("system tests passed");

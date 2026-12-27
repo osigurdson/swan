@@ -5,11 +5,15 @@
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/netlink.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sched.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 struct state {
@@ -210,6 +214,85 @@ static void test_watch(void)
 	assert(io_loop_open(&loop) == 0);
 }
 
+/* Send a device event as the kernel would. Allowed in our own namespace. */
+static void send_event(int fd, const char *subsystem)
+{
+	struct sockaddr_nl to = { .nl_family = AF_NETLINK, .nl_groups = 1 };
+	struct {
+		struct nlmsghdr header;
+		char text[256];
+	} message = { 0 };
+	int len = snprintf(message.text, sizeof message.text,
+			   "change@/devices/x%cACTION=change%cSUBSYSTEM=%s%c"
+			   "SEQNUM=1",
+			   0, 0, subsystem, 0);
+
+	message.header.nlmsg_len = NLMSG_LENGTH(len + 1);
+	assert(sendto(fd, &message, message.header.nlmsg_len, 0,
+		      (struct sockaddr *)&to, sizeof to) > 0);
+}
+
+/* In a child with its own user and network namespace, where it may send events
+ * and no real ones arrive. */
+static int devices_child(void)
+{
+	struct state power = { 0 }, any = { 0 };
+	sw_io io = { .loop = &loop, .state = &power };
+	sw_io any_io = { .loop = &loop, .state = &any };
+
+	if (unshare(CLONE_NEWUSER | CLONE_NEWNET) < 0) {
+		return 77;
+	}
+	assert(io_loop_open(&loop) == 0 && pipe2(display, O_CLOEXEC) == 0);
+	int fd = socket(AF_NETLINK, SOCK_DGRAM | SOCK_CLOEXEC,
+			NETLINK_KOBJECT_UEVENT);
+	assert(fd >= 0);
+	int id = sw_watch_devices(&io, "power_supply", changed);
+	assert(id && sw_watch_devices(&any_io, NULL, changed));
+	assert(!run(&any.changes, 1, 30));
+
+	send_event(fd, "power_supply");
+	assert(run(&any.changes, 1, 5000) && run(&power.changes, 1, 5000));
+	/* Other subsystems, including ones that share a prefix. */
+	send_event(fd, "usb");
+	send_event(fd, "power");
+	send_event(fd, "power_supply2");
+	assert(run(&any.changes, 4, 5000) && power.changes == 1);
+
+	/* A burst that overflows the socket is reported, and the watch
+	 * survives it. */
+	for (int i = 0; i < 5000; i++) {
+		send_event(fd, "usb");
+	}
+	assert(run(&power.changes, 2, 5000));
+	run(&any.changes, 100000, 200);
+	int before = power.changes;
+	send_event(fd, "power_supply");
+	assert(run(&power.changes, before + 1, 5000));
+
+	sw_cancel(&io, id);
+	io_loop_close(&loop);
+	close(fd);
+	return 0;
+}
+
+static void test_devices(void)
+{
+	int status;
+	pid_t child = fork();
+
+	assert(child >= 0);
+	if (!child) {
+		exit(devices_child());
+	}
+	assert(waitpid(child, &status, 0) == child && WIFEXITED(status));
+	if (WEXITSTATUS(status) == 77) {
+		puts("io-test: no user namespaces here; skipped device events");
+	} else {
+		assert(WEXITSTATUS(status) == 0);
+	}
+}
+
 struct job {
 	void (*run)(void *arg);
 	void *arg;
@@ -290,6 +373,9 @@ int main(void)
 		       strerror(-error));
 		return 0;
 	}
+	io_loop_close(&loop);
+	test_devices();
+	assert(io_loop_open(&loop) == 0);
 	assert(mkdtemp(dir) && chdir(dir) == 0);
 	assert(pipe2(display, O_CLOEXEC) == 0);
 	test_timers();
