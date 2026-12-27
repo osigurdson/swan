@@ -33,6 +33,10 @@ enum {
 	/* Unless the app sets max_fps: plenty for panels and small apps, and
 	 * half the work of following a 60 Hz display. */
 	DEFAULT_FPS = 30,
+	/* A new theme is several changes to its files. Read it once they have
+	 * stopped for this long, in ms, but don't wait forever. */
+	THEME_SETTLES = 50,
+	THEME_LATEST = 500,
 };
 
 struct buffer {
@@ -103,6 +107,11 @@ struct window {
 	 * changes. */
 	uint64_t hover;
 	int64_t last_frame; /* monotonic ms when the last frame was drawn */
+	/* Following the desktop's theme: a read of the descriptor that tells of
+	 * changes, and when to look at them, or 0. */
+	int theme_read;
+	int64_t theme_at, theme_by;
+	char theme_events[4096];
 	bool stepping; /* app.step has more to do */
 	bool stepped; /* and its last call moved something */
 	double step_at; /* monotonic seconds of the next step */
@@ -141,6 +150,7 @@ enum {
 	CAUSE_KEY = 32,
 	CAUSE_STEP = 64,
 	CAUSE_MOTION = 128, /* a drawing that moves by itself */
+	CAUSE_THEME = 256,
 };
 
 static void request_redraw(struct window *win, unsigned cause)
@@ -153,14 +163,14 @@ static void log_frame(struct window *win, const struct buffer *buffer)
 {
 	static const char *const names[] = { "configure", "pointer", "button",
 					     "event",	  "action",  "key",
-					     "step",	  "motion" };
+					     "step",	  "motion",  "theme" };
 	struct timespec wall;
 
 	timespec_get(&wall, TIME_UTC);
 	fprintf(stderr, "swan: frame at %lld.%03ld buffer %d because",
 		(long long)wall.tv_sec % 100, wall.tv_nsec / 1000000,
 		(int)(buffer - win->buffers));
-	for (int i = 0; i < 8; i++) {
+	for (int i = 0; i < 9; i++) {
 		if (win->causes & (1u << i)) {
 			fprintf(stderr, " %s", names[i]);
 		}
@@ -1723,6 +1733,61 @@ static bool open_loop(struct window *win)
 	return error == 0;
 }
 
+static bool theme_touched(sw_io *io, void *window, ptrdiff_t n);
+
+static void watch_theme(struct window *win)
+{
+	if (win->ui.system.fd >= 0) {
+		win->theme_read =
+			sw_read(&win->io, win->ui.system.fd, win->theme_events,
+				sizeof win->theme_events, theme_touched);
+	}
+}
+
+/* The desktop's theme may have changed. What the events say doesn't matter, as
+ * all of it is read again. */
+static bool theme_touched(sw_io *io, void *window, ptrdiff_t n)
+{
+	struct window *win = window;
+	int64_t now = io_now();
+
+	(void)io;
+	win->theme_read = 0;
+	if (n <= 0) {
+		return false;
+	}
+	if (!win->theme_at) {
+		win->theme_by = now + THEME_LATEST;
+	}
+	win->theme_at = now + THEME_SETTLES < win->theme_by ?
+				now + THEME_SETTLES :
+				win->theme_by;
+	watch_theme(win);
+	return false; /* follow_theme draws, if it did change */
+}
+
+/* Read the theme again a moment after it changed, or stop watching it once the
+ * app has chosen one. The read ends before its descriptor is closed. */
+static void follow_theme(struct window *win)
+{
+	struct system_theme *system = &win->ui.system;
+
+	if (win->ui.theme != &system->theme) {
+		if (system->fd >= 0) {
+			sw_cancel(&win->io, win->theme_read);
+			system_theme_close(system);
+			win->theme_at = 0;
+		}
+	} else if (win->theme_at && io_now() >= win->theme_at) {
+		win->theme_at = 0;
+		sw_cancel(&win->io, win->theme_read);
+		if (system_theme_reload(system)) {
+			request_redraw(win, CAUSE_THEME);
+		}
+		watch_theme(win);
+	}
+}
+
 /* Wait for Wayland events, the app's events or a deadline, then dispatch. */
 static bool wait_and_dispatch(struct window *win)
 {
@@ -1748,6 +1813,11 @@ static bool wait_and_dispatch(struct window *win)
 		if (wake < 0 || left < wake)
 			wake = left < 0 ? 0 : left;
 	}
+	if (win->theme_at) {
+		int64_t left = win->theme_at - io_now();
+		if (wake < 0 || left < wake)
+			wake = left < 0 ? 0 : left;
+	}
 
 	bool display;
 	int error = io_wait(&win->loop, wl_display_get_fd(win->display), wake,
@@ -1767,6 +1837,7 @@ static bool wait_and_dispatch(struct window *win)
 		return false;
 	}
 
+	follow_theme(win);
 	keep_selecting(win);
 	if (win->keyboard_active && win->ui.focus) {
 		int64_t now = io_now();
@@ -1842,6 +1913,7 @@ int sw_run(const sw_app *app)
 		app->start(&win->app_io, app->state);
 	}
 	io_dispatch(&win->loop);
+	watch_theme(win);
 
 	sw__fit(&win->ui);
 	win->want_width = win->ui.width;

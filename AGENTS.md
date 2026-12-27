@@ -7,7 +7,9 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
 - `include/`: the public API. `swan.h` (UI, `sw_ui` is opaque) and `swan-system.h`.
 - `src/core/`: the library's core. All of `src/` is built into `.build/libswan.a`.
   `swan.c` is the window, input and frames; `io.c` is the event loop, on io_uring; `ui.c` builds
-  the frame tree, `layout.c` does flex layout over a flat node array (no drawing), `themes.c` holds the themes, `canvas.c` and
+  the frame tree, `layout.c` does flex layout over a flat node array (no drawing), `themes.c` holds
+  the themes, `palette.c` reads and writes Omarchy's `colors.toml`, `system-theme.c` follows the
+  desktop's theme, `canvas.c` and
   `tiny-font.c` draw pixels and glyphs, `shot.c` makes headless PNGs. `surface.c` puts drawings on
   Wayland surfaces of their own, below the window and seen through holes in it; only apps with
   shaders link it.
@@ -27,7 +29,7 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
 - `cli/templates/shaders.py` turns each `SW_SHADER` block into C with slangc, and
   `shader-runtime.c` and `shader-present.h` run it with Vulkan. They are built into the apps that
   use them, never into `libswan.a`. `gpu.mk` does the same for `--project` folders.
-- `tests/`: text, canvas and UI tests, plus `shot-test.c`, `system-test.c` and the CLI shell
+- `tests/`: text, canvas, theme and UI tests, plus `shot-test.c`, `system-test.c` and the CLI shell
   tests. Golden images are in `tests/golden/`.
 - `tools/amalgamate.py`: joins the library into one `swan.c` for `make dist`, as SQLite does.
   It relies on clang-format's layout: file-scope declarations start in column 0.

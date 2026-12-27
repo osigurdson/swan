@@ -1533,11 +1533,24 @@ bool sw_set_theme(sw_ui *ui, const char *name)
 	if (!theme) {
 		return false;
 	}
+	sw_set_custom_theme(ui, theme);
+	return true;
+}
+
+void sw_set_custom_theme(sw_ui *ui, const sw_theme *theme)
+{
+	check_frame(ui, "sw_set_custom_theme");
+	if (!theme)
+		misuse("sw_set_custom_theme", "theme is NULL");
 	if (theme != ui->theme) {
 		ui->next_theme = theme;
 		ui->acted = true; /* draw again, in the new theme */
 	}
-	return true;
+}
+
+const sw_theme *sw_theme_find(const char *name)
+{
+	return name ? theme_find(name) : NULL;
 }
 
 const char *sw_theme_name(sw_ui *ui)
@@ -3978,6 +3991,7 @@ bool ui_init(sw_ui *ui, const sw_app *app)
 		       .scale120 = 120,
 		       .pressed = UI_NO_WIDGET,
 		       .released = UI_NO_WIDGET,
+		       .system.fd = -1,
 		       .draw_node = -1 };
 	ui->name = app->name;
 	if (!ui->name) {
@@ -4005,7 +4019,8 @@ bool ui_init(sw_ui *ui, const sw_app *app)
 			return false;
 		}
 	} else {
-		ui->theme = theme_find("dark");
+		system_theme_open(&ui->system);
+		ui->theme = &ui->system.theme;
 	}
 
 	ui->font = tiny_font_open(font_default_data, font_default_size);
@@ -4021,6 +4036,7 @@ void ui_free(sw_ui *ui)
 {
 	if (ui->update_surfaces)
 		ui->update_surfaces(ui, true);
+	system_theme_close(&ui->system);
 	tiny_font_close(ui->font);
 	free_views(ui->views);
 	free(ui->layout);

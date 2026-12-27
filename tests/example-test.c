@@ -22,6 +22,8 @@ int sw_run(const sw_app *app)
 		return 2;
 	}
 	unsetenv("SWAN_THEME");
+	setenv("HOME", "/nonexistent", 1); /* nor the desktop's theme */
+	unsetenv("XDG_STATE_HOME");
 	if (!ui_init(&ui, app)) {
 		return 1;
 	}

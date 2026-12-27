@@ -54,6 +54,7 @@ END
 # shellcheck disable=SC2046
 ${CC:-cc} -std=c11 -O1 -Wno-deprecated-declarations -o vp "$root/tests/virtual-pointer.c" $(pkg-config --cflags --libs wayland-client xkbcommon)
 unset DISPLAY WAYLAND_DISPLAY SWAYSOCK
+export HOME="$dir" XDG_STATE_HOME="$dir/state" # not the desktop's theme
 export XDG_RUNTIME_DIR="$dir" WLR_BACKENDS=headless WLR_RENDERER=gles2
 export WLR_LIBINPUT_NO_DEVICES=1
 printf '%s\n' 'default_border none' 'output * mode 1000x500' >config

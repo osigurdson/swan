@@ -50,6 +50,7 @@ int main(int argc, char **argv)
 END
 "$root/cli/swan" build pace
 unset DISPLAY WAYLAND_DISPLAY SWAYSOCK
+export HOME="$dir" XDG_STATE_HOME="$dir/state" # not the desktop's theme
 export XDG_RUNTIME_DIR="$dir" WLR_BACKENDS=headless WLR_RENDERER=pixman
 export WLR_LIBINPUT_NO_DEVICES=1
 printf '%s\n' 'default_border none' 'output * mode 400x300@60Hz' >config

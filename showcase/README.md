@@ -23,6 +23,21 @@ the reading is unavailable. Add names to compare totals across processes.
 The comparison list is stored in `~/.swan-monitor-compare`. This app reads
 live data from `/proc`, so the gallery omits its screenshot.
 
+## [Theme picker](swan-themes.c)
+
+`../cli/swan install add swan-themes`
+
+Choose the theme of every Swan app that doesn't have one of its own. The arrow
+keys and the mouse show a theme in the window, on ordinary controls. **Enter**, a
+double click or **Apply** uses it, and running apps change at once. Type to search.
+In a script, use `swan-themes list`, `swan-themes current` and
+`swan-themes set nord`.
+
+To add a theme, put a folder with an [Omarchy](https://omarchy.org) `colors.toml`
+in `~/.config/swan/themes/`. The theme in use is in `~/.local/state/swan/current/`.
+Remove that folder to follow Omarchy's own theme again. `XDG_CONFIG_HOME` and
+`XDG_STATE_HOME` move these.
+
 ## [Code editor](editor.c)
 
 `../cli/swan build editor && ./editor ../src`

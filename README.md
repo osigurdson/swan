@@ -55,7 +55,8 @@ command to install it.
 ## Themes
 
 Every app has all 30 themes. Pick one in the code, let people switch while it runs, or set
-`SWAN_THEME`:
+`SWAN_THEME`. An app that doesn't pick follows the desktop's theme as it changes: the one chosen
+with [swan-themes](showcase/README.md#theme-picker), or else [Omarchy](https://omarchy.org)'s.
 
 [![Theme studio cycling through the built-in themes](docs/gallery/swatches.gif)](examples/swatches.c)
 
@@ -81,7 +82,8 @@ There is also a [code editor](showcase/editor.c), a
 [system monitor](showcase/swan-monitor.c) made of the glass swan, a
 [Mandelbrot explorer](showcase/fractal.c), [60,000 particles](showcase/sparks.c), a
 [shader gallery](showcase/shaders.c), a [system dashboard](showcase/dashboard.c) and a
-[process monitor](showcase/processes.c).
+[process monitor](showcase/processes.c). [swan-themes](showcase/swan-themes.c) picks the theme
+of all your Swan apps.
 
 Both directories build against this checkout through `.swan-local`:
 
@@ -98,7 +100,7 @@ container's seccomp profile. `swan shot` works without it.
 
 ```sh
 make            # .build/libswan.a and compile_commands.json
-make test       # canvas and text tests, with sanitisers and golden images
+make test       # canvas, text and theme tests, with sanitisers and golden images
 make check      # exports match the headers, and apps leave out unused components
 make examples   # learning examples with sanitizers (examples-release for optimised builds)
 make showcase   # larger apps, skipping those whose tools or libraries are missing

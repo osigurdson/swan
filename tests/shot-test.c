@@ -99,6 +99,8 @@ int main(int argc, char **argv)
 	unsetenv("SWAN_SHOT_SCALE");
 	unsetenv("SWAN_SHOT_TICKS");
 	unsetenv("SWAN_THEME");
+	setenv("HOME", "/nonexistent", 1); /* nor the desktop's theme */
+	unsetenv("XDG_STATE_HOME");
 	unsetenv("SWAN_SHOT_TIME");
 	check_steps(0, 30);
 	check_steps(20, 10);

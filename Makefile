@@ -35,7 +35,7 @@ PROTOCOL_HEADERS := $(PROTOCOLS:%=$(GEN)/%-client-protocol.h)
 PROTOCOL_OBJECTS := $(PROTOCOLS:%=$(OBJ)/%-protocol.o)
 
 LIB := $(BUILD)/libswan.a
-SOURCES := src/core/swan.c src/core/io.c src/core/surface.c src/core/shot.c src/core/clipboard.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
+SOURCES := src/core/swan.c src/core/io.c src/core/surface.c src/core/shot.c src/core/clipboard.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
 # The part of liburing that src/core/io.c uses, compiled in (third_party/liburing).
 URING := third_party/liburing
 URING_SOURCES := $(URING)/setup.c $(URING)/queue.c $(URING)/register.c
@@ -58,7 +58,7 @@ $(LIB_OBJECTS) $(SYSTEM_OBJECTS): CFLAGS += -ffunction-sections -fdata-sections
 # Keep the installed CLI templates independent of the checkout galleries.
 CLI_EXAMPLES := blink battery cpu monitor dashboard search
 EXAMPLES := $(CLI_EXAMPLES) counter cards departures swatches packing controls components player
-SHOWCASE := dashboard processes daw editor glow fractal nebula sparks shaders swan swan-monitor
+SHOWCASE := dashboard processes daw editor glow fractal nebula sparks shaders swan swan-monitor swan-themes
 SWAN_CLI := cli/swan
 
 # Tests run with AddressSanitizer and UBSan; TEST_SANITIZE= turns them off.
@@ -130,7 +130,7 @@ examples-release:
 # These need slangc and a working Vulkan device, unlike the CPU test suite, and
 # test-presentation needs sway too. Try make -j4 test-presentation.
 SHADER_TESTS := cli-shaders cli-project-shaders
-WAYLAND_TESTS := wayland-shaders wayland-layers wayland-pointer wayland-fps
+WAYLAND_TESTS := wayland-shaders wayland-layers wayland-pointer wayland-fps wayland-themes
 .PHONY: $(SHADER_TESTS) $(WAYLAND_TESTS)
 test-shaders: $(SHADER_TESTS)
 test-presentation: $(WAYLAND_TESTS)
@@ -151,10 +151,11 @@ showcase:
 		$(CURDIR)/$(SWAN_CLI) build --debug "$$app"; \
 	done
 
-# Only deterministic frames. Never publish a screenshot of the local process list.
+# Only deterministic frames, in no home folder that has a theme. Never publish a screenshot of the local process list.
 gallery:
 	@mkdir -p $(BUILD)/gallery docs/gallery
-	@set -e; unset SWAN_THEME SWAN_SHOT_SCALE SWAN_SHOT_TICKS; \
+	@set -e; unset SWAN_THEME SWAN_SHOT_SCALE SWAN_SHOT_TICKS XDG_STATE_HOME; \
+	export HOME=$(abspath $(BUILD))/gallery; \
 	for src in examples/departures examples/swatches examples/packing showcase/daw showcase/editor; do \
 		name=$${src##*/}; png=$(abspath $(BUILD))/gallery/$$name.png; \
 		if [ "$$name" = editor ]; then \
@@ -382,7 +383,7 @@ $(TEST_BIN)/stb.o: tests/stb.c | $(TEST_BIN)
 	$(CC) -O2 -w $(TEST_SANITIZE) -Ithird_party/stb -c -o $@ $<
 
 # ui-test renders whole apps into memory: layout, themes and widgets.
-UI_SOURCES := $(COMPONENTS) src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/canvas.c src/core/path.c src/core/tiny-font.c \
+UI_SOURCES := $(COMPONENTS) src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c \
 	$(FONT_SOURCE) tests/golden.c
 UI_TEST_SOURCES := tests/ui-test.c $(UI_SOURCES)
 $(TEST_BIN)/ui-test: $(UI_TEST_SOURCES) $(HEADERS) tests/golden.h $(TEST_BIN)/stb.o | $(TEST_BIN)
@@ -410,14 +411,20 @@ $(TEST_BIN)/io-test: tests/io-test.c src/core/io.c $(HEADERS) $(URING_OBJECTS) |
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -DSWAN_BACKDROP -DSETTLE_MS=20 -Iinclude -Isrc/core $(URING_CFLAGS) \
 		-o $@ tests/io-test.c src/core/io.c $(URING_OBJECTS) -pthread
 
+$(TEST_BIN)/theme-test: tests/theme-test.c $(UI_SOURCES) $(HEADERS) tests/golden.h $(TEST_BIN)/stb.o | $(TEST_BIN)
+	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -Isrc/core -Ithird_party/stb -o $@ tests/theme-test.c $(UI_SOURCES) \
+		$(TEST_BIN)/stb.o -lm
+
 $(TEST_BIN)/system-test: tests/system-test.c $(SYSTEM_SOURCES) $(SYSTEM_HEADERS) | $(TEST_BIN)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -DSWAN_PROC_ROOT='"proc"' -DSWAN_BLOCK_ROOT='"block"' -DSWAN_POWER_ROOT='"power"' -o $@ tests/system-test.c $(SYSTEM_SOURCES)
 
-test: $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/shot-test $(EXAMPLE_TEST_BINS)
+test: $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/theme-test $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/shot-test $(EXAMPLE_TEST_BINS)
 	@sh tests/cli-help.sh
 	@sh tests/hot-reload.sh
 	@sh tests/cli-install.sh
 	@sh tests/cli-project.sh
+	@sh tests/swan-themes.sh
+	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; $(abspath $(TEST_BIN))/theme-test "$$dir"
 	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; cd "$$dir" && $(abspath $(TEST_BIN))/system-test
 	$(TEST_BIN)/io-test
 	$(TEST_BIN)/shot-test $(TEST_BIN)/shot.png
@@ -451,7 +458,7 @@ compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(SYSTEM_SOURCES) $(wildcard
 	@echo "wrote $@"
 
 # tiny-font.c keeps mib's formatting so it stays easy to compare with mib.
-FORMAT_FILES := $(SYSTEM_SOURCES) $(wildcard src/system/*.h) include/swan-system.h src/core/swan.c src/core/io.c src/core/surface.c src/core/clipboard.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/canvas.c src/core/path.c cli/templates/starter.c cli/templates/hot-host.c cli/templates/shader-runtime.c cli/templates/shader-runtime.h cli/templates/shader-present.h $(wildcard src/components/*.c) $(COMPONENT_HEADERS) $(filter-out src/core/tiny-font.h,$(wildcard src/core/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
+FORMAT_FILES := $(SYSTEM_SOURCES) $(wildcard src/system/*.h) include/swan-system.h src/core/swan.c src/core/io.c src/core/surface.c src/core/clipboard.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c cli/templates/starter.c cli/templates/hot-host.c cli/templates/shader-runtime.c cli/templates/shader-runtime.h cli/templates/shader-present.h $(wildcard src/components/*.c) $(COMPONENT_HEADERS) $(filter-out src/core/tiny-font.h,$(wildcard src/core/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
 format:
 	$(CLANG_FORMAT) -i $(FORMAT_FILES)
 format-check:

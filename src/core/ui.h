@@ -130,6 +130,14 @@ struct surface_host {
 	int top;
 };
 
+/* The desktop's theme, which apps without one of their own follow. */
+struct system_theme {
+	sw_theme theme;
+	char name[64];
+	int fd; /* readable when it may have changed; -1 if it isn't watched */
+	int source; /* where it is from, or -1 for the default */
+};
+
 struct sw_ui {
 	struct surface_host host;
 	struct surface_pool *surfaces;
@@ -144,6 +152,7 @@ struct sw_ui {
 	const char *name;
 	const sw_theme *theme;
 	const sw_theme *next_theme; /* from sw_set_theme */
+	struct system_theme system; /* theme points into it to follow it */
 	struct tiny_font *font;
 	unsigned scale120; /* 120 is 1x, 180 is 1.5x */
 	int width, height; /* the window, in logical pixels */
@@ -279,7 +288,7 @@ void ui_select(sw_ui *ui, uint64_t id, const char *text, size_t start,
 void ui_free_fields(sw_ui *ui);
 bool ui_edit_buffer(sw_ui *ui, uint64_t id, char *text, size_t capacity);
 
-/* Pick the theme (SWAN_THEME, then the app's) and open the font. Prints why
+/* Pick the theme (SWAN_THEME, the app's, the desktop's) and open the font. Prints why
  * and returns false if it can't. */
 bool ui_init(sw_ui *ui, const sw_app *app);
 void sw__fit(sw_ui *ui);
@@ -329,5 +338,19 @@ uint64_t ui_widget_at(const sw_ui *ui, int x, int y);
 const sw_theme *theme_find(const char *name);
 const sw_theme *theme_at(int index);
 const char *theme_names(void);
+
+/* Read a colors.toml. Unless it is PALETTE_READ, why says what is wrong and
+ * theme is left alone. */
+enum palette_status { PALETTE_READ, PALETTE_MISSING, PALETTE_BROKEN };
+enum palette_status sw__palette_read(sw_theme *theme, const char *path,
+				     char *why, size_t size);
+/* WCAG contrast between two opaque colours: 1 (none) to 21. */
+float sw__contrast(uint32_t a, uint32_t b);
+
+void system_theme_open(struct system_theme *s);
+void system_theme_close(struct system_theme *s);
+/* Read it again. Did it change? Call it between frames, with no read of fd
+ * under way, as fd is another one afterwards. */
+bool system_theme_reload(struct system_theme *s);
 
 #endif

@@ -149,9 +149,11 @@ typedef struct sw_app {
 	 * 60. swan still draws only when something changes. */
 	int max_fps;
 
-	/* Optional: a built-in theme by name, or your own theme. The
-	 * SWAN_THEME environment variable overrides both, so users can pick a
-	 * theme without rebuilding. */
+	/* Optional: a built-in theme by name, or your own theme. Without
+	 * either, the app follows the desktop's theme as it changes: the one
+	 * chosen with swan-themes, or else Omarchy's, or else "dark". The
+	 * SWAN_THEME environment variable overrides all of these, so users can
+	 * pick a theme without rebuilding. */
 	const char *theme;
 	const sw_theme *custom_theme;
 } sw_app;
@@ -939,11 +941,24 @@ void sw_canvas_blit(const sw_canvas *canvas, const uint32_t *pixels);
  * theme. */
 bool sw_set_theme(sw_ui *ui, const char *name);
 
-/* The current theme's name, or "custom" for an app's own theme. */
+/* The same for a theme of your own, which must last as long as it is used. */
+void sw_set_custom_theme(sw_ui *ui, const sw_theme *theme);
+
+/* The current theme's name, or "custom" for one without a name. It may be the
+ * desktop's, which needn't be built in, so don't keep the pointer. */
 const char *sw_theme_name(sw_ui *ui);
 
 /* The built-in themes' names, from 0, then NULL: for a theme picker. */
 const char *sw_theme_at(int index);
+
+/* A built-in theme, for its colours, or NULL if there is no such theme. */
+const sw_theme *sw_theme_find(const char *name);
+
+/* Read a theme from an Omarchy colors.toml, or write one that has all of a
+ * theme in it. If it can't be done they print why and return false, and theme
+ * is as it was. A theme that was read has no name until you give it one. */
+bool sw_theme_load(sw_theme *theme, const char *path);
+bool sw_theme_save(const sw_theme *theme, const char *path);
 
 /* Switch to the next built-in theme, after the last one back to the first,
  * and from a custom theme to the first. Returns its name. For a button:

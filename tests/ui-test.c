@@ -1005,25 +1005,6 @@ static void test_next_theme(void)
 	check_theme_steps(prev_theme_draw, -1);
 }
 
-/* WCAG contrast between two opaque colours: 1 (none) to 21. */
-static float luminance(uint32_t c)
-{
-	float rgb[3];
-	for (int i = 0; i < 3; i++) {
-		float v = (float)((c >> (16 - 8 * i)) & 0xff) / 255;
-		rgb[i] = v <= 0.03928f ? v / 12.92f :
-					 powf((v + 0.055f) / 1.055f, 2.4f);
-	}
-	return 0.2126f * rgb[0] + 0.7152f * rgb[1] + 0.0722f * rgb[2];
-}
-
-static float contrast(uint32_t a, uint32_t b)
-{
-	float la = luminance(a), lb = luminance(b);
-	return la > lb ? (la + 0.05f) / (lb + 0.05f) :
-			 (lb + 0.05f) / (la + 0.05f);
-}
-
 /* Every theme's text is readable on the backgrounds it's used on: 4.5 for
  * body text (WCAG AA), 3 for muted text, and for the bold, short labels on
  * coloured buttons and badges. */
@@ -1051,8 +1032,8 @@ static void test_theme_contrast(void)
 
 	for (int i = 0; (t = theme_at(i)); i++) {
 		for (size_t p = 0; p < sizeof pairs / sizeof pairs[0]; p++) {
-			float c = contrast(t->colors[pairs[p].bg],
-					   t->colors[pairs[p].fg]);
+			float c = sw__contrast(t->colors[pairs[p].bg],
+					       t->colors[pairs[p].fg]);
 			if (c < pairs[p].min) {
 				fprintf(stderr,
 					"theme %s: colours %d on %d have contrast %.2f, under %.1f\n",
@@ -3504,6 +3485,8 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	unsetenv("SWAN_THEME");
+	setenv("HOME", "/nonexistent", 1); /* nor the desktop's theme */
+	unsetenv("XDG_STATE_HOME");
 
 	test_styles();
 	test_titlebar();
