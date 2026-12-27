@@ -82,5 +82,9 @@ Before calling a change done, run `make test && make check && make examples`. Th
 ## Git workflow
 - Commit small changes directly to main. Create branches for larger work when 
 instructed. This is a small, single developer project in the early stages.
+- `~/dev/swan` holds four permanent worktrees of one repository: `1` is on `main`, and `2`, `3` and
+  `4` are on `wt2`, `wt3` and `wt4`. Work in the one you were started in, and don't remove them.
+- Git allows `main` in only one worktree. To land small changes from `2`, commit on `wt2`, then run
+  `git rebase main && git -C ../1 merge --ff-only wt2`. Do the same from `3` and `4`.
 - Never re-write the history of main
 - Never push, allow the user to do that.
