@@ -87,13 +87,17 @@ Before calling a change done, run `make test && make check && make examples`. Th
 - This is a small, single developer project in the early stages. `~/dev/swan` holds five permanent
   worktrees of one repository: `main`, and `1` to `4`. Work in the one you were started in, and
   don't remove them.
-- Small changes are committed directly to main, in `~/dev/swan/main`.
-- Larger or parallel work gets a named branch in one of `1` to `4`. Before starting, check that
-  `git status` is clean and the folder's last branch is merged into main; if not, ask. Then run
+- Small changes are committed directly to main, in `~/dev/swan/main`. When several agents are
+  running, use a numbered folder even for these: agents in `main` would share uncommitted files.
+- Larger or parallel work gets a named branch in one of `1` to `4`. A folder is free when `git status`
+  is clean and `git branch --show-current` prints nothing; if it isn't free, ask. Then run
   `git switch -c <name> main`, naming the branch after the plan if there is one.
-- To land it, when asked: `git rebase main && git -C ../main merge --ff-only <name>`. Leave the folder
-  on that branch; the next piece of work starts a new one.
+- To land it, when asked:
+  1. `git rebase main`. If that brought in new commits, build and test again.
+  2. `git -C ../main merge --ff-only <name>`. If it refuses, main has moved: go back to step 1.
+  3. `git switch --detach && git branch -d <name>`. A branch that still exists is unfinished work.
 - Plans (`swan-plan-*.md`) are gitignored, so never commit them. They are mostly written in `main`,
   then moved to the folder that will implement them.
-- Never re-write the history of main
+- Never re-write the history of main. A `reference-transaction` hook in `~/dev/swan/.git/hooks` refuses
+  it; don't work around the hook.
 - Never push, allow the user to do that.
