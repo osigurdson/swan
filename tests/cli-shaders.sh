@@ -106,6 +106,23 @@ for theme in dark light; do
     magick data.png -crop 200x100+16+132 +repage rgb:cpu.rgb
     cmp cpu.rgb shader.rgb
 done
+# Without a size it is 300 x 150 and stretches, but one that grows can be smaller.
+cat >sizes.c <<'EOF'
+#include "swan.h"
+SW_SHADER(plain, float4 main(SwanFragment f) { return float4(f.primary, 1); });
+static void draw(sw_ui *ui, void *state)
+{
+    (void)state;
+    sw_div(ui, sw_s.w_px(400)) { sw_shader(ui, plain); }
+    sw_div(ui, sw_s.w_px(400), sw_s.items.start) { sw_shader(ui, plain); }
+    sw_div(ui, sw_s.w_px(200), sw_s.flex_row) { sw_shader(ui, plain); }
+    sw_div(ui, sw_s.h_px(40)) { sw_shader(ui, plain, sw_s.grow(1)); }
+}
+int main(void) { return sw_run(&(sw_app){ .draw = draw }); }
+EOF
+"$swan" build sizes
+SWAN_DEBUG=layout SWAN_SHOT=sizes.png ./sizes 2>&1 | sed -n 's/.*custom at .* size //p' >sizes.txt
+printf '%s\n' '400 x 150' '300 x 150' '200 x 150' '400 x 40' | diff - sizes.txt
 # The same with more than fits in push constants: 64 KB, the most there can be.
 # A second drawing of the shader keeps its own.
 sed 's/e\[3\];/e[3], more[16376];/

@@ -770,7 +770,9 @@ void sw_canvas_blit(const sw_canvas *canvas, const uint32_t *pixels);
  *     sw_shader(ui, glow, sw_s.grow(1));
  *
  * It takes styles as any drawing does: a size, sw_s.pointer and so on. Without a
- * size it stretches. Names must be unique within the app.
+ * size it is 300 by 150, as a canvas is in a browser, and stretches like other
+ * items. sw_s.flex_1 fills the room that is left. Names must be unique within
+ * the app.
  *
  * f.uv runs from top left to bottom right, and f.size is the size in physical
  * pixels. f.at is the position with (0, 0) in the centre and y from -1 at the

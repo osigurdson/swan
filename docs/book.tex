@@ -1326,6 +1326,7 @@ These are the functions you will use most:
 \section{Good to know}
 \begin{itemize}
 \item \textbf{It is part of the layout.} Give a shader a size, put it in a card, or scroll it, as you would with a label.
+  Without a size it is 300 wide and 150 high, like a canvas in a browser, and stretches to the width of its block.
   An app can have several, each with its own name.
 \item \textbf{Keep it out of cached blocks.} In a div with \code{sw\_s.cache}, a moving shader can stand still.
 \item \textbf{It can have its own file.} Move the Slang code to \code{pond.slang}, and in the C file write this instead:\\

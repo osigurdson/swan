@@ -2835,6 +2835,22 @@ static bool plain_background(sw_ui *ui, int at, struct rect r, uint32_t *color)
 	return true;
 }
 
+/* The last node's natural size, in each direction that its styles leave open.
+ * It still stretches, and one that grows starts from nothing, so that it can
+ * be smaller than this. */
+void sw__default_size(sw_ui *ui, float w, float h)
+{
+	struct layout_node *l = &ui->layout[ui->count - 1];
+	const struct layout_node *p = &ui->layout[l->parent];
+	bool grows = !p->columns && l->grow > 0;
+
+	if (l->w_mode == LAYOUT_AUTO && !(grows && p->dir == LAYOUT_ROW))
+		l->natural_w = w;
+	if (l->h_mode == LAYOUT_AUTO && !(grows && p->dir == LAYOUT_COL))
+		l->natural_h = h;
+	l->shrinks = true;
+}
+
 void sw__surface_node(sw_ui *ui)
 {
 	ui->nodes[ui->count - 1].on_surface = true;

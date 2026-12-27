@@ -294,6 +294,7 @@ void ui_render_settled(sw_ui *ui, uint32_t *pixels, int width, int height,
 		       struct frame_cache *cache);
 
 /* The drawing just added goes on a child surface, if it can. */
+void sw__default_size(sw_ui *ui, float w, float h);
 void sw__surface_node(sw_ui *ui);
 /* Where a drawing's child surface goes, below the window. */
 struct surface_place {

@@ -177,6 +177,7 @@ void sw_surface_with(sw_ui *ui, const sw_drawing *drawing,
 		     int count)
 {
 	sw_custom_with(ui, drawing, styles, count);
+	sw__default_size(ui, 300, 150); /* as a browser's canvas */
 	struct surface_host *h = &ui->host;
 	if (!backend || !backend->present || !backend->available)
 		return;
