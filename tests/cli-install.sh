@@ -57,6 +57,11 @@ if command -v desktop-file-validate >/dev/null 2>&1; then
 	desktop-file-validate "$desk"
 fi
 
+# Release builds leave out the tables for tracing a crash, swan's own included.
+# What is left, from the C library, is under 1 KiB.
+eh=$(objdump -h "$bin/clock" | awk '$2 == ".eh_frame" { print $3 }')
+[ "$(printf '%d' "0x${eh:-0}")" -lt 1024 ]
+
 # Reinstalling replaces the files rather than adding more.
 "$swan" install add clock >/dev/null 2>&1
 [ "$(ls -A "$icons" | wc -l)" -eq 1 ]

@@ -46,6 +46,14 @@ struct keep_file {
 };
 static struct keep_file keep_file;
 
+/* For what the loop only calls through a pointer. In swan.c GCC can tell which
+ * function that must be, and would call it directly, so every app linked it. */
+#if defined(__GNUC__) && !defined(__clang__)
+#define KEEP_OPTIONAL __attribute__((noipa))
+#else
+#define KEEP_OPTIONAL
+#endif
+
 /* The loop to save on exit(), which is how apps quit. */
 static struct io_loop *keep_loop;
 static pid_t keep_pid;
@@ -779,7 +787,7 @@ static void keep_look(struct io_loop *loop)
 	}
 }
 
-static void keep_check(struct io_loop *loop)
+static KEEP_OPTIONAL void keep_check(struct io_loop *loop)
 {
 	keep_look(loop);
 	if (loop->keep_at && io_now() >= loop->keep_at) {
@@ -799,7 +807,7 @@ static void keep_free(struct keep *k)
 }
 
 /* Save, then forget the values of io, or all of them if it is NULL. */
-static void keep_close(struct io_loop *loop, const sw_io *io)
+static KEEP_OPTIONAL void keep_close(struct io_loop *loop, const sw_io *io)
 {
 	keep_look(loop);
 	keep_save(loop, true);

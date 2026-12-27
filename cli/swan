@@ -402,7 +402,7 @@ CompileFlags:
 
 DEBUG_CFLAGS='-std=c11 -O0 -g -Wall -Wextra'
 SANITIZE='-fsanitize=address,undefined -fno-omit-frame-pointer'
-RELEASE_CFLAGS='-std=c11 -O2 -Wall -Wextra -ffunction-sections -fdata-sections -s'
+RELEASE_CFLAGS='-std=c11 -O2 -Wall -Wextra -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -s'
 
 # A project folder holds any number of UIs, one .c file each. ROOT_UIS lists
 # the .c files in the project root, one per line, named relative to the root
@@ -580,6 +580,27 @@ build_shader_runtime() {
 	printf '%s\n' "$runtime_key" >"$RUNTIME.key"
 }
 
+# What makes release builds smaller, besides RELEASE_CFLAGS. Sets RELEASE_LIB,
+# the library without the tables for tracing a crash, which debug builds need,
+# and RELR, the flag for compact pointer tables where they work: those need
+# glibc 2.36 and a linker that knows them.
+release_library() {
+	[ -z "${RELEASE_LIB:-}" ] || return 0
+	RELEASE_LIB=$ROOT/.build/swan-release.o
+	mkdir -p "$ROOT/.build"
+	if objcopy -g -R .eh_frame -R .rela.eh_frame "$ARCHIVE" "$RELEASE_LIB.$$" 2>/dev/null; then
+		mv "$RELEASE_LIB.$$" "$RELEASE_LIB"
+	else
+		rm -f "$RELEASE_LIB.$$"
+		RELEASE_LIB=$ARCHIVE
+	fi
+	RELR=-Wl,-z,pack-relative-relocs
+	# shellcheck disable=SC2086
+	printf '%s\n' '#include <features.h>' '#if !__GLIBC_PREREQ(2, 36)' '#error' '#endif' 'int main(void) { return 0; }' |
+		${CC:-cc} ${CFLAGS:-} $RELR -Wl,--fatal-warnings -x c -o "$ROOT/.build/relr.$$" - ${LDFLAGS:-} 2>/dev/null || RELR=''
+	rm -f "$ROOT/.build/relr.$$"
+}
+
 # compile MODE OUT: build $SOURCES into OUT. MODE is debug, debug-nosan or
 # release. Prints warnings, and errors made readable. Nonzero on failure.
 compile() {
@@ -596,7 +617,12 @@ compile() {
 		error "pkg-config can't find libwayland-client or libxkbcommon. Run: swan doctor"
 		return 1
 	fi
-	pc_libs="$ARCHIVE $wl_libs -lm -Wl,--gc-sections"
+	if [ "$mode" = release ]; then
+		release_library
+		pc_libs="$RELEASE_LIB $wl_libs -lm -Wl,--gc-sections $RELR"
+	else
+		pc_libs="$ARCHIVE $wl_libs -lm -Wl,--gc-sections"
+	fi
 	if [ "$kind" = hot ]; then
 		flags="$flags -fPIC -shared -Dsw_run=sw_hot_run -Dswan_run=swan_hot_run -Wl,--require-defined=main"
 		pc_libs="$wl_libs -lm"
@@ -1709,12 +1735,20 @@ SWAN_CFLAGS := -std=c11 -O2 -g -fPIC -ffunction-sections -fdata-sections -Wall -
 DEPS_CFLAGS := $(shell $(PKG_CONFIG) --cflags wayland-client xkbcommon)
 DEPS_LIBS := $(shell $(PKG_CONFIG) --libs wayland-client xkbcommon) -lm -Wl,--gc-sections
 SWAN_OBJ := .build/swan.o
+SWAN_LIB := $(SWAN_OBJ)
 
 # The apps: optimised and stripped, or with sanitizers when DEBUG is set.
 ifdef DEBUG
 APP_CFLAGS := -std=c11 -O0 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer
 else
-APP_CFLAGS := -std=c11 -O2 -Wall -Wextra -ffunction-sections -fdata-sections -s
+APP_CFLAGS := -std=c11 -O2 -Wall -Wextra -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -s
+# Without the tables for tracing a crash, which debug builds need.
+SWAN_LIB := .build/swan-release.o
+# Compact pointer tables, where glibc (2.36) and the linker have them.
+RELR := -Wl,-z,pack-relative-relocs
+DEPS_LIBS += $(shell mkdir -p .build; \
+@TAB@printf '\043include <features.h>\n\043if !__GLIBC_PREREQ(2, 36)\n\043error\n\043endif\nint main(void) { return 0; }\n' | \
+@TAB@$(CC) $(CFLAGS) $(RELR) -Wl,--fatal-warnings -x c -o .build/relr - $(LDFLAGS) 2>/dev/null && echo '$(RELR)'; rm -f .build/relr)
 endif
 # Changes when APP_CFLAGS do, so switching DEBUG rebuilds the apps.
 APP_FLAGS_FILE := .build/app-flags
@@ -1725,6 +1759,9 @@ $(SWAN_OBJ): swan.c swan.h $(wildcard swan-system.h)
 @TAB@@mkdir -p $(@D)
 @TAB@$(CC) $(SWAN_CFLAGS) $(DEPS_CFLAGS) -c -o $@ swan.c
 
+.build/swan-release.o: $(SWAN_OBJ)
+@TAB@$(OBJCOPY) -g -R .eh_frame -R .rela.eh_frame $< $@
+
 $(APP_FLAGS_FILE): FORCE
 @TAB@@mkdir -p $(@D)
 @TAB@@echo '$(APP_CFLAGS)' | cmp -s - $@ || echo '$(APP_CFLAGS)' > $@
@@ -1733,16 +1770,16 @@ pkg_cflags = $(if $($(1)_PKGS),$(shell $(PKG_CONFIG) --cflags $($(1)_PKGS)))
 pkg_libs = $(if $($(1)_PKGS),$(shell $(PKG_CONFIG) --libs $($(1)_PKGS)))
 
 .SECONDEXPANSION:
-$(APPS): %: $$(or $$($$*_MAIN),$$*.c) $$($$*_SOURCES) $(wildcard *.h) $(SWAN_OBJ) $(APP_FLAGS_FILE)
+$(APPS): %: $$(or $$($$*_MAIN),$$*.c) $$($$*_SOURCES) $(wildcard *.h) $(SWAN_LIB) $(APP_FLAGS_FILE)
 @TAB@$(CC) $(APP_CFLAGS) $(CFLAGS) $(call pkg_cflags,$*) -o $@ $< $($*_SOURCES) \
-@TAB@@TAB@$(SWAN_OBJ) $(DEPS_LIBS) $(call pkg_libs,$*) $(LDFLAGS)
+@TAB@@TAB@$(SWAN_LIB) $(DEPS_LIBS) $(call pkg_libs,$*) $(LDFLAGS)
 
 install: $(APPS)
 @TAB@install -d $(BINDIR)
 @TAB@install -m755 $(APPS) $(BINDIR)
 
 clean:
-@TAB@rm -f $(SWAN_OBJ) $(APP_FLAGS_FILE) $(APPS)
+@TAB@rm -f $(SWAN_OBJ) .build/swan-release.o $(APP_FLAGS_FILE) $(APPS)
 
 .PHONY: all install clean FORCE
 

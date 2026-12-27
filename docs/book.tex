@@ -1732,7 +1732,7 @@ The comments above \code{SW\_SHADER} in \code{swan.h} have the rest.
 
 \begin{lstlisting}[language={},columns=fixed,basewidth=0.5em]
 $ swan install add blink
-installed ~/.local/bin/blink (220 KB)
+installed ~/.local/bin/blink (240 KB)
 added ~/.local/share/applications/swan-blink.desktop to the app menu
 To start it with your session, add it to your compositor's config. For Hyprland:
   exec-once = blink
@@ -1832,7 +1832,7 @@ Hyprland, that is \code{exec-once = NAME}. Other compositors have a similar sett
 
 \section*{How much memory does a small app use?}
 A file size tells you how much space an executable takes on disk. On one
-Linux build the release examples ranged from 131 to 143\,KiB.
+Linux build the release examples ranged from 216 to 350\,KiB.
 The running app also needs space for its data, libraries and pixels.
 
 In a headless Sway session, \code{blink} used about 390\,KiB of private memory.
@@ -2273,7 +2273,7 @@ command installed.
     by default. Unlike \code{swan install add}, it adds no icon or menu entry.
 \end{description}
 
-The result is the same as with \code{swan build}: the starter app is about 220\,KB either way. For a
+The result is the same as with \code{swan build}: the starter app is about 232\,KB either way. For a
 screenshot without Wayland, run the app with \code{SWAN\_SHOT} set, as in
 \code{SWAN\_SHOT=shot.png ./myapp}. If you do have the \code{swan} command, it sees the folder's own
 \code{swan.c} and builds with it.
