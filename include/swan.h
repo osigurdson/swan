@@ -234,6 +234,36 @@ int sw_watch_devices(sw_io *io, const char *subsystem,
  * if it already finished. */
 void sw_cancel(sw_io *io, int id);
 
+/* Settings.
+ *
+ * Call these in start to keep a value from one run to the next. The state holds
+ * the default. A saved value replaces it at once, and swan saves it whenever
+ * the app changes it, so there is nothing more to do:
+ *
+ *     sw_keep_int(io, "volume", &s->volume, 0, 100);
+ *
+ * Names are of letters, digits, _ and -. They are what is saved, so fields can
+ * move, and settings can be added and removed. Give a setting a new name if
+ * its meaning changes. One that was never changed isn't saved, and follows the
+ * default of a later version. A saved value that doesn't fit is ignored.
+ *
+ * The value must stay where it is until sw_run returns. This is for a handful
+ * of settings: not for documents, nor for secrets.
+ *
+ * They are in ~/.config/swan/apps/NAME.toml, after the executable, or for an
+ * app still in its project folder, in .build/NAME.prefs.toml there.
+ * SWAN_PREFS_FILE names another file, or if empty, none. SWAN_SHOT only reads
+ * a file named that way, and never writes. */
+void sw_keep_bool(sw_io *io, const char *name, bool *value);
+void sw_keep_int(sw_io *io, const char *name, int *value, int min, int max);
+/* Text that sw_input can edit: capacity is the size of its array. */
+void sw_keep_text(sw_io *io, const char *name, char *text, size_t capacity);
+/* One of several choices, such as swc_tabs shows. It is saved as its text, so
+ * choices can be added and reordered. If their labels may be translated or
+ * reworded, pass other names here that stay the same. */
+void sw_keep_choice(sw_io *io, const char *name, const char *const *choices,
+		    int count, int *current);
+
 /* Current window bounds in logical pixels, including root padding.
  * During initial measurement, dimensions that fit the content are zero.
  * draw runs again with the actual size before painting. */

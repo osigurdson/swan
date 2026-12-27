@@ -11,6 +11,7 @@
 
 struct io_loop;
 struct io_op;
+struct keep;
 
 struct sw_io {
 	struct io_loop *loop;
@@ -30,13 +31,21 @@ struct io_loop {
 	sw_io *scopes;
 	int last_id;
 	bool display_armed, display_ready;
+
+	/* Settings (keep.c). Function pointers, so apps that keep none don't
+	 * link it. */
+	struct keep *keeps;
+	int64_t keep_at; /* when to save them, or 0 */
+	void (*keep_check)(struct io_loop *loop);
+	/* Save, then forget those of io, or all if it is NULL. */
+	void (*keep_close)(struct io_loop *loop, const sw_io *io);
 };
 
 int64_t io_now(void); /* monotonic ms */
 
 /* 0, or a negative errno. */
 int io_loop_open(struct io_loop *loop);
-/* Cancels everything. No buffer passed to sw_read is used afterwards. */
+/* Saves settings and cancels everything. No buffer passed to sw_read is used afterwards. */
 void io_loop_close(struct io_loop *loop);
 
 /* Submit reads, then wait until something is ready or wake ms pass (-1 for no

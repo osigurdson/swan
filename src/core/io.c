@@ -204,6 +204,9 @@ static void op_cancel(struct io_loop *loop, struct io_op *op)
 
 void io_loop_close(struct io_loop *loop)
 {
+	if (loop->keep_close) {
+		loop->keep_close(loop, NULL);
+	}
 	while (loop->ops) {
 		struct io_op *op = loop->ops;
 		if (!op_stop(loop, op)) {
@@ -250,6 +253,9 @@ static bool submit_reads(struct io_loop *loop)
 
 int io_wait(struct io_loop *loop, int display_fd, int64_t wake, bool *display)
 {
+	if (loop->keep_check) {
+		loop->keep_check(loop);
+	}
 	/* One shot, armed again after each read, so leftover input completes
 	 * it straight away. */
 	if (!loop->display_armed && !loop->display_ready) {
@@ -265,6 +271,12 @@ int io_wait(struct io_loop *loop, int display_fd, int64_t wake, bool *display)
 		wake = 0;
 	}
 	int64_t now = io_now();
+	if (loop->keep_at) {
+		int64_t left = loop->keep_at > now ? loop->keep_at - now : 0;
+		if (wake < 0 || left < wake) {
+			wake = left;
+		}
+	}
 	for (struct io_op *op = loop->ops; op; op = op->next) {
 		if (op->stage == OP_DONE) {
 			wake = 0;
@@ -571,6 +583,9 @@ void sw_io_close(sw_io *io)
 {
 	struct io_loop *loop = io->loop;
 
+	if (loop->keep_close) {
+		loop->keep_close(loop, io);
+	}
 	for (struct io_op *op = loop->ops, *next; op; op = next) {
 		next = op->next;
 		if (op->io == io) {

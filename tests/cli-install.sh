@@ -7,6 +7,7 @@ swan=$repo/cli/swan
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 export HOME="$dir/home" XDG_DATA_HOME="$dir/home/.local/share" XDG_CACHE_HOME="$dir/cache"
+unset XDG_CONFIG_HOME
 mkdir -p "$HOME"
 bin=$HOME/.local/bin
 icons=$XDG_DATA_HOME/icons/hicolor/scalable/apps
@@ -79,10 +80,20 @@ grep -qx 'Icon=swan-plain' "$apps/swan-plain.desktop"
 grep -q '^clock  *Clock Test ' ls.out
 grep -q '^plain  *plain ' ls.out
 
-# rm removes only swan's files for the app.
+# Installing again keeps the app's settings.
+prefs=$HOME/.config/swan/apps
+mkdir -p "$prefs"
+echo 'places = 5' >"$prefs/clock.toml"
+echo 'places = 6' >"$prefs/plain.toml"
+"$swan" install add clock >/dev/null 2>&1
+grep -qx 'places = 5' "$prefs/clock.toml"
+
+# rm removes only swan's files for the app, and says that it keeps the settings.
 echo keep >"$apps/other.desktop"
 "$swan" install rm clock >out 2>&1
 [ ! -e "$bin/clock" ] && [ ! -e "$desk" ] && [ ! -e "$icons/swan-clock.svg" ]
+grep -q 'kept its settings in ~/.config/swan/apps/clock.toml' out
+[ -f "$prefs/clock.toml" ]
 [ -x "$bin/plain" ]
 [ -f "$apps/other.desktop" ]
 if "$swan" install rm clock >/dev/null 2>&1; then exit 1; fi
@@ -90,6 +101,19 @@ if "$swan" install rm ../plain >/dev/null 2>&1; then exit 1; fi
 if "$swan" install rm >/dev/null 2>&1; then exit 1; fi
 "$swan" install ls | grep -q '^plain '
 ! "$swan" install ls | grep -q '^clock '
+
+# --purge removes the settings, also once the app is gone, and no other app's. A
+# relative XDG_CONFIG_HOME counts for nothing, as in the library.
+XDG_CONFIG_HOME=relative "$swan" install rm clock --purge >/dev/null 2>&1
+[ ! -e "$prefs/clock.toml" ] && [ -f "$prefs/plain.toml" ]
+if "$swan" install rm clock --purge >/dev/null 2>&1; then exit 1; fi
+if "$swan" install rm clock plain >/dev/null 2>&1; then exit 1; fi
+if "$swan" install rm --purge >/dev/null 2>&1; then exit 1; fi
+mkdir -p "$dir/config/swan/apps"
+echo 'places = 7' >"$dir/config/swan/apps/plain.toml"
+XDG_CONFIG_HOME=$dir/config "$swan" install rm --purge plain >/dev/null 2>&1
+[ ! -e "$dir/config/swan/apps/plain.toml" ] && [ -f "$prefs/plain.toml" ]
+"$swan" install add plain >/dev/null 2>&1
 
 # A bare name, the old form, and the old uninstall command are refused.
 if "$swan" install plain >/dev/null 2>&1; then exit 1; fi

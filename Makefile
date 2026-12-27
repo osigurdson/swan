@@ -35,7 +35,7 @@ PROTOCOL_HEADERS := $(PROTOCOLS:%=$(GEN)/%-client-protocol.h)
 PROTOCOL_OBJECTS := $(PROTOCOLS:%=$(OBJ)/%-protocol.o)
 
 LIB := $(BUILD)/libswan.a
-SOURCES := src/core/swan.c src/core/io.c src/core/surface.c src/core/shot.c src/core/clipboard.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
+SOURCES := src/core/swan.c src/core/io.c src/core/keep.c src/core/surface.c src/core/shot.c src/core/clipboard.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
 # The part of liburing that src/core/io.c uses, compiled in (third_party/liburing).
 URING := third_party/liburing
 URING_SOURCES := $(URING)/setup.c $(URING)/queue.c $(URING)/register.c
@@ -130,7 +130,7 @@ examples-release:
 # These need slangc and a working Vulkan device, unlike the CPU test suite, and
 # test-presentation needs sway too. Try make -j4 test-presentation.
 SHADER_TESTS := cli-shaders cli-project-shaders
-WAYLAND_TESTS := wayland-shaders wayland-layers wayland-pointer wayland-fps wayland-themes
+WAYLAND_TESTS := wayland-shaders wayland-layers wayland-pointer wayland-fps wayland-themes wayland-keep
 .PHONY: $(SHADER_TESTS) $(WAYLAND_TESTS)
 test-shaders: $(SHADER_TESTS)
 test-presentation: $(WAYLAND_TESTS)
@@ -338,7 +338,7 @@ check-gc: dist
 		$(CC) -std=c11 -O2 -I$(DIST) -o $(BUILD)/gc-$$e $$source $(AMALGAMATION_O) \
 			$(WAYLAND_LIBS) -lm -Wl,--gc-sections; \
 		found=$$($(NM) --defined-only $(BUILD)/gc-$$e | \
-			awk '$$3 ~ /^(children_update|swc_(graph_with|waveform_with)|swansys_.*)$$/ {print $$3}' | sort | paste -sd ' ' -); \
+			awk '$$3 ~ /^(children_update|swc_(graph_with|waveform_with)|swansys_.*|sw_keep_.*)$$/ {print $$3}' | sort | paste -sd ' ' -); \
 		if [ "$$found" != "$$expected" ]; then \
 			echo "check: $$e linked [$$found], expected [$$expected]"; exit 1; \
 		fi; \
@@ -411,6 +411,11 @@ $(TEST_BIN)/io-test: tests/io-test.c src/core/io.c $(HEADERS) $(URING_OBJECTS) |
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -DSWAN_BACKDROP -DSETTLE_MS=20 -Iinclude -Isrc/core $(URING_CFLAGS) \
 		-o $@ tests/io-test.c src/core/io.c $(URING_OBJECTS) -pthread
 
+# Settings: loading, saving and what happens to the file.
+$(TEST_BIN)/keep-test: tests/keep-test.c src/core/keep.c src/core/io.c $(HEADERS) $(URING_OBJECTS) | $(TEST_BIN)
+	$(CC) $(CFLAGS) $(TEST_SANITIZE) -DSWAN_BACKDROP -Iinclude -Isrc/core $(URING_CFLAGS) \
+		-o $@ tests/keep-test.c src/core/keep.c src/core/io.c $(URING_OBJECTS)
+
 $(TEST_BIN)/theme-test: tests/theme-test.c $(UI_SOURCES) $(HEADERS) tests/golden.h $(TEST_BIN)/stb.o | $(TEST_BIN)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -Isrc/core -Ithird_party/stb -o $@ tests/theme-test.c $(UI_SOURCES) \
 		$(TEST_BIN)/stb.o -lm
@@ -418,7 +423,7 @@ $(TEST_BIN)/theme-test: tests/theme-test.c $(UI_SOURCES) $(HEADERS) tests/golden
 $(TEST_BIN)/system-test: tests/system-test.c $(SYSTEM_SOURCES) $(SYSTEM_HEADERS) | $(TEST_BIN)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -DSWAN_PROC_ROOT='"proc"' -DSWAN_BLOCK_ROOT='"block"' -DSWAN_POWER_ROOT='"power"' -o $@ tests/system-test.c $(SYSTEM_SOURCES)
 
-test: $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/theme-test $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/shot-test $(EXAMPLE_TEST_BINS)
+test: $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/keep-test $(TEST_BIN)/theme-test $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/shot-test $(EXAMPLE_TEST_BINS)
 	@sh tests/cli-help.sh
 	@sh tests/hot-reload.sh
 	@sh tests/cli-install.sh
@@ -427,6 +432,7 @@ test: $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/theme-test $(TEST_
 	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; $(abspath $(TEST_BIN))/theme-test "$$dir"
 	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; cd "$$dir" && $(abspath $(TEST_BIN))/system-test
 	$(TEST_BIN)/io-test
+	$(TEST_BIN)/keep-test
 	$(TEST_BIN)/shot-test $(TEST_BIN)/shot.png
 	$(TEST_BIN)/text-test tests/golden $(TEST_BIN)
 	$(TEST_BIN)/ui-test tests/golden $(TEST_BIN)
@@ -458,7 +464,7 @@ compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(SYSTEM_SOURCES) $(wildcard
 	@echo "wrote $@"
 
 # tiny-font.c keeps mib's formatting so it stays easy to compare with mib.
-FORMAT_FILES := $(SYSTEM_SOURCES) $(wildcard src/system/*.h) include/swan-system.h src/core/swan.c src/core/io.c src/core/surface.c src/core/clipboard.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c cli/templates/starter.c cli/templates/hot-host.c cli/templates/shader-runtime.c cli/templates/shader-runtime.h cli/templates/shader-present.h $(wildcard src/components/*.c) $(COMPONENT_HEADERS) $(filter-out src/core/tiny-font.h,$(wildcard src/core/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
+FORMAT_FILES := $(SYSTEM_SOURCES) $(wildcard src/system/*.h) include/swan-system.h src/core/swan.c src/core/io.c src/core/keep.c src/core/surface.c src/core/clipboard.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c cli/templates/starter.c cli/templates/hot-host.c cli/templates/shader-runtime.c cli/templates/shader-runtime.h cli/templates/shader-present.h $(wildcard src/components/*.c) $(COMPONENT_HEADERS) $(filter-out src/core/tiny-font.h,$(wildcard src/core/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
 format:
 	$(CLANG_FORMAT) -i $(FORMAT_FILES)
 format-check:

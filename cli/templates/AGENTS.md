@@ -59,6 +59,8 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
   height-limited div or window. Keep headers and footers outside the list.
 - To put widgets over a shader, use `sw_s.absolute` and `sw_s.inset(0)`. If the shader moves, give
   their panel `sw_s.cache(version)`, or it is painted again for every frame.
+- To remember a setting, call `sw_keep_int` or one of its siblings in `start`, on a field that holds
+  the default. Don't write files for this. Never give a saved name another meaning: use a new name.
 - Quit with `exit(0)`.
 - The font has ASCII, the letters of European languages (Latin, Greek and Cyrillic) and of
   Vietnamese, and @GLYPHS@. Anything else, emoji included, shows as a box.

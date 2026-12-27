@@ -1375,6 +1375,75 @@ There is nothing to install. The code that talks to the ring is \code{src/core/i
 \emph{liburing} library that it needs are built into Swan.
 
 %--------------------------------------------------------------------
+\chapter{Remembering settings}\label{chap:settings}
+
+An app forgets its state when it closes. Name the settings to keep in \code{start}, and Swan does the
+rest:
+
+\begin{lstlisting}
+static const char *const formats[] = { "STD", "FIX", "SCI" };
+
+static void start(sw_io *io, void *data)
+{
+	struct calc *c = data;
+
+	sw_keep_choice(io, "format", formats, 3, &c->prefs.format);
+	sw_keep_int(io, "places", &c->prefs.places, 0, 11);
+	sw_keep_bool(io, "radians", &c->prefs.radians);
+}
+\end{lstlisting}
+
+Each call puts the saved value in the state at once. If there is none, or it doesn't fit, what you set in
+\code{main} stays. After that, Swan notices when the value changes, wherever your code changes it, and
+saves it within about half a second. \code{draw} stays as it was, so
+\code{swc\_tabs(ui, formats, 3, \&c->prefs.format)} is all a setting needs on screen. There is also
+\code{sw\_keep\_text}, for what someone types.
+
+It is tidy to keep the settings in a struct of their own, inside the state. Then it is plain which part
+of the state is saved:
+
+\begin{lstlisting}
+struct prefs { int format, places; bool radians; };
+struct calc { struct prefs prefs; /* and the rest */ };
+\end{lstlisting}
+
+\section{Where they are}
+An installed app keeps them in \code{\textasciitilde/.config/swan/apps/NAME.toml}. It is a small text
+file, and you can edit it while the app is closed:
+
+\begin{lstlisting}[language={}]
+format = "SCI"
+places = 5
+\end{lstlisting}
+
+An app that is still in its project folder keeps them there, in \code{.build/NAME.prefs.toml}, whether
+you start it with \code{swan run} or build it and run \code{./NAME}. So trying things out never touches the
+settings of the app you use every day. It also means that after changing a default in your code, you may
+still see the value from an earlier run. The app says so when it starts. Delete the file, or leave it out
+for once:
+
+\begin{lstlisting}[language=sh]
+$ SWAN_PREFS_FILE= swan run calculator
+\end{lstlisting}
+
+To try a new version with your real settings, copy the installed app's file over the project's.
+
+\section{When the app changes}\label{sec:settings-versions}
+Settings are saved by name, so there is no version number to look after:
+
+\begin{description}
+  \item[A new setting] starts at its default.
+  \item[A setting you remove] stays in the file, unused, in case someone goes back to an older version.
+  \item[A new default] applies to everyone who never changed the setting.
+  \item[New or reordered choices] are fine, as a choice is saved as its text. One that is gone becomes the
+    default.
+  \item[A new meaning,] such as minutes instead of seconds, needs a new name. Otherwise an old 30 turns
+    into half an hour.
+\end{description}
+
+This is for a handful of settings. Documents belong in files of their own, and passwords in neither.
+
+%--------------------------------------------------------------------
 \chapter{Making it cheap: caching}
 
 Swan repaints only what changed, but a panel that updates ten times a second can still repaint a
@@ -1673,7 +1742,7 @@ To start it with your session, add it to your compositor's config. For Hyprland:
 \code{\textasciitilde/.local/bin}. It also installs an icon and adds an entry to your app menu, so the
 app shows up in your launcher. If \code{\textasciitilde/.local/bin} is not on your \code{PATH}, it warns
 you and prints the line to add to your shell's config. After a change, run it again to replace the app,
-its icon and its entry.
+its icon and its entry. The app's settings stay as they are.
 
 Each installed app is three files, all in your home folder:
 \begin{description}
@@ -1683,7 +1752,7 @@ Each installed app is three files, all in your home folder:
 \end{description}
 
 \section{Installing under another name}
-\code{-o} sets the installed name. The app, its icon and its menu entry all use it:
+\code{-o} sets the installed name. The app, its icon, its menu entry and its settings all use it:
 
 \begin{lstlisting}[language=sh]
 $ swan install add dashboard -o panel
@@ -1700,7 +1769,9 @@ panel            dashboard            ~/.local/bin/panel
 \end{lstlisting}
 
 \code{swan install rm} removes an app with its icon and menu entry. It deletes only the three files that
-\code{swan install add} wrote, and it fails if none of them is there.
+\code{swan install add} wrote, and it fails if none of them is there. If the app saved settings
+(Chapter~\ref{chap:settings}), it keeps them and says where they are, so they are back if you install the
+app again. Add \code{-{}-purge} to delete them too.
 
 \begin{lstlisting}[language={},columns=fixed,basewidth=0.5em]
 $ swan install rm panel

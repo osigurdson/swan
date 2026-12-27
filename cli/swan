@@ -13,6 +13,11 @@ SWAN_CLI_VERSION=dev
 DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
 CACHE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/swan
 BIN_DIR=$HOME/.local/bin
+# Where installed apps keep their settings: src/core/keep.c has the same rule.
+case ${XDG_CONFIG_HOME:-} in
+/*) PREFS_DIR=$XDG_CONFIG_HOME/swan/apps ;;
+*) PREFS_DIR=$HOME/.config/swan/apps ;;
+esac
 # Where swan install puts an app's icon and app menu entry.
 ICON_DIR=$DATA_HOME/icons/hicolor/scalable/apps
 APPS_DIR=$DATA_HOME/applications
@@ -101,13 +106,15 @@ every app in the project. Additional .c files link into the named app.'
 		description='Add, remove and list apps in ~/.local/bin. add builds a release
 executable, installs the app icon and adds an app menu entry. The icon is
 NAME.svg next to the source, or a swan logo. rm removes an app with its icon
-and entry, and only the files swan wrote. ls lists the installed apps.'
+and entry, and only the files swan wrote. It keeps the settings that the app
+saved, unless you add --purge. ls lists the installed apps.'
 		args=' <add|rm|ls>'
 		examples='  swan install add clock
   swan install add bar -o panel
   swan install rm clock
   swan install ls'
-		flags='  -o NAME              With add, set the installed executable name'
+		flags='  -o NAME              With add, set the installed executable name
+      --purge          With rm, remove the app settings too'
 		;;
 	doctor) description='Check the tools and dependencies needed to build Swan apps.' ;;
 	path) description='Print the directory containing the Swan headers used by this project.' ;;
@@ -895,6 +902,11 @@ watch_loop() {
 	SWAN_SIZE_FILE=$ROOT/.build/$(app_name).size
 	export SWAN_SIZE_FILE
 	rm -f "$SWAN_SIZE_FILE"
+	# The host has another name and place than the app, so say where the app
+	# keeps its settings. Without --watch it finds the same file by itself.
+	if [ -z "${SWAN_PREFS_FILE+set}" ]; then
+		export SWAN_PREFS_FILE="$ROOT/.build/$(app_name).prefs.toml"
+	fi
 
 	sig=$(signature)
 	built_checkout=${sig%%"$NL"*}
@@ -1197,25 +1209,40 @@ install_add() {
 	say "  exec-once = $name"
 }
 
-# swan install rm NAME: removes the binary, icon and app menu entry. Fails if there was nothing to remove.
+# swan install rm NAME [--purge]: removes the binary, icon and app menu entry,
+# and with --purge the settings. Fails if there was nothing to remove.
 install_rm() {
-	case ${1:-} in
-	'') die "name the app to remove, e.g.: swan install rm clock" ;;
-	-*) die "unknown option $1 (see: swan help)" ;;
-	esac
-	[ $# -eq 1 ] || die "rm takes one app name"
-	case $1 in
-	*/* | . | ..) die "$1 isn't an app name" ;;
-	esac
+	name='' purge=''
+	for arg; do
+		case $arg in
+		--purge) purge=1 ;;
+		-*) die "unknown option $arg (see: swan help install)" ;;
+		'' | */* | . | ..) die "$arg isn't an app name" ;;
+		*)
+			[ -z "$name" ] || die "rm takes one app name"
+			name=$arg
+			;;
+		esac
+	done
+	[ -n "$name" ] || die "name the app to remove, e.g.: swan install rm clock"
+	prefs=$PREFS_DIR/$name.toml
+	set -- "$BIN_DIR/$name" "$ICON_DIR/swan-$name.svg" "$APPS_DIR/swan-$name.desktop"
+	[ -z "$purge" ] || set -- "$@" "$prefs"
 	removed=''
-	for f in "$BIN_DIR/$1" "$ICON_DIR/swan-$1.svg" "$APPS_DIR/swan-$1.desktop"; do
-		if [ -e "$f" ]; then
+	for f; do
+		if [ -e "$f" ] || [ -L "$f" ]; then
 			rm -f "$f"
 			say "removed $(pretty "$f")"
 			removed=1
 		fi
 	done
-	[ -n "$removed" ] || die "$1 isn't installed in $(pretty "$BIN_DIR")"
+	if [ -z "$removed" ]; then
+		[ -n "$purge" ] || [ ! -f "$prefs" ] ||
+			die "$name isn't installed, but its settings are in $(pretty "$prefs"). To remove them: swan install rm $name --purge"
+		die "$name isn't installed in $(pretty "$BIN_DIR")"
+	fi
+	[ -n "$purge" ] || [ ! -f "$prefs" ] ||
+		say "kept its settings in $(pretty "$prefs") (--purge removes them too)"
 	refresh_caches
 }
 
