@@ -4,7 +4,7 @@
 </h1>
 
 <p align="center">
-  <b>Small, efficient, native Linux apps in plain C, with Tailwind-like layout and built-in theming.</b>
+  <b>Small, efficient, native Linux apps in plain C, with Tailwind-like layout and built-in theming</b>
 </p>
 
 <p align="center">
@@ -47,19 +47,8 @@ cd helloswan
 swan run helloswan --watch   # updates the window when you save helloswan.c
 ```
 
-Most desktops need little or nothing more. If something is missing, `swan doctor` gives you the
-command that installs it.
-
-## The `swan` command
-
-```sh
-swan run helloswan               # build and run
-swan build                       # an optimized executable
-swan install add helloswan       # into ~/.local/bin, with an app menu entry
-swan install ls                  # the apps swan installed
-swan init helloswan --project    # a plain C project: main.c, headers, swan.c, Makefile
-SWAN_DEBUG=1 swan run helloswan  # log each frame and what caused it
-```
+Usually nothing is needed on Wayland desktops (Swan does not support X11). If something is missing, `swan doctor` gives you the
+command to install it.
 
 `swan init` also writes `AGENTS.md`, a short guide for coding agents.
 
@@ -82,11 +71,11 @@ source:
 
 | | |
 | :---: | :---: |
-| [![Four-track sequencer playing a song](docs/gallery/daw.gif)](showcase/daw.c)<br>**Sequencer**: four tracks and a song ([code](showcase/daw.c)) | [![Processes as orbs, beside a list of the largest ones](docs/gallery/nebula.png)](showcase/nebula.c)<br>**Nebula**: an out of this world process monitor ([code](showcase/nebula.c)) |
+| [![Four-track sequencer playing a song](docs/gallery/daw.gif)](showcase/daw.c)<br>**Sequencer**: four tracks (no shaders required) ([code](showcase/daw.c)) | [![Processes as orbs, beside a list of the largest ones](docs/gallery/nebula.png)](showcase/nebula.c)<br>**Nebula**: an out of this world process monitor ([code](showcase/nebula.c)) |
 
 [![A swan folded from glass, reflected in a lake](docs/gallery/swan.gif)](showcase/swan.c)
 
-**Swan**: the logo in glass, drawn by a shader inside of a sw_div element ([code](showcase/swan.c))
+**Swan**: the logo in glass, drawn by a shader using Swan's layout and theming. Shaders work seamlessly in Swan apps and can even be defined in the same file.([code](showcase/swan.c))
 
 There is also a [code editor](showcase/editor.c), a
 [system monitor](showcase/swan-monitor.c) made of the glass swan, a
