@@ -4,6 +4,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -404,7 +405,7 @@ static void test_exit(void)
 /* A mistake in the app stops it. */
 static void test_misuse(void)
 {
-	for (int i = 0; i < 6; i++) {
+	for (int i = 0; i < 7; i++) {
 		pid_t pid = fork();
 		if (!pid) {
 			struct io_loop loop = { 0 };
@@ -428,7 +429,14 @@ static void test_misuse(void)
 			case 4:
 				sw_keep_text(&io, "n", full, 2);
 				break;
-			case 5:
+			case 5: {
+				/* From an enum whose values have gaps. */
+				static const char *const gaps[] = { [0] = "a",
+								    [3] = "b" };
+				sw_keep_choice(&io, "n", gaps, 4, &n);
+				break;
+			}
+			case 6:
 				sw_keep_int(&io, "n", &n, 0, 5);
 				sw_keep_int(&io, "n", &n, 0, 5);
 				break;
@@ -437,7 +445,8 @@ static void test_misuse(void)
 		}
 		int status;
 		assert(waitpid(pid, &status, 0) == pid);
-		assert(WIFSIGNALED(status) || WEXITSTATUS(status) != 0);
+		/* With a message, and not by a bad pointer. */
+		assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
 	}
 }
 

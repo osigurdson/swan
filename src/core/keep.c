@@ -933,6 +933,11 @@ void sw_keep_choice(sw_io *io, const char *name, const char *const *choices,
 	}
 	k->choices = calloc((size_t)count, sizeof *k->choices);
 	for (int i = 0; i < count; i++) {
+		if (!choices[i]) {
+			keep_misuse("sw_keep_choice",
+				    "\"%s\" has no text for choice %d of %d",
+				    name, i, count);
+		}
 		if (!k->choices || !(k->choices[i] = strdup(choices[i]))) {
 			keep_misuse("sw_keep_choice", "out of memory");
 		}
