@@ -81,13 +81,16 @@ Before calling a change done, run `make test && make check && make examples`. Th
   expected size of an optimised example.
 
 ## Git workflow
-- `~/dev/swan` holds five permanent worktrees of one repository: `main`, and `1` to `4` on branches
-  `wt1` to `wt4`. Work in the one you were started in, and don't remove them.
-- Land small changes on main directly. Git allows `main` in only one worktree, so from `1`, commit
-  on `wt1`, then run `git rebase main && git -C ../main merge --ff-only wt1`. Do the same from `2`
-  to `4`. Keep `main` clean: it is for landing work, pushing and quick fixes.
-- Create branches for larger work when instructed. This is a small, single developer project in the
-  early stages.
-- Plan files (`swan-plan-*.md`) are gitignored. Keep them in `~/dev/swan/main`.
+- This is a small, single developer project in the early stages. `~/dev/swan` holds five permanent
+  worktrees of one repository: `main`, and `1` to `4`. Work in the one you were started in, and
+  don't remove them.
+- Small changes are committed directly to main, in `~/dev/swan/main`.
+- Larger or parallel work gets a named branch in one of `1` to `4`. Before starting, check that
+  `git status` is clean and the folder's last branch is merged into main; if not, ask. Then run
+  `git switch -c <name> main`, naming the branch after the plan if there is one.
+- To land it, when asked: `git rebase main && git -C ../main merge --ff-only <name>`. Leave the folder
+  on that branch; the next piece of work starts a new one.
+- Plans (`swan-plan-*.md`) are gitignored, so never commit them. They are mostly written in `main`,
+  then moved to the folder that will implement them.
 - Never re-write the history of main
 - Never push, allow the user to do that.
