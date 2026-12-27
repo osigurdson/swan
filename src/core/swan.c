@@ -483,8 +483,8 @@ static void redraw(struct window *win)
 			  buffer->pixels + (size_t)top * buffer->width,
 			  buffer->width, buffer->height - top, &buffer->cache);
 	if (win->ui.views)
-		win->hover = ui_widget_at(&win->ui, win->ui.pointer_x,
-					  win->ui.pointer_y);
+		win->hover = ui_hover_at(&win->ui, win->ui.pointer_x,
+					 win->ui.pointer_y);
 	if (top)
 		paint_title(win, buffer);
 	update_keyboard(win);
@@ -775,7 +775,7 @@ static void pointer_enter(void *data, struct wl_pointer *pointer,
 	win->ui.pointer_inside = true;
 	update_pointer(win, x, y);
 	win->hover =
-		ui_widget_at(&win->ui, win->ui.pointer_x, win->ui.pointer_y);
+		ui_hover_at(&win->ui, win->ui.pointer_x, win->ui.pointer_y);
 	request_redraw(win, CAUSE_POINTER);
 }
 
@@ -834,7 +834,7 @@ static void pointer_motion(void *data, struct wl_pointer *pointer,
 	/* Otherwise only hover changes what's drawn, so moving within a
 	 * button or over empty space doesn't need a frame. */
 	uint64_t hover =
-		ui_widget_at(&win->ui, win->ui.pointer_x, win->ui.pointer_y);
+		ui_hover_at(&win->ui, win->ui.pointer_x, win->ui.pointer_y);
 	/* Once past an edge, the timer sets the pace, not the mouse. */
 	if (selecting(win) && !win->drag_at) {
 		if (ui_drag_text(&win->ui)) {

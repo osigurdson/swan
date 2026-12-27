@@ -64,7 +64,8 @@ int main(void)
 #if LABEL == 2
 		.step = step, .steps_per_second = 90,
 #endif
-		.draw = draw, .state = &state
+		.draw = draw, .state = &state,
+		.style = SW_STYLE(sw_s.p(LABEL))
 	});
 	assert(!fclose(file));
 	printf("cleanup %d\n", LABEL);
@@ -198,6 +199,7 @@ int sw_run(const sw_app *app)
 	fire();
 	app->draw(&window, app->state);
 	assert(app->max_fps == 0);
+	assert(app->style.list[1].value == 4);
 	assert(!app->step(app->state) && !app->steps_per_second);
 	publish("!demo.c:4: error: missing semicolon");
 	assert(host.watch(&host, app->state));
@@ -211,6 +213,7 @@ int sw_run(const sw_app *app)
 	app->draw(&window, app->state);
 	assert(lines == 2 && backdrops == 1);
 	assert(app->max_fps == 60);
+	assert(app->style.list[1].value == 8);
 	assert(window.releases == 1);
 	assert(app->step(app->state) && app->steps_per_second == 90);
 	publish("missing.so");

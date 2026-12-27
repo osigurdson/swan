@@ -4,6 +4,8 @@
  * the exception, giving up height, and labels that wrap or truncate and divs
  * with one inside, giving up width. */
 #include "layout.h"
+#include <math.h>
+#include <stddef.h>
 
 static float clamp0(float v)
 {
@@ -22,7 +24,15 @@ struct layout_node layout_default(void)
 		.h_mode = LAYOUT_AUTO,
 		.justify = LAYOUT_START,
 		.items = LAYOUT_START,
+		.floor_w = -1,
+		.cap_w = INFINITY,
 	};
+}
+
+float layout_limit_w(const struct layout_node *n, float w)
+{
+	w = w > n->cap_w ? n->cap_w : w;
+	return w < n->floor_w ? n->floor_w : w;
 }
 
 void layout_append(struct layout_node *nodes, int parent, int child)
@@ -212,6 +222,9 @@ void layout_measure(struct layout_node *nodes, int count)
 			n->natural_h = n->h;
 			n->min_h = n->min_h < n->h ? n->min_h : n->h;
 		}
+		/* As in CSS, a minimum replaces what the contents need. */
+		n->natural_w = layout_limit_w(n, n->natural_w);
+		n->min_w = layout_limit_w(n, n->floor_w >= 0 ? 0 : n->min_w);
 	}
 }
 
@@ -258,7 +271,8 @@ static void arrange_grid(struct layout_node *nodes, int i)
 				    (k->h_mode == LAYOUT_AUTO &&
 				     n->items == LAYOUT_STRETCH);
 
-			k->width = k->w_mode == LAYOUT_FIXED ? k->w : width;
+			k->width = layout_limit_w(
+				k, k->w_mode == LAYOUT_FIXED ? k->w : width);
 			k->height = fill ? height : k->natural_h;
 			k->x = left;
 			k->y = top;
@@ -326,47 +340,77 @@ static float shrink_children(struct layout_node *nodes,
 	return given + shrink_some(nodes, n, row, missing - given, false);
 }
 
-/* Share out the free space among the children that grow. As in CSS, one that
- * grows from 0 is never smaller than its contents: those whose share is too
- * small get their minimum, and the others share what is left. Returns the
- * space nobody took, below 0 if the children don't fit. */
+/* Share out the free space among the children that grow, as CSS does. One that
+ * grows from 0 is never smaller than its contents, and none is wider than its
+ * limit. Those whose share is outside that get what they can have, and the
+ * others share what is left. Returns the space nobody took, below 0 if the
+ * children don't fit. */
 static float grow_children(struct layout_node *nodes,
-			   const struct layout_node *n, bool row, float free,
-			   float grow_total)
+			   const struct layout_node *n, bool row, float free)
 {
-	/* A child growing from 0 is settled once its size isn't 0. */
-	for (bool settled = true; settled;) {
-		float share = free > 0 && grow_total > 0 ? free / grow_total :
-							   0;
-		settled = false;
+	for (int c = n->first_child; c != LAYOUT_NONE;
+	     c = nodes[c].next_sibling) {
+		nodes[c].settled = nodes[c].grow <= 0;
+	}
+	for (;;) {
+		float total = 0, off = 0;
+
+		for (int c = n->first_child; c != LAYOUT_NONE;
+		     c = nodes[c].next_sibling) {
+			total += nodes[c].settled ? 0 : nodes[c].grow;
+		}
+		if (total <= 0) {
+			return free;
+		}
+		/* First to see which way the limits push, then to settle those
+		 * they push that way. The rest may get another share. */
+		float room = free > 0 ? free : 0;
+		float share = room / total;
+		for (int pass = 0; pass < 2; pass++) {
+			for (int c = n->first_child; c != LAYOUT_NONE;
+			     c = nodes[c].next_sibling) {
+				struct layout_node *k = &nodes[c];
+				float *main = row ? &k->width : &k->height;
+				float least = !k->basis_zero ? 0 :
+					      row	     ? k->min_w :
+							       k->min_h;
+
+				if (k->settled) {
+					continue;
+				}
+				float want = *main + share * k->grow;
+				float got = want < least ? least : want;
+				got = row ? layout_limit_w(k, got) : got;
+				if (pass == 0) {
+					off += got - want;
+				} else if (off > 0 ? got > want : got < want) {
+					free -= got - *main;
+					*main = got;
+					k->settled = true;
+				}
+			}
+			if (off == 0) {
+				break;
+			}
+		}
+		if (off != 0) {
+			continue;
+		}
+		if (free <= 0) {
+			return free;
+		}
 		for (int c = n->first_child; c != LAYOUT_NONE;
 		     c = nodes[c].next_sibling) {
 			struct layout_node *k = &nodes[c];
 			float *main = row ? &k->width : &k->height;
-			float min = row ? k->min_w : k->min_h;
 
-			if (k->basis_zero && *main <= 0 &&
-			    min > share * k->grow) {
-				*main = min;
-				free -= min;
-				grow_total -= k->grow;
-				settled = true;
+			if (!k->settled) {
+				*main += room * k->grow / total;
+				*main = row ? layout_limit_w(k, *main) : *main;
 			}
 		}
+		return 0;
 	}
-	if (free <= 0 || grow_total <= 0) {
-		return free;
-	}
-	for (int c = n->first_child; c != LAYOUT_NONE;
-	     c = nodes[c].next_sibling) {
-		struct layout_node *k = &nodes[c];
-		float *main = row ? &k->width : &k->height;
-
-		if (!k->basis_zero || *main <= 0) {
-			*main += free * k->grow / grow_total;
-		}
-	}
-	return 0;
 }
 
 /* Size and place the children of container i, whose own rectangle is set. */
@@ -396,6 +440,7 @@ static void arrange_children(struct layout_node *nodes, int i)
 			     row		      ? k->natural_w :
 							k->natural_h;
 		if (row) {
+			main = k->basis_zero ? main : layout_limit_w(k, main);
 			k->width = main;
 		} else {
 			k->height = main;
@@ -406,7 +451,7 @@ static void arrange_children(struct layout_node *nodes, int i)
 	}
 	float free = content_main - used - (kids ? n->gap * (kids - 1) : 0);
 	if (grow_total > 0) {
-		free = grow_children(nodes, n, row, free, grow_total);
+		free = grow_children(nodes, n, row, free);
 	}
 	if (n->scroll) {
 		content_cross = update_scroll(n->scroll, -free, cw);
@@ -451,6 +496,9 @@ static void arrange_children(struct layout_node *nodes, int i)
 			cross = k->min_w > content_cross ? k->min_w :
 							   content_cross;
 		}
+		if (!row) {
+			cross = layout_limit_w(k, cross);
+		}
 
 		float along = 0;
 
@@ -473,12 +521,13 @@ static void arrange_children(struct layout_node *nodes, int i)
 }
 
 /* One axis of an absolute child, in the padding box from start, size long.
- * near and far are the insets there. An edge that isn't pinned falls where
+ * near and far are the insets there. limits has the app's, if it is the width. An edge that isn't pinned falls where
  * align would put an only child, between the paddings. */
 static void place_axis(float start, float size, const float inset[2],
 		       const bool pinned[2], const float pad[2],
 		       unsigned char mode, unsigned char align, float natural,
-		       float least, float *at, float *length)
+		       float least, const struct layout_node *limits, float *at,
+		       float *length)
 {
 	bool loose = !pinned[0] && !pinned[1];
 	float near = pinned[0] ? inset[0] : loose ? pad[0] : 0;
@@ -493,6 +542,9 @@ static void place_axis(float start, float size, const float inset[2],
 		*length = natural > room && least < natural ?
 				  (least > room ? least : room) :
 				  natural;
+	}
+	if (limits) {
+		*length = layout_limit_w(limits, *length);
 	}
 	if (pinned[0]) {
 		*at = start + near;
@@ -534,12 +586,12 @@ static void arrange_absolute(struct layout_node *nodes, int i)
 				   inset, pinned, pad, n->w_mode, align,
 				   n->natural_w,
 				   gives_way(n, true) ? n->min_w : n->natural_w,
-				   &n->x, &n->width);
+				   n, &n->x, &n->width);
 		} else {
 			place_axis(p->y - (p->scroll ? p->scroll->offset : 0),
 				   p->height, inset, pinned, pad, n->h_mode,
 				   align, n->natural_h,
-				   gives_way(n, false) ? 0 : n->natural_h,
+				   gives_way(n, false) ? 0 : n->natural_h, NULL,
 				   &n->y, &n->height);
 		}
 	}

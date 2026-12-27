@@ -44,13 +44,14 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
 - Styles are Tailwind's names as members of `sw_s`: `flex-row` is `sw_s.flex_row`, `p-2` is
   `sw_s.p(2)`, `font-bold` is `sw_s.font.bold`. `flex` is never written: a `sw_div` is one already,
   and it stacks its children.
-- w, h, p, px, py and gap use Tailwind 4 units (4 logical px each). `sw_s.p(2)` adds 8 px.
+- w, h, min_w, max_w, p, px, py and gap use Tailwind 4 units (4 logical px each). `sw_s.p(2)` adds 8 px.
   Append `_px` for pixels, as in `sw_s.w_px(70)`.
-- Unlike Tailwind, a div starts with an 8 px gap. The window has 8 px padding. Labels default to
-  `sw_s.text.sm` (14 px).
+- Unlike Tailwind, a div starts with an 8 px gap. The window has 8 px padding, which
+  `.style = sw_s.p(0)` in `sw_app` removes. Labels default to `sw_s.text.sm` (14 px).
 - Use theme colours (`sw_s.bg.base_200`, `sw_s.text.muted`), not raw ones. `sw_s.primary` and
   `sw_s.error` are for buttons only, like `btn-primary`.
 - `sw_s.sm` and `sw_s.lg` are control sizes. For text, use `sw_s.text.lg`.
+- To colour a div under the mouse, use `sw_s.hover.bg.base_300`, not a stored `sw_pointer`.
 - Labels wrap, as in a browser. For one line, such as a name in a table row, add
   `sw_s.truncate` to the `sw_label`. It needs no `min-w-0`, and works on labels only. For a
   short value that must stay whole, such as "2 GB", use `sw_s.whitespace_nowrap`.

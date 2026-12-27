@@ -12,16 +12,23 @@ struct rect {
 	int x, y, w, h;
 };
 
+/* How round each corner is, in pixels. */
+enum { TOP_LEFT, TOP_RIGHT, BOTTOM_RIGHT, BOTTOM_LEFT };
+struct corners {
+	float at[4];
+};
+
 struct canvas {
 	uint32_t *pixels;
 	int width, height;
 	bool limited; /* restrict writes to the damaged rectangle */
 	struct rect limit;
 	/* While clipped, drawing only shows inside clip, a rectangle with
-	 * corners rounded to clip_radius, with antialiased edges. */
+	 * corners rounded to clip_corners, with antialiased edges. Those must
+	 * fit, as canvas_fit makes them. */
 	bool clipped;
 	struct rect clip;
-	float clip_radius;
+	struct corners clip_corners;
 };
 
 /* Scale is in 120ths, as wp_fractional_scale_v1 reports it: 120 is 1x, 180 is
@@ -40,10 +47,20 @@ void canvas_blend(struct canvas *canvas, int x, int y, uint32_t argb,
 void canvas_clear(struct canvas *canvas, uint32_t argb);
 void canvas_blit(struct canvas *canvas, struct rect r, const uint32_t *pixels);
 void canvas_fill(struct canvas *canvas, struct rect r, uint32_t argb);
+/* The same radius for every corner. */
+struct corners canvas_corners(float radius);
+/* Is any of them round? */
+bool canvas_rounded(struct corners c);
+/* The corners that r has room for. Two on one side get half of it each, or what
+ * the other leaves, so a large radius on all four makes a pill. */
+struct corners canvas_fit(struct rect r, struct corners c);
 /* Make r fully transparent, but for what is outside its rounded corners. */
-void canvas_erase(struct canvas *canvas, struct rect r, float radius);
-/* A filled rectangle with corners rounded to radius pixels (clamped to half
- * the shorter side, so a large radius makes a pill). Edges are antialiased. */
+void canvas_erase(struct canvas *canvas, struct rect r, struct corners corners);
+/* A filled rectangle with rounded corners that fit, or are a little less round
+ * than those of a box around it. Edges are antialiased. */
+void canvas_fill_corners(struct canvas *canvas, struct rect r,
+			 struct corners corners, uint32_t argb);
+/* The same radius for all, as far as it fits. */
 void canvas_fill_rounded(struct canvas *canvas, struct rect r, float radius,
 			 uint32_t argb);
 /* An outline drawn inside r, thickness pixels wide. */

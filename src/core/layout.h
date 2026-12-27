@@ -47,6 +47,9 @@ struct layout_node {
 	bool shrinks; /* a leaf that gives up width, down to min_w */
 	bool shrinks_first; /* and before its siblings give up any */
 	float w, h; /* for LAYOUT_FIXED */
+	/* The app's limits on the width. floor_w is below 0 without one, and
+	 * wins over cap_w, which is INFINITY without one. */
+	float floor_w, cap_w;
 	float pad[4];
 	/* Out of the flow: placed in its parent's box, over its siblings. pin
 	 * has a bit, 1 << LAYOUT_LEFT and so on, for each side in inset. */
@@ -60,6 +63,7 @@ struct layout_node {
 	/* The least it can be without its contents spilling out. Set along with
 	 * the natural size; 0 for a leaf that draws at any size. */
 	float min_w, min_h;
+	bool settled; /* scratch, while a row or column shares its room */
 	/* Result of layout_arrange, in logical pixels from the window's
 	 * top-left. */
 	float x, y, width, height;
@@ -73,6 +77,9 @@ void layout_append(struct layout_node *nodes, int parent, int child);
 
 /* Make child absolute: its parent's children no longer include it. */
 void layout_detach(struct layout_node *nodes, int child);
+
+/* w within the limits of n. */
+float layout_limit_w(const struct layout_node *n, float w);
 
 /* Natural sizes, children first. */
 void layout_measure(struct layout_node *nodes, int count);

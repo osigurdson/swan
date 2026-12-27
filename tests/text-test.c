@@ -330,7 +330,7 @@ static void test_blit(void)
 				    .limit = { 2, 4, 6, 5 },
 				    .clipped = mode >= 2,
 				    .clip = { 1, 2, 8, 7 },
-				    .clip_radius = 3 };
+				    .clip_corners = canvas_corners(3) };
 		for (int i = 0; i < 100; i++)
 			expected[i] = actual[i] = 0xff304050;
 		for (int y = 0; y < 9; y++)
@@ -365,7 +365,7 @@ static void test_rounded_and_clip(void)
 	canvas_clear(&canvas, 0xff000000);
 	canvas.clipped = true;
 	canvas.clip = (struct rect){ 0, 0, 20, 10 };
-	canvas.clip_radius = 5;
+	canvas.clip_corners = canvas_corners(5);
 	canvas_fill(&canvas, (struct rect){ 0, 5, 20, 5 }, 0xffffffff);
 	canvas.clipped = false;
 	CHECK(pixels[9 * 20 + 0] == 0xff000000); /* bottom-left corner cut */
@@ -393,7 +393,7 @@ static void test_pill(struct tiny_font *font, unsigned scale120,
 	canvas_fill_rounded(&canvas, pill, pill.h / 2.0f, 0xb22c2c32);
 	canvas.clipped = true;
 	canvas.clip = pill;
-	canvas.clip_radius = pill.h / 2.0f;
+	canvas.clip_corners = canvas_corners(pill.h / 2.0f);
 	int level = pill.h * 40 / 100;
 	canvas_fill(&canvas,
 		    (struct rect){ pill.x, pill.y + pill.h - level, pill.w,

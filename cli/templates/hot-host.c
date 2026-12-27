@@ -264,6 +264,8 @@ static bool hot_update(struct hot_host *h)
 	}
 	h->current = new;
 	h->app.max_fps = a->max_fps;
+	/* Its list is on the module's stack, which lives as long as current. */
+	h->app.style = a->style;
 	h->app.steps_per_second = a->steps_per_second;
 	start_module(h);
 	return true;

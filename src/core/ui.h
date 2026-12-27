@@ -28,6 +28,7 @@ struct hit {
 	float line, top;
 	int room, page;
 	unsigned char text_px;
+	bool takes; /* the mouse; false if it only has sw_s.hover */
 	bool pointer; /* has sw_s.pointer */
 	bool drags; /* needs a frame when dragged */
 	bool follows; /* and when the pointer moves over it: a drawing */
@@ -164,7 +165,7 @@ struct sw_ui {
 	uint64_t pressed; /* widget the left button went down on, or UI_NO_WIDGET */
 	uint64_t released; /* widget clicked since the last frame, or UI_NO_WIDGET */
 	uint64_t let_go; /* the same, but let go anywhere: a drag's last frame */
-	uint64_t top; /* the topmost widget under the pointer last frame */
+	uint64_t top; /* from ui_hover_at in the last frame */
 	bool stirred; /* the pointer did something since the last frame */
 	float exact_x, exact_y; /* the pointer, with its fraction */
 	/* Right and middle: as pressed, released and let_go. */
@@ -333,6 +334,9 @@ void sw__place_surfaces(sw_ui *ui, surface_place_fn place);
 
 /* The clickable widget at (x, y) in the last frame, or UI_NO_WIDGET. */
 uint64_t ui_widget_at(const sw_ui *ui, int x, int y);
+/* The same, but it may be one that only has sw_s.hover. The window looks the
+ * same until this changes, if no button is held. */
+uint64_t ui_hover_at(const sw_ui *ui, int x, int y);
 
 /* Built-in themes, NULL if name isn't one; and their names for messages. */
 const sw_theme *theme_find(const char *name);

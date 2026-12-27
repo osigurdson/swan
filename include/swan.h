@@ -30,7 +30,7 @@
  * differ: a div is always a flexbox or a grid, so "flex" is never written,
  * and it has an 8 px gap between children unless a style says otherwise.
  *
- * w, h, p, px, py, gap and inset use Tailwind 4 units (4 logical pixels each), so
+ * w, h, min_w, max_w, p, px, py, gap and inset use Tailwind 4 units (4 logical pixels each), so
  * sw_s.px(1.5) pads both sides by 6 px. Append _px for logical pixels, as in
  * sw_s.w_px(70). Window and drawing coordinates stay in logical pixels.
  * Text uses the built-in font (JetBrains Mono Nerd Font). */
@@ -119,6 +119,19 @@ typedef struct sw_theme {
 	int radius;
 } sw_theme;
 
+/* One style. Apps get them from sw_s, below. */
+typedef struct sw_style sw_style;
+struct sw_style {
+	unsigned short kind, count;
+	float value;
+	union {
+		uint32_t version;
+		const sw_style *list;
+		struct sw_pointer *pointer;
+		const char *id;
+	};
+};
+
 /* What swan runs: the app's state and functions, and its window. */
 typedef struct sw_app {
 	const char *
@@ -156,6 +169,16 @@ typedef struct sw_app {
 	 * pick a theme without rebuilding. */
 	const char *theme;
 	const sw_theme *custom_theme;
+
+	/* Optional: styles for the window itself, which is a div that stacks,
+	 * with 8 px padding and an 8 px gap. For a bar without a margin:
+	 *
+	 *     .style = sw_s.p(0),
+	 *
+	 * It takes padding, gap, flex_row, justify, items, bg and text, and
+	 * several in an SW_STYLE. sw_s.p(0) is a function call, so C doesn't
+	 * allow it in a static or global sw_app: make yours in main. */
+	sw_style style;
 } sw_app;
 
 /* Open the window and run until it is closed. Returns 0 on a clean exit, or
@@ -252,19 +275,6 @@ void sw_io_close(sw_io *io);
 
 /* Styles. */
 
-/* One style. Apps get them from sw_s, below. */
-typedef struct sw_style sw_style;
-struct sw_style {
-	unsigned short kind, count;
-	float value;
-	union {
-		uint32_t version;
-		const sw_style *list;
-		struct sw_pointer *pointer;
-		const char *id;
-	};
-};
-
 /* What the mouse is doing to the widget with sw_s.pointer(&p). The call that
  * draws the widget fills p in, and swan draws again when any of it changes.
  *
@@ -273,8 +283,9 @@ struct sw_style {
  *     if (p.down) s->volume = p.x * 100 / r.w; (keep it in range)
  *
  * It works on a div, a label, a button or a drawing: sw_space and sw_custom.
- * To colour a div by p.over, keep p in your state, as the div's own styles are
- * chosen before p is filled in. */
+ * To colour a div under the mouse, use sw_s.hover. For anything else that depends
+ * on p.over, keep p in your state, as the div's own styles are chosen before p
+ * is filled in. */
 typedef struct sw_pointer {
 	bool over; /* the mouse is on it, or on something in it */
 	/* A button is held, having gone down on it, wherever the mouse is now;
@@ -326,6 +337,15 @@ typedef struct sw_pointer {
 		     .list = (const sw_style[]){ { .kind = SW__BUNDLE_START }, \
 						 __VA_ARGS__ } })
 
+struct sw__bg_styles {
+	sw_style SW__ROLES;
+	sw_style transparent; /* no background, whatever came before */
+};
+struct sw__rounded_styles {
+	sw_style none, xs, sm, md, lg, xl, _2xl, _3xl, _4xl, full;
+	sw_style (*px)(float n);
+};
+
 /* Every style, as sw_s.NAME. */
 struct sw__styles {
 	/* Layout, on a div. It stacks its children, as flex-col does, unless
@@ -344,6 +364,12 @@ struct sw__styles {
 	/* For a sw_space whose w and h are what it holds, as a button's are:
 	 * it stretches as a div does, and isn't squeezed below them. */
 	sw_style w_auto, h_auto;
+	/* Limits on the width, whatever else sets it. The room that a growing
+	 * child can't use goes to its siblings. If the two conflict, min_w wins.
+	 * As in CSS, min_w also replaces what the contents need, so that with
+	 * min_w(0) flex_1 siblings are equal however much is in them. */
+	sw_style (*min_w)(float n), (*max_w)(float n);
+	sw_style (*min_w_px)(float n), (*max_w_px)(float n);
 
 	/* Space inside: all round, left and right, top and bottom. */
 	sw_style (*p)(float n), (*px)(float n), (*py)(float n);
@@ -423,10 +449,7 @@ struct sw__styles {
 	 * background's _content colour unless sw_s.text says otherwise;
 	 * sw_s.text on a div applies to everything inside it. For a colour in
 	 * a variable, use bg_color(sw_c.primary) and text_color. */
-	struct {
-		sw_style SW__ROLES;
-		sw_style transparent; /* no background, whatever came before */
-	} bg;
+	struct sw__bg_styles bg;
 	sw_style (*bg_color)(sw_color color), (*text_color)(sw_color color);
 	/* How solid the background of a div, label or sw_space is, from 0 to
 	 * 100 percent: bg-base-100/50 is sw_s.bg.base_100, sw_s.bg_opacity(50).
@@ -456,11 +479,27 @@ struct sw__styles {
 	 * lines don't wrap, and it scrolls sideways. */
 	sw_style whitespace_nowrap;
 
-	/* Corners: Tailwind 4 radii, 2 to 32 px, or px(n). full is a pill. */
+	/* Colours while the mouse is on a div, label or sw_space, or on
+	 * something in it, as hover:bg-base-300 in Tailwind:
+	 *
+	 *     sw_div(ui, sw_s.bg.base_200, sw_s.hover.bg.base_300) { ... }
+	 *
+	 * They win over sw_s.bg and sw_s.text wherever they are in the list.
+	 * Clicks still go to what is around it; add sw_s.pointer to take them.
+	 * Buttons and other controls have a hover look of their own. */
 	struct {
-		sw_style none, xs, sm, md, lg, xl, _2xl, _3xl, _4xl, full;
-		sw_style (*px)(float n);
-	} rounded;
+		struct sw__bg_styles bg;
+		struct {
+			sw_style SW__ROLES;
+		} text;
+	} hover;
+
+	/* Corners: Tailwind 4 radii, 2 to 32 px, or px(n). full is a pill. */
+	struct sw__rounded_styles rounded;
+	/* Only the two on the left, right, top or bottom. The last one given for
+	 * a corner wins, so rounded.xl, rounded_l.none has them on the right.
+	 * Controls that draw their own box, such as buttons, take only rounded. */
+	struct sw__rounded_styles rounded_l, rounded_r, rounded_t, rounded_b;
 
 	/* Colours for buttons and other controls, like DaisyUI's btn-primary.
 	 * On a div or a label, use sw_s.bg.primary or sw_s.text.primary. */
@@ -507,7 +546,7 @@ struct sw__styles {
 
 /* Layout: a div holds other widgets. It stacks them unless a style such as
  * sw_s.flex_row or sw_s.grid_cols says otherwise, and divs nest. The window
- * itself is a div that stacks, with 8 px padding.
+ * itself is a div that stacks, with 8 px padding; see style in sw_app.
  *
  *     sw_div(ui, sw_s.flex_row, sw_s.gap(1)) {
  *       sw_label(ui, "Hello");
@@ -791,7 +830,7 @@ typedef struct sw_look {
 	bool has_bg, has_text; /* were these given? If not, they are 0. */
 	uint32_t bg, bg_content; /* bg_content: for text on bg */
 	uint32_t text;
-	int radius; /* from sw_s.rounded, or -1 */
+	int radius; /* from sw_s.rounded, or -1; not rounded_l and so on */
 	int theme_radius; /* the theme's own, as buttons use */
 	int text_px; /* or 0 */
 	bool sm, lg, outline, ghost, bold, disabled;
@@ -1026,6 +1065,14 @@ enum sw__style_kind {
 	SW__BOTTOM,
 	SW__INSET,
 	SW__BG_OPACITY,
+	SW__MIN_W,
+	SW__MAX_W,
+	SW__ROUNDED_L,
+	SW__ROUNDED_R,
+	SW__ROUNDED_T,
+	SW__ROUNDED_B,
+	SW__HOVER_BG,
+	SW__HOVER_TEXT,
 };
 
 static inline sw_style sw__style(enum sw__style_kind kind, float value)
@@ -1041,12 +1088,16 @@ static inline sw_style sw__style(enum sw__style_kind kind, float value)
 	}
 SW__NUMBER(w, SW__W, 4)
 SW__NUMBER(h, SW__H, 4)
+SW__NUMBER(min_w, SW__MIN_W, 4)
+SW__NUMBER(max_w, SW__MAX_W, 4)
 SW__NUMBER(p, SW__P, 4)
 SW__NUMBER(px, SW__PX, 4)
 SW__NUMBER(py, SW__PY, 4)
 SW__NUMBER(gap, SW__GAP, 4)
 SW__NUMBER(w_px, SW__W, 1)
 SW__NUMBER(h_px, SW__H, 1)
+SW__NUMBER(min_w_px, SW__MIN_W, 1)
+SW__NUMBER(max_w_px, SW__MAX_W, 1)
 SW__NUMBER(p_px, SW__P, 1)
 SW__NUMBER(px_px, SW__PX, 1)
 SW__NUMBER(py_px, SW__PY, 1)
@@ -1054,6 +1105,10 @@ SW__NUMBER(gap_px, SW__GAP, 1)
 SW__NUMBER(grow, SW__GROW, 1)
 SW__NUMBER(text_px, SW__TEXT_SIZE, 1)
 SW__NUMBER(rounded_px, SW__ROUNDED, 1)
+SW__NUMBER(rounded_l_px, SW__ROUNDED_L, 1)
+SW__NUMBER(rounded_r_px, SW__ROUNDED_R, 1)
+SW__NUMBER(rounded_t_px, SW__ROUNDED_T, 1)
+SW__NUMBER(rounded_b_px, SW__ROUNDED_B, 1)
 SW__NUMBER(left, SW__LEFT, 4)
 SW__NUMBER(top, SW__TOP, 4)
 SW__NUMBER(right, SW__RIGHT, 4)
@@ -1142,6 +1197,19 @@ static inline sw_style sw__cache(uint32_t version)
 	.error_content = SW__IS(k, SW_ERROR_CONTENT),         \
 	.muted = SW__IS(k, SW_MUTED)
 
+#define SW__ROUNDED_STYLES(k, px_fn) \
+	{ .none = SW__IS(k, 0),      \
+	  .xs = SW__IS(k, 2),        \
+	  .sm = SW__IS(k, 4),        \
+	  .md = SW__IS(k, 6),        \
+	  .lg = SW__IS(k, 8),        \
+	  .xl = SW__IS(k, 12),       \
+	  ._2xl = SW__IS(k, 16),     \
+	  ._3xl = SW__IS(k, 24),     \
+	  ._4xl = SW__IS(k, 32),     \
+	  .full = SW__IS(k, 9999),   \
+	  .px = px_fn }
+
 static const struct sw__styles sw_s SW__UNUSED = {
 	.flex_row = SW__IS(SW__DIR, 1),
 	.flex_col = SW__IS(SW__DIR, 0),
@@ -1154,6 +1222,10 @@ static const struct sw__styles sw_s SW__UNUSED = {
 	.h_full = SW__IS(SW__H_FULL, 0),
 	.w_auto = SW__IS(SW__W_AUTO, 0),
 	.h_auto = SW__IS(SW__H_AUTO, 0),
+	.min_w = sw__min_w,
+	.max_w = sw__max_w,
+	.min_w_px = sw__min_w_px,
+	.max_w_px = sw__max_w_px,
 	.p = sw__p,
 	.px = sw__px,
 	.py = sw__py,
@@ -1205,17 +1277,14 @@ static const struct sw__styles sw_s SW__UNUSED = {
 		  .right = SW__IS(SW__TEXT_ALIGN, 3),
 		  SW__ROLE_STYLES(SW__TEXT) },
 	.font = { .bold = SW__IS(SW__BOLD, 1) },
-	.rounded = { .none = SW__IS(SW__ROUNDED, 0),
-		     .xs = SW__IS(SW__ROUNDED, 2),
-		     .sm = SW__IS(SW__ROUNDED, 4),
-		     .md = SW__IS(SW__ROUNDED, 6),
-		     .lg = SW__IS(SW__ROUNDED, 8),
-		     .xl = SW__IS(SW__ROUNDED, 12),
-		     ._2xl = SW__IS(SW__ROUNDED, 16),
-		     ._3xl = SW__IS(SW__ROUNDED, 24),
-		     ._4xl = SW__IS(SW__ROUNDED, 32),
-		     .full = SW__IS(SW__ROUNDED, 9999),
-		     .px = sw__rounded_px },
+	.hover = { .bg = { SW__ROLE_STYLES(SW__HOVER_BG),
+			   .transparent = SW__IS(SW__HOVER_BG, -1) },
+		   .text = { SW__ROLE_STYLES(SW__HOVER_TEXT) } },
+	.rounded = SW__ROUNDED_STYLES(SW__ROUNDED, sw__rounded_px),
+	.rounded_l = SW__ROUNDED_STYLES(SW__ROUNDED_L, sw__rounded_l_px),
+	.rounded_r = SW__ROUNDED_STYLES(SW__ROUNDED_R, sw__rounded_r_px),
+	.rounded_t = SW__ROUNDED_STYLES(SW__ROUNDED_T, sw__rounded_t_px),
+	.rounded_b = SW__ROUNDED_STYLES(SW__ROUNDED_B, sw__rounded_b_px),
 	.primary = SW__IS(SW__INTENT, SW_PRIMARY),
 	.secondary = SW__IS(SW__INTENT, SW_SECONDARY),
 	.accent = SW__IS(SW__INTENT, SW_ACCENT),

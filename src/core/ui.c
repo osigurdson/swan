@@ -118,9 +118,12 @@ struct node {
 	uint32_t text; /* from sw_s.text */
 	uint32_t content; /* the text colour here, and for children */
 	uint32_t parent_content;
+	/* From sw_s.hover, and whether the mouse is there to show them. */
+	bool hovers, hovered, hover_has_bg, hover_has_text, hover_clear;
+	uint32_t hover_bg, hover_bg_content, hover_text;
 	uint32_t surface; /* the background colour here, painted or inherited */
 	uint32_t parent_surface; /* the background colour behind this node */
-	float radius; /* -1: the default for the kind */
+	struct corners radius; /* -1: the default for the kind */
 	long text_at; /* arena offset, or NO_TEXT */
 	long data_at;
 	size_t bytes;
@@ -356,7 +359,7 @@ static int add_node(sw_ui *ui, enum kind kind, const char *call)
 		.kind = (unsigned char)kind,
 		.size = SIZE_MD,
 		.text_px = TEXT_PX,
-		.radius = -1,
+		.radius = canvas_corners(-1),
 		.bg_alpha = 255,
 		.text_at = NO_TEXT,
 		.content = inherited,
@@ -390,6 +393,7 @@ static float style_number(sw_style s, const char *call, const char *what)
 static uint64_t next_identity(sw_ui *ui, uint64_t base, bool keyed);
 static uint64_t identity(sw_ui *ui, const char *site, enum kind kind);
 static void tell_pointer(sw_ui *ui, int id);
+static const struct hit *last_hit(sw_ui *ui, uint64_t id);
 static uint64_t mix_id(uint64_t x);
 
 /* Every item with the style takes a turn, whether its condition holds or not,
@@ -407,6 +411,46 @@ static void scroll_into_view(sw_ui *ui, int id, bool condition)
 			v->current_id = item;
 		}
 	}
+}
+
+static void round_side(struct node *n, unsigned kind, float radius,
+		       const char *call)
+{
+	static const unsigned char sides[][2] = {
+		[SW__ROUNDED_L - SW__ROUNDED_L] = { TOP_LEFT, BOTTOM_LEFT },
+		[SW__ROUNDED_R - SW__ROUNDED_L] = { TOP_RIGHT, BOTTOM_RIGHT },
+		[SW__ROUNDED_T - SW__ROUNDED_L] = { TOP_LEFT, TOP_RIGHT },
+		[SW__ROUNDED_B - SW__ROUNDED_L] = { BOTTOM_LEFT, BOTTOM_RIGHT },
+	};
+
+	if (n->kind == K_SPACE && n->id)
+		misuse(call,
+		       "sw_s.rounded_l, rounded_r, rounded_t and rounded_b aren't for buttons and other controls; use sw_s.rounded");
+	for (int i = 0; i < 2; i++)
+		n->radius.at[sides[kind - SW__ROUNDED_L][i]] = radius;
+}
+
+static void set_hover(sw_ui *ui, struct node *n, sw_style s, const char *call)
+{
+	if (n->kind == K_SPACE && n->id)
+		misuse(call,
+		       "sw_s.hover isn't for buttons and other controls, which have a hover look of their own");
+	if (n->field ||
+	    (n->kind != K_DIV && n->kind != K_LABEL && n->kind != K_SPACE))
+		misuse(call, "sw_s.hover is for divs, labels and sw_space");
+	n->hovers = true;
+	if (s.kind == SW__HOVER_TEXT) {
+		n->hover_has_text = true;
+		n->hover_text = theme_color(ui, s.value, call);
+		return;
+	}
+	n->hover_has_bg = true;
+	n->hover_clear = s.value == -1;
+	if (n->hover_clear)
+		return;
+	n->hover_bg = theme_color(ui, s.value, call);
+	n->hover_bg_content =
+		ui->theme->colors[content_of((sw_color)(int)s.value)];
 }
 
 /* One style, or each of a bundle's in turn. */
@@ -455,6 +499,12 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 	case SW__H:
 		l->h_mode = LAYOUT_FIXED;
 		l->h = style_number(s, call, "sw_s.h");
+		break;
+	case SW__MIN_W:
+		l->floor_w = style_number(s, call, "sw_s.min_w");
+		break;
+	case SW__MAX_W:
+		l->cap_w = style_number(s, call, "sw_s.max_w");
 		break;
 	case SW__W_AUTO:
 		l->w_mode = LAYOUT_AUTO;
@@ -584,7 +634,19 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		n->text = theme_color(ui, s.value, call);
 		break;
 	case SW__ROUNDED:
-		n->radius = style_number(s, call, "sw_s.rounded");
+		n->radius =
+			canvas_corners(style_number(s, call, "sw_s.rounded"));
+		break;
+	case SW__ROUNDED_L:
+	case SW__ROUNDED_R:
+	case SW__ROUNDED_T:
+	case SW__ROUNDED_B:
+		round_side(n, s.kind, style_number(s, call, "sw_s.rounded"),
+			   call);
+		break;
+	case SW__HOVER_BG:
+	case SW__HOVER_TEXT:
+		set_hover(ui, n, s, call);
 		break;
 	case SW__AUTOFOCUS:
 		if (n->kind != K_INPUT && !n->field)
@@ -652,6 +714,49 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 	}
 }
 
+/* The colours that the styles come to, once each has been applied. */
+static void set_colors(struct node *n)
+{
+	bool edge = n->kind == K_DIV && n->variant == VARIANT_OUTLINE;
+	if (n->has_bg && !edge) {
+		n->surface = n->bg;
+	}
+	n->content = n->has_text ? n->text :
+		     n->has_bg	 ? (edge ? n->bg : n->bg_content) :
+				   n->parent_content;
+	/* Contrast and hover colours are mixed from the solid colour. */
+	if (n->has_bg) {
+		n->bg = (n->bg & 0xffffff) | (uint32_t)n->bg_alpha << 24;
+		n->has_bg = n->bg_alpha > 0;
+	}
+}
+
+/* Once a node with sw_s.hover has its identity. As in tell_pointer, where the
+ * mouse is comes from the last frame. */
+static void show_hover(sw_ui *ui, int id)
+{
+	struct node *n = &ui->nodes[id];
+
+	if (!n->hovers)
+		return;
+	const struct hit *hit = last_hit(ui, n->identity);
+#ifdef SWAN_BACKDROP
+	if (ui->input_blocked)
+		hit = NULL;
+#endif
+	n->hovered = hit && hit->over;
+	if (n->hovered && n->hover_has_bg) {
+		n->has_bg = !n->hover_clear;
+		n->bg = n->hover_bg;
+		n->bg_content = n->hover_bg_content;
+	}
+	if (n->hovered && n->hover_has_text) {
+		n->has_text = true;
+		n->text = n->hover_text;
+	}
+	set_colors(n);
+}
+
 static void apply_styles(sw_ui *ui, int id, const sw_style *styles, int count,
 			 const char *call)
 {
@@ -668,17 +773,8 @@ static void apply_styles(sw_ui *ui, int id, const sw_style *styles, int count,
 		misuse(call,
 		       "sw_s.overflow_y_auto scrolls children that stack, so it can't go with sw_s.flex_row");
 	}
-	bool edge = n->kind == K_DIV && n->variant == VARIANT_OUTLINE;
-	if (n->has_bg && !edge) {
-		n->surface = n->bg;
-	}
-	n->content = n->has_text ? n->text :
-		     n->has_bg	 ? (edge ? n->bg : n->bg_content) :
-				   n->parent_content;
-	/* Contrast and hover colours are mixed from the solid colour. */
-	if (n->has_bg) {
-		n->bg = (n->bg & 0xffffff) | (uint32_t)n->bg_alpha << 24;
-		n->has_bg = n->bg_alpha > 0;
+	if (!n->hovers) {
+		set_colors(n); /* or show_hover does, when it is known */
 	}
 	if (l->absolute) {
 		layout_detach(ui->layout, id);
@@ -687,9 +783,11 @@ static void apply_styles(sw_ui *ui, int id, const sw_style *styles, int count,
 		       "sw_s.inset, top, right, bottom and left need sw_s.absolute");
 	}
 	/* The kinds with a call site of their own do this themselves. */
-	if (n->pointer_count && n->kind != K_DIV && n->kind != K_SPACE) {
+	if ((n->pointer_count || n->hovers) && n->kind != K_DIV &&
+	    n->kind != K_SPACE) {
 		n->identity = identity(ui, "pointer", n->kind);
 		tell_pointer(ui, id);
+		show_hover(ui, id);
 	}
 }
 
@@ -838,6 +936,7 @@ void sw_div_begin_at(const char *site, sw_ui *ui, const sw_style *styles,
 	ui->scope[ui->depth] = identity(ui, own ? own : site, K_DIV);
 	ui->nodes[id].identity = ui->scope[ui->depth];
 	tell_pointer(ui, id);
+	show_hover(ui, id);
 	if (ui->nodes[id].overflow_y)
 		begin_view(ui, id, ui->scope[ui->depth]);
 	ui->keyed[ui->depth] = false;
@@ -1478,10 +1577,12 @@ sw_rect sw_space_at(const char *site, sw_ui *ui, int w, int h,
 	n->identity = identity(ui, n->id ? n->id : site, K_SPACE);
 	if (!n->disabled)
 		tell_pointer(ui, id);
+	show_hover(ui, id);
 	ui->draw_node = id;
 
 	bool sized = l->w_mode != LAYOUT_AUTO || l->h_mode != LAYOUT_AUTO ||
-		     l->grow > 0 || n->w_auto || n->h_auto;
+		     l->grow > 0 || n->w_auto || n->h_auto ||
+		     layout_limit_w(l, (float)w) != (float)w;
 	set_natural(ui, id, (float)w, (float)h);
 	if (l->w_mode == LAYOUT_AUTO && !n->w_auto) {
 		l->w_mode = LAYOUT_FIXED;
@@ -1501,7 +1602,8 @@ sw_rect sw_space_at(const char *site, sw_ui *ui, int w, int h,
 
 	/* Until it has been laid out, the best guess. */
 	n->sized = true;
-	n->told_w = l->w_mode == LAYOUT_FIXED ? iround(l->w) : w;
+	n->told_w = iround(
+		layout_limit_w(l, l->w_mode == LAYOUT_FIXED ? l->w : (float)w));
 	n->told_h = l->h_mode == LAYOUT_FIXED ? iround(l->h) : h;
 	/* They come in the same order each frame, so this is quick. */
 	for (int i = 0, at = ui->next_size; i < ui->size_count; i++, at++) {
@@ -2058,6 +2160,28 @@ static struct rect to_buffer(const sw_ui *ui, float x, float y, float w,
 	return (struct rect){ x0, y0, x1 - x0, y1 - y0 };
 }
 
+/* A node's corners in buffer pixels, as they fit in r. unset is for those
+ * without a style. */
+static struct corners node_corners(const sw_ui *ui, const struct node *n,
+				   struct rect r, float unset)
+{
+	struct corners c;
+
+	for (int i = 0; i < 4; i++) {
+		float radius = n->radius.at[i] >= 0 ? n->radius.at[i] : unset;
+		c.at[i] = scaled(ui, radius);
+	}
+	return canvas_fit(r, c);
+}
+
+/* The corners of what is line pixels inside. */
+static struct corners inner_corners(struct corners c, int line)
+{
+	for (int i = 0; i < 4; i++)
+		c.at[i] = fmaxf(0, c.at[i] - (float)line);
+	return c;
+}
+
 static struct rect node_rect(const sw_ui *ui, int id)
 {
 	const struct layout_node *l = &ui->layout[id];
@@ -2228,8 +2352,9 @@ static int node_at(const sw_ui *ui, float x, float y, int *hit)
 
 		while (h >= 0 && ui->last_hits[h].node > id)
 			h--;
-		bool takes = h >= 0 && ui->last_hits[h].node == id;
-		if (!takes && !n->has_bg && n->kind != K_SPACE &&
+		bool takes = h >= 0 && ui->last_hits[h].node == id &&
+			     ui->last_hits[h].takes;
+		if (!takes && !n->has_bg && !n->hovers && n->kind != K_SPACE &&
 		    n->kind != K_CUSTOM)
 			continue;
 		if (x >= l->x && x < l->x + l->width && y >= l->y &&
@@ -2496,22 +2621,22 @@ static struct rect paint_field(sw_ui *ui, const struct node *n, struct rect r,
 			       bool active)
 {
 	const uint32_t *colors = ui->theme->colors;
-	float radius = scaled(ui, n->radius >= 0 ? n->radius :
-						   (float)ui->theme->radius);
+	bool ghost = n->variant == VARIANT_GHOST;
+	struct corners corners =
+		node_corners(ui, n, r, ghost ? 0 : (float)ui->theme->radius);
 	int border = iround(scaled(ui, active ? 2 : 1));
-	if (n->variant == VARIANT_GHOST) {
+	if (ghost) {
 		if (n->has_bg)
-			canvas_fill_rounded(&ui->canvas, r,
-					    n->radius >= 0 ? radius : 0, n->bg);
+			canvas_fill_corners(&ui->canvas, r, corners, n->bg);
 		return r;
 	}
-	canvas_fill_rounded(&ui->canvas, r, radius,
+	canvas_fill_corners(&ui->canvas, r, corners,
 			    colors[active ? SW_PRIMARY : SW_BASE_300]);
 	struct rect inner = { r.x + border, r.y + border, r.w - 2 * border,
 			      r.h - 2 * border };
 	if (inner.w > 0 && inner.h > 0)
-		canvas_fill_rounded(&ui->canvas, inner,
-				    fmaxf(0, radius - (float)border),
+		canvas_fill_corners(&ui->canvas, inner,
+				    inner_corners(corners, border),
 				    n->has_bg ? n->bg : colors[SW_BASE_200]);
 	return inner;
 }
@@ -2586,7 +2711,7 @@ static void paint_textarea(sw_ui *ui, int id)
 	ui->canvas.clip = (struct rect){ box.x + border, box.y + border,
 					 box.w - 2 * border,
 					 box.h - 2 * border };
-	ui->canvas.clip_radius = 0;
+	ui->canvas.clip_corners = canvas_corners(0);
 
 	int room = label_room(ui, id), mark = n->marks;
 	sw__text_size(ui, n->text_px);
@@ -2666,7 +2791,7 @@ static void paint_input(sw_ui *ui, int id)
 	ui->canvas.clipped = true;
 	ui->canvas.clip =
 		(struct rect){ r.x + pad, inner.y, r.w - 2 * pad, inner.h };
-	ui->canvas.clip_radius = 0;
+	ui->canvas.clip_corners = canvas_corners(0);
 	sw__text_size(ui, n->text_px);
 	const char *text = text_at(ui, n->text_at);
 	int advance = tiny_font_metrics(ui->font).advance;
@@ -2735,14 +2860,15 @@ static int edge_width(const sw_ui *ui)
 	return line < 1 ? 1 : line;
 }
 
-static void paint_edge(sw_ui *ui, struct rect r, float radius, uint32_t argb,
-		       uint32_t inner)
+static void paint_edge(sw_ui *ui, struct rect r, struct corners corners,
+		       uint32_t argb, uint32_t inner)
 {
 	int line = edge_width(ui);
-	canvas_fill_rounded(&ui->canvas, r, radius, argb);
+	canvas_fill_corners(&ui->canvas, r, corners, argb);
 	r = (struct rect){ r.x + line, r.y + line, r.w - 2 * line,
 			   r.h - 2 * line };
-	canvas_fill_rounded(&ui->canvas, r, radius - (float)line, inner);
+	canvas_fill_corners(&ui->canvas, r, inner_corners(corners, line),
+			    inner);
 }
 
 /* Where a child surface goes: in whole logical pixels, as subsurfaces need, and
@@ -2767,11 +2893,9 @@ static void paint_node(sw_ui *ui, int id)
 		paint_field(ui, n, r, ui->focus == ui->nodes[id + 1].identity);
 	} else if (n->has_bg && n->kind == K_DIV &&
 		   n->variant == VARIANT_OUTLINE) {
-		paint_edge(ui, r, scaled(ui, n->radius > 0 ? n->radius : 0),
-			   n->bg, n->surface);
+		paint_edge(ui, r, node_corners(ui, n, r, 0), n->bg, n->surface);
 	} else if (n->has_bg && n->kind != K_INPUT && n->kind != K_CUSTOM) {
-		canvas_fill_rounded(&ui->canvas, r,
-				    scaled(ui, n->radius > 0 ? n->radius : 0),
+		canvas_fill_corners(&ui->canvas, r, node_corners(ui, n, r, 0),
 				    n->bg);
 	}
 	const struct layout_node *box = &ui->layout[id];
@@ -2816,10 +2940,10 @@ static void paint_node(sw_ui *ui, int id)
 		break;
 	case K_CUSTOM: {
 		if (!n->paint) {
-			canvas_erase(&ui->canvas,
-				     scale_rect(surface_box(ui, id),
-						ui->scale120),
-				     scaled(ui, fmaxf(n->radius, 0)));
+			struct rect hole =
+				scale_rect(surface_box(ui, id), ui->scale120);
+			canvas_erase(&ui->canvas, hole,
+				     node_corners(ui, n, hole, 0));
 			break;
 		}
 		if (r.w <= 0 || r.h <= 0) {
@@ -2836,11 +2960,12 @@ static void paint_node(sw_ui *ui, int id)
 			.y = r.y
 		};
 		/* Clips don't nest: inside a sw_clip, that one counts. */
-		bool round = n->radius > 0 && !ui->canvas.clipped;
+		struct corners corners = node_corners(ui, n, r, 0);
+		bool round = canvas_rounded(corners) && !ui->canvas.clipped;
 		if (round) {
 			ui->canvas.clipped = true;
 			ui->canvas.clip = r;
-			ui->canvas.clip_radius = scaled(ui, n->radius);
+			ui->canvas.clip_corners = corners;
 		}
 		n->paint(&target.canvas,
 			 n->bytes ? ui->arena + n->data_at : NULL, n->bytes);
@@ -2875,8 +3000,9 @@ struct snapshot {
 	uint32_t version;
 	int parent;
 	unsigned char kind;
-	bool cached, background, disabled, overflow_y, direct;
-	float hole_radius; /* of a direct one */
+	bool cached, background, hovered, disabled, overflow_y, direct;
+	uint32_t window; /* the window's own colour */
+	struct corners hole; /* of a direct one */
 	struct layout_scroll scroll;
 	int told_w, told_h;
 	uint32_t drawing;
@@ -2896,22 +3022,25 @@ static bool empty(struct rect r)
 	return r.w <= 0 || r.h <= 0;
 }
 
-/* Is r, with corners rounded to own, all inside box with corners rounded to
- * radius? */
-static bool inside_rounded(struct rect r, float own, struct rect box,
-			   float radius)
+/* Is r, with its own corners, all inside box with its corners? */
+static bool inside_rounded(struct rect r, struct corners own, struct rect box,
+			   struct corners corners)
 {
 	struct rect both = intersect(r, box);
 	if (both.w != r.w || both.h != r.h)
 		return false;
-	float left = (float)(r.x - box.x), top = (float)(r.y - box.y);
-	float right = (float)(box.x + box.w - r.x - r.w);
-	float bottom = (float)(box.y + box.h - r.y - r.h);
-	/* How far apart the centres of the two curves are. */
-	float x = radius - own - fminf(left, right);
-	float y = radius - own - fminf(top, bottom);
-	return x <= 0 || y <= 0 ||
-	       x * x + y * y <= (radius - own) * (radius - own);
+	int left = r.x - box.x, right = box.x + box.w - r.x - r.w;
+	int top = r.y - box.y, bottom = box.y + box.h - r.y - r.h;
+	for (int i = 0; i < 4; i++) {
+		int across = i == TOP_LEFT || i == BOTTOM_LEFT ? left : right;
+		int down = i == TOP_LEFT || i == TOP_RIGHT ? top : bottom;
+		/* How far apart the centres of the two curves are. */
+		float more = corners.at[i] - own.at[i];
+		float x = more - (float)across, y = more - (float)down;
+		if (x > 0 && y > 0 && x * x + y * y > more * more)
+			return false;
+	}
+	return true;
 }
 
 /* The buffer pixels that a step of painting may touch. */
@@ -2940,10 +3069,10 @@ static struct rect paint_reach(sw_ui *ui, const struct paint *p)
 	return r;
 }
 
-/* The colour behind r with its corners rounded to own, before paint[at]. False if it isn't one opaque
- * colour: a child surface shows only itself, so it needs to know. */
-static bool plain_background(sw_ui *ui, int at, struct rect r, float own,
-			     uint32_t *color)
+/* The colour behind r with its own corners, before paint[at]. False if it isn't
+ * one opaque colour: a child surface shows only itself, so it needs to know. */
+static bool plain_background(sw_ui *ui, int at, struct rect r,
+			     struct corners own, uint32_t *color)
 {
 	for (int i = at - 1; i >= 0; i--) {
 		const struct paint *p = &ui->paint[i];
@@ -2959,18 +3088,18 @@ static bool plain_background(sw_ui *ui, int at, struct rect r, float own,
 		if (!box)
 			return false;
 		struct rect inner = node_rect(ui, p->node);
-		float radius = scaled(ui, fmaxf(n->radius, 0));
+		struct corners corners = node_corners(ui, n, inner, 0);
 		*color = n->bg;
 		if (n->kind == K_DIV && n->variant == VARIANT_OUTLINE) {
 			int line = edge_width(ui);
 			inner = (struct rect){ inner.x + line, inner.y + line,
 					       inner.w - 2 * line,
 					       inner.h - 2 * line };
-			radius = fmaxf(0, radius - (float)line);
+			corners = inner_corners(corners, line);
 			*color = n->surface;
 		}
 		return *color >> 24 == 255 &&
-		       inside_rounded(r, own, inner, radius);
+		       inside_rounded(r, own, inner, corners);
 	}
 	*color = ui->theme->colors[SW_BASE_100];
 	return true;
@@ -3065,10 +3194,11 @@ void sw__place_surfaces(sw_ui *ui, surface_place_fn place)
 					  pixels.h;
 		at.crop = shown_part(ui, n, at.box);
 		bool whole = !memcmp(&at.crop, &at.box, sizeof at.box);
-		float round = whole ? scaled(ui, fmaxf(n->radius, 0)) : 0;
+		struct rect crop = scale_rect(at.crop, ui->scale120);
+		struct corners round = whole ? node_corners(ui, n, crop, 0) :
+					       canvas_corners(0);
 		if (clipped || at.width <= 0 || at.height <= 0 ||
-		    !plain_background(ui, i, scale_rect(at.crop, ui->scale120),
-				      round, &at.background))
+		    !plain_background(ui, i, crop, round, &at.background))
 			at.crop = (struct rect){ 0 };
 		/* Even with nothing to show, so it keeps its place in the pool. */
 		if (place(ui, &at, n->bytes ? ui->arena + n->data_at : NULL,
@@ -3211,8 +3341,11 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 					 .drawing = n->drawing,
 					 .direct = n->kind == K_CUSTOM &&
 						   !n->paint,
+					 .hovered = n->hovered,
+					 .window = i ? 0 : n->bg,
 					 .background = n->has_bg };
-		next.hole_radius = next.direct ? n->radius : 0;
+		if (next.direct)
+			next.hole = n->radius;
 		next.overflow_y = n->overflow_y;
 		if (n->overflow_y)
 			next.scroll = *ui->layout[i].scroll;
@@ -3220,9 +3353,10 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 		if (!full) {
 			if (old->kind != n->kind ||
 			    old->direct != next.direct ||
-			    old->hole_radius != next.hole_radius ||
+			    memcmp(&old->hole, &next.hole, sizeof next.hole) ||
 			    old->parent != parent || old->cached != n->cached ||
-			    old->background != n->has_bg ||
+			    (old->background != n->has_bg && !n->hovers) ||
+			    old->window != next.window ||
 			    old->overflow_y != n->overflow_y) {
 				full = true;
 			} else if (memcmp(&old->bounds, &r, sizeof r)) {
@@ -3243,6 +3377,7 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 				    old->disabled != next.disabled ||
 				    old->told_w != next.told_w ||
 				    old->told_h != next.told_h ||
+				    old->hovered != next.hovered ||
 				    old->drawing != next.drawing ||
 				    (n->moves && n->paint)) {
 					damage(c, ui->nodes[n->owner].region);
@@ -3257,8 +3392,9 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 				/* Uncached custom paint and overflowing text can extend outside their layout boxes. */
 				full = true;
 			} else if (i && !next.direct && /* the hole stays */
-				   (n->has_bg || (!ui->layout[i].container &&
-						  n->kind != K_SPACER))) {
+				   (n->has_bg || old->background ||
+				    (!ui->layout[i].container &&
+				     n->kind != K_SPACER))) {
 				damage(c, r);
 			}
 		}
@@ -3374,8 +3510,11 @@ static void paint_all(sw_ui *ui)
 			break;
 		case P_BORDER: {
 			struct rect r = custom_rect(ui, p);
-			paint_edge(ui, r, scaled(ui, (float)p->radius), p->line,
-				   p->argb);
+			paint_edge(ui, r,
+				   canvas_fit(r,
+					      canvas_corners(scaled(
+						      ui, (float)p->radius))),
+				   p->line, p->argb);
 			break;
 		}
 		case P_LINE: {
@@ -3409,7 +3548,9 @@ static void paint_all(sw_ui *ui)
 		case P_CLIP_BEGIN:
 			ui->canvas.clipped = true;
 			ui->canvas.clip = custom_rect(ui, p);
-			ui->canvas.clip_radius = scaled(ui, (float)p->radius);
+			ui->canvas.clip_corners = canvas_fit(
+				ui->canvas.clip,
+				canvas_corners(scaled(ui, (float)p->radius)));
 			break;
 		case P_CLIP_END:
 			ui->canvas.clipped = false;
@@ -3475,27 +3616,39 @@ static bool is_node(const sw_ui *ui, int node, uint64_t id)
 	return false;
 }
 
+static uint64_t hover_under(const sw_ui *ui)
+{
+	return ui->pointer_inside ?
+		       ui_hover_at(ui, ui->pointer_x, ui->pointer_y) :
+		       UI_NO_WIDGET;
+}
+
 /* The pointer is over the topmost widget there and every div around it, as
- * with :hover in CSS. A widget that is held keeps it from the others. Call
- * before a new frame replaces the nodes. */
+ * with :hover in CSS. A widget that is held keeps it from the others, but not
+ * from an sw_s.hover inside it. Call before a new frame replaces the nodes. */
 static void find_over(sw_ui *ui)
 {
 	const struct hit *top = hit_under(ui);
 
-	int from = top ? top->node : 0;
+	int from = top ? top->node : 0, unused;
+	/* What sw_s.hover goes by: it may be something that takes no clicks. */
+	int seen = ui->pointer_inside ? node_at(ui, (float)ui->pointer_x,
+						(float)ui->pointer_y, &unused) :
+					0;
 
 	if (ui->pressed) {
 		while (from && !is_node(ui, from, ui->pressed))
 			from = ui->layout[from].parent;
+		seen = from ? seen : 0;
 	}
 	for (int i = 0; i < ui->last_hit_count; i++) {
 		struct hit *hit = &ui->last_hits[i];
-		int node = from;
+		int node = hit->takes ? from : seen;
 		while (node > hit->node)
 			node = ui->layout[node].parent;
 		hit->over = node && node == hit->node;
 	}
-	uint64_t id = top ? top->id : UI_NO_WIDGET;
+	uint64_t id = hover_under(ui);
 	if (id != ui->top)
 		ui->stirred = true;
 	ui->top = id;
@@ -3516,6 +3669,41 @@ static const struct hit *pointer_target(const sw_ui *ui)
 		}
 	}
 	return NULL;
+}
+
+/* Only what makes sense on a window. Its size is the app's width and height. */
+static void check_window_style(sw_style s)
+{
+	switch (s.kind) {
+	case SW__BUNDLE:
+		if (!s.list || s.list[0].kind != SW__BUNDLE_START)
+			break; /* apply_style says that it is gone */
+		for (int i = 1; i <= s.count; i++)
+			check_window_style(s.list[i]);
+		break;
+	case SW__ARRAY:
+		for (int i = 0; s.list && i < s.count; i++)
+			check_window_style(s.list[i]);
+		break;
+	case SW__P:
+	case SW__PX:
+	case SW__PY:
+	case SW__GAP:
+	case SW__DIR:
+	case SW__JUSTIFY:
+	case SW__ITEMS:
+	case SW__BG:
+	case SW__TEXT:
+		break;
+	case SW__W:
+	case SW__H:
+		misuse("sw_app.style",
+		       "sw_s.w and sw_s.h aren't for the window; set the app's width and height");
+		break;
+	default:
+		misuse("sw_app.style",
+		       "the window takes only padding, gap, flex_row, justify, items, bg and text; put other styles on a sw_div in it");
+	}
 }
 
 static void build_frame(sw_ui *ui)
@@ -3559,6 +3747,10 @@ static void build_frame(sw_ui *ui)
 		l->pad[side] = ROOT_PADDING;
 	}
 	ui->stack[ui->depth++] = root;
+	if (ui->app->style.kind != SW__END) {
+		check_window_style(ui->app->style);
+		apply_styles(ui, root, &ui->app->style, 1, "sw_app.style");
+	}
 
 #ifdef SWAN_BACKDROP
 	ui->input_blocked = false;
@@ -3717,8 +3909,10 @@ static void prepare_frame(sw_ui *ui, uint32_t *pixels, int width, int height)
 		if (ui->input_blocked)
 			continue;
 #endif
-		if (ui->nodes[id].disabled || (ui->nodes[id].kind != K_INPUT &&
-					       !ui->nodes[id].pointer_count)) {
+		bool takes = ui->nodes[id].kind == K_INPUT ||
+			     ui->nodes[id].pointer_count;
+		if (ui->nodes[id].disabled ||
+		    (!takes && !ui->nodes[id].hovers)) {
 			continue;
 		}
 		const struct layout_node *l = &ui->layout[id];
@@ -3733,6 +3927,7 @@ static void prepare_frame(sw_ui *ui, uint32_t *pixels, int width, int height)
 				     .y = l->y,
 				     .w = l->width,
 				     .h = l->height,
+				     .takes = takes,
 				     .pointer = ui->nodes[id].asks_all,
 				     .follows =
 					     ui->nodes[id].asks_all &&
@@ -3768,8 +3963,7 @@ static void prepare_frame(sw_ui *ui, uint32_t *pixels, int width, int height)
 	if (ui->input_blocked)
 		return;
 #endif
-	const struct hit *top = hit_under(ui);
-	if ((top ? top->id : UI_NO_WIDGET) != ui->top)
+	if (hover_under(ui) != ui->top)
 		ui->acted = true;
 }
 
@@ -3824,7 +4018,19 @@ uint64_t ui_widget_at(const sw_ui *ui, int x, int y)
 	 * it is in, as an event bubbles in a browser. */
 	for (int i = ui->last_hit_count - 1; node > 0 && i >= 0; i--) {
 		const struct hit *h = &ui->last_hits[i];
-		if (h->node < node && inside(ui, node, h->node))
+		if (h->takes && h->node < node && inside(ui, node, h->node))
+			return h->id;
+	}
+	return UI_NO_WIDGET;
+}
+
+uint64_t ui_hover_at(const sw_ui *ui, int x, int y)
+{
+	int hit, node = node_at(ui, (float)x, (float)y, &hit);
+
+	for (int i = ui->last_hit_count - 1; node > 0 && i >= 0; i--) {
+		const struct hit *h = &ui->last_hits[i];
+		if (h->node <= node && inside(ui, node, h->node))
 			return h->id;
 	}
 	return UI_NO_WIDGET;

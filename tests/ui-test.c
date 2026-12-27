@@ -38,6 +38,9 @@ static void test_styles(void)
 	CHECK(sw_s.w_px(70).value == 70);
 	CHECK(sw_s.gap_px(3).value == 3);
 	CHECK(sw_s.grow(2).value == 2);
+	CHECK(sw_s.min_w(8).value == 32 && sw_s.max_w_px(70).value == 70);
+	CHECK(sw_s.rounded_l.xl.value == sw_s.rounded.xl.value);
+	CHECK(sw_s.rounded_b.px(3).value == 3);
 	CHECK(sw_s.rounded.sm.value == 4);
 	CHECK(sw_s.rounded.lg.value == 8);
 	CHECK(sw_s.text.xs.value == 12);
@@ -260,6 +263,87 @@ static void test_flex_minimum(void)
 }
 
 /* Equal columns filled row by row, as CSS lays out grid-cols-2. */
+static void test_width_limits(void)
+{
+	struct layout_node n[6];
+	int count = 0;
+	int row = add_box(n, &count, -1, LAYOUT_ROW);
+	n[row].gap = 10;
+	int a = add_box(n, &count, row, LAYOUT_COL);
+	int b = add_box(n, &count, row, LAYOUT_COL);
+	int c = add_box(n, &count, row, LAYOUT_COL);
+	int in = add(n, &count, b, 100, 20);
+	n[a].grow = n[b].grow = n[c].grow = 1;
+	n[a].basis_zero = n[b].basis_zero = n[c].basis_zero = true;
+
+	/* What one can't use goes to the others. */
+	n[a].cap_w = 40;
+	lay_out(n, count, 320, 50);
+	CHECK(NEAR(n[a].width, 40) && NEAR(n[b].width, 130));
+	CHECK(NEAR(n[c].width, 130) && NEAR(n[c].x, 190));
+
+	/* One needs more and one can use less. CSS settles the minimum first,
+	 * as it pushes the harder, and then nobody is over the maximum. */
+	lay_out(n, count, 150, 50);
+	CHECK(NEAR(n[b].width, 100) && NEAR(n[a].width, 15));
+	CHECK(NEAR(n[c].width, 15));
+
+	/* A minimum replaces what the contents need. */
+	n[b].floor_w = 0;
+	lay_out(n, count, 110, 50);
+	CHECK(NEAR(n[a].width, 30) && NEAR(n[b].width, 30));
+	CHECK(NEAR(n[in].width, 100));
+	n[b].floor_w = 50;
+	lay_out(n, count, 110, 50);
+	CHECK(NEAR(n[a].width, 20) && NEAR(n[b].width, 50));
+
+	/* With all of them at the maximum, justify has what is left. */
+	n[b].floor_w = -1;
+	n[a].cap_w = n[b].cap_w = n[c].cap_w = 40;
+	n[a].grow = 0.1f;
+	n[b].grow = 0.2f;
+	n[c].grow = 0.3f;
+	n[row].justify = LAYOUT_END;
+	lay_out(n, count, 320, 50);
+	CHECK(NEAR(n[a].x, 180) && NEAR(n[c].x + n[c].width, 320));
+
+	/* The minimum wins. */
+	n[a].floor_w = 60;
+	lay_out(n, count, 320, 50);
+	CHECK(NEAR(n[a].width, 60) && NEAR(n[b].width, 40));
+
+	/* Short of room, one goes down to its minimum and the other further. */
+	count = 0;
+	row = add_box(n, &count, -1, LAYOUT_ROW);
+	a = add(n, &count, row, 100, 20);
+	b = add(n, &count, row, 100, 20);
+	n[a].shrinks = n[b].shrinks = true;
+	n[a].min_w = n[b].min_w = 10;
+	n[a].floor_w = 80;
+	lay_out(n, count, 120, 50);
+	CHECK(NEAR(n[a].width, 80) && NEAR(n[b].width, 40));
+
+	/* Stacked, in a grid and laid over, it stops at the maximum too. */
+	count = 0;
+	int col = add_box(n, &count, -1, LAYOUT_COL);
+	n[col].items = LAYOUT_STRETCH;
+	a = add(n, &count, col, 20, 20);
+	b = add(n, &count, col, 20, 20);
+	int over = add(n, &count, col, 20, 20);
+	layout_detach(n, over);
+	n[over].pin = 15;
+	n[a].cap_w = n[over].cap_w = 50;
+	n[b].w_mode = LAYOUT_FULL;
+	n[b].floor_w = 300;
+	lay_out(n, count, 200, 90);
+	CHECK(NEAR(n[a].width, 50) && NEAR(n[a].x, 0));
+	CHECK(NEAR(n[b].width, 300));
+	CHECK(NEAR(n[over].width, 50) && NEAR(n[over].height, 90));
+	n[col].columns = 2;
+	lay_out(n, count, 200, 90);
+	CHECK(NEAR(n[a].width, 50) && NEAR(n[b].x, 100));
+}
+
 static void test_grid(void)
 {
 	struct layout_node n[6];
@@ -817,13 +901,32 @@ static void opacity_misuse_draw(sw_ui *ui, void *data)
 	sw_label(ui, "x", sw_s.bg.primary, sw_s.bg_opacity(101));
 }
 
+static void hover_btn_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_btn(ui, "x", sw_s.hover.bg.primary);
+}
+
+static void round_btn_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_btn(ui, "x", sw_s.rounded_l.lg);
+}
+
+static void max_w_misuse_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_label(ui, "x", sw_s.max_w(-1));
+}
+
 static void test_misuse(void)
 {
 	void (*const draws[])(sw_ui *, void *) = {
 		intent_draw,	      sideways_draw,	   truncate_btn_draw,
 		remember_window_draw, remember_twice_draw, stepper_draw,
 		div_color_draw,	      path_misuse_draw,	   icon_label_draw,
-		inset_misuse_draw,    opacity_misuse_draw
+		inset_misuse_draw,    opacity_misuse_draw, hover_btn_draw,
+		round_btn_draw,	      max_w_misuse_draw
 	};
 
 	for (size_t i = 0; i < sizeof draws / sizeof *draws; i++) {
@@ -836,6 +939,81 @@ static void test_misuse(void)
 			fclose(stderr);
 			if (ui_init(&ui, &app))
 				ui_render(&ui, &pixel, 1, 1);
+			_exit(0);
+		}
+		int status = 0;
+		CHECK(waitpid(child, &status, 0) == child);
+		CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+	}
+}
+
+struct window_seen {
+	sw_pointer first;
+	uint32_t content;
+	int clicks;
+};
+
+static void window_style_draw(sw_ui *ui, void *data)
+{
+	struct window_seen *s = data;
+	s->content = sw_look_of(ui, SW_STYLE()).content;
+	sw_space(ui, 30, 20, sw_s.pointer(&s->first));
+	sw_space(ui, 30, 20);
+	s->clicks += s->first.clicked;
+}
+
+/* sw_app.style: over the defaults, and only what a window can have. */
+static void test_window_style(void)
+{
+	static uint32_t pixels[100 * 100], again[100 * 100];
+	struct window_seen s = { 0 };
+	sw_app app = { .draw = window_style_draw, .state = &s };
+	sw_ui ui;
+
+	CHECK(ui_init(&ui, &app));
+	sw__fit(&ui);
+	CHECK(ui.width == 30 + 16 && ui.height == 20 + 8 + 20 + 16);
+	CHECK(NEAR(ui.layout[1].x, 8) && NEAR(ui.layout[1].y, 8));
+	ui_free(&ui);
+
+	app.style = sw_s.p(0);
+	CHECK(ui_init(&ui, &app));
+	sw__fit(&ui);
+	CHECK(ui.width == 30 && ui.height == 20 + 8 + 20);
+	ui_render(&ui, pixels, ui.width, ui.height);
+	CHECK(NEAR(ui.layout[1].x, 0) && NEAR(ui.layout[1].y, 0));
+	/* A click at the very edge reaches what is there. */
+	ui.pointer_inside = true;
+	ui_move(&ui, 0, 0);
+	ui_press(&ui, ui_widget_at(&ui, 0, 0));
+	ui_release(&ui, ui_widget_at(&ui, 0, 0), 1000);
+	ui_render(&ui, pixels, ui.width, ui.height);
+	CHECK(s.clicks == 1);
+	ui_free(&ui);
+
+	app.style = SW_STYLE(sw_s.p(0), sw_s.gap(0), sw_s.flex_row,
+			     sw_s.justify.end, sw_s.items.end, sw_s.bg.primary);
+	CHECK(ui_init(&ui, &app));
+	ui.width = ui.height = 100;
+	ui_render(&ui, pixels, 100, 100);
+	CHECK(NEAR(ui.layout[1].x, 40) && NEAR(ui.layout[1].y, 80));
+	CHECK(NEAR(ui.layout[2].x, 70));
+	CHECK(pixels[0] == ui.theme->colors[SW_PRIMARY]);
+	CHECK(s.content == ui.theme->colors[SW_PRIMARY_CONTENT]);
+	ui_free(&ui);
+
+	const sw_style wrong[] = { sw_s.w(4),	    sw_s.h(4),
+				   sw_s.absolute,   sw_s.max_w(4),
+				   sw_s.rounded.lg, sw_s.hover.bg.primary,
+				   sw_s.grow(1) };
+	for (size_t i = 0; i < sizeof wrong / sizeof *wrong; i++) {
+		pid_t child = fork();
+		CHECK(child >= 0);
+		if (child == 0) {
+			fclose(stderr);
+			app.style = SW_STYLE(sw_s.p(0), wrong[i]);
+			if (ui_init(&ui, &app))
+				ui_render(&ui, again, 1, 1);
 			_exit(0);
 		}
 		int status = 0;
@@ -2595,6 +2773,208 @@ static void test_layers(void)
 	ui_free(&ui);
 }
 
+struct limits_state {
+	sw_rect space, plain;
+};
+
+static void limits_draw(sw_ui *ui, void *data)
+{
+	struct limits_state *s = data;
+	sw_label(ui, "one two three four", sw_s.max_w_px(72)); /* 1 */
+	sw_label(ui, "one two three four", sw_s.max_w_px(72),
+		 sw_s.truncate); /* 2 */
+	sw_div(ui, sw_s.flex_row) { /* 3 */
+		sw_label(ui, "9%", sw_s.min_w(10), sw_s.text.right);
+		sw_label(ui, "after");
+	}
+	s->space = sw_space(ui, 200, 10, sw_s.w_full, sw_s.max_w_px(90));
+	s->plain = sw_space(ui, 200, 10, sw_s.max_w_px(70));
+}
+
+static void test_limits(void)
+{
+	struct limits_state s;
+	sw_app app = { .draw = limits_draw, .state = &s };
+	sw_ui ui;
+	static uint32_t pixels[300 * 200];
+
+	CHECK(ui_init(&ui, &app));
+	ui.width = 300;
+	ui.height = 200;
+	ui_render(&ui, pixels, 300, 200);
+	CHECK(s.plain.w == 70 && !ui.acted); /* known without another frame */
+	const struct layout_node *l = ui.layout;
+	CHECK(NEAR(l[1].width, 72) && NEAR(l[2].width, 72));
+	/* Its height is for the lines it takes at that width. */
+	CHECK(NEAR(l[1].height, 3 * l[2].height));
+	CHECK(NEAR(l[4].width, 40) && NEAR(l[5].x, 8 + 40 + 8));
+	CHECK(s.space.w == 90);
+	ui_free(&ui);
+}
+
+struct hover_state {
+	sw_pointer card;
+	uint32_t text, surface;
+	int inner;
+	bool cached;
+};
+
+/* Two rows in a card that takes clicks, from (8, 8), 40 px each. */
+static void hover_draw(sw_ui *ui, void *data)
+{
+	struct hover_state *s = data;
+	sw_div(ui, sw_s.gap(0), sw_s.pointer(&s->card), sw_s.bg.base_200) {
+		sw_div(ui, sw_s.hover.bg.primary, sw_s.h_px(40), sw_s.p(1),
+		       sw_s.flex_row) {
+			sw_look look = sw_look_of(ui, SW_STYLE());
+			s->text = look.content;
+			s->surface = look.surface;
+			if (sw_btn(ui, "in", sw_s.sm))
+				s->inner++;
+		}
+		sw_div(ui, sw_s.h_px(40), sw_s.hover.text.error,
+		       s->cached ? sw_s.cache(1) : SW_STYLE(),
+		       sw_s.bg.base_300) {
+			sw_label(ui, "two");
+		}
+	}
+	sw_label(ui, "link", sw_s.hover.text.primary, sw_s.text.muted);
+}
+
+/* Is any pixel from one row to another this colour, as a letter's stem is? */
+static bool shows(const uint32_t *pixels, int from, int to, uint32_t color)
+{
+	for (int i = from * 144; i < to * 144; i++)
+		if (pixels[i] == color)
+			return true;
+	return false;
+}
+
+static void test_hover(void)
+{
+	struct hover_state s = { 0 };
+	sw_app app = { .draw = hover_draw, .state = &s };
+	sw_ui ui;
+	static uint32_t pixels[144 * 112], fresh[144 * 112];
+	CHECK(ui_init(&ui, &app));
+	const uint32_t *colors = ui.theme->colors;
+	ui.width = 144;
+	ui.height = 112;
+	settle(&ui, pixels);
+	CHECK(pixels[45 * 144 + 100] == colors[SW_BASE_200]);
+	uint64_t none = ui_hover_at(&ui, 100, 2);
+
+	/* Entering shows at once. The window can tell that it has to draw. */
+	move_to(&ui, 100, 45);
+	CHECK(ui_hover_at(&ui, 100, 45) != none);
+	CHECK(ui_hover_at(&ui, 100, 45) != ui_hover_at(&ui, 100, 60));
+	ui_render(&ui, pixels, 144, 112);
+	CHECK(pixels[45 * 144 + 100] == colors[SW_PRIMARY]);
+	CHECK(s.text == colors[SW_PRIMARY_CONTENT]);
+	CHECK(s.surface == colors[SW_PRIMARY]);
+	settle(&ui, pixels);
+	CHECK(settle(&ui, pixels) == 1);
+
+	/* The click is the card's, and holding it keeps the colour. */
+	CHECK(s.card.over);
+	press(&ui);
+	settle(&ui, pixels);
+	CHECK(s.card.down && pixels[45 * 144 + 100] == colors[SW_PRIMARY]);
+	let_go(&ui);
+	ui_render(&ui, pixels, 144, 112);
+	CHECK(s.card.clicked);
+	settle(&ui, pixels);
+
+	/* On a button in it too, which keeps its own clicks. */
+	move_to(&ui, 20, 20);
+	settle(&ui, pixels);
+	CHECK(pixels[45 * 144 + 100] == colors[SW_PRIMARY]);
+	press(&ui);
+	settle(&ui, pixels);
+	CHECK(pixels[45 * 144 + 100] == colors[SW_PRIMARY]);
+	/* Held, it keeps the mouse from the other row. */
+	move_to(&ui, 100, 60);
+	settle(&ui, pixels);
+	CHECK(shows(pixels, 48, 88, colors[SW_BASE_CONTENT]));
+	move_to(&ui, 20, 20);
+	let_go(&ui);
+	settle(&ui, pixels);
+	CHECK(s.inner == 1 && !s.card.clicked);
+
+	/* The other row: only its text changes, in whatever inherits it. */
+	move_to(&ui, 100, 60);
+	settle(&ui, pixels);
+	CHECK(pixels[45 * 144 + 100] == colors[SW_BASE_200]);
+	CHECK(pixels[60 * 144 + 100] == colors[SW_BASE_300]);
+	CHECK(shows(pixels, 48, 88, colors[SW_ERROR]));
+
+	/* Hover wins over a colour that comes later in the list. */
+	move_to(&ui, 12, 100);
+	settle(&ui, pixels);
+	CHECK(shows(pixels, 92, 112, colors[SW_PRIMARY]));
+	CHECK(shows(pixels, 48, 88, colors[SW_BASE_CONTENT]));
+	ui_leave(&ui);
+	settle(&ui, pixels);
+	CHECK(shows(pixels, 92, 112, colors[SW_MUTED]));
+
+	/* With damage tracking it repaints right, and not the whole window. */
+	s.cached = true;
+	struct frame_cache cache = { 0 };
+	ui_render_settled(&ui, pixels, 144, 112, &cache);
+	ui_render_settled(&ui, pixels, 144, 112, &cache);
+	static const int spots[][2] = { { 100, 45 }, { 100, 60 }, { 100, 45 },
+					{ 12, 100 }, { 100, 60 }, { 140, 2 } };
+	for (size_t i = 0; i < sizeof spots / sizeof *spots; i++) {
+		move_to(&ui, spots[i][0], spots[i][1]);
+		ui_render_settled(&ui, pixels, 144, 112, &cache);
+		for (int d = 0; d < cache.damage_count; d++)
+			CHECK(cache.damage[d].h < 112);
+		ui_render(&ui, fresh, 144, 112);
+		CHECK(!memcmp(pixels, fresh, sizeof fresh));
+	}
+	free(cache.nodes);
+	ui_free(&ui);
+}
+
+static void hole_paint(const sw_canvas *c, const void *data, size_t bytes);
+
+static void round_side_box(sw_ui *ui, sw_style side)
+{
+	sw_div(ui, sw_s.gap(1)) {
+		sw_div(ui, sw_s.h_px(24), sw_s.bg.primary, side) {
+		}
+		sw_div(ui, sw_s.h_px(24), sw_s.bg.primary, side, sw_s.outline) {
+		}
+	}
+}
+
+/* Each side, filled and outlined. Then sizes mixed, a side that is a pill in a
+ * box narrower than its height, on a drawing, and on a field. */
+static void rounded_draw(sw_ui *ui, void *data)
+{
+	char text[8] = "text";
+	sw_drawing tile = { .width = 40, .height = 28, .paint = hole_paint };
+	(void)data;
+	sw_div(ui, sw_s.grid_cols(4)) {
+		round_side_box(ui, sw_s.rounded_l.xl);
+		round_side_box(ui, sw_s.rounded_r.xl);
+		round_side_box(ui, sw_s.rounded_t.lg);
+		round_side_box(ui, sw_s.rounded_b.full);
+		round_side_box(ui,
+			       SW_STYLE(sw_s.rounded.sm, sw_s.rounded_l.full));
+		round_side_box(ui,
+			       SW_STYLE(sw_s.rounded.xl, sw_s.rounded_t.none));
+	}
+	sw_div(ui, sw_s.flex_row) {
+		sw_div(ui, sw_s.w_px(13), sw_s.h_px(28), sw_s.bg.accent,
+		       sw_s.rounded_l.full) {
+		}
+		sw_custom(ui, &tile, sw_s.rounded_r.xl);
+		sw_input(ui, text, sizeof text, sw_s.w_px(90),
+			 sw_s.rounded_r.none);
+	}
+}
+
 struct held_state {
 	char text[16];
 	bool w, left, field;
@@ -3496,6 +3876,9 @@ int main(int argc, char **argv)
 	test_pointer();
 	test_absolute();
 	test_layers();
+	test_limits();
+	test_hover();
+	test_window_style();
 	test_held();
 	test_holes();
 	test_clicks();
@@ -3523,6 +3906,7 @@ int main(int argc, char **argv)
 	test_justify();
 	test_centred_clock();
 	test_flex_minimum();
+	test_width_limits();
 	test_grid();
 	test_scroll_shrinks();
 	test_many_views();
@@ -3554,6 +3938,10 @@ int main(int argc, char **argv)
 
 	sw_app align = { .draw = align_draw };
 	render(&align, 200, 190, 120, "text-align", argv[1], argv[2]);
+
+	sw_app corners = { .draw = rounded_draw };
+	render(&corners, 260, 176, 120, "rounded-sides", argv[1], argv[2]);
+	render(&corners, 260, 176, 180, "rounded-sides-1.5x", argv[1], argv[2]);
 
 	sw_app dotted_graph = { .draw = dotted_graph_draw };
 	render(&dotted_graph, 144, 96, 180, "dotted-graph", argv[1], argv[2]);

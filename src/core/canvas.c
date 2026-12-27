@@ -65,38 +65,90 @@ struct rect canvas_bounds(const struct canvas *canvas, struct rect r)
 			      y1 > y0 ? y1 - y0 : 0 };
 }
 
-/* How much of pixel (x, y) is inside r with corners rounded to radius, from 0
- * to 1, using the signed distance from the pixel centre to the edge. */
-static float rounded_coverage(struct rect r, float radius, int x, int y)
+struct corners canvas_corners(float radius)
+{
+	return (struct corners){ { radius, radius, radius, radius } };
+}
+
+bool canvas_rounded(struct corners c)
+{
+	return c.at[0] > 0 || c.at[1] > 0 || c.at[2] > 0 || c.at[3] > 0;
+}
+
+/* The room for a corner on a side that it shares with another. */
+static float share_side(float length, float other)
+{
+	float half = length / 2;
+	return other < half ? length - fmaxf(other, 0) : half;
+}
+
+struct corners canvas_fit(struct rect r, struct corners c)
+{
+	struct corners fit;
+
+	for (int i = 0; i < 4; i++) {
+		/* Across from it, and below or above it. */
+		float room_w = share_side((float)r.w, c.at[i ^ 1]);
+		float room_h = share_side((float)r.h, c.at[3 - i]);
+		fit.at[i] = fmaxf(0, fminf(c.at[i], fminf(room_w, room_h)));
+	}
+	return fit;
+}
+
+/* How much of pixel (x, y) is inside r with corners that fit, from 0 to 1,
+ * using the distance from the pixel centre to the curve. */
+static float rounded_coverage(struct rect r, struct corners c, int x, int y)
 {
 	float half_w = r.w / 2.0f, half_h = r.h / 2.0f;
-	float max_radius = half_w < half_h ? half_w : half_h;
+	float from_x = x + 0.5f - (r.x + half_w);
+	float from_y = y + 0.5f - (r.y + half_h);
+	float least = 1;
 
-	if (radius > max_radius) {
-		radius = max_radius;
+	for (int i = 0; i < 4; i++) {
+		bool right = i == TOP_RIGHT || i == BOTTOM_RIGHT;
+		bool bottom = i == BOTTOM_RIGHT || i == BOTTOM_LEFT;
+		float radius = c.at[i];
+		float ox = (right ? from_x : -from_x) - (half_w - radius);
+		float oy = (bottom ? from_y : -from_y) - (half_h - radius);
+
+		/* Only past its centre both ways does it cut anything off. */
+		if (ox > 0 && oy > 0) {
+			float d = sqrtf(ox * ox + oy * oy) - radius;
+			least = fminf(least, 0.5f - d);
+		}
 	}
-	if (radius < 0) {
-		radius = 0;
-	}
+	return least <= 0 ? 0 : least;
+}
 
-	float qx = fabsf(x + 0.5f - (r.x + half_w)) - (half_w - radius);
-	float qy = fabsf(y + 0.5f - (r.y + half_h)) - (half_h - radius);
-	float ox = qx > 0 ? qx : 0, oy = qy > 0 ? qy : 0;
-	float inside = qx > qy ? qx : qy;
-	float d = sqrtf(ox * ox + oy * oy) + (inside < 0 ? inside : 0) - radius;
-	float coverage = 0.5f - d;
+/* The pixels from *left to *right of row y of r are inside whatever its
+ * corners are; those beside them may be partly covered. */
+static void whole_run(struct rect r, struct corners c, int y, int *left,
+		      int *right)
+{
+	int size[4], before = 0, after = 0;
 
-	return coverage <= 0 ? 0 : coverage >= 1 ? 1 : coverage;
+	for (int i = 0; i < 4; i++)
+		size[i] = (int)ceilf(c.at[i]);
+	if (y < r.y + size[TOP_LEFT])
+		before = size[TOP_LEFT];
+	if (y >= r.y + r.h - size[BOTTOM_LEFT] && size[BOTTOM_LEFT] > before)
+		before = size[BOTTOM_LEFT];
+	if (y < r.y + size[TOP_RIGHT])
+		after = size[TOP_RIGHT];
+	if (y >= r.y + r.h - size[BOTTOM_RIGHT] && size[BOTTOM_RIGHT] > after)
+		after = size[BOTTOM_RIGHT];
+	*left = r.x + before;
+	*right = r.x + r.w - after;
 }
 
 static float clip_coverage(const struct canvas *canvas, int x, int y)
 {
 	/* A square clip covers every pixel it is asked about: callers only
 	 * reach pixels inside its rectangle. Skip the corner maths then. */
-	if (!canvas->clipped || canvas->clip_radius <= 0) {
+	if (!canvas->clipped || !canvas_rounded(canvas->clip_corners)) {
 		return 1;
 	}
-	return rounded_coverage(canvas->clip, canvas->clip_radius, x, y);
+	return rounded_coverage(canvas->clip, canvas->clip_corners, x, y);
 }
 
 /* Blend argb over pixel (x, y) at coverage 0..1, inside the clip. */
@@ -242,7 +294,7 @@ void canvas_blit(struct canvas *canvas, struct rect r, const uint32_t *pixels)
 			pixels + (size_t)(y - r.y) * r.w + (area.x - r.x);
 		uint32_t *dst =
 			canvas->pixels + (size_t)y * canvas->width + area.x;
-		if (canvas->clipped && canvas->clip_radius > 0) {
+		if (canvas->clipped && canvas_rounded(canvas->clip_corners)) {
 			for (int x = 0; x < area.w; x++)
 				canvas_blend(canvas, area.x + x, y, src[x], 1);
 			continue;
@@ -266,63 +318,50 @@ void canvas_fill(struct canvas *canvas, struct rect r, uint32_t argb)
 	}
 }
 
-void canvas_erase(struct canvas *canvas, struct rect r, float radius)
+void canvas_erase(struct canvas *canvas, struct rect r, struct corners corners)
 {
 	struct rect c = canvas_bounds(canvas, r);
-	int corner =
-		(int)ceilf(fminf(radius, (float)(r.w < r.h ? r.w : r.h) / 2));
-	if (corner < 0)
-		corner = 0;
 
 	for (int y = c.y; y < c.y + c.h; y++) {
 		uint32_t *row = canvas->pixels + (size_t)y * canvas->width;
-		bool band = y < r.y + corner || y >= r.y + r.h - corner;
-		int left = band && c.x < r.x + corner ? r.x + corner : c.x;
-		int end = c.x + c.w, right = end;
-		if (band && right > r.x + r.w - corner)
-			right = r.x + r.w - corner;
+		int left, right, end = c.x + c.w;
+		whole_run(r, corners, y, &left, &right);
+		left = left > c.x ? left : c.x;
+		right = right < end ? right : end;
 		if (left < right)
 			memset(row + left, 0,
 			       (size_t)(right - left) * sizeof *row);
-		for (int x = c.x; band && x < end; x++) {
-			if (x >= left && x < right)
+		for (int x = c.x; x < end; x++) {
+			if (x >= left && x < right) {
+				x = right - 1;
 				continue;
+			}
 			row[x] = fade(row[x],
-				      1 - rounded_coverage(r, radius, x, y));
+				      1 - rounded_coverage(r, corners, x, y));
 		}
 	}
 }
 
-void canvas_fill_rounded(struct canvas *canvas, struct rect r, float radius,
-			 uint32_t argb)
+void canvas_fill_corners(struct canvas *canvas, struct rect r,
+			 struct corners corners, uint32_t argb)
 {
-	float half_w = r.w / 2.0f, half_h = r.h / 2.0f;
-	float max_radius = half_w < half_h ? half_w : half_h;
-
-	if (radius > max_radius) {
-		radius = max_radius;
-	}
-	if (radius <= 0) {
+	if (!canvas_rounded(corners)) {
 		canvas_fill(canvas, r, argb);
 		return;
 	}
 
-	/* Only the corner squares, corner x corner pixels, are partly
-	 * covered; everything else is a plain fill. Skipping the distance
-	 * maths there makes big rounded panels cheap. */
-	int corner = (int)ceilf(radius);
+	/* Only the corner squares are partly covered; everything else is a
+	 * plain fill. Skipping the distance maths there makes big rounded
+	 * panels cheap. */
 	uint32_t src = premultiply(argb, 255);
 	struct rect c = canvas_bounds(canvas, r);
 	for (int y = c.y; y < c.y + c.h; y++) {
-		bool band = y < r.y + corner || y >= r.y + r.h - corner;
-		int x = c.x, end = c.x + c.w;
-		int right = band ? r.x + r.w - corner : end;
-		if (right > end) {
-			right = end;
-		}
-		for (; band && x < end && x < r.x + corner; x++) {
+		int x = c.x, end = c.x + c.w, left, right;
+		whole_run(r, corners, y, &left, &right);
+		right = right < end ? right : end;
+		for (; x < end && x < left; x++) {
 			canvas_blend(canvas, x, y, argb,
-				     rounded_coverage(r, radius, x, y));
+				     rounded_coverage(r, corners, x, y));
 		}
 		if (x < right) {
 			fill_run(canvas, y, x, right, argb, src);
@@ -330,9 +369,16 @@ void canvas_fill_rounded(struct canvas *canvas, struct rect r, float radius,
 		}
 		for (; x < end; x++) {
 			canvas_blend(canvas, x, y, argb,
-				     rounded_coverage(r, radius, x, y));
+				     rounded_coverage(r, corners, x, y));
 		}
 	}
+}
+
+void canvas_fill_rounded(struct canvas *canvas, struct rect r, float radius,
+			 uint32_t argb)
+{
+	canvas_fill_corners(canvas, r, canvas_fit(r, canvas_corners(radius)),
+			    argb);
 }
 
 void canvas_outline(struct canvas *canvas, struct rect r, int thickness,
