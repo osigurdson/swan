@@ -818,7 +818,8 @@ void sw_canvas_blit(const sw_canvas *canvas, const uint32_t *pixels);
  *     SW_SHADER(map, float4 main(SwanFragment f, view v) { ... });
  *     sw_shader(ui, map, &view, sw_s.grow(1));
  * Fields are float, int or uint32_t, or arrays of them, up to 64 KB; up to 112
- * bytes costs the least. Swan copies the struct, and runs the shader again when
+ * bytes costs the least. A plain number that the file defines, as in
+ * #define COUNT 8, can be an array's size, and works in the shader too. Swan copies the struct, and runs the shader again when
  * it changes. If the picture follows from how long ago something happened, send
  * the sw_time(ui) it did. If the app has to work out each move from the last,
  * do that in the app's step. */

@@ -194,6 +194,18 @@ EOF
 "$swan" build clock
 SWAN_SHOT_TIME=2.5 SWAN_SHOT=clock.png ./clock
 test "$(magick clock.png -crop 50x50+8+8 +repage -format %k info:)" = 1
+sed 's/e\[3\];/e[MANY];/' data.c >wrong.c
+refuse "MANY isn't a whole number that this file defines"
+# A number the file defines is one for the shader as well, but swan's own code
+# doesn't see it.
+sed 's/^struct probe {/#define MANY 3 \/* of e *\/\n#define HALF 0.5f\n#define pixels 9\n&/
+s/e\[3\];/e[MANY];/; s/bool ok = /bool ok = MANY == 3 \&\& HALF == 0.5 \&\& pixels == 9 \&\& /' data.c >defined.c
+grep -q 'bool ok = MANY' defined.c
+"$swan" build defined
+SWAN_THEME=dark SWAN_SHOT_SCALE=2 SWAN_SHOT=defined.png ./defined
+magick defined.png -crop 200x100+16+16 +repage rgb:shader.rgb
+magick defined.png -crop 200x100+16+132 +repage rgb:cpu.rgb
+cmp cpu.rgb shader.rgb
 # Particles: two start apart and move right by an exact amount each step.
 cat >dots.c <<'EOF'
 #include "swan.h"

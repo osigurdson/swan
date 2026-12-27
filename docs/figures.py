@@ -22,7 +22,10 @@ SOURCES = {p.stem: p for d in ("tutorial/src", "listings") for p in (HERE / d).g
 # Where the mouse has been in the shader programs: the state after it, for the
 # one that they start with.
 MOUSE = {"pond-follow": ("stone = {0}", "stone = {.x = -0.5f, .y = -0.2f}"),
-         "pond": (".dropped = {-9, -9,", ".x = {-0.8f, 0.6f}, .y = {-0.3f, 0.3f}, .next = 2, .dropped = {0.8f, 2,")}
+         "pond": ("/* calm at first */", """
+    pond.next = 2;
+    pond.x[0] = -0.8f, pond.y[0] = -0.3f, pond.dropped[0] = 0.8f;
+    pond.x[1] = 0.6f, pond.y[1] = 0.3f, pond.dropped[1] = 2;""")}
 SIZES = {}
 
 # The steps in the layout and color chapters: each file is the inside of a draw

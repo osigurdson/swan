@@ -1313,7 +1313,9 @@ Click on the water a few times, in different places. Here is how it works:
 \item \textbf{A click} puts a stone where the mouse is, and keeps the time it fell.
   \code{sw\_time} is the same clock as \code{f.time}. \code{next} is the place for the next
   one. After the eighth it goes back to the first, so the oldest makes room.
-\item \textbf{The loop} goes through all eight stones, and each adds its own light.
+\item \textbf{\code{MAX\_STONES}} is how many it remembers. A plain number that the file defines works in the shader
+  too. Try 16.
+\item \textbf{The loop} goes through all the stones, and each adds its own light.
 \item \textbf{\code{age}} is how many seconds ago the stone fell.
 \item \textbf{\code{edge}} is how far the pixel is from the ring. The ring starts at the stone and grows, 0.4 every second.
 \item \textbf{\code{fade}} keeps the light close to the ring, and lets it die out as the stone gets older.

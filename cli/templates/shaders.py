@@ -36,7 +36,19 @@ FRAGMENT = re.compile(r"\bSwanFragment\s+(\w+)")
 COMMENT = re.compile(r"//[^\n]*|/\*[\s\S]*?\*/")
 
 
-def data_struct(path, name):
+DEFINE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+(\w+)[ \t]+(-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?[fFuU]?)[ \t]*$", re.M)
+
+
+def constants(path):
+    """The app's #defines that are plain numbers. Shaders in the file have them too."""
+    found = {}
+    for name, value in DEFINE.findall(COMMENT.sub(" ", path.read_text())):
+        found.setdefault(name, set()).add(value)
+    # One with several values depends on an #if, which isn't read here.
+    return {name: values.pop() for name, values in found.items() if len(values) == 1}
+
+
+def data_struct(path, name, numbers):
     """The C struct as Slang, and its size. Every field is 4 bytes, so both
     languages lay it out the same way, without padding."""
     source = COMMENT.sub(" ", path.read_text())
@@ -47,6 +59,11 @@ def data_struct(path, name):
     fields, size = "", 0
     for line in found[1].split(";")[:-1]:
         line = " ".join(line.split())
+        for size_name in re.findall(r"\[ ?([A-Za-z_]\w*) ?\]", line):
+            if not numbers.get(size_name, "").isdigit():
+                sys.exit(f"{path}: struct {name}: {size_name} isn't a whole number that this file "
+                         f"defines. Shader data needs one, as in #define {size_name} 8")
+        line = re.sub(r"\[ ?([A-Za-z_]\w*) ?\]", lambda m: f"[{numbers[m[1]]}]", line)
         field = re.fullmatch(r"(unsigned int|\w+) (\w+(?: ?\[ ?\d+ ?\])?(?: ?, ?\w+(?: ?\[ ?\d+ ?\])?)*)", line)
         if not field or field[1] not in DATA_TYPES:
             sys.exit(f"{path}: struct {name}: '{line}' can't be shader data. Use float, int or "
@@ -331,6 +348,7 @@ def compile_shader(compiler, cache, temp, text, line, entries, include):
 def generate(out, sources, folder, cache):
     seen = {}
     for source in sources:
+        numbers = constants(Path(source))
         for name, path, line, body, count in blocks(Path(source)):
             if name in seen:
                 sys.exit(f"{path}: duplicate shader {name}")
@@ -348,8 +366,14 @@ def generate(out, sources, folder, cache):
             if len(types) > 1:
                 sys.exit(f"{path}: {name}: step and main take different structs")
             data = types.pop() if types else None
-            struct_text, size = data_struct(Path(source), data) if data else ("", 0)
+            struct_text, size = data_struct(Path(source), data, numbers) if data else ("", 0)
             pushed = size <= PUSH_LIMIT
+            # Only for the app's code, and only those it uses.
+            used = set(re.findall(r"\b[A-Za-z_]\w*", plain))
+            own = set(re.findall(r"#\s*define\s+(\w+)", plain))
+            shared = [n for n in numbers if n in used and n not in own]
+            defines = "".join(f"#define {n} {numbers[n]}\n" for n in shared)
+            undefines = "".join(f"\n#undef {n}" for n in shared)
             argument = ", inputs.data" if pushed else ", swanData[0]"
             kernel = KERNEL.replace("SWAN_LIGHT", PARTICLE_LIGHT if count else "")
             if count:
@@ -359,7 +383,7 @@ def generate(out, sources, folder, cache):
             text = (struct_text + INPUTS % (f"{data} data;" if data and pushed else "") +
                     ("" if pushed else DATA_BUFFER % data) + PRELUDE +
                     (PARTICLE_PRELUDE if count else "") +
-                    f'#line {line} {json.dumps(str(path))}\n' + body +
+                    defines + f'#line {line} {json.dumps(str(path))}\n' + body + undefines +
                     kernel.replace(" SWAN_DATA", argument if main else ""))
             entries = ["swanKernel", "swanImage", "swanRamp"]
             if count:
