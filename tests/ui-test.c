@@ -3452,6 +3452,56 @@ static void test_made(void)
 	ui_free(&ui);
 }
 
+struct reorder_state {
+	bool reverse, replace;
+	sw_pointer pointers[64];
+	int widths[64];
+};
+
+static void reorder_draw(sw_ui *ui, void *data)
+{
+	struct reorder_state *s = data;
+	for (int i = 0; i < 64; i++) {
+		int k = s->reverse ? 63 - i : i;
+		sw_key(ui, k + (s->replace ? 64 : 0)) {
+			sw_div(ui, sw_s.w_px(40 + k)) {
+				sw_rect r =
+					sw_space(ui, 1, 6, sw_s.w_full,
+						 sw_s.pointer(&s->pointers[k]));
+				s->widths[k] = r.w;
+				sw_space_end(ui);
+			}
+		}
+	}
+}
+
+static void test_reorder(void)
+{
+	struct reorder_state s = { 0 };
+	sw_app app = {
+		.draw = reorder_draw, .state = &s, .width = 144, .height = 960
+	};
+	sw_ui ui;
+	uint32_t pixels[144 * 960];
+	CHECK(ui_init(&ui, &app));
+	ui_render_settled(&ui, pixels, 144, 960, NULL);
+	CHECK(!ui.hit_lookup.slots && !ui.size_lookup.slots);
+	move_to(&ui, 10, 10);
+	press(&ui);
+	let_go(&ui);
+	s.reverse = true;
+	ui_render(&ui, pixels, 144, 960);
+	CHECK(ui.hit_lookup.mask && ui.size_lookup.mask);
+	CHECK(s.pointers[0].clicked && !s.pointers[63].clicked);
+	for (int i = 0; i < 64; i++)
+		CHECK(s.widths[i] == 40 + i);
+	s.replace = true;
+	ui_render(&ui, pixels, 144, 960);
+	for (int i = 0; i < 64; i++)
+		CHECK(s.widths[i] == 1 && !s.pointers[i].clicked);
+	ui_free(&ui);
+}
+
 struct kept_state {
 	bool other, hidden;
 	int counts[3];
@@ -3883,6 +3933,7 @@ int main(int argc, char **argv)
 	test_holes();
 	test_clicks();
 	test_sized_space();
+	test_reorder();
 	test_made();
 	test_kept();
 	test_controls();

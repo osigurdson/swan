@@ -56,6 +56,21 @@ cp "$current/theme/colors.toml" kept
 cmp kept "$current/theme/colors.toml" || fail "the last theme is gone"
 rm -r "$current/theme.name"
 
+# Simulate a filesystem without RENAME_EXCHANGE on first use and replacement.
+cc -shared -fPIC -x c -o "$dir/fallback.so" - <<'EOF'
+#include <errno.h>
+int renameat2(int a, const char *b, int c, const char *d, unsigned flags)
+{
+    errno = EOPNOTSUPP;
+    return -1;
+}
+EOF
+for name in nord light; do
+    ASAN_OPTIONS="${ASAN_OPTIONS:-}:verify_asan_link_order=0" LD_PRELOAD="$dir/fallback.so" \
+        XDG_STATE_HOME="$dir/fallback" XDG_CONFIG_HOME="$dir/config" $themes set "$name"
+    [ "$(cat "$dir/fallback/swan/current/theme.name")" = "$name" ] || fail "fallback rename"
+done
+
 # Many at once leave one whole theme.
 for name in nord light dracula ayu vague; do $themes set $name 2>/dev/null & done
 wait

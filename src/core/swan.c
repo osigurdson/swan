@@ -1744,8 +1744,7 @@ static void watch_theme(struct window *win)
 	}
 }
 
-/* The desktop's theme may have changed. What the events say doesn't matter, as
- * all of it is read again. */
+/* Coalesce writes to the theme, ignoring unrelated files. */
 static bool theme_touched(sw_io *io, void *window, ptrdiff_t n)
 {
 	struct window *win = window;
@@ -1754,6 +1753,11 @@ static bool theme_touched(sw_io *io, void *window, ptrdiff_t n)
 	(void)io;
 	win->theme_read = 0;
 	if (n <= 0) {
+		return false;
+	}
+	if (!system_theme_changed(&win->ui.system, win->theme_events,
+				  (size_t)n)) {
+		watch_theme(win);
 		return false;
 	}
 	if (!win->theme_at) {

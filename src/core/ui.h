@@ -132,11 +132,23 @@ struct surface_host {
 };
 
 /* The desktop's theme, which apps without one of their own follow. */
+struct theme_watch {
+	int folder, theme;
+	char missing[256]; /* next component if watching an ancestor */
+};
 struct system_theme {
+	struct theme_watch watches[3];
 	sw_theme theme;
 	char name[64];
 	int fd; /* readable when it may have changed; -1 if it isn't watched */
 	int source; /* where it is from, or -1 for the default */
+};
+
+/* Sequential by default. Index previous entries only after a frame's
+ * worth of searching out of order. */
+struct lookup {
+	int next, scanned;
+	int *slots, capacity, mask;
 };
 
 struct sw_ui {
@@ -216,8 +228,8 @@ struct sw_ui {
 	bool has_cache;
 	/* Spaces that styles gave another size, as the last frame had them. */
 	struct space_size *sizes;
-	int size_count, size_capacity, next_size;
-	int next_hit; /* where in last_hits the next widget probably is */
+	int size_count, size_capacity;
+	struct lookup size_lookup, hit_lookup;
 	struct memory *memory; /* sw_remember */
 	int memory_count, memory_capacity, next_memory;
 	int resizes; /* frames in a row that were drawn again for a size */
@@ -351,6 +363,8 @@ enum palette_status sw__palette_read(sw_theme *theme, const char *path,
 /* WCAG contrast between two opaque colours: 1 (none) to 21. */
 float sw__contrast(uint32_t a, uint32_t b);
 
+bool system_theme_changed(const struct system_theme *s, const char *events,
+			  size_t len);
 void system_theme_open(struct system_theme *s);
 void system_theme_close(struct system_theme *s);
 /* Read it again. Did it change? Call it between frames, with no read of fd

@@ -995,7 +995,8 @@ const sw_theme *sw_theme_find(const char *name);
 
 /* Read a theme from an Omarchy colors.toml, or write one that has all of a
  * theme in it. If it can't be done they print why and return false, and theme
- * is as it was. A theme that was read has no name until you give it one. */
+ * is as it was. Saving requires a radius from 0 to 255. A theme that was
+ * read has no name until you give it one. */
 bool sw_theme_load(sw_theme *theme, const char *path);
 bool sw_theme_save(const sw_theme *theme, const char *path);
 

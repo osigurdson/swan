@@ -262,8 +262,10 @@ static bool swap(const char *next, const char *theme, const char *spare)
 	if (errno != EINVAL && errno != ENOSYS && errno != EOPNOTSUPP)
 		return false;
 	/* This file system can't, so theme is gone for a moment. */
-	if (!remove_dir(spare) || rename(theme, spare) != 0)
+	if (!remove_dir(spare))
 		return false;
+	if (rename(theme, spare) != 0)
+		return errno == ENOENT && rename(next, theme) == 0;
 	if (rename(next, theme) != 0) {
 		int error = errno;
 		rename(spare, theme);

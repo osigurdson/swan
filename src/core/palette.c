@@ -78,6 +78,7 @@ struct palette {
 	uint32_t colors[PALETTE_COUNT];
 	int names[PALETTE_COUNT]; /* which of the names gave it */
 	uint32_t roles[SW_COLOR_COUNT];
+	bool present[SW_COLOR_COUNT];
 	int radius; /* or -1 */
 };
 
@@ -221,8 +222,20 @@ static bool palette_take(struct palette *p, const char *key, char *text)
 			return true;
 		}
 		for (int i = 0; i < SW_COLOR_COUNT; i++) {
-			if (strcmp(key + 5, palette_roles[i]) == 0)
-				color = &p->roles[i];
+			if (strcmp(key + 5, palette_roles[i]) != 0)
+				continue;
+			char *value = palette_value(text);
+			uint32_t rgb = value ? palette_color(value) : 0;
+			if (!rgb)
+				return false;
+			/* Swan roles can carry straight alpha, even transparent black. */
+			p->present[i] = true;
+			p->roles[i] =
+				strncmp(value, "0x", 2) == 0 &&
+						strlen(value) == 10 ?
+					(uint32_t)strtoul(value + 2, NULL, 16) :
+					rgb;
+			return true;
 		}
 	}
 	for (int i = 0; i < PALETTE_COUNT; i++) {
@@ -290,7 +303,7 @@ static bool palette_parse(struct palette *p, char *text, char *why, size_t size)
 static uint32_t palette_set(const struct palette *p, sw_theme *theme,
 			    sw_color role, uint32_t color)
 {
-	return theme->colors[role] = p->roles[role] ? p->roles[role] : color;
+	return theme->colors[role] = p->present[role] ? p->roles[role] : color;
 }
 
 /* The first of these that the palette has and the theme doesn't use yet. */
@@ -416,6 +429,12 @@ bool sw_theme_load(sw_theme *theme, const char *path)
 
 bool sw_theme_save(const sw_theme *theme, const char *path)
 {
+	if (theme->radius < 0 || theme->radius > 255) {
+		fprintf(stderr,
+			"swan: cannot write %s: radius must be 0 to 255\n",
+			path);
+		return false;
+	}
 	/* Omarchy's names for the closest roles, for whatever else reads it. */
 	static const struct {
 		const char *key;
@@ -443,9 +462,15 @@ bool sw_theme_save(const sw_theme *theme, const char *path)
 			fprintf(f, "%s = \"#%06x\"\n", keys[i].key,
 				(unsigned)(c[keys[i].role] & 0xffffff));
 		fprintf(f, "\n# Swan's own roles. Other apps ignore them.\n");
-		for (int i = 0; i < SW_COLOR_COUNT; i++)
-			fprintf(f, "swan_%s = \"#%06x\"\n", palette_roles[i],
-				(unsigned)(c[i] & 0xffffff));
+		for (int i = 0; i < SW_COLOR_COUNT; i++) {
+			if ((c[i] >> 24) == 255)
+				fprintf(f, "swan_%s = \"#%06x\"\n",
+					palette_roles[i],
+					(unsigned)(c[i] & 0xffffff));
+			else
+				fprintf(f, "swan_%s = \"0x%08x\"\n",
+					palette_roles[i], (unsigned)c[i]);
+		}
 		fprintf(f, "swan_radius = %d\n", theme->radius);
 		bool ok = !ferror(f);
 		if (fclose(f) == 0 && ok)

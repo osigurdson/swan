@@ -223,6 +223,19 @@ static void test_save(void)
 	assert(!sw_theme_find("no-such-theme") && !sw_theme_find(NULL));
 	assert(!sw_theme_save(sw_theme_find("nord"), "missing/saved.toml"));
 	sw_theme t;
+	sw_theme custom = *sw_theme_find("dark");
+	custom.colors[SW_PRIMARY] = 0x80123456;
+	custom.colors[SW_SECONDARY] = 0;
+	custom.colors[SW_BASE_100] = 0x00112233;
+	custom.radius = 255;
+	assert(sw_theme_save(&custom, "saved.toml"));
+	custom.radius = 256;
+	assert(!sw_theme_save(&custom, "saved.toml"));
+	custom.radius = -1;
+	assert(!sw_theme_save(&custom, "saved.toml"));
+	assert(sw_theme_load(&t, "saved.toml"));
+	assert(t.radius == 255);
+	assert(memcmp(t.colors, custom.colors, sizeof t.colors) == 0);
 	assert(!reads(&t, NORD "swan_radius = lots\n"));
 	assert(!reads(&t, NORD "swan_primary = \"#12\"\n"));
 	assert(reads(&t, NORD "swan_primary = \"#123456\"\n"));
@@ -318,11 +331,20 @@ static void test_precedence(void)
 }
 
 /* Wait for a change and read it, much as the window does. */
-static bool follows(struct system_theme *s)
+static bool changed(struct system_theme *s)
 {
 	struct pollfd p = { .fd = s->fd, .events = POLLIN };
 	assert(poll(&p, 1, 2000) == 1);
 	usleep(20000);
+	char events[4096];
+	ssize_t n = read(s->fd, events, sizeof events);
+	assert(n > 0);
+	return system_theme_changed(s, events, (size_t)n);
+}
+
+static bool follows(struct system_theme *s)
+{
+	assert(changed(s));
 	return system_theme_reload(s);
 }
 
@@ -350,8 +372,13 @@ static void test_following(void)
 	system_theme_open(&a);
 	system_theme_open(&b);
 	assert(strcmp(a.name, "dark") == 0 && quiet(&a));
+	put("home/unrelated", "test");
+	assert(!changed(&a));
 	activate(SWAN, "nord", NORD);
 	assert(follows(&a) && follows(&b));
+	put(SWAN "/theme/unrelated", "test");
+	put(SWAN "/unrelated", "test");
+	assert(!changed(&a));
 	assert(strcmp(a.name, "nord") == 0 && c[SW_BASE_100] == 0xff2e3440);
 	assert(memcmp(c, b.theme.colors, sizeof b.theme.colors) == 0);
 	assert(quiet(&a)); /* reading it isn't a change */

@@ -1448,19 +1448,68 @@ static int iround(float v)
 	return v >= 0 ? (int)(v + 0.5f) : -(int)(-v + 0.5f);
 }
 
-/* Where a widget was in the last frame. They come in the same order each
- * frame, so the next one asked for is usually the next one there. */
-static const struct hit *last_hit(sw_ui *ui, uint64_t id)
+static uint64_t hit_id(const sw_ui *ui, int at)
 {
-	for (int i = 0, at = ui->next_hit; i < ui->last_hit_count; i++, at++) {
-		if (at >= ui->last_hit_count)
+	return ui->last_hits[at].id;
+}
+
+static uint64_t size_id(const sw_ui *ui, int at)
+{
+	return ui->sizes[at].id;
+}
+
+/* Stable lists need one comparison per entry. Bound the extra work for
+ * reordered or replaced lists by indexing after one list's worth of misses.
+ * Identities are already hashed. Slots hold array offsets plus one. */
+static int previous(const sw_ui *ui, struct lookup *l, int count,
+		    uint64_t (*id_at)(const sw_ui *, int), uint64_t id)
+{
+	if (!count)
+		return -1;
+	int at = l->next;
+	for (int i = 0; i < count; i++) {
+		if (id_at(ui, at) == id) {
+			l->next = at + 1 == count ? 0 : at + 1;
+			return at;
+		}
+		if (count >= 32 && (l->mask || ++l->scanned >= count))
+			break;
+		if (++at == count)
 			at = 0;
-		if (ui->last_hits[at].id == id) {
-			ui->next_hit = at + 1;
-			return &ui->last_hits[at];
+	}
+	if (count < 32 || l->scanned < count)
+		return -1;
+	if (!l->mask) {
+		int size = 64;
+		while (size / 2 < count)
+			size *= 2;
+		reserve((void **)&l->slots, &l->capacity, size,
+			sizeof *l->slots);
+		memset(l->slots, 0, (size_t)size * sizeof *l->slots);
+		l->mask = size - 1;
+		for (int i = 0; i < count; i++) {
+			int slot = (int)(id_at(ui, i) & (unsigned)l->mask);
+			while (l->slots[slot])
+				slot = (slot + 1) & l->mask;
+			l->slots[slot] = i + 1;
 		}
 	}
-	return NULL;
+	int slot = (int)(id & (unsigned)l->mask);
+	while (l->slots[slot]) {
+		at = l->slots[slot] - 1;
+		if (id_at(ui, at) == id) {
+			l->next = at + 1 == count ? 0 : at + 1;
+			return at;
+		}
+		slot = (slot + 1) & l->mask;
+	}
+	return -1;
+}
+
+static const struct hit *last_hit(sw_ui *ui, uint64_t id)
+{
+	int at = previous(ui, &ui->hit_lookup, ui->last_hit_count, hit_id, id);
+	return at < 0 ? NULL : &ui->last_hits[at];
 }
 
 static bool side_down(const sw_ui *ui, int button, uint64_t id)
@@ -1605,16 +1654,11 @@ sw_rect sw_space_at(const char *site, sw_ui *ui, int w, int h,
 	n->told_w = iround(
 		layout_limit_w(l, l->w_mode == LAYOUT_FIXED ? l->w : (float)w));
 	n->told_h = l->h_mode == LAYOUT_FIXED ? iround(l->h) : h;
-	/* They come in the same order each frame, so this is quick. */
-	for (int i = 0, at = ui->next_size; i < ui->size_count; i++, at++) {
-		if (at >= ui->size_count)
-			at = 0;
-		if (ui->sizes[at].id == n->identity) {
-			n->told_w = ui->sizes[at].w;
-			n->told_h = ui->sizes[at].h;
-			ui->next_size = at + 1;
-			break;
-		}
+	int at = previous(ui, &ui->size_lookup, ui->size_count, size_id,
+			  n->identity);
+	if (at >= 0) {
+		n->told_w = ui->sizes[at].w;
+		n->told_h = ui->sizes[at].h;
 	}
 	return (sw_rect){ 0, 0, n->told_w, n->told_h };
 }
@@ -3241,7 +3285,7 @@ static void keep_sizes(sw_ui *ui)
 	enum { TRIES = 4 }; /* an app may never settle: r.w can change r.w */
 	bool wrong = false;
 
-	ui->size_count = ui->next_size = 0;
+	ui->size_count = 0;
 	for (int id = 1; id < ui->count; id++) {
 		const struct node *n = &ui->nodes[id];
 		if (!n->sized)
@@ -3719,7 +3763,10 @@ static void build_frame(sw_ui *ui)
 	ui->count = 0;
 	ui->paint_count = 0;
 	ui->arena_used = 0;
-	ui->hit_count = ui->next_hit = 0;
+	ui->hit_count = 0;
+	ui->hit_lookup.next = ui->hit_lookup.scanned = ui->hit_lookup.mask = 0;
+	ui->size_lookup.next = ui->size_lookup.scanned = ui->size_lookup.mask =
+		0;
 	ui->has_inputs = ui->submitted = false;
 	ui->last_field = ui->mark_count = 0;
 	ui->previous_editor = ui->editor;
@@ -4255,6 +4302,8 @@ void ui_free(sw_ui *ui)
 	ui_free_fields(ui);
 	free(ui->sites);
 	free(ui->hits);
+	free(ui->hit_lookup.slots);
+	free(ui->size_lookup.slots);
 	free(ui->last_hits);
 	free(ui->sizes);
 	for (int i = 0; i < ui->memory_count; i++)
