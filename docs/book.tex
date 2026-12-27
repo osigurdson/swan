@@ -1115,7 +1115,7 @@ A shader is a small function that decides the color of one pixel. The GPU runs i
 at a time, so it can draw things that would be slow in any other way: light, water, clouds, fractals.
 
 You don't need to know any graphics to write one. This chapter starts with a single line. By the end you will have
-a pond with ripples that follow the mouse.
+a pond that you can drop stones in.
 
 Shaders are written in a language called Slang. It looks a lot like C. They are still experimental in Swan, so
 the details may change.
@@ -1248,52 +1248,8 @@ error[E30027]: member not found
 If you use clang-format, put \code{// clang-format off} above the shader and \code{// clang-format on} below it. It
 takes Slang for C, and makes a mess of it.
 
-\pagebreak[4]
-\section{Follow the mouse}
-So far the shader decides everything by itself. To tell it something from your app, put it in a struct:
-
-\noindent\begin{minipage}{\linewidth}
-\begin{lstlisting}
-struct stone {
-    float x, y;
-    float time;
-    int rings;
-};
-\end{lstlisting}
-\end{minipage}
-
-The shader takes the struct as a second argument, and \code{sw\_shader\_data} sends it. This is the whole
-program:
-
-\program{tutorial/src/pond.c}{pond}
-\shot[0.27]{pond}{\code{pond.c}, with a slider for the rings}
-
-Move the mouse over the water, and drag the slider. Here is what changed:
-
-\begin{itemize}
-\item \code{distance} measures from the stone, not from the middle.
-\item \code{s.rings} has replaced the 30, so the slider can change it.
-\item \code{s.time} has replaced \code{f.time}, which stays at 0 when you use \code{sw\_shader\_data}. Now \code{tick} moves
-  the clock. If it stopped adding to it, the water would freeze.
-\item \code{sw\_s.pointer} tells you where the mouse is, in pixels from the top left. The two lines below it turn
-  that into the shader's numbers, with 0,~0 in the middle.
-\end{itemize}
-
-The struct has to be in the same file as the shader. It can hold \code{float}, \code{int} and \code{uint32\_t}, and
-arrays of them.
-
-\section{Your theme comes along}
-Press the Theme button, and the water changes with the rest of the app. The shader never names a color of its own, only
-the theme's:
-
-\begin{center}
-\pond{}{dark}\hfill\pond{-2}{light}\hfill\pond{-3}{synthwave}\hfill\pond{-4}{gruvbox}
-\end{center}
-
-On a light theme \code{glow} goes from light to dark, so it still stands out.
-
 \section{Things to try}
-Go back to the simple \code{pond.c}, the one with \code{f.time}, and try these in it.
+Before the pond gets bigger, here are three more things to try in it. Keep a copy of yours, to come back to.
 
 \code{f.theme.bands} goes round and round through the theme's colors. It is good for stripes and patterns:
 
@@ -1322,6 +1278,64 @@ These are the functions you will use most:
 \end{tabular}
 \end{center}
 \end{minipage}
+
+\pagebreak[4]
+\section{Follow the mouse}
+So far the shader decides everything by itself. It runs on the GPU, so it can't see your variables. To tell it
+something, put it in a struct and send it. Replace the whole file with this:
+
+\program{tutorial/src/pond-follow.c}{pond-follow}
+\shot[0.27]{pond-follow}{\code{pond.c}: the ripples come from the mouse}
+
+Move the mouse over the water. In the shader, three lines are different:
+
+\begin{itemize}
+\item \code{main} takes the struct, as \code{stone s}.
+\item \code{distance} measures from \code{s.x} and \code{s.y}, not from the middle.
+\item \code{s.time} has replaced \code{f.time}, which stays at 0 when you send a struct. Now \code{tick} moves the
+  clock.
+\end{itemize}
+
+In \code{draw}, \code{sw\_shader\_data} is \code{sw\_shader} with one thing more: the struct to send.
+\code{sw\_s.pointer} says where the mouse is, in pixels from the top left. The two lines below it turn that into the
+shader's numbers, with 0,~0 in the middle.
+
+The struct has to be in the same file as the shader. It can hold \code{float}, \code{int} and \code{uint32\_t}, and
+arrays of them.
+
+\pagebreak[4]
+\section{Drop a stone}
+Real ripples start with a splash. In the finished pond, each click drops a stone. It remembers the last eight, so
+their ripples can cross. This is a whole file again:
+
+\program{tutorial/src/pond.c}{pond}
+\shot[0.24]{pond}{\code{pond.c} after two clicks}
+
+Click on the water a few times, in different places. Here is how it works:
+
+\begin{itemize}
+\item \textbf{A click} puts a stone where the mouse is, and sets its time to 0. \code{next} is the place for the next
+  one. After the eighth it goes back to the first, so the oldest makes room.
+\item \textbf{The loop} goes through all eight stones, and each adds its own light.
+\item \textbf{\code{edge}} is how far the pixel is from the ring. The ring starts at the stone and grows, 0.4 every second.
+\item \textbf{\code{fade}} keeps the light close to the ring, and lets it die out as the stone gets older.
+\end{itemize}
+
+At the start, every stone is 9 seconds old, so its ripples are long gone and the water is calm.
+
+Make it your own: change 0.4 to make the ripples faster or slower, 6.0 to make them narrower or wider, and 0.5 to
+make them last longer.
+
+\pagebreak[4]
+\section{Your theme comes along}
+Press the Theme button, and the water changes with the rest of the app. The shader never names a color of its own, only
+the theme's:
+
+\begin{center}
+\pond{}{dark}\hfill\pond{-2}{light}\hfill\pond{-3}{synthwave}\hfill\pond{-4}{gruvbox}
+\end{center}
+
+On a light theme \code{glow} goes from light to dark, so it still stands out.
 
 \section{Good to know}
 \begin{itemize}
