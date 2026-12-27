@@ -23,11 +23,13 @@ SOURCES = {p.stem: p for d in ("tutorial/src", "listings") for p in (HERE / d).g
 # one that they start with.
 MOUSE = {"pond": (".dropped = -9,", ".x = -0.4f, .y = -0.1f, .dropped = 1.4f,")}
 SIZES = {}
+POINTERS = {}
 
 # The steps in the layout and color chapters: each file is the inside of a draw
 # function, after a comment with the window sizes to draw it at. NAME.c gives
 # step-NAME.png, and a second size step-NAME-2.png. 240x48:nord draws in that theme,
-# and 240x48@clicks=1 starts from that state. A step can hold whole functions instead;
+# and 240x48@clicks=1 starts from that state. Two aren't state: mouse=60x20 puts the
+# mouse there, and padding=0 is the window's own. A step can hold whole functions instead;
 # without a draw it gets one that calls it, and +NAME puts another step's first.
 STEP = """#include "swan.h"
 #include "swan-icons.h"
@@ -38,7 +40,7 @@ struct counter { int clicks; bool open; int size, volume, bass, picked, tab, gue
 int main(void)
 {
 	struct counter counter = { %s };
-	return sw_run(&(sw_app){ .draw = draw, .state = &counter, .theme = "%s" });
+	return sw_run(&(sw_app){ .draw = draw, .state = &counter, .theme = "%s"%s });
 }
 """
 BODY = "static void draw(sw_ui *ui, void *data)\n{\n\t(void)data;\n%s}\n"
@@ -59,7 +61,9 @@ def program(path, theme, state):
         args = ", ".join(f"&((struct counter *)data)->{f}" for f in fields)
         code += BODY % f"\t{call}(ui, {args});\n"
     start = {"volume": "40", "bass": "70", "x": "0.3", "y": "0.6", "note": '"Buy milk, bread and coffee.\\nCall Ana."', **dict(s.split("=") for s in state.split(",") if s)}
-    return STEP % (code, ", ".join(f'.{k} = "{v}"' if k == "name" else f".{k} = {v}" for k, v in start.items()), theme or "dark")
+    style = f", .style = sw_s.p({start.pop('padding')})" if "padding" in start else ""
+    start.pop("mouse", None)
+    return STEP % (code, ", ".join(f'.{k} = "{v}"' if k == "name" else f".{k} = {v}" for k, v in start.items()), theme or "dark", style)
 
 
 STEPS = {}
@@ -69,6 +73,7 @@ for path in sorted((HERE / "tutorial/steps").glob("*.c")):
             re.findall(r"(\d+x\d+)(?::([\w-]+))?(?:@([\w=,.]+))?", head)):
         name = f"step-{path.stem}" + (f"-{i + 1}" if i else "")
         STEPS[name], SIZES[name] = program(path, theme, state), size
+        POINTERS[name] = dict(s.split("=") for s in state.split(",") if s).get("mouse", "")
 SOURCES["search"] = ROOT / "examples/search.c"
 SOURCES["swan-themes"] = ROOT / "showcase/swan-themes.c"
 (HERE / "figures").mkdir(exist_ok=True)
@@ -112,6 +117,7 @@ def figure(tmp, objects, name, src):
     subprocess.run([*cc, "-o", exe, src, *objects, ROOT / ".build/libswan.a", "-lm"], check=True)
     subprocess.run([exe], check=True, env={**env, "SHOT_OUT": str(raw),
                    "SHOT_SIZE": SIZES.get(name, ""),
+                   "SHOT_MOUSE": POINTERS.get(name, ""),
                    "SHOT_TICKS": str(TICKS.get(name, 1)),
                    "SHOT_SEARCH": "1" if name == "search" else ""})
     head, px = raw.read_bytes().split(b"\n", 1)

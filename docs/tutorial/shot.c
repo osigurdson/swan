@@ -1,6 +1,7 @@
 /* Stands in for swan.c: renders a tutorial app to raw pixels, without a
  * compositor, for the screenshots. SHOT_TICKS runs its timers that many times.
- * SHOT_SIZE, such as 680x120, replaces the app's size. */
+ * SHOT_SIZE, such as 680x120, replaces the app's size. SHOT_MOUSE, such as
+ * 60x20, is where the mouse is. */
 #define _POSIX_C_SOURCE 200809L
 #include "ui.h"
 #include "io.h"
@@ -34,6 +35,13 @@ int sw_run(const sw_app *app)
 	int w = ui.width * 3, h = ui.height * 3;
 	uint32_t *px = malloc(sizeof *px * (size_t)w * (size_t)h);
 	ui_render_settled(&ui, px, w, h, NULL);
+	const char *mouse = getenv("SHOT_MOUSE");
+	float x, y;
+	if (mouse && sscanf(mouse, "%fx%f", &x, &y) == 2) {
+		ui.pointer_inside = true;
+		ui_move(&ui, x, y);
+		ui_render_settled(&ui, px, w, h, NULL);
+	}
 	/* Replay the book's search exercise using the real edit queue. */
 	const char *search = getenv("SHOT_SEARCH");
 	if (search && *search) {

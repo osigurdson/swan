@@ -340,6 +340,9 @@ explains the layout styles one at a time.
 \code{text-lg}, \code{font-bold} & \code{sw\_s.text.lg}, \code{sw\_s.font.bold} \\
 \code{text-2xl} & \code{sw\_s.text.\_2xl}, since a C name can't start with a digit \\
 \code{bg-base-200}, \code{text-primary} & \code{sw\_s.bg.base\_200}, \code{sw\_s.text.primary} \\
+\code{min-w-10}, \code{max-w-[80px]} & \code{sw\_s.min\_w(10)}, \code{sw\_s.max\_w\_px(80)} \\
+\code{rounded-l-xl} & \code{sw\_s.rounded\_l.xl} \\
+\code{hover:bg-primary} & \code{sw\_s.hover.bg.primary} \\
 \code{overflow-y-auto} & \code{sw\_s.overflow\_y\_auto} \\
 \code{absolute inset-0} & \code{sw\_s.absolute}, \code{sw\_s.inset(0)} \\
 \code{bg-base-100/50} & \code{sw\_s.bg.base\_100}, \code{sw\_s.bg\_opacity(50)} \\
@@ -387,6 +390,11 @@ Use \code{px} for just the left and right, and \code{py} for just the top and bo
 \code{sw\_s.rounded.md} rounds the corners:
 
 \step{box-rounded}{3}
+
+\code{rounded\_l}, \code{rounded\_r}, \code{rounded\_t} and \code{rounded\_b} round only the left, right,
+top or bottom. That way boxes that touch can look like one, with round ends:
+
+\step{box-rounded-side}{3}
 
 A box is as wide as the space it is in. \code{sw\_s.w\_px(n)} gives it a width of its own, in pixels:
 
@@ -471,6 +479,26 @@ Now put it together. Every file needs the same row, so the row goes in a functio
 As an aside, notice that \code{file} is an ordinary C function that draws one row, and \code{draw} calls
 it once for each file. This is how you build reusable components in Swan: write a function that takes
 \code{ui} and whatever it needs to show, and call it wherever you want one.
+
+\section{Not too narrow, not too wide}\label{sec:limits}
+Sometimes a fixed width is too strict. These two numbers have different lengths, so the names after them
+don't line up:
+
+\step{limit-none}{0}
+
+\code{sw\_s.min\_w(n)} gives a label at least that much room. Now a number can go from 7\% to 100\% and
+nothing beside it moves, and one that is longer still gets the room it needs:
+
+\step{limit-min}{2}
+
+\code{sw\_s.max\_w(n)} is the other way around. The label is as wide as its text, but never wider than
+this. With \code{truncate}, a long title is cut there, although the window has room for more:
+
+\step{limit-max}{4}
+
+Both work on divs too. A child that grows stops at its \code{max\_w}, and its siblings share the room it
+couldn't use. If the two contradict each other, \code{min\_w} wins. As with \code{w}, there are
+\code{min\_w\_px} and \code{max\_w\_px} for pixels.
 
 \section{Pushing things apart}
 Children start at the left of a row. \code{sw\_s.justify} puts them somewhere else, such as the middle:
@@ -581,6 +609,33 @@ This is how to put buttons and labels over a shader, as in Chapter~\ref{chap:sha
 moves, give what lies over it \code{sw\_s.cache}, so that it isn't painted again for every frame.
 \code{sparks.c} in the showcase does that.
 
+\section{The window is a div too}\label{sec:windowstyle}
+All this time, something has kept your widgets away from the edges of the window. The window is itself a
+div, with 8\,px of padding. That suits most panels, but not a bar, which should reach the edges:
+
+\step{window-bar}{0}
+
+Swan opens this div for you, so its styles go in \code{main}, next to the name and the size:
+
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}
+sw_app app = {
+    .name = "bar",
+    .style = sw_s.p(0),
+    .draw = draw,
+};
+\end{lstlisting}
+\end{minipage}
+
+\after{The same \code{draw} now fills the window. If the window is at the top of the screen, that also
+makes a button in it easier to hit: push the mouse all the way up, and you are on it. Nothing in the
+padding can be clicked.}{window-bar-2}
+
+For more than one style, use \code{SW\_STYLE(sw\_s.p(0), sw\_s.gap(0))}. The window takes padding, a gap,
+\code{flex\_row}, \code{justify}, \code{items}, \code{bg} and \code{text}. Its size is still
+\code{.width} and \code{.height}. Make the \code{sw\_app} inside \code{main}, as every example here does:
+\code{sw\_s.p(0)} is a function call, which C doesn't allow in a \code{static} or global one.
+
 \section{Fitting the window}\label{sec:responsive}
 When someone resizes your app's window, one layout doesn't always suit every size. Two boxes that look
 good side by side in a wide window get squashed in a narrow one. A UI that changes its layout to suit
@@ -673,6 +728,20 @@ readable on it, and Swan uses it for everything inside. It is a role too, called
 When text matters less, such as a hint or a date, use \code{muted} to make it stand back:
 
 \step{color-muted}{6}
+
+\section{Under the mouse}\label{sec:hover}
+Buttons light up when the mouse is on them. \code{sw\_s.hover} does that for anything else. It holds the
+colors to use while the mouse is there:
+
+\step{color-hover}{6}
+
+\after{With the mouse on Sent, its background is \code{primary}, and the text changed to match, just as
+it did in the last section.}{color-hover-2}
+
+There are two groups, \code{sw\_s.hover.bg} and \code{sw\_s.hover.text}, with the same roles as
+\code{sw\_s.bg} and \code{sw\_s.text}. The mouse is also on a div when it is on something inside it. This
+only changes how things look. To find out about a click, add \code{sw\_s.pointer}, which
+Appendix~\ref{app:controls} explains. Buttons and other controls keep the hover look they have.
 
 \section{Good news and bad news}
 Four roles tell people how things are going: \code{info}, \code{success}, \code{warning} and
@@ -1722,7 +1791,7 @@ compositor maps or releases it, so compare apps at the same size and scale.
 \chapter{Layout Reference}\label{app:layout}
 
 \section{Units}
-Width, height, padding, gaps and insets use Tailwind 4 units of 4\,px each. \code{sw\_s.p(2)} adds 8\,px and
+Width, height, limits on the width, padding, gaps and insets use Tailwind 4 units of 4\,px each. \code{sw\_s.p(2)} adds 8\,px and
 \code{sw\_s.w(20)} is 80\,px. Append \code{\_px} to any of them for pixels: \code{sw\_s.w\_px(70)} is
 70\,px.
 
@@ -1734,6 +1803,7 @@ Width, height, padding, gaps and insets use Tailwind 4 units of 4\,px each. \cod
 \code{grid\_cols(n)}                & \code{n} equal columns, filled line by line \\
 \code{w(n)}, \code{h(n)}            & fixed size \\
 \code{w\_full}, \code{h\_full}      & as big as the parent allows \\
+\code{min\_w(n)}, \code{max\_w(n)} & limits on the width, whatever else sets it; \code{min\_w} wins, and replaces what the contents need, so \code{min\_w(0)} lets a \code{flex\_1} div be narrower than they are \\
 \code{p(n)}, \code{px(n)}, \code{py(n)} & padding: all sides, left and right, top and bottom \\
 \code{gap(n)}                       & space between children (8\,px by default) \\
 \code{grow(n)}                      & take a share of the spare room, in proportion to \code{n} \\
@@ -1744,18 +1814,21 @@ Width, height, padding, gaps and insets use Tailwind 4 units of 4\,px each. \cod
 \code{absolute}                     & lay it over its div, taking no room; see Section~\ref{sec:layers} \\
 \code{inset(n)}, \code{top(n)}, \ldots & how far an absolute one is from its div's edges: all, or \code{top}, \code{right}, \code{bottom}, \code{left} \\
 \code{rounded.}                     & corners: \code{none}, \code{xs} to \code{\_4xl}, \code{full}, \code{px(n)} \\
+\code{rounded\_l.}, \ldots           & only the corners on one side: \code{rounded\_l}, \code{rounded\_r}, \code{rounded\_t}, \code{rounded\_b}; not for buttons and other controls \\
 \code{text.}                        & size, \code{xs} to \code{\_2xl}; \code{left}, \code{center}, \code{right}; or a color role \\
 \code{scroll\_into\_view(on)}       & scroll the list to this item when \code{on} turns true \\
 \code{truncate}                     & keep a label on one line, ending with an ellipsis when it doesn't fit \\
 \code{whitespace\_nowrap}           & keep a label on one line, at its full width \\
 \code{bg.}                          & background, by color role \\
 \code{bg\_opacity(percent)}          & how solid that background is \\
+\code{hover.bg.}, \code{hover.text.} & colors while the mouse is on it; see Section~\ref{sec:hover} \\
 \code{cache(version)}               & reuse the pixels until the version changes; see the caching chapter \\
 \end{tabular}
 \end{center}
 
 \code{SW\_STYLE(...)} bundles styles under one name; see Section~\ref{sec:bundles}. \code{sw\_spacer(ui)}
-is an empty child that takes the spare room in its row or column.
+is an empty child that takes the spare room in its row or column. \code{.style} in \code{sw\_app} has
+styles for the window itself; see Section~\ref{sec:windowstyle}.
 
 \section{Window sizes}
 \begin{center}\small
