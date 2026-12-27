@@ -96,6 +96,8 @@ Before calling a change done, run `make test && make check && make examples`. Th
   1. `git rebase main`. If that brought in new commits, build and test again.
   2. `git -C ../main merge --ff-only <name>`. If it refuses, main has moved: go back to step 1.
   3. `git switch --detach && git branch -d <name>`. A branch that still exists is unfinished work.
+- Branches named `keep-*` are the exception: they are kept on purpose, so never delete them, even if
+  they are merged.
 - Plans (`swan-plan-*.md`) are gitignored, so never commit them. They are mostly written in `main`,
   then moved to the folder that will implement them.
 - Never re-write the history of main. A `reference-transaction` hook in `~/dev/swan/.git/hooks` refuses
