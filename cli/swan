@@ -1131,9 +1131,14 @@ cmd_build() {
 	done
 }
 
-# The app's title: the .name its sw_app sets on its own line, or nothing.
+# The app's title: the .name its sw_app sets on its own line, or nothing. An
+# escaped backslash stays as it is, since a menu entry writes it the same way.
 app_title() {
-	sed -n 's/^[[:space:]]*\.name[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$1" | head -n1
+	sed -n '/^[[:space:]]*\.name[[:space:]]*=[[:space:]]*"\([^"\]*\(\\.[^"\]*\)*\)".*/{
+		s//\1/
+		s/\\"/"/g
+		p
+	}' "$1" | head -n1
 }
 
 # The shaded origami swan, the icon for an app with no NAME.svg of its own.
@@ -1178,7 +1183,8 @@ install_icon() {
 	mv "$ICON_DIR/.swan-$1.svg.new" "$ICON_DIR/swan-$1.svg"
 }
 
-# Writes the app menu entry for NAME with title $2.
+# Writes the app menu entry for NAME with title $2. The title is also the
+# window's app_id, so StartupWMClass lets taskbars match the window to the entry.
 install_desktop() {
 	exe=$BIN_DIR/$1
 	case $exe in
@@ -1188,7 +1194,7 @@ install_desktop() {
 	mkdir -p "$APPS_DIR"
 	{
 		printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s\n' "$2" "$exe"
-		printf 'Icon=swan-%s\n' "$1"
+		printf 'Icon=swan-%s\nStartupWMClass=%s\n' "$1" "$2"
 		printf 'Terminal=false\nCategories=Utility;\n'
 	} >"$APPS_DIR/.swan-$1.desktop.new"
 	mv "$APPS_DIR/.swan-$1.desktop.new" "$APPS_DIR/swan-$1.desktop"
@@ -1221,7 +1227,7 @@ install_add() {
 	install_icon "$name"
 	title=$(app_title "$(first_source)")
 	if [ -z "$title" ]; then
-		note "no .name in $(pretty "$(first_source)"), so the menu shows $name. Put .name = \"...\" on its own line in sw_app to change it."
+		note "no .name in $(pretty "$(first_source)"), so the menu shows $name, and taskbars look for a window called $name. To change them, put .name = \"...\" on its own line in sw_app."
 		title=$name
 	fi
 	install_desktop "$name" "$title"

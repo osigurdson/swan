@@ -51,6 +51,8 @@ desk=$apps/swan-clock.desktop
 grep -qx 'Name=Clock Test' "$desk"
 grep -qx "Exec=$bin/clock" "$desk"
 grep -qx 'Icon=swan-clock' "$desk"
+# Taskbars find the running window's icon by its app_id, which is the .name.
+grep -qx 'StartupWMClass=Clock Test' "$desk"
 grep -qx 'Type=Application' "$desk"
 grep -qx 'Terminal=false' "$desk"
 if command -v desktop-file-validate >/dev/null 2>&1; then
@@ -78,7 +80,32 @@ grep -q "so the menu shows plain" out2
 [ -x "$bin/plain" ]
 grep -qx 'Name=plain' "$apps/swan-plain.desktop"
 grep -qx 'Icon=swan-plain' "$apps/swan-plain.desktop"
+# Without a .name, the app_id is the executable's name.
+grep -qx 'StartupWMClass=plain' "$apps/swan-plain.desktop"
 [ "$(ls -A "$icons" | wc -l)" -eq 2 ]
+
+# -o renames the executable. That changes the app_id only without a .name. A .name
+# that isn't a string literal can't be read, so it counts as none.
+{ echo '#define NAME "Other"' && sed 's/"Clock Test"/NAME/' clock.c; } >macro.c
+sed 's/"Clock Test"/"The \\"C:\\\\\\" clock"/' clock.c >quoted.c
+grep -qF '.name = NAME,' macro.c
+grep -qF '.name = "The \"C:\\\" clock",' quoted.c
+"$swan" install add clock -o panel >/dev/null 2>&1
+"$swan" install add plain -o bare >/dev/null 2>&1
+"$swan" install add macro >out2 2>&1
+grep -q 'no \.name in .*macro\.c' out2
+"$swan" install add quoted >/dev/null 2>&1
+grep -qx 'Icon=swan-panel' "$apps/swan-panel.desktop"
+grep -qx 'StartupWMClass=Clock Test' "$apps/swan-panel.desktop"
+grep -qx 'StartupWMClass=bare' "$apps/swan-bare.desktop"
+grep -qx 'StartupWMClass=macro' "$apps/swan-macro.desktop"
+# Quotes are plain in a menu entry, and a backslash is written as two, as in C.
+grep -qxF 'Name=The "C:\\" clock' "$apps/swan-quoted.desktop"
+grep -qxF 'StartupWMClass=The "C:\\" clock' "$apps/swan-quoted.desktop"
+if command -v desktop-file-validate >/dev/null 2>&1; then
+	desktop-file-validate "$apps"/swan-*.desktop
+fi
+for app in panel bare macro quoted; do "$swan" install rm $app >/dev/null 2>&1; done
 
 # ls lists what is installed, from the app menu entries.
 "$swan" install ls >ls.out

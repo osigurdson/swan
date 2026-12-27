@@ -1796,10 +1796,11 @@ swan's origami swan. A few things are worth knowing:
   \item \textbf{The title comes from \code{.name}.} Swan reads \code{.name = "..."} from the source for
     the menu title, so keep it on its own line in \code{sw\_app}. Without it, the menu shows
     the installed name.
-  \item \textbf{Taskbars may not match it.} Swan sets the window's Wayland \code{app\_id} to the app's
-    \code{.name}, but the menu entry is called \code{swan-NAME.desktop}. A dock or taskbar that matches
-    running windows to menu entries by \code{app\_id} may not find the entry, and can show a generic
-    icon for the running window even though the menu shows yours.
+  \item \textbf{Taskbars find it by \code{.name}.} Swan sets the window's Wayland \code{app\_id} to
+    \code{.name}, or to the installed name without one. The menu entry has the same text as its
+    \code{StartupWMClass}, so a dock or taskbar can match the running window to your icon. If your icon
+    theme has an icon with that very name, such as \code{battery}, Waybar shows the theme's instead.
+    Apps installed before Swan wrote this line need \code{swan install add} again.
   \item \textbf{Launchers cache icons.} If the menu still shows an old icon after you replace it,
     restart the launcher.
 \end{itemize}
