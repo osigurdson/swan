@@ -64,6 +64,7 @@ enum edit_op {
 	EDIT_TAB,
 	EDIT_UNDO,
 	EDIT_REDO,
+	EDIT_SELECT,
 	EDIT_SUBMIT
 };
 struct edit_event {
@@ -74,9 +75,11 @@ struct edit_event {
 	 * sw_textarea. With up and down, a page. */
 	bool far;
 	int column, line; /* EDIT_POINT */
+	size_t from, to; /* EDIT_SELECT */
 	uint32_t serial;
 	char text[8];
 	char *paste; /* owned by the queue until the next draw */
+	bool typed; /* undo paste as if it had been typed */
 };
 struct editor {
 	uint64_t id;
@@ -103,6 +106,9 @@ struct field {
 	int at; /* changes from here on are undone */
 	size_t bytes;
 	uint64_t hash; /* of the text after the last change */
+	/* What sw_input_select asked for in the last frame, if it did. */
+	bool asked;
+	size_t from, to;
 };
 /* A colour for part of a sw_textarea. */
 struct mark {
@@ -223,6 +229,7 @@ struct sw_ui {
 	bool held_news; /* one went down or up since the last frame */
 	struct edit_event *events;
 	int event_count, event_capacity;
+	int old_events; /* from before this frame; the rest are for the next */
 	bool submitted, caret_hidden, has_inputs;
 	bool (*copy_selection)(void *, uint32_t, const char *, size_t);
 	void *clipboard;
@@ -285,6 +292,8 @@ void ui_press(sw_ui *ui, uint64_t id);
 /* The pointer left the window. */
 void ui_leave(sw_ui *ui);
 void ui_edit(sw_ui *ui, struct edit_event event);
+/* The same, for a field that may not have the focus. */
+void ui_queue(sw_ui *ui, uint64_t field, struct edit_event event);
 void ui_point(sw_ui *ui, uint64_t id, int x, int y, bool drag);
 /* Select up to the pointer, as the left button is held. True if it is past an
  * edge, so that the text goes on scrolling while the pointer is still. */

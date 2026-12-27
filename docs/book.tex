@@ -1031,6 +1031,24 @@ It scrolls when the text is taller than the box. Set \code{sw\_s.h} for another 
 \code{sw\_s.flex\_1} to fill the window. Since Enter is taken, \code{sw\_input\_submitted} tells you about
 Ctrl+Enter here.
 
+Numbers look best on the right. \code{sw\_s.text.right} puts them there, and \code{sw\_s.px} is the space
+beside the text. A \code{sw\_s.ghost} field has no box, so with \code{sw\_s.px(0)} its text lines up with the
+labels around it.
+
+\subsection*{Typing from code}
+A button can type too, as a key pad or an emoji picker does. Call \code{sw\_input\_insert} after the field:
+
+\begin{lstlisting}
+sw_input(ui, s->text, sizeof s->text, sw_s.text.right);
+if (sw_btn(ui, "7"))
+    sw_input_insert(ui, "7");
+\end{lstlisting}
+
+It goes where the caret is, or replaces what is selected, and can be undone. The field gets the focus. Swan
+draws again at once, and in that frame \code{sw\_input} returns true, just as if someone had typed the 7. So
+the code you have for typing also takes care of the button. \code{sw\_input\_backspace} is the Backspace key. To
+replace or delete something else, select it first with \code{sw\_input\_select}.
+
 \section{Keyboard shortcuts}
 \code{sw\_shortcut} is true when someone presses the keys you name:
 

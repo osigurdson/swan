@@ -518,6 +518,14 @@ static bool edit(sw_ui *ui, struct field *f, struct editor *e, char *text,
 		e->anchor = 0;
 		e->cursor = len;
 		return false;
+	case EDIT_SELECT:
+		e->anchor = boundary(text, ev->from < len ? ev->from : len);
+		e->cursor = boundary(text, ev->to < len ? ev->to : len);
+		e->goal = 0;
+		f->asked = true;
+		f->from = ev->from;
+		f->to = ev->to;
+		return false;
 	case EDIT_SUBMIT:
 		return false;
 	case EDIT_UNDO:
@@ -545,7 +553,8 @@ static bool edit(sw_ui *ui, struct field *f, struct editor *e, char *text,
 			hi = ev->far ? word_right(text, hi) : forward(text, hi);
 		const char *insert = ev->paste ? ev->paste : ev->text;
 		char line[128];
-		if (many && many->indents && !ev->paste && *insert == '\n') {
+		bool typed = !ev->paste || ev->typed;
+		if (many && many->indents && typed && !strcmp(insert, "\n")) {
 			size_t from = line_start(text, lo);
 			size_t in = strspn(text + from, " \t");
 			in = in < lo - from ? in : lo - from;
@@ -564,7 +573,7 @@ static bool edit(sw_ui *ui, struct field *f, struct editor *e, char *text,
 		}
 		e->goal = 0;
 		return replace(f, e, text, lo, hi, insert, n,
-			       ev->op != EDIT_CUT && !ev->paste);
+			       ev->op != EDIT_CUT && typed);
 	}
 	}
 	e->cursor = pos;
@@ -587,6 +596,8 @@ bool ui_edit_buffer(sw_ui *ui, uint64_t id, char *text, size_t cap)
 	const struct hit *hit = editable(ui, id);
 	bool changed = false;
 	ui->submitted = false;
+	if (f)
+		f->asked = false;
 	for (int i = 0; i < ui->event_count; i++) {
 		const struct edit_event *ev = &ui->events[i];
 		if (ev->target != id)
@@ -624,6 +635,21 @@ void ui_select(sw_ui *ui, uint64_t id, const char *text, size_t start,
 	size_t len = strlen(text);
 	struct field *f = use_field(ui, id);
 	struct editor e = f->editor, old = e;
+	bool follows = false; /* what was inserted just now */
+
+	for (int i = ui->old_events; i < ui->event_count; i++)
+		follows |= ui->events[i].target == id &&
+			   ui->events[i].op != EDIT_SELECT;
+	/* The app may have changed its text since it was drawn, so where this
+	 * is in it is settled when it is drawn again. */
+	ui_queue(ui, id,
+		 (struct edit_event){
+			 .op = EDIT_SELECT, .from = start, .to = end });
+	bool beyond = start > len || end > len;
+	if (beyond && !(f->asked && f->from == start && f->to == end))
+		ui->acted = true;
+	if (follows)
+		return;
 	e.anchor = boundary(text, start < len ? start : len);
 	e.cursor = boundary(text, end < len ? end : len);
 	e.moved = true;

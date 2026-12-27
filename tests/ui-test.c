@@ -919,6 +919,38 @@ static void max_w_misuse_draw(sw_ui *ui, void *data)
 	sw_label(ui, "x", sw_s.max_w(-1));
 }
 
+#define FIELD_MISUSE(name, ...)                               \
+	static void name(sw_ui *ui, void *data)               \
+	{                                                     \
+		char text[8] = "";                            \
+		(void)data;                                   \
+		sw_input(ui, text, sizeof text, __VA_ARGS__); \
+	}
+FIELD_MISUSE(field_gap_draw, sw_s.gap(1))
+FIELD_MISUSE(field_center_draw, sw_s.items.center)
+FIELD_MISUSE(field_disabled_draw, sw_s.disabled(true))
+FIELD_MISUSE(field_outline_draw, sw_s.outline)
+FIELD_MISUSE(field_dotted_draw, sw_s.dotted)
+
+static void textarea_right_draw(sw_ui *ui, void *data)
+{
+	char text[8] = "";
+	(void)data;
+	sw_textarea(ui, text, sizeof text, sw_s.text.right);
+}
+
+static void btn_padding_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_btn(ui, "x", sw_s.px(1));
+}
+
+static void no_field_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_input_insert(ui, "x");
+}
+
 static void test_misuse(void)
 {
 	void (*const draws[])(sw_ui *, void *) = {
@@ -926,7 +958,10 @@ static void test_misuse(void)
 		remember_window_draw, remember_twice_draw, stepper_draw,
 		div_color_draw,	      path_misuse_draw,	   icon_label_draw,
 		inset_misuse_draw,    opacity_misuse_draw, hover_btn_draw,
-		round_btn_draw,	      max_w_misuse_draw
+		round_btn_draw,	      max_w_misuse_draw,   field_gap_draw,
+		field_center_draw,    field_disabled_draw, field_outline_draw,
+		field_dotted_draw,    textarea_right_draw, btn_padding_draw,
+		no_field_draw,
 	};
 
 	for (size_t i = 0; i < sizeof draws / sizeof *draws; i++) {
@@ -1638,6 +1673,222 @@ static void test_fields(void)
 	f.hide = false;
 	ui_render(&ui, pixels, W, H);
 	CHECK(!f.text[0][0]);
+	ui_free(&ui);
+}
+
+/* A field of 5 letters, and what the app does after it. */
+struct keypad {
+	char text[8];
+	int changes;
+	void (*then)(sw_ui *ui, struct keypad *k);
+	sw_style style;
+	bool selects; /* on every frame */
+	sw_selection seen;
+};
+
+static void keypad_draw(sw_ui *ui, void *data)
+{
+	struct keypad *k = data;
+	k->changes += sw_input(ui, k->text, sizeof k->text, k->style);
+	if (k->selects)
+		sw_input_select(ui, 100, 100);
+	void (*then)(sw_ui *, struct keypad *) = k->then;
+	k->then = NULL;
+	if (then)
+		then(ui, k);
+	k->seen = sw_input_selection(ui);
+	sw_space(ui, 10, 10);
+}
+
+static void insert_pi(sw_ui *ui, struct keypad *k)
+{
+	(void)k;
+	sw_input_insert(ui, "\u03c0");
+}
+
+static void insert_line(sw_ui *ui, struct keypad *k)
+{
+	(void)k;
+	sw_input_insert(ui, "1\n2");
+}
+
+static void insert_long(sw_ui *ui, struct keypad *k)
+{
+	(void)k;
+	sw_input_insert(ui, "123456789");
+}
+
+static void backspace(sw_ui *ui, struct keypad *k)
+{
+	(void)k;
+	sw_input_backspace(ui);
+}
+
+static void delete_some(sw_ui *ui, struct keypad *k)
+{
+	(void)k;
+	sw_input_select(ui, 1, 3);
+	sw_input_insert(ui, "");
+}
+
+static void insert_pair(sw_ui *ui, struct keypad *k)
+{
+	(void)k;
+	sw_input_insert(ui, "()");
+	sw_input_select(ui, 1, 1);
+}
+
+static void replace_text(sw_ui *ui, struct keypad *k)
+{
+	strcpy(k->text, "abcdef");
+	sw_input_select(ui, 4, 5);
+}
+
+/* A drawing that settles as the window's do. */
+static void keypad_do(sw_ui *ui, struct keypad *k,
+		      void (*then)(sw_ui *, struct keypad *))
+{
+	static uint32_t pixels[90 * 80];
+
+	k->then = then;
+	k->changes = 0;
+	ui_render_settled(ui, pixels, 90, 80, NULL);
+	CHECK(!ui->acted && (k->selects || !ui->event_count));
+}
+
+static void test_typing(void)
+{
+	struct keypad k = { .text = "ab", .style = SW_STYLE() };
+	sw_app app = { .draw = keypad_draw, .state = &k };
+	sw_ui ui;
+	CHECK(ui_init(&ui, &app));
+	ui.width = 90;
+	ui.height = 80;
+	keypad_do(&ui, &k, NULL);
+	CHECK(!ui.focus);
+
+	/* Typing gives it the focus, and is an edit in the next frame. */
+	keypad_do(&ui, &k, insert_pi);
+	CHECK(!strcmp(k.text, "\u03c0ab") && k.changes == 1);
+	CHECK(k.seen.focused && k.seen.caret == 2);
+	ui.focus = UI_NO_WIDGET; /* a button was pressed */
+	keypad_do(&ui, &k, NULL);
+	keypad_do(&ui, &k, insert_line);
+	CHECK(!strcmp(k.text, "\u03c01ab") && k.seen.caret == 3);
+	keypad_do(&ui, &k, backspace);
+	keypad_do(&ui, &k, backspace);
+	CHECK(!strcmp(k.text, "ab") && k.seen.focused);
+	keypad_do(&ui, &k, backspace);
+	CHECK(!strcmp(k.text, "ab") && !k.changes);
+
+	/* As much as fits. Undo takes back one key after another. */
+	keypad_do(&ui, &k, insert_long);
+	CHECK(!strcmp(k.text, "12345ab"));
+	ui_edit(&ui, (struct edit_event){ .op = EDIT_UNDO });
+	keypad_do(&ui, &k, NULL);
+	CHECK(!strcmp(k.text, "ab"));
+
+	/* What is selected, by the user or just now, makes way. */
+	strcpy(k.text, "a12b");
+	keypad_do(&ui, &k, delete_some);
+	CHECK(!strcmp(k.text, "ab") && k.seen.caret == 1);
+	keypad_do(&ui, &k, insert_pair);
+	CHECK(!strcmp(k.text, "a()b") && k.seen.caret == 1);
+
+	/* The app's own change, then a place that the old text didn't have. */
+	keypad_do(&ui, &k, replace_text);
+	CHECK(!strcmp(k.text, "abcdef") && !k.changes);
+	CHECK(k.seen.start == 4 && k.seen.end == 5);
+	strcpy(k.text, "x");
+	keypad_do(&ui, &k, replace_text);
+	CHECK(k.seen.start == 4 && k.seen.end == 5);
+
+	/* Asking for the end on every frame doesn't draw for ever. */
+	k.selects = true;
+	keypad_do(&ui, &k, NULL);
+	CHECK(k.seen.caret == 6);
+	k.text[2] = 0;
+	keypad_do(&ui, &k, NULL);
+	CHECK(k.seen.caret == 2);
+	ui_free(&ui);
+}
+
+/* The first and last columns of the text, from the left of the field. */
+static void text_columns(sw_ui *ui, struct keypad *k, int *from, int *to)
+{
+	static uint32_t pixels[116 * 80];
+	uint32_t ink = ui->theme->colors[SW_BASE_CONTENT];
+
+	*from = *to = -1;
+	ui_render_settled(ui, pixels, 116, 80, NULL);
+	const struct layout_node *l = &ui->layout[1];
+	(void)k;
+	for (int x = 0; x < (int)l->width; x++) {
+		for (int y = 0; y < (int)l->height; y++) {
+			if (pixels[((int)l->y + y) * 116 + (int)l->x + x] ==
+			    ink) {
+				*from = *from < 0 ? x : *from;
+				*to = x;
+			}
+		}
+	}
+}
+
+/* sw_s.px and sw_s.text, in a field 100 px wide. A letter is 8 px or so. */
+static void test_field_styles(void)
+{
+	struct keypad k = { .text = "[[[" };
+	sw_app app = { .draw = keypad_draw, .state = &k };
+	sw_ui ui;
+	int from, to, from2, to2;
+	CHECK(ui_init(&ui, &app));
+	ui.width = 116;
+	ui.height = 80;
+
+	k.style = SW_STYLE(sw_s.ghost);
+	text_columns(&ui, &k, &from, &to);
+	k.style = SW_STYLE(sw_s.ghost, sw_s.px(0));
+	text_columns(&ui, &k, &from2, &to2);
+	CHECK(from - from2 == 12 && to - to2 == 12);
+	CHECK(NEAR(ui.layout[1].height, SW_ROW_HEIGHT));
+
+	/* The last [ is as far from the right as if it were on the left. */
+	k.style = SW_STYLE(sw_s.ghost, sw_s.px(1), sw_s.text.right);
+	text_columns(&ui, &k, &from2, &to2);
+	CHECK(from2 - from == 100 - 4 - 24 - 12 && to2 - to == from2 - from);
+	k.style = SW_STYLE(sw_s.ghost, sw_s.px(1), sw_s.text.center);
+	text_columns(&ui, &k, &from2, &to2);
+	CHECK(from2 - from == (100 - 24) / 2 - 12);
+
+	/* A click finds its letter there, and the caret is in sight. */
+	k.style = SW_STYLE(sw_s.ghost, sw_s.px(1), sw_s.text.right);
+	text_columns(&ui, &k, &from2, &to2);
+	const struct hit *h = &ui.last_hits[0];
+	float advance = h->advance;
+	ui_point(&ui, h->id, (int)(h->x + 96 - advance + 0.5f), 20, false);
+	text_columns(&ui, &k, &from2, &to2);
+	CHECK(k.seen.caret == 2);
+	ui_edit(&ui, (struct edit_event){ .op = EDIT_END });
+	text_columns(&ui, &k, &from2, &to2);
+	CHECK(to2 == 95); /* the caret, inside the padding */
+
+	/* py is around the text, and makes the field that much taller. */
+	k.style = SW_STYLE(sw_s.py(3));
+	text_columns(&ui, &k, &from2, &to2);
+	float tall = ui.layout[1].height;
+	k.style = SW_STYLE(sw_s.py(1));
+	text_columns(&ui, &k, &from2, &to2);
+	CHECK(NEAR(tall - ui.layout[1].height, 16));
+
+	/* Too long, it ends at the right once the end is shown. */
+	k.style = SW_STYLE(sw_s.ghost, sw_s.w_px(50), sw_s.px(1),
+			   sw_s.text.right);
+	strcpy(k.text, "[[[[[[[");
+	text_columns(&ui, &k, &from2, &to2);
+	CHECK(ui.editor.scroll == 0);
+	ui_edit(&ui, (struct edit_event){ .op = EDIT_END });
+	text_columns(&ui, &k, &from2, &to2);
+	CHECK(ui.editor.scroll > 0 && to2 == 45);
 	ui_free(&ui);
 }
 
@@ -3945,6 +4196,8 @@ int main(int argc, char **argv)
 	test_disabled();
 	test_identity();
 	test_fields();
+	test_typing();
+	test_field_styles();
 	test_textarea();
 	test_undo();
 	test_code();

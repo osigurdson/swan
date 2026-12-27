@@ -205,11 +205,23 @@ static void reserve(void **array, int *capacity, int need, size_t size)
 	*capacity = next;
 }
 
-static void clear_events(sw_ui *ui)
+static void clear_events(sw_ui *ui, int count)
 {
-	for (int i = 0; i < ui->event_count; i++)
+	for (int i = 0; i < count; i++)
 		free(ui->events[i].paste);
-	ui->event_count = 0;
+	ui->event_count -= count;
+	if (ui->event_count)
+		memmove(ui->events, ui->events + count,
+			(size_t)ui->event_count * sizeof *ui->events);
+	ui->old_events = 0;
+}
+
+void ui_queue(sw_ui *ui, uint64_t field, struct edit_event event)
+{
+	reserve((void **)&ui->events, &ui->event_capacity, ui->event_count + 1,
+		sizeof *ui->events);
+	event.target = field;
+	ui->events[ui->event_count++] = event;
 }
 
 void ui_edit(sw_ui *ui, struct edit_event event)
@@ -218,14 +230,11 @@ void ui_edit(sw_ui *ui, struct edit_event event)
 		free(event.paste);
 		return;
 	}
-	reserve((void **)&ui->events, &ui->event_capacity, ui->event_count + 1,
-		sizeof *ui->events);
-	event.target = ui->focus;
 	if (event.op == EDIT_SUBMIT && !event.far && ui_many_lines(ui)) {
 		event.op = EDIT_INSERT;
 		memcpy(event.text, "\n", 2);
 	}
-	ui->events[ui->event_count++] = event;
+	ui_queue(ui, ui->focus, event);
 	ui->caret_hidden = false;
 }
 
@@ -458,6 +467,7 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 {
 	struct layout_node *l = &ui->layout[id];
 	struct node *n = &ui->nodes[id];
+	bool field = n->kind == K_INPUT || n->field;
 
 	switch (s.kind) {
 	case SW__BUNDLE:
@@ -521,17 +531,17 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		l->h_mode = LAYOUT_FULL;
 		break;
 	case SW__P:
-		for (int side = 0; side < 4; side++) {
-			l->pad[side] = style_number(s, call, "sw_s.p");
-		}
-		break;
 	case SW__PX:
-		l->pad[LAYOUT_LEFT] = l->pad[LAYOUT_RIGHT] =
-			style_number(s, call, "sw_s.px");
-		break;
 	case SW__PY:
-		l->pad[LAYOUT_TOP] = l->pad[LAYOUT_BOTTOM] =
-			style_number(s, call, "sw_s.py");
+		if (n->kind == K_SPACE || n->kind == K_CUSTOM)
+			misuse(call,
+			       "sw_s.p, px and py do nothing on a button or a drawing, which has its own; give it a size, such as sw_s.w");
+		for (int side = 0; side < 4; side++) {
+			bool beside = side == LAYOUT_LEFT ||
+				      side == LAYOUT_RIGHT;
+			if (s.kind == SW__P || (s.kind == SW__PX) == beside)
+				l->pad[side] = style_number(s, call, "sw_s.p");
+		}
 		break;
 	case SW__ABSOLUTE:
 		l->absolute = true;
@@ -589,7 +599,17 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		n->version = s.version;
 		break;
 	case SW__GAP:
-		l->gap = style_number(s, call, "sw_s.gap");
+	case SW__JUSTIFY:
+	case SW__ITEMS:
+		if (!l->container)
+			misuse(call,
+			       "sw_s.gap, justify and items are for what is inside a sw_div");
+		if (s.kind == SW__JUSTIFY)
+			l->justify = (unsigned char)s.value;
+		else if (s.kind == SW__ITEMS)
+			l->items = (unsigned char)s.value;
+		else
+			l->gap = style_number(s, call, "sw_s.gap");
 		break;
 	case SW__GROW:
 		l->grow = style_number(s, call, "sw_s.grow");
@@ -598,12 +618,6 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 	case SW__FLEX_1:
 		l->grow = 1;
 		l->basis_zero = true;
-		break;
-	case SW__JUSTIFY:
-		l->justify = (unsigned char)s.value;
-		break;
-	case SW__ITEMS:
-		l->items = (unsigned char)s.value;
 		break;
 	case SW__INTENT:
 		/* So a control can pass it on: a div is one if it has an id. */
@@ -683,6 +697,9 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		n->indents = true;
 		break;
 	case SW__DISABLED:
+		if (field)
+			misuse(call,
+			       "a text field can't be disabled; show a sw_label instead");
 		n->disabled = n->kind == K_SPACE && s.value != 0;
 		break;
 	case SW__BOLD:
@@ -701,11 +718,20 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		break;
 	case SW__DOTTED:
 	case SW__FILLED:
+		if (field)
+			misuse(call,
+			       "sw_s.dotted and filled are for graphs and waveforms");
 		break; /* handled by graph and waveform components */
 	case SW__VARIANT:
+		if (field && s.value == VARIANT_OUTLINE)
+			misuse(call,
+			       "a text field has an outline already; sw_s.ghost takes it away");
 		n->variant = (unsigned char)s.value;
 		break;
 	case SW__TEXT_ALIGN:
+		if (n->field)
+			misuse(call,
+			       "the text of a sw_textarea is always on the left; sw_s.text.center and right are for a sw_input");
 		n->align = (unsigned char)s.value;
 		break;
 	default:
@@ -1130,6 +1156,30 @@ void sw_label_with(sw_ui *ui, const char *text, const sw_style *styles,
 	l->shrinks_first = n->truncate;
 }
 
+/* The padding of a field that its styles don't set, once they have been
+ * applied. So that the first line of a sw_textarea is where a sw_input has it,
+ * both have what is left of the usual height above and below the text. */
+static void open_padding(sw_ui *ui, int id)
+{
+	for (int side = 0; side < 4; side++)
+		ui->layout[id].pad[side] = -1;
+}
+
+static void field_padding(sw_ui *ui, int id, unsigned char size)
+{
+	float *pad = ui->layout[id].pad;
+	float spare = (float)sizes[size].height -
+		      text_height(ui, ui->nodes[id].text_px);
+
+	for (int side = 0; side < 4; side++) {
+		if (pad[side] >= 0)
+			continue;
+		pad[side] = side == LAYOUT_LEFT || side == LAYOUT_RIGHT ?
+				    (float)sizes[size].padding :
+				    fmaxf(2, spare / 2);
+	}
+}
+
 bool sw_input_at(const char *site, sw_ui *ui, char *text, size_t capacity,
 		 const sw_style *styles, int count)
 {
@@ -1138,15 +1188,23 @@ bool sw_input_at(const char *site, sw_ui *ui, char *text, size_t capacity,
 		misuse("sw_input",
 		       "pass a terminated string and its capacity in bytes");
 	int id = add_node(ui, K_INPUT, "sw_input");
+	open_padding(ui, id);
 	apply_styles(ui, id, styles, count, "sw_input");
 	struct node *n = &ui->nodes[id];
 	if (n->size > SIZE_LG)
 		n->size = SIZE_MD;
 	if (!n->text_px_set)
 		n->text_px = (unsigned char)sizes[n->size].text_px;
-	set_natural(ui, id, 180, (float)sizes[n->size].height);
+	/* A height of its own, unless py says how much is around the text. */
+	const float *pad = ui->layout[id].pad;
+	bool tall = pad[LAYOUT_TOP] >= 0;
+	field_padding(ui, id, n->size);
+	set_natural(ui, id, 180,
+		    tall ? pad[LAYOUT_TOP] + text_height(ui, n->text_px) +
+				    pad[LAYOUT_BOTTOM] :
+			   (float)sizes[n->size].height);
 	ui->layout[id].min_w = 0; /* long text scrolls inside it */
-	n->identity = identity(ui, site, K_INPUT);
+	n->identity = identity(ui, n->id ? n->id : site, K_INPUT);
 	ui->has_inputs = true;
 	ui->last_field = id;
 	bool changed = ui_edit_buffer(ui, n->identity, text, capacity);
@@ -1169,6 +1227,7 @@ bool sw_textarea_at(const char *site, sw_ui *ui, char *text, size_t capacity,
 	int outer = add_node(ui, K_DIV, call);
 	ui->nodes[outer].field = true;
 	ui->nodes[outer].tab = 8; /* as in CSS */
+	open_padding(ui, outer);
 	apply_styles(ui, outer, styles, count, call);
 	struct node *n = &ui->nodes[outer];
 	struct layout_node *l = &ui->layout[outer];
@@ -1177,6 +1236,8 @@ bool sw_textarea_at(const char *site, sw_ui *ui, char *text, size_t capacity,
 	l->dir = LAYOUT_COL;
 	l->columns = 0;
 	l->items = LAYOUT_STRETCH;
+	float pad[4];
+	memcpy(pad, l->pad, sizeof pad); /* for the text, not the scrollbar */
 	memset(l->pad, 0, sizeof l->pad);
 	if (l->h_mode == LAYOUT_AUTO && !n->sized_by_text) {
 		l->h_mode = LAYOUT_FIXED;
@@ -1211,12 +1272,8 @@ bool sw_textarea_at(const char *site, sw_ui *ui, char *text, size_t capacity,
 	n->text_px = ui->nodes[outer].text_px;
 	n->bold = ui->nodes[outer].bold;
 	l->grow = 1; /* a click below the text counts too */
-	l->pad[LAYOUT_LEFT] = l->pad[LAYOUT_RIGHT] = sizes[n->size].padding;
-	/* So that the first line is where a sw_input has it. */
-	l->pad[LAYOUT_TOP] = l->pad[LAYOUT_BOTTOM] =
-		fmaxf(2, ((float)sizes[n->size].height -
-			  text_height(ui, n->text_px)) /
-				 2);
+	memcpy(l->pad, pad, sizeof pad);
+	field_padding(ui, id, n->size);
 	n->identity = identity(ui, "", K_INPUT);
 	ui->depth--;
 	ui->draw_node = -1;
@@ -1278,6 +1335,29 @@ void sw_input_focus(sw_ui *ui)
 	ui->editor.moved = true;
 	ui->focus = n->identity;
 	ui->caret_hidden = false;
+	ui->acted = true;
+}
+
+void sw_input_insert(sw_ui *ui, const char *text)
+{
+	const char *call = "sw_input_insert";
+	const struct node *n = recent_field(ui, call);
+	if (!text)
+		misuse(call, "text is NULL; pass a string, such as \"\"");
+	char *clean = *text ? ui_clean_paste(text, n->many) : NULL;
+	if (*text && !clean)
+		return;
+	sw_input_focus(ui);
+	ui_edit(ui, (struct edit_event){
+			    .op = EDIT_INSERT, .paste = clean, .typed = true });
+	ui->acted = true; /* the field takes it when it is drawn again */
+}
+
+void sw_input_backspace(sw_ui *ui)
+{
+	recent_field(ui, "sw_input_backspace");
+	sw_input_focus(ui);
+	ui_edit(ui, (struct edit_event){ .op = EDIT_BACKSPACE });
 	ui->acted = true;
 }
 
@@ -1764,7 +1844,7 @@ void sw_backdrop(sw_ui *ui, void (*draw)(sw_ui *, void *), void *state)
 	ui->pressed = ui->released = ui->focus = UI_NO_WIDGET;
 	ui->drag_view = 0;
 	ui->autofocus = -1;
-	clear_events(ui);
+	clear_events(ui, ui->event_count);
 	draw(ui, state);
 	ui->draw_node = -1;
 }
@@ -2611,9 +2691,35 @@ static int column(const char *text, size_t offset)
 	return col;
 }
 
-static int field_pad(sw_ui *ui, const struct node *n)
+/* Where the letters of a sw_input can be, in buffer pixels from its left. */
+struct room {
+	int left, width;
+	int visible; /* whole letters, with the caret after them */
+};
+
+static struct room input_room(sw_ui *ui, int id, int advance)
 {
-	return iround(scaled(ui, (float)sizes[n->size].padding));
+	const float *pad = ui->layout[id].pad;
+	int left = iround(scaled(ui, pad[LAYOUT_LEFT]));
+	int right = iround(scaled(ui, pad[LAYOUT_RIGHT]));
+	int width = node_rect(ui, id).w - left - right;
+	int visible = (width - 2) / advance;
+	return (struct room){ left, width, visible > 0 ? visible : 0 };
+}
+
+/* How far into its room the text starts: below 0 when it is scrolled. */
+static int input_start(const struct node *n, struct room room, int letters,
+		       int scroll, int advance)
+{
+	int used = letters < room.visible ? letters : room.visible;
+	int spare = room.width - used * advance;
+	/* Too long for its room, it is on the left until the end is shown. */
+	if (letters > room.visible && !scroll)
+		spare = 0;
+	return (n->align == ALIGN_RIGHT	 ? spare :
+		n->align == ALIGN_CENTER ? spare / 2 :
+					   0) -
+	       scroll * advance;
 }
 
 static void input_hit(sw_ui *ui, int id, struct hit *h)
@@ -2621,15 +2727,15 @@ static void input_hit(sw_ui *ui, int id, struct hit *h)
 	const struct node *n = &ui->nodes[id];
 	sw__text_size(ui, n->text_px);
 	int advance = tiny_font_metrics(ui->font).advance;
-	int pad = field_pad(ui, n), scroll = 0;
+	const char *text = text_at(ui, n->text_at);
+	struct room room = input_room(ui, id, advance);
+	int scroll = 0, end = 0;
+	if (!n->many)
+		end = canvas_text_width(ui->font, text) / advance;
 	if (ui->focus == n->identity && !n->many) {
-		const char *text = text_at(ui, n->text_at);
-		int visible = (node_rect(ui, id).w - 2 * pad - 2) / advance;
-		if (visible < 0)
-			visible = 0;
+		int visible = room.visible;
 		int caret = column(text, ui->editor.cursor);
 		scroll = ui->editor.scroll;
-		int end = canvas_text_width(ui->font, text) / advance;
 		if (scroll > end - visible)
 			scroll = end - visible;
 		if (scroll < caret - visible)
@@ -2665,7 +2771,8 @@ static void input_hit(sw_ui *ui, int id, struct hit *h)
 		h->page = page > 1 ? page : 1;
 		return;
 	}
-	h->inset = to_logical(ui, pad - scroll * advance);
+	h->inset = to_logical(ui, room.left + input_start(n, room, end, scroll,
+							  advance));
 }
 
 /* The box of a field. Returns what is inside its border. */
@@ -2836,20 +2943,22 @@ static void paint_input(sw_ui *ui, int id)
 	struct rect inner = paint_field(ui, n, r, active);
 	if (inner.w <= 0 || inner.h <= 0)
 		return;
-	int pad = field_pad(ui, n);
-	if (r.w <= 2 * pad)
+	sw__text_size(ui, n->text_px);
+	const char *text = text_at(ui, n->text_at);
+	int advance = tiny_font_metrics(ui->font).advance;
+	struct room room = input_room(ui, id, advance);
+	if (room.width <= 0)
 		return;
 	struct canvas saved = ui->canvas;
 	ui->canvas.clipped = true;
 	ui->canvas.clip =
-		(struct rect){ r.x + pad, inner.y, r.w - 2 * pad, inner.h };
+		(struct rect){ r.x + room.left, inner.y, room.width, inner.h };
 	ui->canvas.clip_corners = canvas_corners(0);
-	sw__text_size(ui, n->text_px);
-	const char *text = text_at(ui, n->text_at);
-	int advance = tiny_font_metrics(ui->font).advance;
-	int x = r.x + pad;
+	int x = r.x + room.left +
+		input_start(n, room,
+			    canvas_text_width(ui->font, text) / advance,
+			    active ? ui->editor.scroll : 0, advance);
 	if (active) {
-		x -= ui->editor.scroll * advance;
 		int a = x + column(text, ui->editor.anchor) * advance;
 		int b = x + column(text, ui->editor.cursor) * advance;
 		if (a != b)
@@ -2857,10 +2966,13 @@ static void paint_input(sw_ui *ui, int id)
 				    (struct rect){ a < b ? a : b, inner.y + 2,
 						   abs(a - b), inner.h - 4 },
 				    mix(bg, colors[SW_PRIMARY], 110));
+		/* After text on the right, there is no room for it. */
+		int thick = iround(scaled(ui, 1));
+		int most = r.x + room.left + room.width - thick;
 		if (!ui->caret_hidden)
 			canvas_fill(&ui->canvas,
-				    (struct rect){ b, inner.y + 2,
-						   iround(scaled(ui, 1)),
+				    (struct rect){ b < most ? b : most,
+						   inner.y + 2, thick,
 						   inner.h - 4 },
 				    fg);
 	}
@@ -3762,6 +3874,7 @@ static void build_frame(sw_ui *ui)
 {
 	find_over(ui);
 	ui->old_views = reverse_views(ui->views);
+	ui->old_events = ui->event_count;
 	ui->views = NULL;
 	ui->has_cache = false;
 	if (ui->next_theme) {
@@ -3849,7 +3962,7 @@ static void build_frame(sw_ui *ui)
 		       "sw_div_end first");
 	}
 
-	clear_events(ui);
+	clear_events(ui, ui->old_events);
 	ui->key_count = 0;
 	ui->held_news = false;
 	forget(ui);
@@ -4304,7 +4417,7 @@ void ui_free(sw_ui *ui)
 	free(ui->nodes);
 	free(ui->paint);
 	free(ui->arena);
-	clear_events(ui);
+	clear_events(ui, ui->event_count);
 	free(ui->events);
 	free(ui->marks);
 	ui_free_fields(ui);

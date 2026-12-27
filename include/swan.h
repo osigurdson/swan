@@ -660,7 +660,11 @@ void sw_spacer(sw_ui *ui);
 
 /* Single-line UTF-8 editor. Pass a writable, NUL-terminated string and
  * its capacity in bytes including the terminator. Returns true on edit.
- * The buffer is borrowed only for the duration of the call. */
+ * The buffer is borrowed only for the duration of the call.
+ *
+ * sw_s.text.right and center are for numbers and codes. sw_s.px is the space
+ * beside the text, 12 px by default: with sw_s.ghost, px(0) lines it up with
+ * the labels around it. */
 #define sw_input(...) SW__INPUT(SW__SITE, __VA_ARGS__, )
 /* The same for text of many lines. Long ones wrap, Enter starts a new one, and
  * it scrolls when the text is taller than the box: 80 px, or any sw_s.h.
@@ -679,10 +683,24 @@ typedef struct sw_selection {
 } sw_selection;
 sw_selection sw_input_selection(sw_ui *ui);
 /* Select from start to end in the most recent text field, and scroll there.
- * With both the same, that is where the caret goes. */
+ * With both the same, that is where the caret goes. If you have just changed
+ * the text yourself, they are places in the new one. */
 void sw_input_select(sw_ui *ui, size_t start, size_t end);
-/* Give the most recent text field the focus. */
+/* Give the most recent text field the focus. To never let go of it, as when it
+ * is the only one, call this on every frame. */
 void sw_input_focus(sw_ui *ui);
+/* Type into the most recent text field, for a key on screen, an emoji picker or
+ * a completion: in place of what is selected, or at the caret. It gets the
+ * focus, takes as much as fits, and can undo it. swan then draws again, and in
+ * that frame sw_input returns true, as if the user had typed it:
+ *
+ *     sw_input(ui, s->text, sizeof s->text);
+ *     if (sw_btn(ui, "\u03c0")) sw_input_insert(ui, "\u03c0");
+ *
+ * After sw_input_select, it replaces that; "" deletes it. */
+void sw_input_insert(sw_ui *ui, const char *text);
+/* The same for the Backspace key: delete what is selected, or one letter. */
+void sw_input_backspace(sw_ui *ui);
 
 /* Colour the most recent sw_textarea's text, from one byte up to another, as
  * for keywords in code. Go from the start of the text to its end.
