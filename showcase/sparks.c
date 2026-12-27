@@ -82,9 +82,10 @@ static void draw(sw_ui *ui, void *data)
 {
 	struct sparks *s = data;
 
+	/* The scene fills the window, and the bar lies over it. */
 	sw_pointer p;
-	sw_shader_particles(ui, sparks, s->steps, &s->world, sw_s.grow(1),
-			    sw_s.pointer(&p));
+	sw_shader_particles(ui, sparks, s->steps, &s->world, sw_s.absolute,
+			    sw_s.inset(0), sw_s.pointer(&p));
 	s->pointing = p.h > 0 && (p.over || p.down);
 	s->pushing = p.down;
 	if (s->pointing) {
@@ -92,8 +93,11 @@ static void draw(sw_ui *ui, void *data)
 		s->pointer_y = (2 * p.y - p.h) / p.h;
 	}
 
-	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-		sw_label(ui, "Move to pull, hold to push", sw_s.text.muted);
+	sw_spacer(ui);
+	sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.p(2),
+	       sw_s.cache(s->paused), sw_s.bg.base_200, sw_s.bg_opacity(60),
+	       sw_s.rounded.lg) {
+		sw_label(ui, "Move to pull, hold to push");
 		sw_spacer(ui);
 		if (sw_btn(ui, "Restart", sw_s.sm))
 			*s = (struct sparks){ .world.pull = 0.35f };

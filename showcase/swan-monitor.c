@@ -835,16 +835,15 @@ static void callout(sw_ui *ui, const struct monitor *m, int i, int width,
 	sw_text(ui, left + 12, top + 8 + line, m->detail[i], sw_c.muted);
 }
 
-static void card(sw_ui *ui, struct monitor *m, int i, int width)
+static void card(sw_ui *ui, struct monitor *m, int i)
 {
 	bool alarm = m->lake.alarms >> i & 1;
 	bool chosen = focus(m) == i;
+	/* A pane of glass, brighter when chosen. */
 	sw_div(ui, sw_s.flex_1, sw_s.h_px(CARD), sw_s.p(2), sw_s.gap(1),
+	       sw_s.bg.base_100, sw_s.bg_opacity(chosen ? 82 : 47),
+	       sw_s.rounded.lg,
 	       sw_s.cache(m->samples * 4 + chosen * 2 + alarm)) {
-		/* A pane of glass, brighter when chosen. */
-		sw_space(ui, 0, 0);
-		sw_fill_argb(ui, (sw_rect){ -8, -8, width, CARD }, 8,
-			     tint(ui, SW_BASE_100, chosen ? 210 : 120));
 		sw_div(ui, sw_s.flex_row) {
 			sw_label(ui, readings[i].name, sw_s.text.xs);
 			sw_spacer(ui);
@@ -863,7 +862,7 @@ static void card(sw_ui *ui, struct monitor *m, int i, int width)
 }
 
 /* Ordinary widgets, laid out over the lake. */
-static void widgets(sw_ui *ui, struct monitor *m, int width)
+static void widgets(sw_ui *ui, struct monitor *m)
 {
 	char title[64], text[64];
 
@@ -889,8 +888,7 @@ static void widgets(sw_ui *ui, struct monitor *m, int width)
 					     TEMPERATURE, NETWORK, BATTERY };
 		for (int i = 0; i < FACETS; i++)
 			sw_key(ui, order[i])
-				card(ui, m, order[i],
-				     (width - 24 - 8 * (FACETS - 1)) / FACETS);
+				card(ui, m, order[i]);
 	}
 }
 
@@ -901,7 +899,7 @@ static void draw(sw_ui *ui, void *data)
 	int width = window.w - 16, height = window.h - 16;
 
 	m->pointed = -1;
-	sw_div(ui, sw_s.grow(1), sw_s.gap(0)) {
+	sw_div(ui, sw_s.flex_1, sw_s.gap(0)) {
 		sw_pointer p;
 		sw_shader(ui, gauges, &m->lake, sw_s.grow(1), sw_s.pointer(&p));
 		steer(m, &p);
@@ -912,12 +910,8 @@ static void draw(sw_ui *ui, void *data)
 		sw_space(ui, 0, 0);
 		if (focus(m) >= 0 && height > 0 && m->scattered > 2.5f)
 			callout(ui, m, focus(m), width, height);
-		/* A row with no height, whose tall child rises from its
-		 * bottom edge, lays the widgets over the lake. */
-		sw_div(ui, sw_s.flex_row, sw_s.h_px(0), sw_s.items.end) {
-			sw_div(ui, sw_s.w_full, sw_s.h_px(height), sw_s.p(3)) {
-				widgets(ui, m, width);
-			}
+		sw_div(ui, sw_s.absolute, sw_s.inset(0), sw_s.p(3)) {
+			widgets(ui, m);
 		}
 	}
 	m->hovered = m->pointed;
