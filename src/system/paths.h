@@ -7,3 +7,9 @@
 #ifndef SWAN_BLOCK_ROOT
 #define SWAN_BLOCK_ROOT "/sys/class/block"
 #endif
+#ifndef SWAN_HWMON_ROOT
+#define SWAN_HWMON_ROOT "/sys/class/hwmon"
+#endif
+#ifndef SWAN_BACKLIGHT_ROOT
+#define SWAN_BACKLIGHT_ROOT "/sys/class/backlight"
+#endif

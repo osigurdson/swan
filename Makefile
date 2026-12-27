@@ -426,7 +426,8 @@ $(TEST_BIN)/theme-test: tests/theme-test.c $(UI_SOURCES) $(HEADERS) tests/golden
 		$(TEST_BIN)/stb.o -lm
 
 $(TEST_BIN)/system-test: tests/system-test.c $(SYSTEM_SOURCES) $(SYSTEM_HEADERS) | $(TEST_BIN)
-	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -DSWAN_PROC_ROOT='"proc"' -DSWAN_BLOCK_ROOT='"block"' -DSWAN_POWER_ROOT='"power"' -o $@ tests/system-test.c $(SYSTEM_SOURCES)
+	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -DSWAN_PROC_ROOT='"proc"' -DSWAN_BLOCK_ROOT='"block"' -DSWAN_POWER_ROOT='"power"' \
+		-DSWAN_HWMON_ROOT='"hwmon"' -DSWAN_BACKLIGHT_ROOT='"backlight"' -o $@ tests/system-test.c $(SYSTEM_SOURCES)
 
 test: $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/keep-test $(TEST_BIN)/compose-test $(TEST_BIN)/theme-test $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/shot-test $(EXAMPLE_TEST_BINS)
 	@sh tests/cli-help.sh

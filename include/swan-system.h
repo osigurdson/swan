@@ -40,6 +40,11 @@ struct swansys_network {
 bool swansys_read_network(struct swansys_network *network,
 			  const char *interface_name);
 
+/* The interface that the default route uses, such as "wlan0". False when
+ * offline, with an empty name. 16 bytes are enough. It changes as cables and
+ * networks come and go, so ask again each time. */
+bool swansys_default_interface(char *name, size_t size);
+
 struct swansys_disk_io {
 	double read_bytes_per_second, write_bytes_per_second;
 	bool ready;
@@ -57,12 +62,24 @@ bool swansys_read_disk(struct swansys_disk *disk, const char *path);
 
 /* Path to a millidegree sensor, e.g. /sys/class/hwmon/hwmon2/temp1_input. */
 bool swansys_read_temperature(float *celsius, const char *path);
+/* Find the CPU's sensor and give its path, for swansys_read_temperature. False
+ * if there is none. Look once, in start. Don't save it, as the number in it can
+ * differ after a restart. */
+bool swansys_find_cpu_temperature(char *path, size_t size);
+
+/* The brightness of a laptop's screen. False if there is no backlight, as on a
+ * desktop. sw_watch_devices(io, "backlight", fn) tells of changes. */
+bool swansys_read_brightness(float *percent);
 
 struct swansys_battery_info {
 	int percent; /* -1 if unavailable */
 	/* All false when plugged in but holding, such as at a charge limit. */
 	bool charging, full, discharging;
 	bool plugged; /* external power is connected, battery or not */
+	float watts; /* going in or out of the battery; 0 if unknown */
+	/* Until empty, or full while charging, at this rate. -1 if unknown, or
+	 * if it is doing neither. */
+	int minutes;
 };
 /* First readable system battery. False without one, but plugged is still set. */
 bool swansys_read_battery(struct swansys_battery_info *battery);
