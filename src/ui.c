@@ -2695,7 +2695,8 @@ static void paint_node(sw_ui *ui, int id)
 		if (!n->paint) {
 			canvas_erase(&ui->canvas,
 				     scale_rect(surface_box(ui, id),
-						ui->scale120));
+						ui->scale120),
+				     scaled(ui, fmaxf(n->radius, 0)));
 			break;
 		}
 		if (r.w <= 0 || r.h <= 0) {
@@ -2711,8 +2712,17 @@ static void paint_node(sw_ui *ui, int id)
 			.x = r.x,
 			.y = r.y
 		};
+		/* Clips don't nest: inside a sw_clip, that one counts. */
+		bool round = n->radius > 0 && !ui->canvas.clipped;
+		if (round) {
+			ui->canvas.clipped = true;
+			ui->canvas.clip = r;
+			ui->canvas.clip_radius = scaled(ui, n->radius);
+		}
 		n->paint(&target.canvas,
 			 n->bytes ? ui->arena + n->data_at : NULL, n->bytes);
+		if (round)
+			ui->canvas.clipped = false;
 		break;
 	}
 	default:
@@ -2743,6 +2753,7 @@ struct snapshot {
 	int parent;
 	unsigned char kind;
 	bool cached, background, disabled, overflow_y, direct;
+	float hole_radius; /* of a direct one */
 	struct layout_scroll scroll;
 	int told_w, told_h;
 	uint32_t drawing;
@@ -2762,8 +2773,10 @@ static bool empty(struct rect r)
 	return r.w <= 0 || r.h <= 0;
 }
 
-/* Is r inside box, clear of its rounded corners? */
-static bool inside_rounded(struct rect r, struct rect box, float radius)
+/* Is r, with corners rounded to own, all inside box with corners rounded to
+ * radius? */
+static bool inside_rounded(struct rect r, float own, struct rect box,
+			   float radius)
 {
 	struct rect both = intersect(r, box);
 	if (both.w != r.w || both.h != r.h)
@@ -2771,8 +2784,11 @@ static bool inside_rounded(struct rect r, struct rect box, float radius)
 	float left = (float)(r.x - box.x), top = (float)(r.y - box.y);
 	float right = (float)(box.x + box.w - r.x - r.w);
 	float bottom = (float)(box.y + box.h - r.y - r.h);
-	float x = radius - fminf(left, right), y = radius - fminf(top, bottom);
-	return x <= 0 || y <= 0 || x * x + y * y <= radius * radius;
+	/* How far apart the centres of the two curves are. */
+	float x = radius - own - fminf(left, right);
+	float y = radius - own - fminf(top, bottom);
+	return x <= 0 || y <= 0 ||
+	       x * x + y * y <= (radius - own) * (radius - own);
 }
 
 /* The buffer pixels that a step of painting may touch. */
@@ -2801,9 +2817,10 @@ static struct rect paint_reach(sw_ui *ui, const struct paint *p)
 	return r;
 }
 
-/* The colour behind r, before paint[at]. False if it isn't one opaque
+/* The colour behind r with its corners rounded to own, before paint[at]. False if it isn't one opaque
  * colour: a child surface shows only itself, so it needs to know. */
-static bool plain_background(sw_ui *ui, int at, struct rect r, uint32_t *color)
+static bool plain_background(sw_ui *ui, int at, struct rect r, float own,
+			     uint32_t *color)
 {
 	for (int i = at - 1; i >= 0; i--) {
 		const struct paint *p = &ui->paint[i];
@@ -2829,7 +2846,8 @@ static bool plain_background(sw_ui *ui, int at, struct rect r, uint32_t *color)
 			radius = fmaxf(0, radius - (float)line);
 			*color = n->surface;
 		}
-		return *color >> 24 == 255 && inside_rounded(r, inner, radius);
+		return *color >> 24 == 255 &&
+		       inside_rounded(r, own, inner, radius);
 	}
 	*color = ui->theme->colors[SW_BASE_100];
 	return true;
@@ -2891,9 +2909,11 @@ void sw__place_surfaces(sw_ui *ui, surface_place_fn place)
 					(int)ceilf(l->x + view_width(l)) - x,
 					(int)ceilf(l->y + l->height) - y });
 		}
+		bool whole = !memcmp(&at.crop, &at.box, sizeof at.box);
+		float round = whole ? scaled(ui, fmaxf(n->radius, 0)) : 0;
 		if (clipped || at.width <= 0 || at.height <= 0 ||
 		    !plain_background(ui, i, scale_rect(at.crop, ui->scale120),
-				      &at.background))
+				      round, &at.background))
 			at.crop = (struct rect){ 0 };
 		/* Even with nothing to show, so it keeps its place in the pool. */
 		if (place(ui, &at, n->bytes ? ui->arena + n->data_at : NULL,
@@ -3035,6 +3055,7 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 					 .direct = n->kind == K_CUSTOM &&
 						   !n->paint,
 					 .background = n->has_bg };
+		next.hole_radius = next.direct ? n->radius : 0;
 		next.overflow_y = n->overflow_y;
 		if (n->overflow_y)
 			next.scroll = *ui->layout[i].scroll;
@@ -3042,6 +3063,7 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 		if (!full) {
 			if (old->kind != n->kind ||
 			    old->direct != next.direct ||
+			    old->hole_radius != next.hole_radius ||
 			    old->parent != parent || old->cached != n->cached ||
 			    old->background != n->has_bg ||
 			    old->overflow_y != n->overflow_y) {

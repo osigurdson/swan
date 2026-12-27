@@ -45,6 +45,12 @@ static void draw(sw_ui *ui, void *data)
 		sw_label(ui, "Between");
 		sw_shader_at(ui, tall, 0, sw_s.w(40), sw_s.h(50));
 	}
+	/* Rounded, on the window and filling a card that is as round. */
+	sw_div(ui, sw_s.flex_row) {
+		sw_shader_at(ui, under, 0, sw_s.w(30), sw_s.h(20), sw_s.rounded.xl);
+		sw_div(ui, sw_s.bg.base_300, sw_s.rounded.xl)
+			sw_shader_at(ui, under, 0, sw_s.w(30), sw_s.h(20), sw_s.rounded.xl);
+	}
 #ifdef MIXED
 	/* See-through over two colours: only a copy gets this right. */
 	sw_space(ui, 80, 20);
@@ -121,6 +127,12 @@ for scale in 1 1.5; do
 		if grep 'copying shader' "$mode-$scale.log"; then exit 1; fi
 	done
 done
+# The corners are round: the pixel in the corner of the shader is the window's.
+# It starts below the first shader and the card, 80 and 160 high, and three gaps.
+colour() { magick "auto-1-0.png" -format "%[pixel:p{$1}]" info:; }
+top=$((8 + 80 + 8 + 160 + 8))
+[ "$(colour "9,$((top + 1))")" = "$(colour 2,2)" ]
+[ "$(colour "9,$((top + 40))")" != "$(colour 2,2)" ]
 # The pictures do show it scrolling.
 if magick compare -metric AE auto-1-0.png auto-1-1.png null: 2>/dev/null; then exit 1; fi
 swaymsg -q 'output * scale 1'

@@ -30,6 +30,17 @@ static uint32_t over(uint32_t src, uint32_t dst)
 	return out;
 }
 
+/* Premultiplied, so all four channels fade alike. */
+static uint32_t fade(uint32_t argb, float keep)
+{
+	uint32_t out = 0;
+
+	for (int shift = 0; shift < 32; shift += 8)
+		out |= (uint32_t)((float)((argb >> shift) & 0xff) * keep + 0.5f)
+		       << shift;
+	return out;
+}
+
 struct rect canvas_bounds(const struct canvas *canvas, struct rect r)
 {
 	int x0 = r.x < 0 ? 0 : r.x;
@@ -257,12 +268,31 @@ void canvas_fill(struct canvas *canvas, struct rect r, uint32_t argb)
 	}
 }
 
-void canvas_erase(struct canvas *canvas, struct rect r)
+void canvas_erase(struct canvas *canvas, struct rect r, float radius)
 {
-	r = canvas_bounds(canvas, r);
-	for (int y = r.y; y < r.y + r.h; y++)
-		memset(canvas->pixels + (size_t)y * canvas->width + r.x, 0,
-		       (size_t)r.w * sizeof *canvas->pixels);
+	struct rect c = canvas_bounds(canvas, r);
+	int corner =
+		(int)ceilf(fminf(radius, (float)(r.w < r.h ? r.w : r.h) / 2));
+	if (corner < 0)
+		corner = 0;
+
+	for (int y = c.y; y < c.y + c.h; y++) {
+		uint32_t *row = canvas->pixels + (size_t)y * canvas->width;
+		bool band = y < r.y + corner || y >= r.y + r.h - corner;
+		int left = band && c.x < r.x + corner ? r.x + corner : c.x;
+		int end = c.x + c.w, right = end;
+		if (band && right > r.x + r.w - corner)
+			right = r.x + r.w - corner;
+		if (left < right)
+			memset(row + left, 0,
+			       (size_t)(right - left) * sizeof *row);
+		for (int x = c.x; band && x < end; x++) {
+			if (x >= left && x < right)
+				continue;
+			row[x] = fade(row[x],
+				      1 - rounded_coverage(r, radius, x, y));
+		}
+	}
 }
 
 void canvas_fill_rounded(struct canvas *canvas, struct rect r, float radius,

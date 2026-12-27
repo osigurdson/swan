@@ -748,7 +748,7 @@ typedef struct sw_drawing {
 
 /* Pass a pointer to a drawing, then optional styles. Swan copies bytes of
  * data immediately (not objects reached through pointers). Paint only with
- * sw_canvas_fill and sw_canvas_blit. A cached frame may call paint zero or several times. */
+ * sw_canvas_fill and sw_canvas_blit. sw_s.rounded clips it. A cached frame may call paint zero or several times. */
 #define sw_custom(...) SW__CALL2(sw_custom_with, __VA_ARGS__, )
 
 /* Fill a local rectangle in physical pixels, clipped to the canvas. */
@@ -771,8 +771,8 @@ void sw_canvas_blit(const sw_canvas *canvas, const uint32_t *pixels);
  *
  * It takes styles as any drawing does: a size, sw_s.pointer and so on. Without a
  * size it is 300 by 150, as a canvas is in a browser, and stretches like other
- * items. sw_s.flex_1 fills the room that is left. Names must be unique within
- * the app.
+ * items. sw_s.flex_1 fills the room that is left, and sw_s.rounded.xl rounds
+ * its corners. Names must be unique within the app.
  *
  * f.uv runs from top left to bottom right, and f.size is the size in physical
  * pixels. f.at is the position with (0, 0) in the centre and y from -1 at the
