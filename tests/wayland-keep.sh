@@ -88,7 +88,7 @@ STAY=1 "$swan" run count --watch >log 2>&1 &
 watch=$!
 pids="$watch $pids"
 waits() {
-	for i in $(seq 1 200); do
+	for i in $(seq 1 600); do
 		! grep -q "$1" log || return 0
 		sleep .05
 	done

@@ -72,9 +72,9 @@ int main(void)
 }
 END
 "$root/cli/swan" build pair
+export HOME="$dir" XDG_STATE_HOME="$dir/state" # not the desktop's theme
 SWAN_SHOT_TICKS=4 SWAN_SHOT=reference.png ./pair
 unset DISPLAY WAYLAND_DISPLAY SWAYSOCK
-export HOME="$dir" XDG_STATE_HOME="$dir/state" # not the desktop's theme
 export XDG_RUNTIME_DIR="$dir" WLR_BACKENDS=headless WLR_RENDERER=gles2
 export WLR_LIBINPUT_NO_DEVICES=1
 echo 'default_border none' >config
