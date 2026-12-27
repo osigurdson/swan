@@ -252,20 +252,23 @@ static int devices_child(void)
 	assert(!run(&any.changes, 1, 30));
 
 	send_event(fd, "power_supply");
-	assert(run(&any.changes, 1, 5000) && run(&power.changes, 1, 5000));
+	/* The event, then four more calls for readings that change late. */
+	assert(run(&power.changes, 1, 5000));
+	assert(run(&power.changes, 5, 5000) && run(&any.changes, 5, 5000));
+	assert(!run(&power.changes, 6, 300) && any.changes == 5);
 	/* Other subsystems, including ones that share a prefix. */
 	send_event(fd, "usb");
 	send_event(fd, "power");
 	send_event(fd, "power_supply2");
-	assert(run(&any.changes, 4, 5000) && power.changes == 1);
+	assert(run(&any.changes, 8, 5000) && power.changes == 5);
 
 	/* A burst that overflows the socket is reported, and the watch
 	 * survives it. */
 	for (int i = 0; i < 5000; i++) {
 		send_event(fd, "usb");
 	}
-	assert(run(&power.changes, 2, 5000));
-	run(&any.changes, 100000, 200);
+	assert(run(&power.changes, 6, 5000));
+	run(&any.changes, 100000, 600);
 	int before = power.changes;
 	send_event(fd, "power_supply");
 	assert(run(&power.changes, before + 1, 5000));

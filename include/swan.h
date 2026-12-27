@@ -197,9 +197,11 @@ int sw_watch(sw_io *io, const char *path, bool (*fn)(sw_io *io, void *state));
 /* Call fn each time the kernel reports a device added, removed or changed.
  * subsystem picks a kind, named as in /sys/class or /sys/bus: "power_supply"
  * for chargers and batteries, "usb", "block", "net", "drm" for monitors, or
- * NULL for all. One action often reports several times, so read what you show
- * again and return true only if it differs. Some hardware doesn't report every
- * change, such as battery percent: add a slow sw_every for those. */
+ * NULL for all. One action often reports several times, and fn also runs again
+ * over the next 3 seconds because drivers can update their readings late. So
+ * read what you show again and return true only if it differs. Some hardware
+ * doesn't report every change, such as battery percent: add a slow sw_every
+ * for those. */
 int sw_watch_devices(sw_io *io, const char *subsystem,
 		     bool (*fn)(sw_io *io, void *state));
 

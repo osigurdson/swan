@@ -28,9 +28,10 @@ static bool read_battery(sw_io *io, void *data)
 
 	const char *power = info.charging    ? "charging" :
 			    info.full	     ? "full" :
-			    info.discharging ? "discharging" :
-			    info.plugged     ? "plugged in, not charging" :
-					       "";
+			    info.percent < 0 ? "" :
+			    info.discharging || !info.plugged ?
+					       "discharging" :
+					       "plugged in, not charging";
 
 	if (b->percent == info.percent && b->charging == charging &&
 	    b->power == power) {

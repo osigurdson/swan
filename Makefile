@@ -407,7 +407,7 @@ $(TEST_BIN)/shot-test: $(SHOT_SOURCES) $(HEADERS) $(PROTOCOL_HEADERS) $(PROTOCOL
 
 # Timers, reads and watches on a real ring, without a window.
 $(TEST_BIN)/io-test: tests/io-test.c src/core/io.c $(HEADERS) $(URING_OBJECTS) | $(TEST_BIN)
-	$(CC) $(CFLAGS) $(TEST_SANITIZE) -DSWAN_BACKDROP -Iinclude -Isrc/core $(URING_CFLAGS) \
+	$(CC) $(CFLAGS) $(TEST_SANITIZE) -DSWAN_BACKDROP -DSETTLE_MS=20 -Iinclude -Isrc/core $(URING_CFLAGS) \
 		-o $@ tests/io-test.c src/core/io.c $(URING_OBJECTS) -pthread
 
 $(TEST_BIN)/system-test: tests/system-test.c $(SYSTEM_SOURCES) $(SYSTEM_HEADERS) | $(TEST_BIN)

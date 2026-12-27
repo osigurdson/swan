@@ -19,6 +19,16 @@
 
 enum { RING_ENTRIES = 32, WATCH_BUFFER = 4096 };
 
+/* Drivers can update a device's readings after reporting it: a battery's
+ * status often changes half a second after its last event. So device watches
+ * call back again this long after an event, each delay following the last. */
+#ifndef SETTLE_MS
+#define SETTLE_MS 250
+#endif
+static const int settle[] = { SETTLE_MS, 2 * SETTLE_MS, 4 * SETTLE_MS,
+			      6 * SETTLE_MS };
+enum { SETTLE_COUNT = sizeof settle / sizeof settle[0] };
+
 enum op_stage {
 	OP_READ, /* a read to submit */
 	OP_POLL, /* a nonblocking fd had no data: a poll to submit */
@@ -38,9 +48,11 @@ struct io_op {
 	bool (*fn)(sw_io *io, void *state);
 	bool (*read_fn)(sw_io *io, void *state, ptrdiff_t n);
 
-	/* Timers. */
+	/* Timers, and the extra calls of a device watch. */
 	int ms;
 	int64_t due;
+	bool settles;
+	int settling; /* extra calls still to make */
 
 	/* Reads. */
 	int fd;
@@ -256,7 +268,7 @@ int io_wait(struct io_loop *loop, int display_fd, int64_t wake, bool *display)
 	for (struct io_op *op = loop->ops; op; op = op->next) {
 		if (op->stage == OP_DONE) {
 			wake = 0;
-		} else if (op->stage == OP_TIMER) {
+		} else if (op->stage == OP_TIMER || op->settling) {
 			int64_t left = op->due > now ? op->due - now : 0;
 			if (wake < 0 || left < wake) {
 				wake = left;
@@ -296,17 +308,26 @@ static void call_run(void *arg)
 			       op->fn(op->io, op->io->state);
 }
 
-static bool op_run(struct io_loop *loop, struct io_op *op)
+/* again: an extra call, not a completion. */
+static bool op_run(struct io_loop *loop, struct io_op *op, bool again)
 {
 	struct call call = { .op = op };
 	bool run = true;
 	/* A read finishes once. A failed watch reports it, then stops too. */
-	bool last = op->read_fn ||
-		    (op->changed && op->result <= 0 && op->result != -ENOBUFS);
+	bool last = !again && (op->read_fn || (op->changed && op->result <= 0 &&
+					       op->result != -ENOBUFS));
 
-	if (op->changed && !last) {
+	if (again) {
+		op->settling--;
+	} else if (op->changed && !last) {
 		run = op->changed(op);
 		op->stage = OP_READ;
+		if (run && op->settles) {
+			op->settling = SETTLE_COUNT;
+		}
+	}
+	if (op->settling && run) {
+		op->due = io_now() + settle[SETTLE_COUNT - op->settling];
 	}
 	op->running = true;
 	if (run && op->io->call) {
@@ -329,6 +350,7 @@ bool io_dispatch(struct io_loop *loop)
 	/* Callbacks can add and cancel operations, so look again from the
 	 * start after each. Every pass uses up one completion or deadline. */
 	for (struct io_op *op = loop->ops; op;) {
+		bool again = false;
 		if (op->stage == OP_TIMER && op->due <= now) {
 			/* Keep to the schedule, but after falling behind (a
 			 * slow callback, or the machine slept) don't catch up
@@ -338,10 +360,13 @@ bool io_dispatch(struct io_loop *loop)
 				op->due = now + op->ms;
 			}
 		} else if (op->stage != OP_DONE) {
-			op = op->next;
-			continue;
+			if (!op->settling || op->due > now) {
+				op = op->next;
+				continue;
+			}
+			again = true;
 		}
-		redraw |= op_run(loop, op);
+		redraw |= op_run(loop, op, again);
 		op = loop->ops;
 	}
 	return redraw;
@@ -360,7 +385,7 @@ bool io_tick(struct io_loop *loop)
 			continue;
 		}
 		op->ticked = true;
-		redraw |= op_run(loop, op);
+		redraw |= op_run(loop, op, false);
 		op = loop->ops;
 	}
 	return redraw;
@@ -508,6 +533,7 @@ int sw_watch_devices(sw_io *io, const char *subsystem,
 	op->len = WATCH_BUFFER;
 	op->name = name;
 	op->changed = device_changed;
+	op->settles = true;
 	op->fn = fn;
 	return op->id;
 }
