@@ -72,11 +72,11 @@ for path in sorted((HERE / "tutorial/steps").glob("*.c")):
 SOURCES["search"] = ROOT / "examples/search.c"
 (HERE / "figures").mkdir(exist_ok=True)
 subprocess.run(["make", "-s", "-C", str(ROOT), "all", "dist"], check=True)
-lib = [HERE / "tutorial/shot.c", *sorted((ROOT / "components").glob("*.c")),
-       *(ROOT / "src" / f"{s}.c" for s in ("ui", "edit", "layout", "themes", "canvas", "path", "tiny-font")),
+lib = [HERE / "tutorial/shot.c", *sorted((ROOT / "src/components").glob("*.c")),
+       *(ROOT / "src/core" / f"{s}.c" for s in ("ui", "edit", "layout", "themes", "canvas", "path", "tiny-font")),
        ROOT / ".build/generated/font-default.c"]
 env = {k: v for k, v in os.environ.items() if k != "SWAN_THEME"}
-cc = ["cc", "-std=c11", "-O1", f"-I{ROOT}/include", f"-I{ROOT}/src", f"-I{ROOT}/.build/generated"]
+cc = ["cc", "-std=c11", "-O1", f"-I{ROOT}/include", f"-I{ROOT}/src/core", f"-I{ROOT}/.build/generated"]
 
 
 def shader(tmp, name, src):
