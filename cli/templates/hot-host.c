@@ -172,6 +172,26 @@ static bool same_string(const char *a, const char *b)
 	return (!a && !b) || (a && b && !strcmp(a, b));
 }
 
+/* The window keeps the options it opened with, so others need a new one. This
+ * keeps the process id, which the watch script knows the app by. */
+static void hot_restart(struct hot_host *h, struct hot_module *new)
+{
+	const sw_app *a = new->app;
+	const char *size = getenv("SWAN_SIZE_FILE");
+	/* A size from the code wins over how large the window was before. */
+	if (size && (h->app.width != a->width || h->app.height != a->height))
+		remove(size);
+	hot_close(new, 0);
+	if (h->current->ui)
+		sw_release_surfaces(h->current->ui);
+	hot_close(h->current, 0);
+	fflush(NULL);
+	char **argv = h->argv - 2;
+	execv(argv[0], argv);
+	perror("swan: hot reload: restart watch");
+	exit(1);
+}
+
 static bool hot_update(struct hot_host *h)
 {
 	FILE *file = fopen(h->manifest, "r");
@@ -199,16 +219,11 @@ static bool hot_update(struct hot_host *h)
 	if (!new)
 		return false;
 	const sw_app *a = new->app;
-	/* The persistent window owns its identity, dimensions and initial theme. */
 	if (h->current &&
 	    (!same_string(h->app.name, a->name) ||
 	     !same_string(h->app.theme, a->theme) || h->app.width != a->width ||
-	     h->app.height != a->height)) {
-		fprintf(stderr,
-			"swan: hot reload: window options changed; restart watch\n");
-		hot_close(new, 1);
-		return false;
-	}
+	     h->app.height != a->height))
+		hot_restart(h, new);
 	if (h->current) {
 		if (h->current->ui)
 			sw_release_surfaces(h->current->ui);

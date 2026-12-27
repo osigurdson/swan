@@ -9,6 +9,10 @@ cat > module.c <<'EOF'
 #include "swan.h"
 #include <stdio.h>
 #include <assert.h>
+#ifndef NAME
+#define NAME "hot-test"
+#define WIDTH 0
+#endif
 static _Thread_local int *local;
 static bool tick(void *p)
 {
@@ -41,7 +45,7 @@ int main(void)
 	FILE *file = tmpfile();
 	assert(file);
 	int status = sw_run(&(sw_app){
-		.name = "hot-test", .poll = tick, .poll_ms = LABEL == 2 ? 10 : 100,
+		.name = NAME, .width = WIDTH, .poll = tick, .poll_ms = LABEL == 2 ? 10 : 100,
 		.max_fps = LABEL == 2 ? 60 : 0,
 		.draw = draw, .state = &state
 	});
@@ -168,4 +172,54 @@ ${CC:-cc} -std=c11 -Wall -Wextra -Wpedantic -Werror -I"$root/include" \
 ./release >actual
 printf '1:11\ncleanup 1\n' >expected
 diff -u expected actual
-echo 'hot reload: fresh state, module cleanup, failed load recovery and normal main work'
+
+# Other window options need a new window. Its process id stays the same, the main
+# functions finish first, and a new size replaces the one the window had.
+cat > window.c <<'EOF'
+#define _POSIX_C_SOURCE 200809L
+#include <unistd.h>
+#define sw_run stub_run
+#include "stub.c"
+#undef sw_run
+int sw_run(const sw_app *app)
+{
+	const char *size = getenv("SWAN_SIZE_FILE");
+	app->draw(&window, app->state);
+	printf("%s %d %d %s\n", app->name, app->width, getpid() == atoi(getenv("HOT_PID")),
+	       access(size, F_OK) ? "own size" : "kept size");
+	if (!strcmp(app->name, "wide"))
+		return 0;
+	publish(strcmp(app->name, "hot-test") ? "wide.so" : "named.so");
+	app->poll(app->state);
+	assert(!"a new window");
+	return 1;
+}
+EOF
+module() {
+	${CC:-cc} -std=c11 -Wall -Wextra -Wpedantic -Werror -I"$root/include" -fPIC -shared \
+		-Dsw_run=sw_hot_run -DLABEL="$2" -DNAME="\"$3\"" -DWIDTH="$4" module.c -o "$1.so"
+}
+module first 1 hot-test 0
+module named 2 named 0
+module wide 3 wide 400
+${CC:-cc} -std=c11 -Wall -Wextra -Wpedantic -Werror -I"$root/include" \
+	"$root/cli/templates/hot-host.c" window.c -rdynamic -pthread -ldl -o host
+printf '%s/first.so\n' "$dir" >current
+echo '300 200' >size
+HOT_TEST_DIR="$dir" SWAN_SIZE_FILE="$dir/size" sh -c 'HOT_PID=$$ exec ./host "$1" demo' sh "$dir/current" >actual
+cat >expected <<'EOF'
+1:11
+hot-test 0 1 kept size
+cleanup 2
+cleanup 1
+2:11
+named 0 1 kept size
+cleanup 3
+cleanup 2
+3:11
+wide 400 1 own size
+cleanup 3
+EOF
+diff -u expected actual
+
+echo 'hot reload: fresh state, module cleanup, failed load recovery, new windows and normal main work'
