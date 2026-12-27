@@ -82,11 +82,11 @@ source:
 
 | | |
 | :---: | :---: |
-| [![Four-track sequencer playing a song](docs/gallery/daw.gif)](showcase/daw.c)<br>**Sequencer**: four tracks and a song ([code](showcase/daw.c)) | [![Processes as orbs, beside a list of the largest ones](docs/gallery/nebula.png)](showcase/nebula.c)<br>**Nebula**: a process monitor ([code](showcase/nebula.c)) |
+| [![Four-track sequencer playing a song](docs/gallery/daw.gif)](showcase/daw.c)<br>**Sequencer**: four tracks and a song ([code](showcase/daw.c)) | [![Processes as orbs, beside a list of the largest ones](docs/gallery/nebula.png)](showcase/nebula.c)<br>**Nebula**: an out of this world process monitor ([code](showcase/nebula.c)) |
 
 [![A swan folded from glass, reflected in a lake](docs/gallery/swan.gif)](showcase/swan.c)
 
-**Swan**: the logo in glass, drawn by a shader ([code](showcase/swan.c))
+**Swan**: the logo in glass, drawn by a shader inside of a sw_div element ([code](showcase/swan.c))
 
 There is also a [code editor](showcase/editor.c), a
 [system monitor](showcase/swan-monitor.c) made of the glass swan, a
