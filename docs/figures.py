@@ -70,12 +70,15 @@ for path in sorted((HERE / "tutorial/steps").glob("*.c")):
         name = f"step-{path.stem}" + (f"-{i + 1}" if i else "")
         STEPS[name], SIZES[name] = program(path, theme, state), size
 SOURCES["search"] = ROOT / "examples/search.c"
+SOURCES["swan-themes"] = ROOT / "showcase/swan-themes.c"
 (HERE / "figures").mkdir(exist_ok=True)
 subprocess.run(["make", "-s", "-C", str(ROOT), "all", "dist"], check=True)
 lib = [HERE / "tutorial/shot.c", *sorted((ROOT / "src/components").glob("*.c")),
-       *(ROOT / "src/core" / f"{s}.c" for s in ("io", "ui", "edit", "layout", "themes", "canvas", "path", "tiny-font")),
+       *(ROOT / "src/core" / f"{s}.c" for s in ("io", "ui", "edit", "layout", "themes", "palette", "system-theme",
+                                                    "canvas", "path", "tiny-font")),
        ROOT / ".build/generated/font-default.c"]
 env = {k: v for k, v in os.environ.items() if k != "SWAN_THEME"}
+env["HOME"] = env["XDG_STATE_HOME"] = "/nonexistent"  # not the desktop's theme
 cc = ["cc", "-std=c11", "-O1", f"-I{ROOT}/include", f"-I{ROOT}/src/core", f"-I{ROOT}/.build/generated",
       f"-I{ROOT}/third_party/liburing/include"]
 

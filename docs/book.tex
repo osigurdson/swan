@@ -753,6 +753,82 @@ draws a bar.
 \fbox{\includegraphics[width=0.46\linewidth]{figures/step-theme-browser-4.png}}
 \end{center}
 
+\section{Using the desktop's theme}\label{sec:desktop-theme}
+People often want all of their apps to match. For that, do nothing: an app without \code{.theme} uses the
+desktop's theme, and changes with it while it runs. So leave \code{.theme} out, unless your app only looks
+right in one theme.
+
+If the desktop is \href{https://omarchy.org}{Omarchy}, that is all there is to it. Your app has Omarchy's
+theme already, and switching it changes your app too.
+
+On any desktop, you can choose a theme for Swan apps with \code{swan-themes}. It is a Swan app itself, in the
+showcase in Swan's source. Install it from there:
+
+\begin{lstlisting}[language=sh]
+$ cd showcase
+$ ../cli/swan install add swan-themes
+$ swan-themes
+\end{lstlisting}
+
+\begin{center}
+\fbox{\includegraphics[width=0.8\linewidth]{figures/swan-themes.png}}
+\end{center}
+
+Move with the arrow keys, or type part of a name. The window shows each theme as you get to it. Press Enter,
+and every running app that follows the desktop changes. It works from a terminal or a script as well:
+
+\begin{lstlisting}[language=sh]
+$ swan-themes list
+$ swan-themes set nord
+$ swan-themes current
+\end{lstlisting}
+
+\pagebreak[3]
+When several themes are set, the first of these wins:
+\begin{enumerate}
+\item \code{SWAN\_THEME}, for one run of one app
+\item the app's own \code{.theme} or \code{.custom\_theme}
+\item the theme chosen with \code{swan-themes}
+\item Omarchy's theme
+\item \code{dark}
+\end{enumerate}
+
+So after you use \code{swan-themes}, apps stop following Omarchy. To go back, delete what it wrote:
+
+\begin{lstlisting}[language=sh]
+$ rm -r ~/.local/state/swan/current
+\end{lstlisting}
+
+An app that calls \code{sw\_set\_theme} or \code{sw\_next\_theme} has chosen for itself, and stops following
+too, until it is started again.
+
+\subsection{Adding themes}
+Omarchy's themes work in \code{swan-themes} as they are. Put each one in a folder of its own in
+\code{\textasciitilde/.config/swan/themes}. Swan reads only the \code{colors.toml} in it, so you can also
+write a theme by hand. This is \code{\textasciitilde/.config/swan/themes/harbor/colors.toml}:
+
+\par\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[language={}]
+background = "#12212b"
+foreground = "#d5e3ea"
+accent = "#f2a65a"
+red = "#e4572e"
+green = "#7fb685"
+yellow = "#f4d35e"
+blue = "#5fa8d3"
+magenta = "#c98bb9"
+cyan = "#62b6b7"
+\end{lstlisting}
+\end{minipage}
+
+Only \code{background} and \code{foreground} are required. Swan works out its roles from these: \code{accent}
+becomes \code{primary}, \code{red} becomes \code{error}, and so on. It also picks the \code{\_content} colors,
+and adjusts any color that would be too hard to see, so it can differ a little from the file.
+
+If you want to set a role yourself, put \code{swan\_} before its name, as in
+\code{swan\_base\_200 = "\#1b2f3c"}. Swan uses that exactly as it is. \code{swan\_radius = 0} makes the
+corners square.
+
 %--------------------------------------------------------------------
 \chapter{Basic Controls}\label{chap:interacting}
 
