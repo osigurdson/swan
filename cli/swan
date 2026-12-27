@@ -761,7 +761,7 @@ check_app() {
 signature() {
 	# Keep the checkout checksum separate so app-only edits skip make dist.
 	if [ -n "$LINKED" ]; then
-		find "$LINKED/src" "$LINKED/system" "$LINKED/components" "$LINKED/include" \
+		find "$LINKED/src" "$LINKED/include" \
 			"$LINKED/fonts" "$LINKED/Makefile" "$LINKED/cli/templates" \
 			-type f -printf '%T@ %s %p\n' 2>/dev/null | sort | cksum
 	fi
@@ -782,7 +782,7 @@ wait_for_change() {
 		sleep 0.25
 	elif [ -n "$LINKED" ]; then
 		inotifywait -qq -r -t 1 -e close_write -e moved_to -e create -e delete \
-			--exclude '/\.(build|git)(/|$)' "$ROOT" "$LINKED/src" "$LINKED/system" "$LINKED/components" \
+			--exclude '/\.(build|git)(/|$)' "$ROOT" "$LINKED/src" \
 			"$LINKED/include" 2>/dev/null || true
 	else
 		inotifywait -qq -r -t 1 -e close_write -e moved_to -e create -e delete \

@@ -109,8 +109,8 @@ make gallery    # refresh the screenshots with swan shot (needs libpulse-simple 
 ```
 
 `make install` copies everything, so run it again after changing `cli/swan`, or use
-`cli/swan` directly. With `--watch`, saving a file in `src/`, `system/`, `components/` or
-`include/` rebuilds both the library and the app.
+`cli/swan` directly. With `--watch`, saving a file in `src/` or `include/` rebuilds both the
+library and the app.
 
 ## Licences
 

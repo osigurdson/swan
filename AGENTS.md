@@ -5,17 +5,18 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
 ## Layout
 
 - `include/`: the public API. `swan.h` (UI, `sw_ui` is opaque) and `swan-system.h`.
-- `src/`: the library, built into `.build/libswan.a`. `swan.c` is the window, input and poll loop;
-  `ui.c` builds the frame tree, `layout.c` does flex layout over a flat node array (no drawing),
-  `themes.c` holds the themes, `canvas.c` and `tiny-font.c` draw pixels and glyphs, `shot.c`
-  makes headless PNGs. `surface.c` puts drawings on Wayland surfaces of their own, below the
-  window and seen through holes in it; only apps with shaders link it.
-- `system/`: optional Linux metrics under `swansys_*`. One public function per source file, so
+- `src/core/`: the library's core. All of `src/` is built into `.build/libswan.a`.
+  `swan.c` is the window, input and poll loop; `ui.c` builds the frame tree, `layout.c` does flex
+  layout over a flat node array (no drawing), `themes.c` holds the themes, `canvas.c` and
+  `tiny-font.c` draw pixels and glyphs, `shot.c` makes headless PNGs. `surface.c` puts drawings on
+  Wayland surfaces of their own, below the window and seen through holes in it; only apps with
+  shaders link it.
+- `src/system/`: optional Linux metrics under `swansys_*`. One public function per source file, so
   archive users only link the readers they call.
-- `components/`: the shipped controls and drawings, such as `sw_btn` and `swc_graph`.
+- `src/components/`: the shipped controls and drawings, such as `sw_btn` and `swc_graph`.
   Built with only `include/` visible, like an app. If a control needs something new, make it
   public in `swan.h`, so that an app's own controls can have it too. Labels, divs and text fields
-  are in `src/`.
+  are in `src/core/`.
 - `examples/`: a swan project of teaching UIs, one `.c` file each, built by the CLI against this
   checkout (`.swan-local` points at `..`). List them in `EXAMPLES` in the Makefile. Only
   `CLI_EXAMPLES` ship with the CLI.
@@ -32,7 +33,7 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
   It relies on clang-format's layout: file-scope declarations start in column 0.
 - `fonts/`, `tools/embed-font.py`: the built-in font, compiled in as C data. `tools/subset-font.py`
   makes it, and says what is in it.
-- `include/swan-icons.h`: the Lucide icons, made by `tools/make-icons.py`. `src/path.c` draws them.
+- `include/swan-icons.h`: the Lucide icons, made by `tools/make-icons.py`. `src/core/path.c` draws them.
 
 ## Commands
 

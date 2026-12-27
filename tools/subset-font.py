@@ -31,7 +31,7 @@ from fontTools.pens.cu2quPen import Cu2QuPen
 from fontTools.pens.recordingPen import DecomposingRecordingPen
 from fontTools.ttLib import TTFont
 
-MAX_COMMANDS = 1024  # as in src/tiny-font.c
+MAX_COMMANDS = 1024  # as in src/core/tiny-font.c
 
 CHARACTERS = sorted({
     *range(0x20, 0x7F),

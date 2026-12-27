@@ -54,7 +54,7 @@ int main(void)
 }
 EOF
 "$swan" build roles
-for theme in $(sed -n 's/.*\.name = "\([^"]*\)".*/\1/p' "$root/src/themes.c"); do
+for theme in $(sed -n 's/.*\.name = "\([^"]*\)".*/\1/p' "$root/src/core/themes.c"); do
     SWAN_THEME=$theme SWAN_SHOT=roles.png ./roles
     magick roles.png -crop 100x16+8+8 +repage rgb:shader.rgb
     magick roles.png -crop 100x16+8+32 +repage rgb:cpu.rgb
