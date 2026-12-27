@@ -1278,50 +1278,31 @@ These are the functions you will use most:
 \end{minipage}
 
 \pagebreak[4]
-\section{Follow the mouse}
-So far the shader decides everything by itself. It runs on the GPU, so it can't see your variables. To tell it
-something, put it in a struct and send it. Replace the whole file with this:
-
-\program{tutorial/src/pond-follow.c}{pond-follow}
-\shot[0.27]{pond-follow}{\code{pond.c}: the ripples come from the mouse}
-
-Move the mouse over the water. In the shader, two lines are different:
-
-\begin{itemize}
-\item \code{main} takes the struct, as \code{stone s}.
-\item \code{distance} measures from \code{s.x} and \code{s.y}, not from the middle.
-\end{itemize}
-
-In \code{draw}, the struct to send comes after the shader's name.
-\code{sw\_s.pointer} says where the mouse is, in pixels from the top left. The two lines below it turn that into the
-shader's numbers, with 0,~0 in the middle.
-
-The struct has to be in the same file as the shader. It can hold \code{float}, \code{int} and \code{uint32\_t}, and
-arrays of them.
-
-\pagebreak[4]
 \section{Drop a stone}
-Real ripples start with a splash. In the finished pond, each click drops a stone. It remembers the last eight, so
-their ripples can cross. This is a whole file again:
+Real ripples start with a splash. In the finished pond, each click drops a stone, and its ripples spread and die out.
+
+The shader runs on the GPU, so it can't see your variables. To tell it where the stone fell, put that in a struct and
+send it. Replace the whole file with this:
 
 \program{tutorial/src/pond.c}{pond}
-\shot[0.24]{pond}{\code{pond.c} after two clicks}
+\shot[0.24]{pond}{\code{pond.c} just after a click}
 
 Click on the water a few times, in different places. Here is how it works:
 
 \begin{itemize}
-\item \textbf{A click} puts a stone where the mouse is, and keeps the time it fell.
-  \code{sw\_time} is the same clock as \code{f.time}. \code{next} is the place for the next
-  one. After the eighth it goes back to the first, so the oldest makes room.
-\item \textbf{\code{MAX\_STONES}} is how many it remembers. A plain number that the file defines works in the shader
-  too. Try 16.
-\item \textbf{The loop} goes through all the stones, and each adds its own light.
+\item \textbf{The struct} goes to \code{sw\_shader} after the shader's name, and \code{main} takes it as
+  \code{pond s}. It has to be in the same file as the shader. It can hold \code{float}, \code{int} and
+  \code{uint32\_t}, and arrays of them.
+\item \textbf{A click} puts a stone where the mouse is, and keeps the time it fell. \code{sw\_s.pointer} gives the
+  mouse in pixels from the top left. The next two lines turn that into the shader's numbers, with 0,~0 in the middle.
+  \code{sw\_time} is the same clock as \code{f.time}. That is all your code does. The shader works out the rest.
 \item \textbf{\code{age}} is how many seconds ago the stone fell.
 \item \textbf{\code{edge}} is how far the pixel is from the ring. The ring starts at the stone and grows, 0.4 every second.
 \item \textbf{\code{fade}} keeps the light close to the ring, and lets it die out as the stone gets older.
 \end{itemize}
 
-At the start, every stone fell 9 seconds ago, so its ripples are long gone and the water is calm.
+At the start, the stone fell 9 seconds ago, so its ripples are long gone and the water is calm. There is only one
+stone, so a new click takes over from the last.
 
 Make it your own: change 0.4 to make the ripples faster or slower, 6.0 to make them narrower or wider, and 0.5 to
 make them last longer.
@@ -1343,7 +1324,6 @@ On a light theme \code{glow} goes from light to dark, so it still stands out.
   \code{sw\_s.rounded.xl} rounds its corners.
   Without a size it is 300 wide and 150 high, like a canvas in a browser, and stretches to the width of its block.
   An app can have several, each with its own name.
-\item \textbf{Keep it out of cached blocks.} In a div with \code{sw\_s.cache}, a moving shader can stand still.
 \item \textbf{It can have its own file.} Move the Slang code to \code{pond.slang}, and in the C file write this instead:\\
   \code{SW\_SHADER\_FILE(pond, "pond.slang");}\\
   It still ends up inside your app.

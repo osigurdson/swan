@@ -16,16 +16,12 @@ from PIL import Image
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 POLLS = {"meter": 60, "cache": 42, "focus": 1, "readings": 2}
-TIMES = {"pond-follow": 0.2, "pond": 3} # seconds, for the shader programs
+TIMES = {"pond": 3}  # seconds, for the shader programs
 SOURCES = {p.stem: p for d in ("tutorial/src", "listings") for p in (HERE / d).glob("*.c")}
 
 # Where the mouse has been in the shader programs: the state after it, for the
 # one that they start with.
-MOUSE = {"pond-follow": ("stone = {0}", "stone = {.x = -0.5f, .y = -0.2f}"),
-         "pond": ("/* calm at first */", """
-    pond.next = 2;
-    pond.x[0] = -0.8f, pond.y[0] = -0.3f, pond.dropped[0] = 0.8f;
-    pond.x[1] = 0.6f, pond.y[1] = 0.3f, pond.dropped[1] = 2;""")}
+MOUSE = {"pond": (".dropped = -9,", ".x = -0.4f, .y = -0.1f, .dropped = 1.4f,")}
 SIZES = {}
 
 # The steps in the layout and color chapters: each file is the inside of a draw
