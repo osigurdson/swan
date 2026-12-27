@@ -15,6 +15,7 @@
 #include "xdg-shell-client-protocol.h"
 #include <errno.h>
 #include <linux/input-event-codes.h>
+#include <math.h>
 #include <poll.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -100,6 +101,10 @@ struct window {
 	uint64_t hover;
 	int64_t last_frame; /* monotonic ms when the last frame was drawn */
 	int64_t next_poll; /* monotonic ms of the next poll call, or -1 for none */
+	bool stepping; /* app.step has more to do */
+	bool stepped; /* and its last call moved something */
+	double step_at; /* monotonic seconds of the next step */
+	enum ui_motion motion; /* of what the last frame drew */
 
 	/* SWAN_DEBUG=1 logs each frame and what caused it. */
 	bool debug;
@@ -125,6 +130,14 @@ static int64_t now_ms(void)
 	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
+static double now_seconds(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+}
+
 enum {
 	CAUSE_CONFIGURE = 1,
 	CAUSE_POINTER = 2,
@@ -132,6 +145,8 @@ enum {
 	CAUSE_POLL = 8,
 	CAUSE_ACTION = 16,
 	CAUSE_KEY = 32,
+	CAUSE_STEP = 64,
+	CAUSE_MOTION = 128, /* a drawing that moves by itself */
 };
 
 static void request_redraw(struct window *win, unsigned cause)
@@ -143,14 +158,15 @@ static void request_redraw(struct window *win, unsigned cause)
 static void log_frame(struct window *win, const struct buffer *buffer)
 {
 	static const char *const names[] = { "configure", "pointer", "button",
-					     "poll",	  "action",  "key" };
+					     "poll",	  "action",  "key",
+					     "step",	  "motion" };
 	struct timespec wall;
 
 	timespec_get(&wall, TIME_UTC);
 	fprintf(stderr, "swan: frame at %lld.%03ld buffer %d because",
 		(long long)wall.tv_sec % 100, wall.tv_nsec / 1000000,
 		(int)(buffer - win->buffers));
-	for (int i = 0; i < 6; i++) {
+	for (int i = 0; i < 8; i++) {
 		if (win->causes & (1u << i)) {
 			fprintf(stderr, " %s", names[i]);
 		}
@@ -380,19 +396,57 @@ static void save_size(struct window *win)
 	win->saved_height = win->ui.height;
 }
 
+static double step_seconds(const sw_app *app)
+{
+	return 1.0 / (app->steps_per_second > 0 ? app->steps_per_second : 60);
+}
+
+/* Do the steps that are due by this frame. One up to half a step early counts,
+ * so that frames that come a little unevenly still get the same number. */
+static void run_steps(struct window *win)
+{
+	if (!win->stepping) {
+		return;
+	}
+	double now = now_seconds(), size = step_seconds(win->app);
+	if (now - win->step_at > 0.25) {
+		/* It was hidden, or steps are too slow: don't catch up. */
+		win->step_at = now;
+	}
+	bool moved = win->stepped;
+	while (win->stepping && win->step_at <= now + size / 2) {
+		win->step_at += size;
+		win->stepping = win->app->step(win->app->state);
+		win->stepped = win->stepping;
+		if (win->stepped || moved) {
+			moved = true;
+			request_redraw(win, CAUSE_STEP);
+		}
+	}
+}
+
 /* Milliseconds until the next frame may be drawn: 0 now, -1 if nothing
  * is waiting to be drawn (or the compositor's frame callback hasn't come). */
 static int64_t frame_wait(const struct window *win)
 {
-	if (!win->configured || !win->needs_redraw || win->frame) {
+	bool moving = win->motion == UI_SURFACES_MOVE;
+	if (!win->configured || win->frame ||
+	    (!win->needs_redraw && !win->stepping && !moving)) {
 		return -1;
 	}
 	/* A release event will wake poll when drawing can resume. */
-	if (win->buffers[0].busy && win->buffers[1].busy) {
+	if ((win->needs_redraw || win->stepping) && win->buffers[0].busy &&
+	    win->buffers[1].busy) {
 		return -1;
 	}
 	int fps = win->app->max_fps > 0 ? win->app->max_fps : DEFAULT_FPS;
 	int64_t left = win->last_frame + 1000 / fps - now_ms();
+	if (!win->needs_redraw && !moving) {
+		double due = win->step_at - 0.5 * step_seconds(win->app) -
+			     now_seconds();
+		int64_t ms = (int64_t)ceil(1000 * due);
+		left = ms > left ? ms : left;
+	}
 	return left > 0 ? left : 0;
 }
 
@@ -441,6 +495,16 @@ static void redraw(struct window *win)
 	 * already drew, so draw once more straight away. */
 	if (win->ui.acted) {
 		request_redraw(win, CAUSE_ACTION);
+	}
+	win->motion = ui_motion(&win->ui);
+	if (win->motion == UI_CANVAS_MOVES) {
+		request_redraw(win, CAUSE_MOTION);
+	}
+	/* Anything but motion may have given the app something to move. */
+	if (win->app->step && !win->stepping &&
+	    causes & ~(unsigned)(CAUSE_STEP | CAUSE_MOTION)) {
+		win->stepping = true;
+		win->step_at = now_seconds() + step_seconds(win->app);
 	}
 
 	/* Tell the compositor the buffer's logical size, so it isn't scaled
@@ -1461,6 +1525,13 @@ static bool check_app(const sw_app *app)
 		     "function or leave poll_ms at 0");
 		return false;
 	}
+	if (app->steps_per_second < 0 ||
+	    (!app->step && app->steps_per_second)) {
+		fail("sw_run: app.steps_per_second is %d; set app.step too, and how "
+		     "often to call it, or 0 for 60 times a second",
+		     app->steps_per_second);
+		return false;
+	}
 	if (app->max_fps < 0) {
 		fail("sw_run: app.max_fps can't be negative (got %d); leave it 0 for %d "
 		     "frames a second",
@@ -1605,6 +1676,43 @@ static void open_window(struct window *win)
 	xdg_toplevel_set_title(win->toplevel, win->ui.name);
 	xdg_toplevel_set_app_id(win->toplevel, win->ui.name);
 	wl_surface_commit(win->surface);
+}
+
+/* Show the child surfaces again, without the app or the window's pixels. They
+ * wait for the window's commit, and its frame callback gives the pace. */
+static void move_surfaces(struct window *win)
+{
+	win->ui.surface_lost = false;
+	win->ui.update_surfaces(&win->ui, false);
+	if (win->ui.surface_lost) {
+		request_redraw(win, CAUSE_MOTION);
+		return;
+	}
+	if (win->debug) {
+		fprintf(stderr, "swan: surfaces moved\n");
+	}
+	win->frame = wl_surface_frame(win->surface);
+	wl_callback_add_listener(win->frame, &frame_listener, win);
+	wl_surface_commit(win->surface);
+}
+
+static void show_frame(struct window *win)
+{
+	sw_ui *ui = &win->ui;
+	double now = now_seconds();
+
+	win->last_frame = now_ms();
+	if (!ui->clock_started) {
+		ui->clock_started = true;
+		ui->clock_start = now;
+	}
+	ui->time = (float)(now - ui->clock_start);
+	run_steps(win);
+	if (win->needs_redraw) {
+		redraw(win);
+	} else if (win->motion == UI_SURFACES_MOVE) {
+		move_surfaces(win);
+	}
 }
 
 /* Call the app's poll on its own fixed schedule, which redraws for input
@@ -1758,8 +1866,7 @@ int sw_run(const sw_app *app)
 
 	while (win->running) {
 		if (frame_wait(win) == 0) {
-			win->last_frame = now_ms();
-			redraw(win);
+			show_frame(win);
 		}
 		if (!wait_and_dispatch(win)) {
 			fail("lost the connection to the compositor");

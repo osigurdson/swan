@@ -135,6 +135,11 @@ struct sw_ui {
 	struct surface_pool *surfaces;
 	/* Set by sw_surface_with, so other apps don't link what is behind it. */
 	void (*update_surfaces)(sw_ui *, bool closing);
+	bool surface_lost; /* one couldn't be shown again, so draw */
+	/* The app's clock. The window sets time before each frame. */
+	bool clock_started;
+	double clock_start;
+	float time;
 	const sw_app *app;
 	const char *name;
 	const sw_theme *theme;
@@ -290,12 +295,21 @@ void ui_render_cached(sw_ui *ui, uint32_t *pixels, int width, int height,
 		      struct frame_cache *cache);
 /* The same, but if a widget acted or got another size, build the frame again
  * first, so that what is painted is never out of date. */
+/* What must happen next frame for the drawings that move by themselves. */
+enum ui_motion {
+	UI_STILL,
+	UI_SURFACES_MOVE, /* only show the child surfaces again */
+	UI_CANVAS_MOVES, /* draw the window again */
+};
+enum ui_motion ui_motion(const sw_ui *ui);
 void ui_render_settled(sw_ui *ui, uint32_t *pixels, int width, int height,
 		       struct frame_cache *cache);
 
 /* The drawing just added goes on a child surface, if it can. */
 void sw__default_size(sw_ui *ui, float w, float h);
 void sw__surface_node(sw_ui *ui);
+/* It changes with time. */
+void sw__moving_node(sw_ui *ui);
 /* Where a drawing's child surface goes, below the window. */
 struct surface_place {
 	struct rect box; /* the drawing, in whole logical pixels */

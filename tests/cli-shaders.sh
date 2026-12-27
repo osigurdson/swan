@@ -89,7 +89,7 @@ static void draw(sw_ui *ui, void *state)
     (void)state;
     struct probe p = {0.5f, {-2, 3}, -7, 4000000000u, {1, 2, 3}};
     sw_div(ui, sw_s.flex_row, sw_s.w_px(100), sw_s.h_px(50)) {
-        sw_shader_data(ui, data, &p, sw_s.grow(1));
+        sw_shader(ui, data, &p, sw_s.grow(1));
     }
     sw_div(ui, sw_s.flex_row, sw_s.w_px(100), sw_s.h_px(50), sw_s.bg.success) { }
 }
@@ -132,7 +132,7 @@ s/^    struct probe p = .*/&\
     p.more[16375] = 9;/
 s/^    sw_div.*sw_s.bg.success.*/&\
     p.more[16375] = 8;\
-    sw_shader_data(ui, data, \&p, sw_s.w_px(100), sw_s.h_px(50));/' data.c >large.c
+    sw_shader(ui, data, \&p, sw_s.w_px(100), sw_s.h_px(50));/' data.c >large.c
 "$swan" build large
 SWAN_THEME=dark SWAN_SHOT_SCALE=2 SWAN_SHOT=large.png ./large
 magick large.png -crop 200x100+16+16 +repage rgb:shader.rgb
@@ -151,10 +151,49 @@ sed 's/e\[3\];/e[20000];/' data.c >wrong.c
 refuse 'struct probe is 80020 bytes'
 sed 's/struct probe {/struct other {/' data.c >wrong.c
 refuse 'define struct probe in this file'
-sed 's/sw_shader_data(ui, data, &p,/sw_shader(ui, data,/; s/struct probe p = .*//' data.c >undrawn.c
+sed 's/sw_shader(ui, data, &p,/sw_shader(ui, data,/; s/struct probe p = .*//' data.c >undrawn.c
 "$swan" build undrawn
 if SWAN_SHOT=no.png ./undrawn 2>log; then exit 1; fi
-grep -F 'shader data takes 32 bytes of data, but was drawn with 0' log
+grep -F 'shader data takes a struct of 32 bytes, but was given 0' log
+cat >unasked.c <<'EOF'
+#include "swan.h"
+struct probe { float a; };
+SW_SHADER(plain, float4 main(SwanFragment f) { return float4(f.primary, 1); });
+static void draw(sw_ui *ui, void *state) { sw_shader(ui, plain, (struct probe *)state); }
+int main(void)
+{
+    struct probe p = {1};
+    return sw_run(&(sw_app){ .draw = draw, .state = &p });
+}
+EOF
+"$swan" build unasked
+if SWAN_SHOT=no.png ./unasked 2>log; then exit 1; fi
+grep -F 'shader plain was given a struct, but its main takes none' log
+# f.time is the app's clock, with a struct or without. sw_shader_at has its own.
+cat >clock.c <<'EOF'
+#include "swan.h"
+struct when { float then; };
+SW_SHADER(alone, float4 main(SwanFragment f) {
+    return float4(f.time == 2.5 ? f.theme.success : f.theme.error, 1); });
+SW_SHADER(since, float4 main(SwanFragment f, when w) {
+    return float4(f.time - w.then == 2.0 ? f.theme.success : f.theme.error, 1); });
+static void draw(sw_ui *ui, void *state)
+{
+    (void)state;
+    struct when w = { sw_time(ui) - 2 }, other = { 5 };
+    sw_div(ui, sw_s.gap(0)) {
+        sw_shader(ui, alone, sw_s.h_px(10));
+        sw_shader(ui, since, &w, sw_s.h_px(10));
+        sw_shader_at(ui, since, 7, &other, sw_s.h_px(10));
+        sw_shader_at(ui, alone, 2.5f, sw_s.h_px(10));
+        sw_div(ui, sw_s.h_px(10), sw_s.bg.success) { }
+    }
+}
+int main(void) { return sw_run(&(sw_app){ .width = 66, .height = 66, .draw = draw }); }
+EOF
+"$swan" build clock
+SWAN_SHOT_TIME=2.5 SWAN_SHOT=clock.png ./clock
+test "$(magick clock.png -crop 50x50+8+8 +repage -format %k info:)" = 1
 # Particles: two start apart and move right by an exact amount each step.
 cat >dots.c <<'EOF'
 #include "swan.h"

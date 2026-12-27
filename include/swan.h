@@ -132,10 +132,18 @@ typedef struct sw_app {
 	bool (*poll)(void *state);
 	int poll_ms;
 
+	/* Optional, for motion that the app works out, such as springs. Move
+	 * everything by one small step of the same size each time, and return
+	 * true while anything still moves. swan calls it steps_per_second times
+	 * a second (0 means 60) however often it draws, then draws. After false
+	 * it stops, until input or poll makes swan draw again. It also stops
+	 * while the window is hidden. */
+	bool (*step)(void *state);
+	int steps_per_second;
+
 	/* Optional. The most frames a second to draw, never more than the
 	 * display shows. 0 means 30, plenty for panels. For smooth motion set
-	 * 60, and a poll_ms of 16 if poll moves things. swan still draws only
-	 * when something changes. */
+	 * 60. swan still draws only when something changes. */
 	int max_fps;
 
 	/* Optional: a built-in theme by name, or your own theme. The
@@ -147,8 +155,14 @@ typedef struct sw_app {
 
 /* Open the window and run until it is closed. Returns 0 on a clean exit, or
  * nonzero on error. SWAN_SHOT=out.png renders the initial content without
- * Wayland and exits. SWAN_SHOT_SCALE and SWAN_SHOT_POLLS default to 1. */
+ * Wayland and exits. SWAN_SHOT_SCALE and SWAN_SHOT_POLLS default to 1.
+ * SWAN_SHOT_TIME shows it after that many seconds, with their steps done. */
 int sw_run(const sw_app *app);
+
+/* Seconds since the app's first frame: the same clock as f.time in a shader. It
+ * stays the same throughout a frame. To show how long ago something happened,
+ * keep the time it did. */
+float sw_time(sw_ui *ui);
 
 /* Current window bounds in logical pixels, including root padding.
  * During initial measurement, dimensions that fit the content are zero.
@@ -777,9 +791,13 @@ void sw_canvas_blit(const sw_canvas *canvas, const uint32_t *pixels);
  * f.uv runs from top left to bottom right, and f.size is the size in physical
  * pixels. f.at is the position with (0, 0) in the centre and y from -1 at the
  * top to 1 at the bottom. x runs to plus or minus the width over the height, so
- * circles stay round. f.time counts seconds since the first shader was drawn.
- * Use poll for redraws, or sw_shader_at(ui, name, seconds, ...) to supply a time
- * of 0 or more yourself.
+ * circles stay round.
+ *
+ * f.time is sw_time(ui), the seconds since the app's first frame. A shader that
+ * uses it moves by itself, up to max_fps, without poll or draw; one that
+ * doesn't runs again only when something changes. It stops while it is out of
+ * view. To pause it or show another moment, give the time yourself, 0 or more:
+ *     sw_shader_at(ui, name, seconds, ...)
  *
  * Colour from the theme, so the shader suits all of them. These are sRGB
  * float3, and the gradients are cached, so cheap to call:
@@ -798,19 +816,19 @@ void sw_canvas_blit(const sw_canvas *canvas, const uint32_t *pixels);
  * it as a second argument:
  *     struct view { float x, y, zoom; int steps; };
  *     SW_SHADER(map, float4 main(SwanFragment f, view v) { ... });
- *     sw_shader_data(ui, map, &view, sw_s.grow(1));
+ *     sw_shader(ui, map, &view, sw_s.grow(1));
  * Fields are float, int or uint32_t, or arrays of them, up to 64 KB; up to 112
  * bytes costs the least. Swan copies the struct, and runs the shader again when
- * it changes. f.time stays 0:
- * put a clock in the struct if the shader needs one. */
+ * it changes. If the picture follows from how long ago something happened, send
+ * the sw_time(ui) it did. If the app has to work out each move from the last,
+ * do that in the app's step. */
 #define SW_SHADER(name, ...)                                                 \
 	void sw_shader_##name##_draw(sw_ui *, float, uint32_t, const void *, \
 				     size_t, const sw_style *, int)
 /* The same from a file of its own: SW_SHADER_FILE(glow, "glow.slang"); */
 #define SW_SHADER_FILE(name, path) SW_SHADER(name, path)
-#define sw_shader(...) SW__DRAW_SHADER(__VA_ARGS__, )
-#define sw_shader_at(...) SW__DRAW_SHADER_AT(__VA_ARGS__, )
-#define sw_shader_data(...) SW__DRAW_SHADER_DATA(__VA_ARGS__, )
+#define sw_shader(...) SW__DRAW_SHADER(__VA_ARGS__, SW__NO_STYLE, )
+#define sw_shader_at(...) SW__DRAW_SHADER_AT(__VA_ARGS__, SW__NO_STYLE, )
 
 /* Experimental. Particles that live on the GPU, thousands of them:
  *     struct world { float x, y, pull; };
@@ -828,7 +846,7 @@ void sw_canvas_blit(const sw_canvas *canvas, const uint32_t *pixels);
  * tint from 0 to 1. s has index, count, step and aspect, the largest x.
  * random(a, b) is 0 to 1 and depends only on a and b.
  *
- * steps is how many ticks there have been: count them in poll. Swan runs the
+ * steps is how many ticks there have been: count them in the app's step. Swan runs the
  * ones the GPU hasn't done, so drawing again moves nothing. Set it back to
  * 0 to start again. Each SW_SHADER_PARTICLES is one set of particles,
  * wherever it is drawn. */
@@ -1134,7 +1152,8 @@ void sw_custom_with(sw_ui *ui, const sw_drawing *drawing,
  * and widgets can cover it. present draws opaque pixels at the given physical
  * size, blended over background, or returns false for the drawing's paint to do
  * it. paint also does screenshots, drawings in a sw_clip, and those over
- * anything but one plain colour. present can keep things in state, and set
+ * anything but one plain colour. If moves says so, present runs every frame,
+ * without the app's draw. present can keep things in state, and set
  * release to free them. There is one backend for each app; shutdown runs after
  * every release, and in screenshots too. */
 typedef struct sw_surface sw_surface;
@@ -1143,6 +1162,7 @@ struct sw_surface {
 	struct wl_surface *surface;
 	int width, height;
 	uint32_t background; /* 0xffRRGGBB */
+	float seconds; /* sw_time for this frame */
 	void *state;
 	void (*release)(sw_surface *);
 };
@@ -1150,6 +1170,9 @@ typedef struct sw_surface_backend {
 	bool (*available)(struct wl_display *);
 	bool (*present)(sw_surface *, const void *data, size_t bytes);
 	void (*shutdown)(void);
+	/* Optional: whether this drawing changes with time, so it is shown
+	 * again every frame while it is in view. */
+	bool (*moves)(const void *data);
 } sw_surface_backend;
 void sw_surface_with(sw_ui *ui, const sw_drawing *drawing,
 		     const sw_surface_backend *backend, const sw_style *styles,
@@ -1207,17 +1230,25 @@ void swc_waveform_with(sw_ui *ui, const float *samples, int count,
 #define SW__TEXT_IN_ARGB(ui, r, text, argb, ...)                        \
 	sw_text_in_with((ui), (r), (text), &(const uint32_t){ (argb) }, \
 			SW__LIST(__VA_ARGS__))
-#define SW__DRAW_SHADER(ui, program, ...)                   \
-	sw_shader_##program##_draw((ui), -1.0f, 0, NULL, 0, \
-				   SW__LIST(__VA_ARGS__))
-#define SW__DRAW_SHADER_AT(ui, program, seconds, ...)           \
-	sw_shader_##program##_draw((ui), (seconds), 0, NULL, 0, \
-				   SW__LIST(__VA_ARGS__))
-#define SW__DRAW_SHADER_DATA(ui, program, data, ...)                      \
-	sw_shader_##program##_draw((ui), 0.0f, 0, (data), sizeof *(data), \
-				   SW__LIST(__VA_ARGS__))
-#define SW__DRAW_PARTICLES(ui, program, steps, data, ...)       \
-	sw_shader_##program##_draw((ui), 0.0f, (steps), (data), \
+/* What follows a shader's name may be a pointer to its struct, or already a
+ * style. sw_shader adds SW__NO_STYLE to the end, so there is always one. */
+#define SW__NO_STYLE SW_STYLE()
+#define SW__DATA(x) _Generic((x), sw_style: NULL, default: (x))
+#define SW__DATA_SIZE(x)     \
+	_Generic((x),        \
+		sw_style: 0, \
+		default: sizeof *_Generic((x), sw_style: "", default: (x)))
+#define SW__DATA_STYLE(x) _Generic((x), sw_style: (x), default: SW__NO_STYLE)
+#define SW__DRAW_SHADER(ui, program, x, ...)                    \
+	sw_shader_##program##_draw((ui), -1.0f, 0, SW__DATA(x), \
+				   SW__DATA_SIZE(x),            \
+				   SW__LIST(SW__DATA_STYLE(x), __VA_ARGS__))
+#define SW__DRAW_SHADER_AT(ui, program, seconds, x, ...)            \
+	sw_shader_##program##_draw((ui), (seconds), 0, SW__DATA(x), \
+				   SW__DATA_SIZE(x),                \
+				   SW__LIST(SW__DATA_STYLE(x), __VA_ARGS__))
+#define SW__DRAW_PARTICLES(ui, program, steps, data, ...)        \
+	sw_shader_##program##_draw((ui), -1.0f, (steps), (data), \
 				   sizeof *(data), SW__LIST(__VA_ARGS__))
 #define SW__FIRST(first, ...) first
 #define SW__CALL2(fn, ui, a, ...) fn((ui), (a), SW__LIST(__VA_ARGS__))

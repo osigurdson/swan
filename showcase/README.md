@@ -157,11 +157,9 @@ swapchain creation. To compare paths, set `SWAN_SHADER_PRESENT=transfer`
 to skip storage images or `SWAN_SHADER_PRESENT=canvas` to disable child
 surfaces.
 
-The app requests a redraw every 33 ms via `poll` during playback.
-`sw_shader_at` supplies the same
-elapsed seconds to the shader as the progress meter uses. The ordinary
-`sw_shader` call provides an automatic clock starting at the first shader
-paint. Static apps can omit polling entirely.
+The app moves its own clock in `step`, so that it can pause, and
+`sw_shader_at` gives the shader the same seconds as the progress meter. A
+plain `sw_shader` that uses `f.time` needs neither: it moves by itself.
 
 From the repository root, `make test-shaders` checks both source forms,
 diagnostics and CPU-only linking. The test also needs ImageMagick.

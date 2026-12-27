@@ -6,11 +6,9 @@
  * the arrows, Q and E. Space starts the tour and 1 to 4 pick a place.
  * Swan runs the shader again only when the view changes, so a still view
  * costs no GPU time. */
-#define _POSIX_C_SOURCE 200809L
 #include "swan.h"
 #include <math.h>
 #include <stdio.h>
-#include <time.h>
 
 /* Single-precision shaders run out of detail past this scale. */
 #define DEEPEST 2e-5
@@ -90,7 +88,7 @@ struct fractal {
 	double x, y, scale; /* centre, and half the view's height */
 	int detail; /* iterations, in steps of 64 */
 	bool touring;
-	double toured, last; /* seconds on tour, and when it last moved */
+	double toured; /* seconds on tour */
 	bool dragging, pointing;
 	int move_x, move_y, zooming; /* keys held: -1, 0 or 1 */
 	double pointer_x, pointer_y; /* the point under the pointer */
@@ -109,20 +107,10 @@ static void go(struct fractal *f, int place)
 	f->touring = false;
 }
 
-static double seconds(void)
-{
-	struct timespec t;
-	clock_gettime(CLOCK_MONOTONIC, &t);
-	return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
-}
-
-/* Moves by the clock, so the tour keeps its speed when frames are slow. */
 static bool tour(void *data)
 {
 	struct fractal *f = data;
-	double now = seconds(), dt = fmin(now - f->last, 0.1);
-
-	f->last = now;
+	const double dt = 1.0 / 60;
 
 	if (f->move_x || f->move_y || f->zooming) {
 		f->x += f->move_x * f->scale * dt;
@@ -292,8 +280,8 @@ static void draw(sw_ui *ui, void *data)
 			view.steps +=
 				(int)(40 * log2(places[0].scale / f->scale));
 		sw_pointer pointer;
-		sw_shader_data(ui, mandelbrot, &view, sw_s.grow(1),
-			       sw_s.pointer(&pointer));
+		sw_shader(ui, mandelbrot, &view, sw_s.grow(1),
+			  sw_s.pointer(&pointer));
 		steer(f, &pointer);
 		keys(ui, f);
 	}
@@ -308,8 +296,7 @@ int main(void)
 		.height = 640,
 		.state = &fractal,
 		.draw = draw,
-		.poll = tour,
-		.poll_ms = 16,
+		.step = tour,
 		.max_fps = 60,
 	};
 

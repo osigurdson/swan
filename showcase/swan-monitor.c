@@ -23,7 +23,7 @@
 
 /* In the shader's order. */
 enum { NETWORK, TEMPERATURE, CPU, MEMORY, DISK, BATTERY, FACETS };
-enum { HISTORY = 60, MAX_CORES = 256, MAX_FLIES = 16, CARD = 64 };
+enum { HISTORY = 60, MAX_CORES = 256, MAX_FLIES = 16, CARD = 64, STEPS = 30 };
 
 /* What the shader needs: all of the 112 bytes there are. */
 struct lake {
@@ -384,7 +384,6 @@ struct monitor {
 
 	/* The system, read once a second. */
 	bool invented; /* for screenshots, which shouldn't show yours */
-	double sampled;
 	uint32_t samples;
 	struct swansys_cpu cpu, cores[MAX_CORES];
 	struct swansys_network network;
@@ -397,7 +396,6 @@ struct monitor {
 	char value[FACETS][24], detail[FACETS][64];
 
 	/* The scene. */
-	double last;
 	float speed[FACETS]; /* how fast each facet opens */
 	float yaw, pitch; /* where the camera is heading */
 	float scattered; /* seconds since the facets were let go */
@@ -408,13 +406,6 @@ struct monitor {
 };
 
 /* Reading the system. */
-
-static double seconds(void)
-{
-	struct timespec t;
-	clock_gettime(CLOCK_MONOTONIC, &t);
-	return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
-}
 
 static void set(struct monitor *m, int i, float level, bool alarm)
 {
@@ -632,12 +623,13 @@ static void invent(struct monitor *m)
 	m->lake.hours = 10 + 10 / 60.0f;
 }
 
-static void sample(struct monitor *m)
+static bool sample(void *data)
 {
+	struct monitor *m = data;
 	m->samples++;
 	if (m->invented) {
 		invent(m);
-		return;
+		return true;
 	}
 	read_cpu(m);
 	read_memory(m);
@@ -651,6 +643,7 @@ static void sample(struct monitor *m)
 			sizeof m->history[i] - sizeof *m->history[i]);
 		m->history[i][HISTORY - 1] = 100 * m->level[i];
 	}
+	return true;
 }
 
 /* The scene. */
@@ -671,20 +664,11 @@ static int focus(const struct monitor *m)
 	return m->hovered >= 0 ? m->hovered : m->pinned;
 }
 
-static bool tick(void *data)
+static bool step(void *data)
 {
 	struct monitor *m = data;
 	struct lake *l = &m->lake;
-	/* Screenshots poll without waiting, so they make up the time. */
-	double now = m->invented ? m->last + 1.0 / 30 : seconds();
-	float dt = (float)fmin(now - m->last, 0.1);
-	m->last = now;
-
-	/* Rates need two readings, so take the second one early. */
-	if (!m->samples || now - m->sampled >= (m->samples == 1 ? 0.3 : 1)) {
-		m->sampled = now;
-		sample(m);
-	}
+	const float dt = 1.0f / STEPS;
 
 	l->time = fmodf(l->time + dt, 3600);
 	l->splash += dt;
@@ -697,7 +681,7 @@ static bool tick(void *data)
 			       i == focus(m)	   ? 0.13f :
 						     0;
 		/* Springs, in steps small enough to stay stable. */
-		for (int step = 0; step < 4; step++) {
+		for (int part = 0; part < 4; part++) {
 			m->speed[i] +=
 				dt / 4 *
 				(45 * (target - l->open[i]) - 9 * m->speed[i]);
@@ -919,8 +903,7 @@ static void draw(sw_ui *ui, void *data)
 	m->pointed = -1;
 	sw_div(ui, sw_s.grow(1), sw_s.gap(0)) {
 		sw_pointer p;
-		sw_shader_data(ui, gauges, &m->lake, sw_s.grow(1),
-			       sw_s.pointer(&p));
+		sw_shader(ui, gauges, &m->lake, sw_s.grow(1), sw_s.pointer(&p));
 		steer(m, &p);
 		if (sw_shortcut(ui, "space"))
 			scatter(m);
@@ -950,7 +933,6 @@ int main(void)
 		.pinned = -1,
 	};
 	monitor.invented = getenv("SWAN_SHOT") != NULL;
-	monitor.last = monitor.invented ? 0 : seconds();
 	find_sensor(&monitor);
 	sw_app app = {
 		.name = "swan-monitor",
@@ -959,8 +941,10 @@ int main(void)
 		.theme = "nord",
 		.state = &monitor,
 		.draw = draw,
-		.poll = tick,
-		.poll_ms = 33, /* a monitor shouldn't be the load */
+		.poll = sample,
+		.poll_ms = 1000,
+		.step = step,
+		.steps_per_second = STEPS, /* a monitor shouldn't be the load */
 	};
 	return sw_run(&app);
 }

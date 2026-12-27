@@ -73,7 +73,8 @@ Before calling a change done, run `make test && make check && make examples`. Th
   `src/`. If an app needs something swan can't do, add a public `sw_*` call. Don't work around
   it with a special case.
 - Internal functions are `static` or use the `sw__` prefix, and never appear in `swan.h`.
-- `draw` only shows state. Reading the system belongs in `poll`.
+- `draw` only shows state. Reading the system belongs in `poll`, and motion the app works out in
+  `step`. Shaders that use `f.time` move by themselves.
 - Keep release binaries small. Check the size of anything that adds weight; the README gives the
   expected size of an optimised example.
 

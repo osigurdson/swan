@@ -1,8 +1,8 @@
 /* Sparks in orbit, simulated and drawn on the GPU.
  *
  * Everything falls towards a well that follows the pointer, or wanders when
- * left alone. Hold the left button to push instead. poll counts the steps, and the GPU catches up when
- * swan draws. */
+ * left alone. Hold the left button to push instead. tick counts the steps, and the GPU
+ * catches up when swan draws. */
 #include "swan.h"
 #include <math.h>
 #include <stdio.h>
@@ -113,8 +113,7 @@ int main(void)
 		.height = 640,
 		.state = &sparks,
 		.draw = draw,
-		.poll = tick,
-		.poll_ms = 16,
+		.step = tick,
 		.max_fps = 60,
 	};
 	return sw_run(&app);

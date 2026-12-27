@@ -1,7 +1,5 @@
-#define _POSIX_C_SOURCE 200809L
 #include "swan.h"
 #include <math.h>
-#include <time.h>
 
 // clang-format off
 SW_SHADER(glow,
@@ -15,25 +13,19 @@ SW_SHADER(glow,
 // clang-format on
 
 struct player {
-	double previous, seconds;
-	bool paused, changed;
-	uint32_t frame;
+	float seconds;
+	bool paused;
+	uint32_t frame; /* for sw_s.cache */
 };
 
 static bool tick(void *state)
 {
 	struct player *p = state;
-	struct timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	double now = ts.tv_sec + ts.tv_nsec * 1e-9;
-	if (!p->paused && p->previous)
-		p->seconds += now - p->previous;
-	p->previous = now;
-	bool redraw = !p->paused || p->changed;
-	if (redraw)
-		p->frame++;
-	p->changed = false;
-	return redraw;
+	if (p->paused)
+		return false;
+	p->seconds += 1.0f / 60;
+	p->frame++;
+	return true;
 }
 
 static void controls(sw_ui *ui, struct player *p)
@@ -63,19 +55,17 @@ static void controls(sw_ui *ui, struct player *p)
 			 sw_s.text.xs);
 	}
 	sw_div(ui, sw_s.cache(p->frame)) {
-		sw_progress(ui, 50 + 50 * sinf(2.0f * (float)p->seconds),
-			    sw_s.w_full, sw_s.bg.accent);
+		sw_progress(ui, 50 + 50 * sinf(2.0f * p->seconds), sw_s.w_full,
+			    sw_s.bg.accent);
 	}
 	sw_div(ui, sw_s.flex_row) {
 		if (sw_btn(ui, p->paused ? "Resume" : "Pause", sw_s.flex_1,
 			   sw_s.bg.primary)) {
 			p->paused = !p->paused;
-			p->changed = true;
 		}
 		if (sw_btn(ui, "Reset", sw_s.flex_1, sw_s.outline)) {
 			p->seconds = 0;
-			p->previous = 0;
-			p->changed = true;
+			p->frame++;
 		}
 	}
 }
@@ -100,10 +90,8 @@ static void draw(sw_ui *ui, void *state)
 int main(void)
 {
 	struct player player = { 0 };
-	sw_app app = { .name = "glow",
-		       .draw = draw,
-		       .poll = tick,
-		       .poll_ms = 33,
-		       .state = &player };
+	sw_app app = {
+		.name = "glow", .draw = draw, .step = tick, .state = &player
+	};
 	return sw_run(&app);
 }

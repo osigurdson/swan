@@ -32,6 +32,7 @@ DATA_LIMIT = 65536
 DATA_TYPES = {"float": "float", "int": "int", "int32_t": "int",
               "unsigned": "uint", "unsigned int": "uint", "uint32_t": "uint"}
 DATA_MAIN = re.compile(r"\bfloat4\s+main\s*\(\s*SwanFragment\s+\w+\s*,\s*(\w+)\s+\w+\s*\)")
+FRAGMENT = re.compile(r"\bSwanFragment\s+(\w+)")
 COMMENT = re.compile(r"//[^\n]*|/\*[\s\S]*?\*/")
 
 
@@ -363,23 +364,26 @@ def generate(out, sources, folder, cache):
             entries = ["swanKernel", "swanImage", "swanRamp"]
             if count:
                 entries += ["swanStart", "swanStep", "swanSplat"]
-            seen[name] = size, count, (text, line, entries, path.parent)
+            # A shader that uses the clock moves by itself.
+            moves = any(re.search(rf"\b{f}\s*\.\s*time\b", plain)
+                        for f in set(FRAGMENT.findall(plain)))
+            seen[name] = size, count, moves, (text, line, entries, path.parent)
     if not seen:
         return
     compiler = shutil.which("slangc")
     if not compiler:
         sys.exit("swan: shader builds need slangc (Arch: shader-slang)")
-    results = {name: kept_shader(compiler, cache, *job) for name, (_, _, job) in seen.items()}
+    results = {name: kept_shader(compiler, cache, *job) for name, (*_, job) in seen.items()}
     changed = [name for name, result in results.items() if not result]
     if changed:
         from concurrent.futures import ThreadPoolExecutor  # slow to import
         # Each slangc takes a core and a few hundred megabytes.
         with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
             compiled = pool.map(lambda name: compile_shader(
-                compiler, cache, folder / name, *seen[name][2]), changed)
+                compiler, cache, folder / name, *seen[name][-1]), changed)
             results.update(zip(changed, compiled))
     out.write('#pragma GCC diagnostic ignored "-Woverlength-strings"\n')
-    for name, (size, count, _) in seen.items():
+    for name, (size, count, moves, _) in seen.items():
         code, messages, spirv, stride = results[name]
         sys.stderr.write(messages)
         if code:
@@ -388,7 +392,7 @@ def generate(out, sources, folder, cache):
         out.write(f"static const _Alignas(uint32_t) char swan_code_{name}[] =\n")
         for at in range(0, len(spirv), 1024):
             out.write('"' + "".join(map(OCTAL.__getitem__, spirv[at:at + 1024])) + '"\n')
-        out.write(f";\nSW__DEFINE_SHADER({name}, {size}, {count}, {stride})\n")
+        out.write(f";\nSW__DEFINE_SHADER({name}, {size}, {count}, {stride}, {int(moves)})\n")
 
 
 def main(output, sources):

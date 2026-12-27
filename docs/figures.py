@@ -15,13 +15,14 @@ from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-POLLS = {"meter": 60, "cache": 42, "focus": 1, "readings": 2, "pond": 1, "pond-follow": 6}
+POLLS = {"meter": 60, "cache": 42, "focus": 1, "readings": 2}
+TIMES = {"pond-follow": 0.2, "pond": 3} # seconds, for the shader programs
 SOURCES = {p.stem: p for d in ("tutorial/src", "listings") for p in (HERE / d).glob("*.c")}
 
 # Where the mouse has been in the shader programs: the state after it, for the
 # one that they start with.
 MOUSE = {"pond-follow": ("stone = {0}", "stone = {.x = -0.5f, .y = -0.2f}"),
-         "pond": (".time = {9, 9,", ".x = {-0.8f, 0.6f}, .y = {-0.3f, 0.3f}, .next = 2, .time = {2.2f, 1,")}
+         "pond": (".dropped = {-9, -9,", ".x = {-0.8f, 0.6f}, .y = {-0.3f, 0.3f}, .next = 2, .dropped = {0.8f, 2,")}
 SIZES = {}
 
 # The steps in the layout and color chapters: each file is the inside of a draw
@@ -96,7 +97,7 @@ def shader(tmp, name, src):
     if built.returncode:
         sys.exit(f"{name}: {built.stderr}")
     subprocess.run([app / "app"], check=True, env={**env, "SWAN_SHOT_SCALE": "2",
-                   "SWAN_SHOT_POLLS": str(POLLS.get(name, 1)), "SWAN_SHOT": str(app / "app.png")})
+                   "SWAN_SHOT_TIME": str(TIMES.get(name, 0)), "SWAN_SHOT": str(app / "app.png")})
     Image.open(app / "app.png").convert("RGB").save(HERE / "figures" / f"{name}.png")
     return name
 

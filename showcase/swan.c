@@ -300,8 +300,7 @@ static void draw(sw_ui *ui, void *data)
 	struct pond *p = data;
 
 	sw_pointer pointer;
-	sw_shader_data(ui, swan, &p->lake, sw_s.grow(1),
-		       sw_s.pointer(&pointer));
+	sw_shader(ui, swan, &p->lake, sw_s.grow(1), sw_s.pointer(&pointer));
 	steer(p, &pointer);
 	if (sw_shortcut(ui, "space"))
 		scatter(p);
@@ -330,8 +329,7 @@ int main(void)
 		.theme = "nord", /* the logo's palette */
 		.state = &pond,
 		.draw = draw,
-		.poll = tick,
-		.poll_ms = 16,
+		.step = tick,
 		.max_fps = 60,
 	};
 	return sw_run(&app);

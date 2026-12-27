@@ -58,15 +58,45 @@ static void check_shot(const char *path, int width, int height, int scale,
 	stbi_image_free(rgb);
 }
 
+static bool step(void *state)
+{
+	return ++*(int *)state < 40;
+}
+
+static void draw_time(sw_ui *ui, void *state)
+{
+	(void)state;
+	assert(sw_time(ui) == 0.5f);
+	sw_space(ui, 10, 10);
+}
+
+/* A shot after some seconds has done their steps, until one said to stop. */
+static void check_steps(int rate, int expected)
+{
+	int steps = 0;
+	setenv("SWAN_SHOT_TIME", "0.5", 1);
+	assert(sw_run(&(sw_app){ .draw = draw_time,
+				 .state = &steps,
+				 .step = step,
+				 .steps_per_second = rate }) == 0);
+	assert(steps == expected);
+	unsetenv("SWAN_SHOT_TIME");
+}
+
 int main(int argc, char **argv)
 {
 	assert(sw_run(&(sw_app){ .draw = draw, .max_fps = -1 }) != 0);
+	assert(sw_run(&(sw_app){ .draw = draw, .steps_per_second = 60 }) != 0);
 	assert(argc == 2);
 	setenv("WAYLAND_DISPLAY", "/nonexistent/swan-test", 1);
 	setenv("SWAN_SHOT", argv[1], 1);
 	unsetenv("SWAN_SHOT_SCALE");
 	unsetenv("SWAN_SHOT_POLLS");
 	unsetenv("SWAN_THEME");
+	unsetenv("SWAN_SHOT_TIME");
+	check_steps(0, 30);
+	check_steps(20, 10);
+	check_steps(200, 40);
 	check_shot(argv[1], 0, 0, 1, 1);
 	check_shot(argv[1], 100, 0, 1, 1);
 	setenv("SWAN_THEME", "light", 1);

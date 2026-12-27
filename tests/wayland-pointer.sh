@@ -30,7 +30,7 @@ static void draw(sw_ui *ui, void *data)
 	struct totals *t = data;
 	struct view view = { 0.5f };
 	sw_pointer p;
-	sw_shader_data(ui, pad, &view, sw_s.w_px(100), sw_s.h_px(100),
+	sw_shader(ui, pad, &view, sw_s.w_px(100), sw_s.h_px(100),
 		       sw_s.pointer(&p));
 	t->dx += p.dx;
 	t->dy += p.dy;

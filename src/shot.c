@@ -97,6 +97,22 @@ bool sw__shot(sw_ui *ui, const char *path)
 		for (int i = 0; i < polls; i++)
 			app->poll(app->state);
 
+	const char *text = getenv("SWAN_SHOT_TIME");
+	if (text && *text) {
+		char *end;
+		double seconds = strtod(text, &end);
+		if (*end || !(seconds >= 0 && seconds <= 3600)) {
+			fprintf(stderr,
+				"swan: SWAN_SHOT_TIME must be from 0 to 3600 seconds\n");
+			return false;
+		}
+		ui->time = (float)seconds;
+		int rate = app->steps_per_second ? app->steps_per_second : 60;
+		for (int i = 0; app->step && i < (int)(seconds * rate + 0.5); i++)
+			if (!app->step(app->state))
+				break;
+	}
+
 	ui_set_scale(ui, 120 * scale);
 	sw__fit(ui);
 	if (ui->width > 16384 / scale || ui->height > 16384 / scale) {

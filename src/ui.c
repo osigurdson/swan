@@ -124,6 +124,7 @@ struct node {
 	long data_at;
 	size_t bytes;
 	bool on_surface; /* may be shown on a child surface */
+	bool moves; /* it changes with time */
 	/* NULL when it is, and the window only leaves a hole for it. */
 	void (*paint)(const sw_canvas *, const void *, size_t);
 };
@@ -1542,6 +1543,9 @@ const char *sw_prev_theme(sw_ui *ui)
 #ifdef SWAN_BACKDROP
 void sw_release_surfaces(sw_ui *ui)
 {
+	/* The next module is a new app, so its time starts at 0. */
+	ui->clock_started = false;
+	ui->time = 0;
 	if (ui->update_surfaces)
 		ui->update_surfaces(ui, true);
 }
@@ -1628,6 +1632,11 @@ void sw_text_argb(sw_ui *ui, int x, int y, const char *text, uint32_t argb)
 				      .r = { x, y, 0, 0 },
 				      .argb = argb,
 				      .text_at = at });
+}
+
+float sw_time(sw_ui *ui)
+{
+	return ui->time;
 }
 
 sw_rect sw_window_rect(sw_ui *ui)
@@ -2869,9 +2878,53 @@ void sw__default_size(sw_ui *ui, float w, float h)
 	l->shrinks = true;
 }
 
+void sw__moving_node(sw_ui *ui)
+{
+	ui->nodes[ui->count - 1].moves = true;
+}
+
 void sw__surface_node(sw_ui *ui)
 {
 	ui->nodes[ui->count - 1].on_surface = true;
+}
+
+/* The part of a drawing's box that is in the window and its scroll views,
+ * rounded outwards. The window hides the excess. */
+static struct rect shown_part(const sw_ui *ui, const struct node *n,
+			      struct rect box)
+{
+	struct rect part =
+		intersect(box, (struct rect){ 0, 0, ui->width, ui->height });
+	for (int v = n->viewport; v; v = ui->nodes[v].viewport) {
+		const struct layout_node *l = &ui->layout[v];
+		int x = (int)floorf(l->x), y = (int)floorf(l->y);
+		part = intersect(
+			part,
+			(struct rect){ x, y,
+				       (int)ceilf(l->x + view_width(l)) - x,
+				       (int)ceilf(l->y + l->height) - y });
+	}
+	return part;
+}
+
+enum ui_motion ui_motion(const sw_ui *ui)
+{
+	enum ui_motion motion = UI_STILL;
+#ifdef SWAN_BACKDROP
+	if (ui->input_blocked)
+		return motion;
+#endif
+	for (int i = 0; i < ui->paint_count; i++) {
+		const struct paint *p = &ui->paint[i];
+		const struct node *n = &ui->nodes[p->node];
+		if (p->type != P_NODE || !n->moves ||
+		    empty(shown_part(ui, n, surface_box(ui, p->node))))
+			continue;
+		if (n->paint) /* it isn't on a surface */
+			return UI_CANVAS_MOVES;
+		motion = UI_SURFACES_MOVE;
+	}
+	return motion;
 }
 
 /* Child surfaces sit below the window and show through holes in it, so what
@@ -2896,19 +2949,7 @@ void sw__place_surfaces(sw_ui *ui, surface_place_fn place)
 		at.width = pixels.w;
 		at.height = n->viewport ? scale_length(at.box.h, ui->scale120) :
 					  pixels.h;
-		/* Round the crop outwards. The window hides the excess. */
-		at.crop = intersect(at.box, (struct rect){ 0, 0, ui->width,
-							   ui->height });
-		for (int v = n->viewport; v; v = ui->nodes[v].viewport) {
-			const struct layout_node *l = &ui->layout[v];
-			int x = (int)floorf(l->x), y = (int)floorf(l->y);
-			at.crop = intersect(
-				at.crop,
-				(struct rect){
-					x, y,
-					(int)ceilf(l->x + view_width(l)) - x,
-					(int)ceilf(l->y + l->height) - y });
-		}
+		at.crop = shown_part(ui, n, at.box);
 		bool whole = !memcmp(&at.crop, &at.box, sizeof at.box);
 		float round = whole ? scaled(ui, fmaxf(n->radius, 0)) : 0;
 		if (clipped || at.width <= 0 || at.height <= 0 ||
@@ -2922,6 +2963,8 @@ void sw__place_surfaces(sw_ui *ui, surface_place_fn place)
 			/* Shaders tend to move every frame when the rest of the
 			 * window doesn't, so repaint only what changed. */
 			ui->has_cache = true;
+		} else if (!n->paint) {
+			ui->surface_lost = true;
 		}
 	}
 }
@@ -3086,7 +3129,8 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 				    old->disabled != next.disabled ||
 				    old->told_w != next.told_w ||
 				    old->told_h != next.told_h ||
-				    old->drawing != next.drawing) {
+				    old->drawing != next.drawing ||
+				    (n->moves && n->paint)) {
 					damage(c, ui->nodes[n->owner].region);
 				}
 			} else if ((n->kind == K_SPACE && n->spills) ||

@@ -33,7 +33,8 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
 
 ## Rules
 
-- `draw` only reads the state. Reading files, clocks and devices goes in `poll`. Both run on the
+- `draw` only reads the state. Reading files, clocks and devices goes in `poll`, and moving things
+  goes in `step`. A shader that uses `f.time` moves without either. Both run on the
   UI thread, so neither may block.
 - Leaving a `sw_div`, `sw_key` or `sw_clip` block with `return`, `break` or `goto` skips its
   close: call `sw_div_end`, `sw_key_end` or `sw_clip_end` first.

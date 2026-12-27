@@ -56,7 +56,7 @@ static void draw(sw_ui *ui, void *data)
 	struct fade fade = { *(float *)data };
 	sw_div(ui, sw_s.flex_row) {
 		sw_shader_at(ui, tile, 0, sw_s.w(20), sw_s.h(16));
-		sw_shader_data(ui, faded, &fade, sw_s.w(20), sw_s.h(16));
+		sw_shader(ui, faded, &fade, sw_s.w(20), sw_s.h(16));
 		sw_shader_particles(ui, sparks, (uint32_t)(fade.mix * 4), &fade,
 				      sw_s.w(20), sw_s.h(16));
 	}
@@ -110,3 +110,72 @@ for mode in auto transfer canvas; do
 	wait "$app"
 	app=''
 done
+
+# A shader with f.time moves without the app's draw, and step stops when it says
+# so. Where the shader is copied to the window instead, that does need draw.
+cat >motion.c <<'END'
+#include "swan.h"
+#include <stdio.h>
+SW_SHADER(clock,
+	float4 main(SwanFragment f) {
+		return float4(lerp(f.theme.base100, f.primary, frac(f.time)), 1);
+	}
+);
+SW_SHADER(still, float4 main(SwanFragment f) { return float4(f.primary, 1); });
+static bool step(void *data)
+{
+	int *steps = data;
+	fprintf(stderr, "step %d\n", ++*steps);
+	return *steps < 30;
+}
+static void draw(sw_ui *ui, void *data)
+{
+	(void)data;
+#ifdef STILL
+	sw_shader(ui, still, sw_s.w(20), sw_s.h(16));
+#else
+	sw_shader(ui, clock, sw_s.w(20), sw_s.h(16));
+#endif
+}
+int main(void)
+{
+	int steps = 0;
+	return sw_run(&(sw_app){ .name = "motion", .draw = draw,
+				 .state = &steps, .step = step });
+}
+END
+sed 's/^#include "swan.h"/#define STILL\n&/; s/(clock,/(clock_unused,/' motion.c >still.c
+"$root/cli/swan" build motion
+"$root/cli/swan" build still
+# How many more lines after has than before.
+more() { echo $(($(grep -c "$1" after || :) - $(grep -c "$1" before || :))); }
+run() { # program, mode
+	SWAN_DEBUG=1 SWAN_SHADER_PRESENT=$2 "./$1" >log 2>&1 &
+	app=$!
+	sleep 3
+	cp log before
+	grim -g '8,8 40x40' one.png
+	sleep .45
+	grim -g '8,8 40x40' two.png
+	sleep .55
+	cp log after
+	swaymsg -q '[app_id="motion"] kill'
+	wait "$app"
+	app=''
+	# Half a second of steps, and then no more.
+	test "$(grep -c '^step' after)" = 30
+	draws=$(more 'swan: frame')
+	moves=$(more 'surfaces moved')
+	echo "$1 $2: $draws draws and $moves moves in a second"
+}
+run motion auto
+test "$draws" = 0
+test "$moves" -ge 20
+test "$moves" -le 40
+if cmp -s one.png two.png; then echo 'the shader stood still'; exit 1; fi
+run motion canvas
+test "$draws" -ge 20
+if cmp -s one.png two.png; then echo 'the shader stood still'; exit 1; fi
+run still auto
+test "$draws" = 0
+test "$moves" = 0

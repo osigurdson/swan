@@ -22,8 +22,8 @@
  * switches colours (by name or by CPU heat), space pauses sampling and
  * Escape deselects.
  *
- * poll runs the physics 30 times a second and samples /proc every second;
- * draw only shows state. Screenshots use invented processes. */
+ * poll reads /proc, step runs the physics 30 times a second, and draw only
+ * shows state. The shaders take their own time from f.time. Screenshots use invented processes. */
 #define _POSIX_C_SOURCE 200809L
 #include "swan.h"
 #include "swan-system.h"
@@ -39,8 +39,6 @@ enum {
 	MAX_CORES = 64,
 	RIBBON = 120, /* core samples kept, two a second: a minute */
 	HISTORY = 60, /* selected process CPU, one a second */
-	TICKS_PER_SAMPLE = 30, /* poll runs at 30 Hz */
-	TICKS_PER_CORE_SAMPLE = 15,
 	TOP = 7,
 	PSS_INTERVAL = 10, /* samples between PSS reads of each process */
 };
@@ -68,7 +66,7 @@ struct nebula {
 	struct swansys_processes table;
 	struct orb orbs[MAX_ORBS];
 	int count;
-	int tick;
+	int polls; /* two a second */
 	unsigned samples; /* counts process samples, for sw_s.cache */
 	bool paused, sampled;
 	bool invented; /* for screenshots */
@@ -77,7 +75,8 @@ struct nebula {
 	struct swansys_cpu cpu, cores[MAX_CORES];
 	int core_count;
 	unsigned char ribbon[MAX_CORES][RIBBON];
-	int ribbon_phase; /* ticks since the last core sample */
+	bool new_cores; /* sampled since the last draw */
+	float cores_at; /* sw_time of the last core sample */
 	float cpu_percent;
 	struct swansys_memory memory;
 	struct swansys_uptime uptime;
@@ -246,12 +245,12 @@ static void invent_cores(struct nebula *n)
 	n->core_count = 8;
 	for (int c = 0; c < n->core_count; c++)
 		for (int i = 0; i < RIBBON; i++) {
-			float t = (float)(i + n->tick / TICKS_PER_CORE_SAMPLE);
+			float t = (float)(i + n->polls);
 			float wave = sinf(0.13f * t + (float)c * 1.7f) *
 				     sinf(0.047f * t + (float)(c * c));
 			n->ribbon[c][i] = (unsigned char)(255 * wave * wave);
 		}
-	n->ribbon_phase = 0;
+	n->new_cores = true;
 }
 
 static void sample_processes(struct nebula *n)
@@ -340,12 +339,12 @@ static void sample_cores(struct nebula *n)
 		n->ribbon[c][RIBBON - 1] =
 			(unsigned char)(fminf(100, fmaxf(0, percent)) * 2.55f);
 	}
-	n->ribbon_phase = 0;
+	n->new_cores = true;
 }
 
 /* Physics: pull towards the middle and towards your own kind, never
  * overlap. Positions are corrected directly, which keeps it stable. */
-static void step(struct nebula *n)
+static void push(struct nebula *n)
 {
 	for (int i = 0; i < n->count; i++) {
 		struct orb *o = &n->orbs[i];
@@ -426,22 +425,47 @@ static bool poll(void *data)
 {
 	struct nebula *n = data;
 
-	if (!n->paused && n->tick % TICKS_PER_SAMPLE == 0) {
+	if (n->paused)
+		return false;
+	if (n->polls % 2 == 0) {
 		bool first = !n->sampled;
 		sample_processes(n);
 		/* Settle the first layout before showing it, so the field
 		 * opens calm rather than collapsing into place. */
 		for (int i = 0; first && i < 600; i++)
-			step(n);
+			push(n);
 	}
-	if (!n->paused && n->tick % TICKS_PER_CORE_SAMPLE == 0)
-		sample_cores(n);
-	n->tick++;
-	if (!n->paused)
-		n->ribbon_phase++;
-	step(n);
-	ease_camera(n);
+	sample_cores(n);
+	n->polls++;
 	return true;
+}
+
+/* Whether anything is still on its way, by enough to see. */
+static bool moving(const struct nebula *n, const struct orb *before)
+{
+	float unit = 0.02f / n->zoom; /* a fiftieth of a pixel */
+	for (int i = 0; i < n->count; i++) {
+		const struct orb *o = &n->orbs[i], *b = &before[i];
+		if (o->pid != b->pid || fabsf(o->x - b->x) > unit ||
+		    fabsf(o->y - b->y) > unit || fabsf(o->r - b->r) > unit ||
+		    fabsf(o->cpu - b->cpu) > 0.01f || o->alpha != b->alpha)
+			return true;
+	}
+	return n->pan_x || n->pan_y || n->zooming ||
+	       fabsf(n->tx - n->cx) > unit || fabsf(n->ty - n->cy) > unit ||
+	       fabsf(n->tzoom / n->zoom - 1) > 0.0005f;
+}
+
+static bool step(void *data)
+{
+	struct nebula *n = data;
+	static struct orb before[MAX_ORBS];
+	int count = n->count;
+
+	memcpy(before, n->orbs, (size_t)count * sizeof *before);
+	push(n);
+	ease_camera(n);
+	return count != n->count || moving(n, before);
 }
 
 /* The field. */
@@ -451,7 +475,7 @@ static bool poll(void *data)
  * reach its tile, a 24th by a 16th of the field: those of tile t are items from
  * first[t] up to first[t + 1]. */
 struct field {
-	float cx, cy, zoom, time;
+	float cx, cy, zoom;
 	float height; /* logical pixels, as zoom is for */
 	int selected, hovered; /* orbs, or -1 */
 	int by_heat;
@@ -581,7 +605,7 @@ SW_SHADER(
 		// further back, the less they move with the view.
 		float2 deep = p / (190.0 * scale) +
 			      float2(d.cx, d.cy) * d.zoom / 900.0;
-		float drift = clouds(deep * 0.7 + float2(0.012 * d.time, 4.0));
+		float drift = clouds(deep * 0.7 + float2(0.012 * f.time, 4.0));
 		float gas = smoothstep(0.38, 0.85, clouds(deep + 1.6 * drift));
 		color = lerp(color,
 			     lerp(hues[0], hues[1],
@@ -593,7 +617,7 @@ SW_SHADER(
 		float2 cell = floor(p / (2.0 * scale) +
 				    float2(d.cx, d.cy) * d.zoom * 0.05);
 		float star = hash(cell) > 0.997 ?
-				     0.5 + 0.5 * sin(d.time * 0.6 +
+				     0.5 + 0.5 * sin(f.time * 0.6 +
 						     hash(cell + 7.0) * 30.0) :
 				     0.0;
 		color = lerp(color, ink, 0.45 * star);
@@ -636,7 +660,7 @@ SW_SHADER(
 				     exp(-max(0.0, far - 1.0) * 3.2) *
 				     (1.0 - smoothstep(1.4, 2.4, far));
 			color = lerp(color, own, saturate(halo) * alpha);
-			float wave = frac(d.time * (0.15 + heat * 0.6));
+			float wave = frac(f.time * (0.15 + heat * 0.6));
 			float pulse = heat * heat * (1.0 - wave) *
 				      line(far - (1.05 + wave * 1.2), aa * 2.0);
 			color = lerp(color, own, pulse * alpha);
@@ -650,7 +674,7 @@ SW_SHADER(
 							  16.0 * scale, pixels);
 				float3 surface = stone(own, next, normal, heat,
 						       float(d.seed[i]) * 0.37,
-						       d.time, detail);
+						       f.time, detail);
 				color = lerp(color, surface, body * alpha);
 			}
 
@@ -669,7 +693,7 @@ SW_SHADER(
 					on *= step(0.35,
 						   frac(atan2(uv.y, uv.x) /
 								6.2832 * 12.0 +
-							d.time * 0.15));
+							f.time * 0.15));
 				color = lerp(color, ink, on * alpha);
 			}
 		}
@@ -680,7 +704,7 @@ SW_SHADER(
 /* The core ribbon: a row for each core, scrolling between samples. */
 
 struct ribbon {
-	float phase; /* 0 to 1: how far towards the next sample */
+	float since; /* sw_time of the newest sample; two come a second */
 	int cores;
 	uint32_t cells[1920]; /* four samples in each, 120 to a core */
 };
@@ -700,7 +724,7 @@ SW_SHADER(
 			return float4(f.theme.base200, 1);
 		float rows = f.uv.y * float(d.cores);
 		int row = min(int(rows), d.cores - 1);
-		float x = f.uv.x * 119.0 + d.phase;
+		float x = f.uv.x * 119.0 + saturate(2.0 * (f.time - d.since));
 		float v = lerp(cell(d, row, int(x)), cell(d, row, int(x) + 1),
 			       frac(x));
 		// The past cools down, and the newest edge is hot.
@@ -765,7 +789,6 @@ static void build_field(const struct nebula *n, struct field *f)
 	f->cx = n->cx;
 	f->cy = n->cy;
 	f->zoom = n->zoom;
-	f->time = (float)n->tick / 30;
 	f->height = n->field_h;
 	f->selected = f->hovered = -1;
 	f->by_heat = n->heat_colors;
@@ -823,7 +846,7 @@ static void build_field(const struct nebula *n, struct field *f)
 
 static void build_ribbon(const struct nebula *n, struct ribbon *r)
 {
-	r->phase = fminf(1, (float)n->ribbon_phase / TICKS_PER_CORE_SAMPLE);
+	r->since = n->cores_at;
 	r->cores = n->core_count;
 	for (int i = 0; i < MAX_CORES * RIBBON; i += 4) {
 		const unsigned char *c = &n->ribbon[0][0] + i;
@@ -1171,6 +1194,9 @@ static void draw(sw_ui *ui, void *data)
 	struct nebula *n = data;
 	static struct field field; /* large: kept off the stack */
 	static struct ribbon ribbon;
+	if (n->new_cores)
+		n->cores_at = sw_time(ui);
+	n->new_cores = false;
 	build_field(n, &field);
 	build_ribbon(n, &ribbon);
 	char text[32];
@@ -1181,8 +1207,8 @@ static void draw(sw_ui *ui, void *data)
 	sw_pointer p;
 	sw_div(ui, sw_s.flex_row, sw_s.flex_1, sw_s.gap(3)) {
 		sw_div(ui, sw_s.grow(1), sw_s.gap(2)) {
-			sw_shader_data(ui, orbs, &field, sw_s.grow(1),
-				       sw_s.pointer(&p));
+			sw_shader(ui, orbs, &field, sw_s.grow(1),
+				  sw_s.pointer(&p));
 			if (small)
 				continue;
 			sw_div(ui, sw_s.flex_row, sw_s.items.center) {
@@ -1193,7 +1219,7 @@ static void draw(sw_ui *ui, void *data)
 				sw_label(ui, "a minute of every core",
 					 sw_s.text.xs, sw_s.text.muted);
 			}
-			sw_shader_data(ui, heatmap, &ribbon, sw_s.h(18));
+			sw_shader(ui, heatmap, &ribbon, sw_s.h(18));
 		}
 		uint32_t version = fold(n->samples, small);
 		version = fold(version, (uint32_t)n->selected);
@@ -1233,7 +1259,9 @@ int main(void)
 		.state = &nebula,
 		.draw = draw,
 		.poll = poll,
-		.poll_ms = 33,
+		.poll_ms = 500,
+		.step = step,
+		.steps_per_second = 30,
 	};
 	int status = sw_run(&app);
 	if (!nebula.invented)

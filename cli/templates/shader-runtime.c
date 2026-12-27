@@ -48,6 +48,7 @@ struct shader_frame {
 	uint32_t colors[SW_COLOR_COUNT];
 	float seconds;
 	uint32_t steps;
+	uint32_t live; /* seconds is the app's clock, so it goes on */
 };
 /* A larger struct than fits in shader_inputs is copied to a buffer. This is the
  * most that vkCmdUpdateBuffer takes. */
@@ -69,8 +70,6 @@ static struct {
 	VkQueue queue;
 	uint32_t family;
 	bool wsi, debug, transfer;
-	struct timespec start;
-	bool started;
 	VkFence fence;
 	VkCommandPool pool;
 	VkCommandBuffer cmd;
@@ -687,21 +686,6 @@ static bool dispatch(const struct shader_frame *frame, const void *data,
 	return true;
 }
 
-/* One clock per app module. The first paint starts at zero so initial
- * screenshots are repeatable. No timer is started for static apps. */
-static float shader_seconds(void)
-{
-	struct timespec now;
-	if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
-		return 0;
-	if (!gpu.started) {
-		gpu.start = now;
-		gpu.started = true;
-	}
-	return (float)((now.tv_sec - gpu.start.tv_sec) +
-		       (now.tv_nsec - gpu.start.tv_nsec) * 1e-9);
-}
-
 static bool presentation_available(struct wl_display *display)
 {
 	if (gpu.device)
@@ -728,8 +712,8 @@ static bool present_shader(sw_surface *target, const void *data, size_t bytes)
 	memcpy(&frame, data, sizeof frame);
 	struct shader_inputs inputs = { target->width,
 					target->height,
-					frame.seconds < 0 ? shader_seconds() :
-							    frame.seconds,
+					frame.live ? target->seconds :
+						     frame.seconds,
 					target->background,
 					{ 0 } };
 	const unsigned char *app = (const unsigned char *)data + sizeof frame;
@@ -776,12 +760,7 @@ static void paint_shader(const sw_canvas *canvas, const void *data,
 		fprintf(stderr, "swan: copying shader %s to the window\n",
 			frame.code->name);
 	}
-	struct shader_inputs inputs = { w,
-					h,
-					frame.seconds < 0 ? shader_seconds() :
-							    frame.seconds,
-					0,
-					{ 0 } };
+	struct shader_inputs inputs = { w, h, frame.seconds, 0, { 0 } };
 	if (!dispatch(&frame, (const unsigned char *)data + sizeof frame,
 		      inputs, NULL)) {
 		fprintf(stderr,
@@ -791,24 +770,43 @@ static void paint_shader(const sw_canvas *canvas, const void *data,
 	sw_canvas_blit(canvas, gpu.pixels + OUTPUT_AT);
 }
 
+static bool shader_moves(const void *data)
+{
+	struct shader_frame frame;
+	memcpy(&frame, data, sizeof frame);
+	return frame.live;
+}
+
 static const sw_surface_backend shader_backend = { presentation_available,
-						   present_shader,
-						   shutdown_gpu };
+						   present_shader, shutdown_gpu,
+						   shader_moves };
 
 void sw__draw_shader(sw_ui *ui, struct shader_code *code, float seconds,
 		     uint32_t steps, const void *data, size_t bytes,
 		     const sw_style *styles, int count)
 {
-	if (bytes != code->data_bytes || (bytes && !data)) {
+	if (bytes && !code->data_bytes) {
 		fprintf(stderr,
-			"swan: shader %s takes %zu bytes of data, but was drawn with %zu. "
-			"Pass a pointer to its struct to sw_shader_data\n",
-			code->name, code->data_bytes, data ? bytes : 0);
+			"swan: shader %s was given a struct, but its main takes none. Add it "
+			"there: float4 main(SwanFragment f, your_struct s)\n",
+			code->name);
 		exit(EXIT_FAILURE);
 	}
-	struct shader_frame frame = { .code = code,
-				      .seconds = seconds,
-				      .steps = steps };
+	if (bytes != code->data_bytes || (bytes && !data)) {
+		fprintf(stderr,
+			"swan: shader %s takes a struct of %zu bytes, but was given %zu. Pass a "
+			"pointer to it: sw_shader(ui, %s, &s)\n",
+			code->name, code->data_bytes, data ? bytes : 0,
+			code->name);
+		exit(EXIT_FAILURE);
+	}
+	/* Without f.time every frame is the same, so leave the time out. */
+	bool live = seconds < 0 && code->moves;
+	if (seconds < 0)
+		seconds = live ? sw_time(ui) : 0;
+	struct shader_frame frame = {
+		.code = code, .seconds = seconds, .steps = steps, .live = live
+	};
 	for (int i = 0; i < SW_COLOR_COUNT; i++)
 		frame.colors[i] = sw_argb(ui, i);
 	/* swan copies this at once. */

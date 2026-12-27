@@ -1050,6 +1050,22 @@ changed.
 That return value is the whole trick. If \code{poll} returns \code{false}, swan does not draw, and an
 idle bar costs close to nothing.
 
+\code{poll} is for looking at the world, not for moving things. Something that moves by its own rules, such as a
+weight on a spring, goes in a third function, \code{step}:
+
+\begin{lstlisting}
+static bool step(void *data) {
+    struct weight *w = data;
+    w->speed = (w->speed + (w->goal - w->x) * 0.03f) * 0.93f;
+    w->x += w->speed;
+    return fabsf(w->speed) > 0.001f; /* still moving? */
+}
+\end{lstlisting}
+
+Set it as \code{.step} in \code{sw\_app}. Swan calls it 60 times a second, however often it draws, so the speed is the
+same on every machine. When it returns \code{false}, Swan stops calling it until a click, a key or \code{poll} makes
+the app draw again.
+
 \section{A clock}
 The clock builds a \emph{candidate} state, compares it with the current one, and copies it over only if
 they differ. It polls four times a second, but it redraws only when the time or date changes.
@@ -1210,26 +1226,8 @@ travel outwards:
 
 \step{gpu-move}{5}
 
-Save it, and nothing moves yet. As you saw in Chapter~\ref{chap:system}, Swan only draws when something has changed.
-Tell it that something always has, with a \code{poll} that returns true. Put this above \code{main}:
-
-\begin{lstlisting}
-static bool tick(void *data) {
-    (void)data;
-    return true;
-}
-\end{lstlisting}
-
-And add two lines to \code{sw\_app}:
-
-\noindent\begin{minipage}{\linewidth}
-\begin{lstlisting}
-        .poll = tick,
-        .poll_ms = 33,
-\end{lstlisting}
-\end{minipage}
-
-Now you have ripples, 30 times a second. Change the \code{-} before \code{5.0} to a \code{+}, and they run
+Save it, and you have ripples. A shader that uses \code{f.time} moves by itself, 30 times a second. Swan runs only the
+shader again, not your \code{draw}, and it stops while the window is hidden. Change the \code{-} before \code{5.0} to a \code{+}, and they run
 inwards.
 
 \section{When something is wrong}
@@ -1287,16 +1285,14 @@ something, put it in a struct and send it. Replace the whole file with this:
 \program{tutorial/src/pond-follow.c}{pond-follow}
 \shot[0.27]{pond-follow}{\code{pond.c}: the ripples come from the mouse}
 
-Move the mouse over the water. In the shader, three lines are different:
+Move the mouse over the water. In the shader, two lines are different:
 
 \begin{itemize}
 \item \code{main} takes the struct, as \code{stone s}.
 \item \code{distance} measures from \code{s.x} and \code{s.y}, not from the middle.
-\item \code{s.time} has replaced \code{f.time}, which stays at 0 when you send a struct. Now \code{tick} moves the
-  clock.
 \end{itemize}
 
-In \code{draw}, \code{sw\_shader\_data} is \code{sw\_shader} with one thing more: the struct to send.
+In \code{draw}, the struct to send comes after the shader's name.
 \code{sw\_s.pointer} says where the mouse is, in pixels from the top left. The two lines below it turn that into the
 shader's numbers, with 0,~0 in the middle.
 
@@ -1314,14 +1310,16 @@ their ripples can cross. This is a whole file again:
 Click on the water a few times, in different places. Here is how it works:
 
 \begin{itemize}
-\item \textbf{A click} puts a stone where the mouse is, and sets its time to 0. \code{next} is the place for the next
+\item \textbf{A click} puts a stone where the mouse is, and keeps the time it fell.
+  \code{sw\_time} is the same clock as \code{f.time}. \code{next} is the place for the next
   one. After the eighth it goes back to the first, so the oldest makes room.
 \item \textbf{The loop} goes through all eight stones, and each adds its own light.
+\item \textbf{\code{age}} is how many seconds ago the stone fell.
 \item \textbf{\code{edge}} is how far the pixel is from the ring. The ring starts at the stone and grows, 0.4 every second.
 \item \textbf{\code{fade}} keeps the light close to the ring, and lets it die out as the stone gets older.
 \end{itemize}
 
-At the start, every stone is 9 seconds old, so its ripples are long gone and the water is calm.
+At the start, every stone fell 9 seconds ago, so its ripples are long gone and the water is calm.
 
 Make it your own: change 0.4 to make the ripples faster or slower, 6.0 to make them narrower or wider, and 0.5 to
 make them last longer.

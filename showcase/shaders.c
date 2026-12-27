@@ -159,8 +159,8 @@ static void draw(sw_ui *ui, void *data)
 			}
 			sw_div(ui, HALF) {
 				sw_pointer p;
-				sw_shader_data(ui, ripples, &g->pond, PICTURE,
-					       sw_s.pointer(&p));
+				sw_shader(ui, ripples, &g->pond, PICTURE,
+					  sw_s.pointer(&p));
 				g->pond.time = t;
 				g->pond.x = 0.7f * sinf(0.6f * t);
 				g->pond.y = 0.4f * cosf(0.8f * t);
@@ -199,8 +199,7 @@ int main(void)
 		.height = 640,
 		.state = &gallery,
 		.draw = draw,
-		.poll = tick,
-		.poll_ms = 16,
+		.step = tick,
 		.max_fps = 60,
 	};
 	return sw_run(&app);

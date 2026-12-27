@@ -128,6 +128,7 @@ static bool child_present(sw_ui *ui, const struct surface_place *at,
 	child->target.width = at->width;
 	child->target.height = at->height;
 	child->target.background = at->background;
+	child->target.seconds = ui->time;
 	if (moved)
 		child_move(ui, child, at);
 	if (!pool->backend->present(&child->target, data, bytes)) {
@@ -181,6 +182,8 @@ void sw_surface_with(sw_ui *ui, const sw_drawing *drawing,
 	struct surface_host *h = &ui->host;
 	if (!backend || !backend->present || !backend->available)
 		return;
+	if (backend->moves && backend->moves(drawing->data))
+		sw__moving_node(ui);
 	if (!ui->surfaces) {
 		struct surface_pool *pool = calloc(1, sizeof *pool);
 		if (!pool)
