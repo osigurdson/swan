@@ -236,7 +236,7 @@ static void invent(struct nebula *n)
 	n->uptime = (struct swansys_uptime){ .seconds = 274320,
 					     .load = { 1.9f, 1.4f, 1.1f } };
 	n->cpu_percent = 27;
-	strcpy(n->host.hostname, "lake");
+	strcpy(n->host.hostname, "my-laptop");
 	strcpy(n->host.kernel, "");
 }
 

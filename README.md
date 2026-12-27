@@ -1,45 +1,36 @@
-# Swan
+<h1 align="center">
+  <img src="docs/figures/swan-logo.svg" width="120" alt=""><br>
+  Swan
+</h1>
 
-Build native Wayland desktop applications in plain C.
+<p align="center">
+  <b>Small, efficient, native Linux apps in plain C, with Tailwind-like layout and built-in theming.</b>
+</p>
 
-[![Theme studio cycling through the built-in themes](docs/gallery/swatches.gif)](examples/swatches.c)
+<p align="center">
+  <a href="examples/player.c"><img src="docs/gallery/player.png" width="776" alt="A music player's controls, in a dark blue theme and a light one"></a>
+</p>
 
-# Why Swan?
-- Simple - Define your app directly in C
-- Lightweight - Apps are tiny and self-contained
-- Fast compilation - Iterate quickly
-- Built-in layout and themeing
+<p align="center"><i>Made with Swan: <a href="examples/player.c">one small C file</a> in two of the built-in themes, Catppuccin and Latte.</i></p>
 
-# A taste of Swan
-```c
-sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-    if (sw_btn(ui, "Up")) {
-        state->count++;
-    }
+## Learn it with the Swan book
 
-    if (sw_btn(ui, "Down")) {
-        state->count--;
-    }
-}
-```
+You only need to know a little C, and it is easy to get started.
 
-Swan ships with a CLI app that makes development simple.
-```sh
-# Create a project
-swan init myapp
-cd myapp
-# Develop your app - updates live
-swan run myapp.c --watch 
-# Build your app (optimized - usually a few hundred KiB at most)
-swan build myapp.c
-# Install / re-install your app (shows up in your system launcher)
-swan install add myapp
-# Remove your app
-swan install rm myapp
-```
+[![Four pages of the Swan book, with code beside the window it makes](docs/gallery/book.png)](docs/book.pdf)
 
-Read the [Swan book](docs/book.pdf) to learn it, from a first window to caching and
-system readings.
+**[Read the Swan book](docs/book.pdf)** (PDF). It starts with your first window and goes one
+small step at a time, with a picture of what each step makes. It covers layout, themes,
+controls, reading the system, drawing with shaders and installing your finished app.
+
+## Why Swan?
+
+- **Simple** - Define your app directly in C
+- **Lightweight** - Apps are tiny and self-contained, for Wayland
+- **Built-in layout and theming** - Tailwind-like layout, with 30 built-in themes
+- **Shaders when you want them** - Draw with the GPU. Apps that don't use it need no GPU,
+  drivers or the associated memory overhead
+- **Get started quickly** - Download the `swan` command and have a working app in 30 seconds
 
 ## Install
 
@@ -47,37 +38,37 @@ system readings.
 curl -fsSL https://osigurdson.github.io/swan/install.sh | sh
 ```
 
-This installs the `swan` command and the library into `~/.local` (or `/usr/local` as root),
-from the [latest release](https://osigurdson.github.io/swan/). Run `swan doctor` to see what
-apps need to build. To pin a version, set `SWAN_VERSION=0.1.0` before `sh`.
-
-
-## Quick start
+Then make your first app:
 
 ```sh
-swan init myapp           # myapp/ with myapp.c, editor setup and an agent guide
-cd myapp
-swan run myapp --watch    # rebuilds and restarts when myapp.c is saved
-swan build                # every UI, optimised, about 220 KB each
+swan doctor                  # checks that you have what apps need to build
+swan init helloswan          # helloswan/ with helloswan.c and editor setup
+cd helloswan
+swan run helloswan --watch   # updates the window when you save helloswan.c
 ```
+
+Most desktops need little or nothing more. If something is missing, `swan doctor` gives you the
+command that installs it.
 
 ## The `swan` command
 
 ```sh
-swan init myapp --project                # a plain C project: main.c, headers, swan.c, Makefile
-swan run myapp                           # build and run
-swan install add myapp -o mybar          # into ~/.local/bin, with an app menu entry
-swan install ls                          # the apps swan installed
-swan doctor                              # what's missing, and the command to install it
-SWAN_DEBUG=1 swan run myapp              # log each frame and what caused it
+swan run helloswan               # build and run
+swan build                       # an optimized executable
+swan install add helloswan       # into ~/.local/bin, with an app menu entry
+swan install ls                  # the apps swan installed
+swan init helloswan --project    # a plain C project: main.c, headers, swan.c, Makefile
+SWAN_DEBUG=1 swan run helloswan  # log each frame and what caused it
 ```
 
-`swan init` also writes `AGENTS.md`, a short guide for coding agents, unless the folder has
-one already or `--no-agents` is given.
+`swan init` also writes `AGENTS.md`, a short guide for coding agents.
 
-Versions are `MAJOR.MINOR.PATCH`. `make install` replaces the installed version in the same
-`MAJOR.MINOR` series (`0.1.2` replaces `0.1.1`), and a new series (`0.2.0`) sits beside it. A project's `.swan-version` accepts
-later versions in its series.
+## Themes
+
+Every app has all 30 themes. Pick one in the code, let people switch while it runs, or set
+`SWAN_THEME`:
+
+[![Theme studio cycling through the built-in themes](docs/gallery/swatches.gif)](examples/swatches.c)
 
 ## Examples and showcase
 
@@ -86,18 +77,22 @@ later versions in its series.
 for text input, [packing](examples/packing.c) for scrolling and [swatches](examples/swatches.c)
 for themes.
 
-[Showcase apps](showcase/) combine features in larger projects: a
-[system dashboard](showcase/dashboard.c), a [Linux process monitor](showcase/processes.c),
-a [code editor](showcase/editor.c) and a [four-track sequencer](showcase/daw.c).
-GPU ones include a [scrolling shader gallery](showcase/shaders.c), a
-[Mandelbrot explorer](showcase/fractal.c), [particles](showcase/sparks.c),
-[the swan itself](showcase/swan.c), folded from glass,
-[a system monitor made of it](showcase/swan-monitor.c), and [Nebula](showcase/nebula.c), where every
-process is a glowing orb.
+And when you want to go further, there is the [showcase](showcase/). Click a picture for its
+source:
 
-[![Process monitor with CPU, memory and a sortable table](docs/gallery/processes.png)](showcase/processes.c)
+| | |
+| :---: | :---: |
+| [![Four-track sequencer playing a song](docs/gallery/daw.gif)](showcase/daw.c)<br>**Sequencer**: four tracks and a song ([code](showcase/daw.c)) | [![Processes as orbs, beside a list of the largest ones](docs/gallery/nebula.png)](showcase/nebula.c)<br>**Nebula**: a process monitor ([code](showcase/nebula.c)) |
 
-[![Four-track sequencer playing a song](docs/gallery/daw.gif)](showcase/daw.c)
+[![A swan folded from glass, reflected in a lake](docs/gallery/swan.gif)](showcase/swan.c)
+
+**Swan**: the logo in glass, drawn by a shader ([code](showcase/swan.c))
+
+There is also a [code editor](showcase/editor.c), a
+[system monitor](showcase/swan-monitor.c) made of the glass swan, a
+[Mandelbrot explorer](showcase/fractal.c), [60,000 particles](showcase/sparks.c), a
+[shader gallery](showcase/shaders.c), a [system dashboard](showcase/dashboard.c) and a
+[process monitor](showcase/processes.c).
 
 Both directories build against this checkout through `.swan-local`:
 

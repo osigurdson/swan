@@ -8,6 +8,7 @@ only the public Swan header and system headers. From this directory run
 | Example | What to try |
 | --- | --- |
 | [counter](counter.c) | Increment the value and see how the Down button disables at zero. |
+| [player](player.c) | Skip, like and pause songs. Icon buttons and sliders in a few rows. |
 | [blink](blink.c) | Stop and start three lights driven by a clock in `poll`. |
 | [cards](cards.c) | Reveal a capital, grade your answer and restart the quiz. |
 | [departures](departures.c) | Watch a route. Its key keeps the selection with the route as rows move. |

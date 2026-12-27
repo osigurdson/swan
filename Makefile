@@ -51,7 +51,7 @@ LIB_OBJECTS := $(SOURCES:src/%.c=$(OBJ)/%.o) $(COMPONENTS:components/%.c=$(OBJ)/
 $(LIB_OBJECTS) $(SYSTEM_OBJECTS): CFLAGS += -ffunction-sections -fdata-sections
 # Keep the installed CLI templates independent of the checkout galleries.
 CLI_EXAMPLES := blink battery cpu monitor dashboard search
-EXAMPLES := $(CLI_EXAMPLES) counter cards departures swatches packing controls components
+EXAMPLES := $(CLI_EXAMPLES) counter cards departures swatches packing controls components player
 SHOWCASE := dashboard processes daw editor glow fractal nebula sparks shaders swan swan-monitor
 SWAN_CLI := cli/swan
 
@@ -145,14 +145,13 @@ showcase:
 gallery:
 	@mkdir -p $(BUILD)/gallery docs/gallery
 	@set -e; unset SWAN_THEME SWAN_SHOT_SCALE SWAN_SHOT_POLLS; \
-	for src in examples/departures examples/swatches examples/packing showcase/processes showcase/daw showcase/editor; do \
+	for src in examples/departures examples/swatches examples/packing showcase/daw showcase/editor; do \
 		name=$${src##*/}; png=$(abspath $(BUILD))/gallery/$$name.png; \
-		polls=1; case $$name in processes) polls=200;; esac; \
 		if [ "$$name" = editor ]; then \
 			(cd showcase && $(CURDIR)/$(SWAN_CLI) build editor && HOME=$(CURDIR) SWAN_SHOT="$$png" ./editor ../cli/templates/starter.c); \
 			magick "$$png" -strip "docs/gallery/$$name.png"; continue; \
 		fi; \
-		(cd "$${src%/*}" && SWAN_SHOT_POLLS=$$polls $(CURDIR)/$(SWAN_CLI) shot "$$name" -o "$$png"); \
+		(cd "$${src%/*}" && $(CURDIR)/$(SWAN_CLI) shot "$$name" -o "$$png"); \
 		magick "$$png" -strip "docs/gallery/$$name.png"; \
 	done
 
