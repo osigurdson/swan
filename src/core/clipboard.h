@@ -5,6 +5,7 @@
 
 struct clipboard {
 	struct wl_data_device_manager *manager;
+	struct wl_seat *seat;
 	struct wl_data_device *device;
 	struct wl_data_offer *selection;
 	struct wl_data_source *source;
@@ -17,7 +18,8 @@ struct clipboard {
 	sw_io *io; /* its state is the window */
 	bool (*pasted)(sw_io *io, void *window, ptrdiff_t n);
 };
-void clipboard_open(struct clipboard *c, struct wl_seat *seat);
+/* If it isn't open yet, and there is a seat. */
+void clipboard_open(struct clipboard *c);
 void clipboard_close(struct clipboard *c);
 bool clipboard_copy(void *data, uint32_t serial, const char *text, size_t len);
 void clipboard_paste(struct clipboard *c, uint64_t target, bool many);

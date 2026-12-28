@@ -226,6 +226,7 @@ struct sw_ui {
 	bool submitted, caret_hidden, has_inputs;
 	bool (*copy_selection)(void *, uint32_t, const char *, size_t);
 	void *clipboard;
+	uint32_t input_serial; /* the last click or key, for sw_copy; or 0 */
 
 	/* The frame being built. Arrays grow as needed and are reused. */
 	bool in_frame;

@@ -129,9 +129,11 @@ static const struct wl_data_source_listener sender = { .target = target,
 						       .send = send_text,
 						       .cancelled = cancelled };
 
-void clipboard_open(struct clipboard *c, struct wl_seat *seat)
+void clipboard_open(struct clipboard *c)
 {
-	c->device = wl_data_device_manager_get_data_device(c->manager, seat);
+	if (c->device || !c->manager || !c->seat)
+		return;
+	c->device = wl_data_device_manager_get_data_device(c->manager, c->seat);
 	wl_data_device_add_listener(c->device, &listener, c);
 }
 
@@ -179,6 +181,9 @@ void clipboard_close(struct clipboard *c)
 bool clipboard_copy(void *data, uint32_t serial, const char *text, size_t len)
 {
 	struct clipboard *c = data;
+	/* An app without text fields has nothing to paste into, so it is only
+	 * opened now. */
+	clipboard_open(c);
 	if (!c->device || !len || len > MOST)
 		return false;
 	char *copy = strndup(text, len);

@@ -695,6 +695,16 @@ void sw_highlight(sw_ui *ui, size_t from, size_t to, sw_color color);
  * up, down, left and right. A text field with the focus keeps the keys it uses,
  * such as letters and ctrl+c. */
 bool sw_shortcut(sw_ui *ui, const char *keys);
+
+/* Put text on the clipboard, in answer to a click or a key, as compositors
+ * ignore it otherwise:
+ *
+ *     if (sw_btn(ui, "Copy"))
+ *       s->copied = sw_copy(ui, s->hash);
+ *
+ * False without a clipboard, as in SWAN_SHOT, or if text is empty or over
+ * 1 MiB. Unless a clipboard manager keeps it, it goes when the app closes. */
+bool sw_copy(sw_ui *ui, const char *text);
 /* Is this key down now? For moving while it is held: one key, by the same names,
  * whatever Shift, Ctrl and Alt do. None are while a text field has the focus.
  * Keep the answer in your state, and move in a timer:

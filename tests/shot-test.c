@@ -21,10 +21,10 @@ static void start(sw_io *io, void *state)
 static void draw(sw_ui *ui, void *state)
 {
 	int ticks = *(int *)state;
-	/* There is no desktop here. */
+	/* There is no desktop or clipboard here. */
 	const sw_workspace *list;
 	assert(sw_workspaces(ui, &list) == -1);
-	assert(!*sw_active_title(ui));
+	assert(!*sw_active_title(ui) && !sw_copy(ui, "text"));
 	sw_go_to_workspace(ui, 1);
 	sw_div(ui, sw_s.flex_row, sw_s.p(1), sw_s.bg.primary, sw_s.rounded.md) {
 		sw_space(ui, 30 + ticks, 17);

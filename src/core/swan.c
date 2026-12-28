@@ -862,6 +862,7 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
 		ui_widget_at(&win->ui, win->ui.pointer_x, win->ui.pointer_y);
 
 	(void)pointer;
+	win->ui.input_serial = serial;
 	if (title_button(win, serial, time, button, state))
 		return;
 	if (button == BTN_RIGHT || button == BTN_MIDDLE) {
@@ -1272,6 +1273,7 @@ static void keyboard_key(void *data, struct wl_keyboard *keyboard,
 	(void)time;
 	struct window *win = data;
 	xkb_keycode_t key = code + 8;
+	win->ui.input_serial = serial;
 	if (state == WL_KEYBOARD_KEY_STATE_RELEASED) {
 		hold_key(win, key, false);
 		if (key == win->repeat_key)
@@ -1365,9 +1367,8 @@ static void update_keyboard(struct window *win)
 		wl_keyboard_add_listener(win->keyboard, &keyboard_listener,
 					 win);
 	}
-	if (win->keyboard && win->ui.has_inputs && win->clipboard.manager &&
-	    !win->clipboard.device)
-		clipboard_open(&win->clipboard, win->seat);
+	if (win->keyboard && win->ui.has_inputs)
+		clipboard_open(&win->clipboard);
 	if (!win->ui.focus)
 		win->repeat_at = 0;
 }
@@ -1445,6 +1446,7 @@ static void registry_global(void *data, struct wl_registry *registry,
 		   !win->seat) {
 		win->seat = wl_registry_bind(registry, name, &wl_seat_interface,
 					     version < 5 ? version : 5);
+		win->clipboard.seat = win->seat;
 		wl_seat_add_listener(win->seat, &seat_listener, win);
 	} else if (strcmp(interface,
 			  zxdg_decoration_manager_v1_interface.name) == 0) {

@@ -1393,6 +1393,14 @@ bool sw_shortcut(sw_ui *ui, const char *keys)
 	return false;
 }
 
+bool sw_copy(sw_ui *ui, const char *text)
+{
+	check_frame(ui, "sw_copy");
+	return text && ui->copy_selection && ui->input_serial &&
+	       ui->copy_selection(ui->clipboard, ui->input_serial, text,
+				  strlen(text));
+}
+
 bool ui_hold(sw_ui *ui, unsigned code, const char *name)
 {
 	int most = (int)(sizeof ui->held / sizeof *ui->held), kept = 0;
