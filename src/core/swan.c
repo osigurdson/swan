@@ -11,6 +11,7 @@
 #include "titlebar.h"
 #include "xdg-decoration-unstable-v1-client-protocol.h"
 #include "clipboard.h"
+#include "compose.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
@@ -65,6 +66,7 @@ struct window {
 	int notches[2]; /* across and down, of the wheel, for the axis event that follows */
 	struct clipboard clipboard;
 	struct xkb_state *keys;
+	struct compose compose;
 	bool keyboard_available, keyboard_active;
 	int repeat_rate, repeat_delay;
 	xkb_keycode_t repeat_key;
@@ -878,6 +880,7 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
 			return;
 		}
 		ui_press(&win->ui, id);
+		compose_reset(&win->compose);
 		win->repeat_at = 0;
 		win->blink_at = io_now() + 550;
 		ui_point(&win->ui, id, win->ui.pointer_x, win->ui.pointer_y,
@@ -965,6 +968,7 @@ static void keyboard_keymap(void *data, struct wl_keyboard *keyboard,
 	struct window *win = data;
 	(void)keyboard;
 	win->repeat_at = 0;
+	compose_reset(&win->compose);
 	xkb_state_unref(win->keys);
 	win->keys = NULL;
 	if (format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size) {
@@ -1015,6 +1019,7 @@ static void keyboard_leave(void *data, struct wl_keyboard *keyboard,
 	struct window *win = data;
 	win->keyboard_active = false;
 	win->repeat_at = 0;
+	compose_reset(&win->compose);
 	win->ui.caret_hidden = true;
 	bool let_go = ui_hold(&win->ui, 0, NULL);
 	if (ui_mods(&win->ui, 0) || win->ui.has_inputs || let_go)
@@ -1103,6 +1108,24 @@ static void hold_key(struct window *win, xkb_keycode_t key, bool down)
 		request_redraw(win, CAUSE_KEY);
 }
 
+/* Type what a sequence of keys made. */
+static void type_composed(sw_ui *ui, const char *text)
+{
+	struct edit_event ev = { .op = EDIT_INSERT };
+	/* The user's own sequences can be long, or have a line break. */
+	char *clean = ui_clean_paste(text, ui_many_lines(ui));
+	if (!clean)
+		return;
+	if (strlen(clean) < sizeof ev.text) {
+		strcpy(ev.text, clean);
+		free(clean);
+	} else {
+		ev.paste = clean;
+	}
+	ui_edit(ui, ev);
+}
+
+/* Returns whether to repeat it while it is held. Then serial is 0. */
 static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
 {
 	sw_ui *ui = &win->ui;
@@ -1148,6 +1171,19 @@ static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
 			ev.serial = serial;
 			ui_edit(ui, ev);
 			return ev.op == EDIT_UNDO || ev.op == EDIT_REDO;
+		}
+	}
+	if (ui->focus && !ev.far && serial) {
+		char text[256];
+		switch (compose_key(&win->compose, ui->focus, sym, text,
+				    sizeof text)) {
+		case COMPOSE_TYPE:
+			type_composed(ui, text);
+			return false;
+		case COMPOSE_SWALLOW:
+			return false;
+		case COMPOSE_PASS:
+			break;
 		}
 	}
 	switch (sym) {
@@ -1309,6 +1345,7 @@ static void release_keyboard(struct window *win)
 	else
 		wl_keyboard_destroy(win->keyboard);
 	win->keyboard = NULL;
+	compose_free(&win->compose);
 	xkb_state_unref(win->keys);
 	win->keys = NULL;
 	win->keyboard_active = false;

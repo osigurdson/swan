@@ -1,9 +1,10 @@
 /* A virtual pointer and keyboard in a wlroots compositor, for
- * wayland-pointer.sh:
+ * wayland-pointer.sh and wayland-compose.sh:
  *     virtual-pointer WIDTH HEIGHT to X Y down up wheel NOTCHES
- *         press KEY release KEY wait MS ...
- * KEY is an evdev code. The keyboard has a Russian and a US layout, with
- * Russian active. The protocols are wlr-virtual-pointer-unstable-v1 and
+ *         press KEY release KEY tap KEY mods MASK wait MS ...
+ * KEY is an evdev code. MASK holds modifiers: 1 is Shift and 4 is Ctrl. The
+ * keyboard has a Russian and a US layout, with Russian active, unless
+ * KEYBOARD_LAYOUT and KEYBOARD_OPTIONS say otherwise. The protocols are wlr-virtual-pointer-unstable-v1 and
  * virtual-keyboard-unstable-v1, written out here because distributions
  * rarely install them. */
 #define _GNU_SOURCE
@@ -50,7 +51,7 @@ static const struct wl_message keyboard_requests[] = {
 	{ "modifiers", "uuuu", keyboard_types },
 	{ "destroy", "", keyboard_types },
 };
-enum { KEYMAP = 0, KEY = 1 };
+enum { KEYMAP = 0, KEY = 1, MODIFIERS = 2 };
 static const struct wl_interface keyboard_interface = {
 	"zwp_virtual_keyboard_v1", 1, 4, keyboard_requests, 0, NULL
 };
@@ -99,9 +100,11 @@ static void pause_ms(long ms)
 static struct wl_proxy *open_keyboard(void)
 {
 	struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+	const char *layout = getenv("KEYBOARD_LAYOUT");
+	struct xkb_rule_names names = { .layout = layout ? layout : "ru,us",
+					.options = getenv("KEYBOARD_OPTIONS") };
 	struct xkb_keymap *map = xkb_keymap_new_from_names(
-		context, &(struct xkb_rule_names){ .layout = "ru,us" },
-		XKB_KEYMAP_COMPILE_NO_FLAGS);
+		context, &names, XKB_KEYMAP_COMPILE_NO_FLAGS);
 	char *text =
 		map ? xkb_keymap_get_as_string(map, XKB_KEYMAP_FORMAT_TEXT_V1) :
 		      NULL;
@@ -158,6 +161,15 @@ int main(int argc, char **argv)
 			wl_proxy_marshal(k, KEY, ++time,
 					 (uint32_t)atoi(argv[++i]),
 					 (uint32_t)!strcmp(op, "press"));
+			continue;
+		} else if (k && i + 1 < argc && !strcmp(op, "tap")) {
+			uint32_t key = (uint32_t)atoi(argv[++i]);
+			wl_proxy_marshal(k, KEY, ++time, key, 1);
+			wl_proxy_marshal(k, KEY, ++time, key, 0);
+			continue;
+		} else if (k && i + 1 < argc && !strcmp(op, "mods")) {
+			wl_proxy_marshal(k, MODIFIERS,
+					 (uint32_t)atoi(argv[++i]), 0, 0, 0);
 			continue;
 		} else if (!strcmp(op, "wait") && i + 1 < argc) {
 			wl_display_roundtrip(display);

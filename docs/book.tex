@@ -1020,7 +1020,7 @@ To do something when Enter is pressed, ask right after the field:
 \step[7]{act-submit}{6}
 
 Swan takes care of the cursor, selecting, scrolling, undo and the clipboard. People can also move between fields with
-Tab.
+Tab. Accents typed with two keys work too, as does the Compose key.
 
 For longer text, use \code{sw\_textarea}. It works the same way, but Enter starts a new line, and long lines
 wrap:
@@ -1088,8 +1088,8 @@ button on the frame when you press Enter.
 Clipboard transfers handle up to 4096 bytes on Linux. Paste takes as much
 of the first line as fits, keeping UTF-8 code points intact. The editor moves
 by code point, so a letter and a combining accent can take two steps.
-The built-in font has the letters of European languages (Latin, Greek and Cyrillic) and of Vietnamese. Compose sequences and input
-methods are still future work.
+The built-in font has the letters of European languages (Latin, Greek and Cyrillic) and of Vietnamese. Input
+methods, as for Chinese, are still future work.
 \endgroup
 
 \section{Where to go from here}
