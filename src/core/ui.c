@@ -131,6 +131,7 @@ struct node {
 	uint32_t parent_surface; /* the background colour behind this node */
 	struct corners radius; /* -1: the default for the kind */
 	long text_at; /* arena offset, or NO_TEXT */
+	long title_at; /* the same, for sw_s.title */
 	long data_at;
 	size_t bytes;
 	bool on_surface; /* may be shown on a child surface */
@@ -385,6 +386,7 @@ static int add_node(sw_ui *ui, enum kind kind, const char *call)
 		.radius = canvas_corners(-1),
 		.bg_alpha = 255,
 		.text_at = NO_TEXT,
+		.title_at = NO_TEXT,
 		.content = inherited,
 		.parent_content = inherited,
 		.surface = id > 0 ?
@@ -624,6 +626,11 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 	case SW__ID:
 		n->id = s.id;
 		break;
+	case SW__TITLE:
+		n->title_at = s.id && *s.id ?
+				      arena_push(ui, s.id, strlen(s.id) + 1) :
+				      NO_TEXT;
+		break;
 	case SW__ICON:
 		if (n->kind != K_SPACE)
 			misuse(call,
@@ -816,7 +823,8 @@ static void show_hover(sw_ui *ui, int id)
 	if (ui->input_blocked)
 		hit = NULL;
 #endif
-	n->hovered = hit && hit->over;
+	/* One that is off may still be there, for its sw_s.title. */
+	n->hovered = hit && hit->over && !n->disabled;
 	if (n->hovered && n->hover_has_bg) {
 		n->has_bg = !n->hover_clear;
 		n->bg = n->hover_bg;
@@ -855,8 +863,8 @@ static void apply_styles(sw_ui *ui, int id, const sw_style *styles, int count,
 		       "sw_s.inset, top, right, bottom and left need sw_s.absolute");
 	}
 	/* The kinds with a call site of their own do this themselves. */
-	if ((n->pointer_count || n->hovers) && n->kind != K_DIV &&
-	    n->kind != K_SPACE) {
+	if ((n->pointer_count || n->hovers || n->title_at != NO_TEXT) &&
+	    n->kind != K_DIV && n->kind != K_SPACE) {
 		n->identity = identity(ui, "pointer", n->kind);
 		tell_pointer(ui, id);
 		show_hover(ui, id);
@@ -1723,7 +1731,7 @@ static void tell_pointer(sw_ui *ui, int id)
 	if (!hit)
 		return; /* new this frame */
 	sw_pointer p = {
-		.over = hit->over,
+		.over = hit->over && !n->disabled,
 		.down = ui->pressed == hit->id || ui->let_go == hit->id,
 		.right_down = side_down(ui, UI_RIGHT, hit->id),
 		.middle_down = side_down(ui, UI_MIDDLE, hit->id),
@@ -2633,7 +2641,7 @@ static int node_at(const sw_ui *ui, float x, float y, int *hit)
 		bool takes = h >= 0 && ui->last_hits[h].node == id &&
 			     ui->last_hits[h].takes;
 		if (!takes && !n->has_bg && !n->hovers && n->kind != K_SPACE &&
-		    n->kind != K_CUSTOM)
+		    n->kind != K_CUSTOM && n->title_at == NO_TEXT)
 			continue;
 		if (x >= l->x && x < l->x + l->width && y >= l->y &&
 		    y < l->y + l->height && in_views(ui, id, x, y)) {
@@ -3630,9 +3638,10 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 	if (ui->has_cache)
 		look_over_drawings(ui);
 	int width = ui->canvas.width, height = ui->canvas.height;
-	bool full = !ui->has_cache || c->count != ui->count ||
-		    c->width != width || c->height != height ||
-		    c->scale != ui->scale120 ||
+	/* A title can be over anything, so paint it all as it comes and goes. */
+	bool full = !ui->has_cache || c->title || ui->titled ||
+		    c->count != ui->count || c->width != width ||
+		    c->height != height || c->scale != ui->scale120 ||
 		    c->theme.radius != ui->theme->radius ||
 		    memcmp(c->theme.colors, ui->theme->colors,
 			   sizeof c->theme.colors);
@@ -3640,6 +3649,7 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 	c->height = height;
 	c->scale = ui->scale120;
 	c->theme = *ui->theme;
+	c->title = ui->titled != 0;
 	c->damage_count = 0;
 	c->count = ui->has_cache ? ui->count : 0;
 	reserve((void **)&c->nodes, &c->capacity, c->count, sizeof *c->nodes);
@@ -4236,10 +4246,12 @@ static void prepare_frame(sw_ui *ui, uint32_t *pixels, int width, int height)
 		if (ui->input_blocked)
 			continue;
 #endif
-		bool takes = ui->nodes[id].kind == K_INPUT ||
-			     ui->nodes[id].pointer_count;
-		if (ui->nodes[id].disabled || ui->nodes[id].hidden ||
-		    (!takes && !ui->nodes[id].hovers)) {
+		bool on = !ui->nodes[id].disabled;
+		bool takes = on && (ui->nodes[id].kind == K_INPUT ||
+				    ui->nodes[id].pointer_count);
+		if (ui->nodes[id].hidden ||
+		    (!takes && !(on && ui->nodes[id].hovers) &&
+		     ui->nodes[id].title_at == NO_TEXT)) {
 			continue;
 		}
 		const struct layout_node *l = &ui->layout[id];
@@ -4255,9 +4267,9 @@ static void prepare_frame(sw_ui *ui, uint32_t *pixels, int width, int height)
 				     .w = l->width,
 				     .h = l->height,
 				     .takes = takes,
-				     .pointer = ui->nodes[id].asks_all,
+				     .pointer = takes && ui->nodes[id].asks_all,
 				     .follows =
-					     ui->nodes[id].asks_all &&
+					     takes && ui->nodes[id].asks_all &&
 					     (ui->nodes[id].kind == K_SPACE ||
 					      ui->nodes[id].kind == K_CUSTOM),
 				     .drags = ui->nodes[id].pointer_count > 0,
@@ -4294,6 +4306,77 @@ static void prepare_frame(sw_ui *ui, uint32_t *pixels, int width, int height)
 		ui->acted = true;
 }
 
+/* The nearest widget around the mouse that has a sw_s.title. */
+static int find_titled(const sw_ui *ui)
+{
+	int hit, id;
+
+#ifdef SWAN_BACKDROP
+	if (ui->input_blocked)
+		return 0;
+#endif
+	if (!ui->pointer_inside || ui->pressed || ui->drag_view)
+		return 0;
+	id = node_at(ui, (float)ui->pointer_x, (float)ui->pointer_y, &hit);
+	while (id > 0 && ui->nodes[id].title_at == NO_TEXT)
+		id = ui->layout[id].parent;
+	return id > 0 ? id : 0;
+}
+
+/* In buffer pixels, on top of everything else. */
+static void paint_node_title(sw_ui *ui)
+{
+	enum { PX = 12, MOST = 320, EDGE = 4 };
+	const char *text = text_at(ui, ui->nodes[ui->titled].title_at);
+	struct rect at = node_rect(ui, ui->titled);
+	int edge = iround(scaled(ui, EDGE)), pad = iround(scaled(ui, 8));
+	int most = iround(scaled(ui, MOST)), lines = 0, wide = 0;
+	int across = ui->canvas.width, down = ui->canvas.height;
+
+	if (most > across - 2 * edge)
+		most = across - 2 * edge;
+	sw__text_size(ui, PX);
+	struct tiny_font_metrics m = tiny_font_metrics(ui->font);
+	int height = m.ascender - m.descender;
+	for (const char *p = text; p; lines++) {
+		int w = canvas_next_line(ui->font, &p, most - 2 * pad, 8).width;
+		wide = w > wide ? w : wide;
+	}
+	struct rect box = { .w = wide + 2 * pad,
+			    .h = lines * height + 2 * edge };
+	box.x = at.x + (at.w - box.w) / 2;
+	if (box.x > across - edge - box.w)
+		box.x = across - edge - box.w;
+	box.x = box.x > edge ? box.x : edge;
+	box.y = at.y - edge - box.h;
+	if (box.y < edge) {
+		box.y = at.y + at.h + edge;
+		if (box.y > down - edge - box.h)
+			box.y = down - edge - box.h;
+		box.y = box.y > 0 ? box.y : 0;
+	}
+	/* With an edge, as it may be over something of its own colour. */
+	uint32_t bg = ui->theme->colors[SW_NEUTRAL];
+	uint32_t on = ui->theme->colors[SW_NEUTRAL_CONTENT];
+	float round = scaled(ui, fminf(6, (float)ui->theme->radius));
+	int line_w = iround(scaled(ui, 1));
+	canvas_fill_rounded(&ui->canvas, box, round, sw_mix(bg, on, 0.25f));
+	struct rect inside = { box.x + line_w, box.y + line_w,
+			       box.w - 2 * line_w, box.h - 2 * line_w };
+	canvas_fill_rounded(&ui->canvas, inside,
+			    fmaxf(0, round - (float)line_w), bg);
+	int y = box.y + edge;
+	for (const char *p = text; p; y += height) {
+		struct text_line line =
+			canvas_next_line(ui->font, &p, most - 2 * pad, 8);
+		char *end = ui->arena + (line.end - ui->arena), saved = *end;
+		*end = 0;
+		canvas_text(&ui->canvas, ui->font, box.x + pad, y + m.ascender,
+			    line.start, on);
+		*end = saved;
+	}
+}
+
 static void paint_frame(sw_ui *ui, struct frame_cache *cache)
 {
 	int width = ui->canvas.width, height = ui->canvas.height;
@@ -4301,6 +4384,7 @@ static void paint_frame(sw_ui *ui, struct frame_cache *cache)
 	/* Here, as a frame may be prepared more than once. */
 	if (ui->update_surfaces)
 		ui->update_surfaces(ui, false);
+	ui->titled = find_titled(ui);
 	if (cache) {
 		prepare_damage(ui, cache);
 	}
@@ -4312,6 +4396,8 @@ static void paint_frame(sw_ui *ui, struct frame_cache *cache)
 		}
 		canvas_clear(&ui->canvas, ui->theme->colors[SW_BASE_100]);
 		paint_all(ui);
+		if (ui->titled)
+			paint_node_title(ui);
 	}
 	ui->canvas.limited = false;
 	tiny_font_end_frame(ui->font); /* free the glyph workspace */

@@ -611,6 +611,14 @@ struct sw__styles {
 	/* A button with an icon from swan-icons.h before its text. With "" as
 	 * its text it is square, with only the icon. */
 	sw_style (*icon)(const char *icon);
+	/* What a widget is for, in a few words, shown while the mouse is on it,
+	 * as an HTML title is. For a button with only an icon or a short name:
+	 *
+	 *     sw_btn(ui, "", sw_s.icon(swc_icon_save), sw_s.title("Save"))
+	 *
+	 * It is above the widget, or below if there is no room, and never leaves
+	 * the window. On a div it is for all in it that has none of its own. */
+	sw_style (*title)(const char *title);
 	/* A disabled button, range or sw_space keeps its size and ignores the
 	 * mouse. Buttons and ranges look muted. */
 	sw_style (*disabled)(bool condition);
@@ -1209,6 +1217,7 @@ enum sw__style_kind {
 	SW__ROW_SPAN,
 	SW__INVISIBLE,
 	SW__TEXT_FIT,
+	SW__TITLE,
 	SW__ROUNDED_L,
 	SW__ROUNDED_R,
 	SW__ROUNDED_T,
@@ -1314,6 +1323,10 @@ static inline sw_style sw__tab_size(int n)
 static inline sw_style sw__id(const char *id)
 {
 	return (sw_style){ .kind = SW__ID, .id = id };
+}
+static inline sw_style sw__title(const char *title)
+{
+	return (sw_style){ .kind = SW__TITLE, .id = title };
 }
 static inline sw_style sw__icon(const char *icon)
 {
@@ -1427,6 +1440,7 @@ static const struct sw__styles sw_s SW__UNUSED = {
 	.press = sw__press,
 	.id = sw__id,
 	.icon = sw__icon,
+	.title = sw__title,
 	.bg = { SW__ROLE_STYLES(SW__BG), .transparent = SW__IS(SW__BG, -1) },
 	.bg_color = sw__bg_color,
 	.bg_opacity = sw__bg_opacity,

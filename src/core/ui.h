@@ -45,6 +45,7 @@ struct frame_cache {
 	sw_theme theme;
 	struct rect damage[MAX_DAMAGE];
 	int damage_count;
+	bool title; /* sw_s.title was shown */
 };
 
 enum edit_op {
@@ -266,6 +267,7 @@ struct sw_ui {
 	int site_count, site_capacity;
 	int draw_node; /* node that sw_fill and friends draw relative to */
 	bool clip_open;
+	int titled; /* the node whose sw_s.title is shown, or 0 */
 	bool debug_layout; /* SWAN_DEBUG=layout prints the tree each frame */
 	struct hit *hits, *last_hits;
 	int hit_count, last_hit_count, hit_capacity, last_hit_capacity;

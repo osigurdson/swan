@@ -1334,6 +1334,96 @@ static void test_invisible(void)
 	ui_free(&ui);
 }
 
+static void title_draw(sw_ui *ui, void *data)
+{
+	int *clicks = data;
+	sw_div(ui, sw_s.cache(1), sw_s.h(10)) {
+		sw_label(ui, "top", sw_s.title("Over the top\nand below it"));
+	}
+	sw_div(ui, sw_s.flex_row, sw_s.title("Both")) {
+		*clicks +=
+			sw_btn(ui, "a", sw_s.disabled(true), sw_s.title("Off"));
+		*clicks += sw_btn(ui, "b", sw_s.primary);
+	}
+}
+
+/* What a title covers: { 0 } if there is none. */
+static struct rect title_box(sw_ui *ui, struct frame_cache *cache, float x,
+			     float y)
+{
+	enum { W = 160, H = 110 };
+	static uint32_t pixels[W * H], plain[W * H];
+	int left = W, top = H, right = -1, bottom = -1;
+
+	ui_leave(ui);
+	ui_render_settled(ui, plain, W, H, NULL);
+	memcpy(pixels, plain, sizeof pixels);
+	ui_render_settled(ui, pixels, W, H, cache);
+	CHECK(!memcmp(pixels, plain, sizeof pixels));
+	ui->pointer_inside = true;
+	ui_move(ui, x, y);
+	ui_render_settled(ui, pixels, W, H, cache);
+	uint32_t color = ui->theme->colors[SW_ERROR];
+	for (int i = 0; i < W * H; i++) {
+		if (pixels[i] != color)
+			continue;
+		left = i % W < left ? i % W : left;
+		right = i % W > right ? i % W : right;
+		top = i / W < top ? i / W : top;
+		bottom = i / W;
+	}
+	return right < 0 ? (struct rect){ 0 } :
+			   (struct rect){ left - 1, top - 1, right + 3 - left,
+					  bottom + 3 - top }; /* its edge */
+}
+
+static void test_title(void)
+{
+	sw_theme theme = *sw_theme_find("dark");
+	int clicks = 0;
+	sw_app app = { .draw = title_draw,
+		       .state = &clicks,
+		       .custom_theme = &theme };
+	struct frame_cache cache = { 0 };
+	sw_ui ui;
+
+	/* A colour that only a title has. */
+	theme.colors[SW_NEUTRAL] = theme.colors[SW_ERROR];
+	theme.colors[SW_NEUTRAL_CONTENT] = theme.colors[SW_BASE_100];
+	CHECK(ui_init(&ui, &app));
+	ui.width = 160;
+	ui.height = 110;
+	CHECK(!title_box(&ui, &cache, 80, 105).w);
+
+	/* No room above, so below. Two lines of 16, in a window's width. */
+	struct rect r = title_box(&ui, &cache, 20, 15);
+	const struct layout_node *top = &ui.layout[2];
+	CHECK(r.y == (int)(top->y + top->height) + 4 && r.h > 32 && r.h < 48);
+	CHECK(r.x >= 4 && r.x + r.w <= 156);
+
+	/* Above a button that is off, the narrow title of its own. The other
+	 * has that of the div around it. */
+	const struct layout_node *a = &ui.layout[4], *b = &ui.layout[5];
+	struct rect off = title_box(&ui, &cache, a->x + 20, a->y + 10);
+	CHECK(off.y + off.h == (int)a->y - 4 && off.x >= 4);
+	CHECK(abs(off.x + off.w / 2 - (int)(a->x + a->width / 2)) <= 1);
+	r = title_box(&ui, &cache, b->x + 20, b->y + 10);
+	CHECK(r.w > off.w && r.y == off.y);
+	CHECK(!ui_widget_at(&ui, (int)a->x + 20, (int)a->y + 10));
+
+	/* It is gone while a button is down, and takes no clicks. */
+	uint64_t id = ui_widget_at(&ui, (int)b->x + 20, (int)b->y + 10);
+	ui_press(&ui, id);
+	static uint32_t pixels[160 * 110];
+	ui_render_settled(&ui, pixels, 160, 110, NULL);
+	CHECK(!ui.titled);
+	ui_release(&ui, id, 1000);
+	ui_render_settled(&ui, pixels, 160, 110, NULL);
+	CHECK(ui.titled && clicks == 1);
+	free(cache.nodes);
+	ui_free(&ui);
+}
+
 struct fit {
 	const char *text;
 	float width; /* of a bold 24 px label, with 4 px on each side */
@@ -4644,6 +4734,7 @@ int main(int argc, char **argv)
 	test_baseline();
 	test_invisible();
 	test_fit();
+	test_title();
 	const char *slash = strrchr(argv[0], '/');
 	test_default_draw(slash ? slash + 1 : argv[0]);
 	test_theme_switch();
