@@ -32,10 +32,12 @@ static bool png_chunk(FILE *f, const char *tag, const unsigned char *data,
 	       fwrite(tail, 1, 4, f) == 4;
 }
 
-static bool shot_png(FILE *f, const uint32_t *pixels, int w, int h,
+/* size is 3 bytes for each pixel, or 4 with alpha. */
+static bool shot_png(FILE *f, const uint32_t *pixels, int w, int h, int size,
 		     unsigned char *row)
 {
-	unsigned char header[13] = { [8] = 8, [9] = 2 }; /* 8-bit RGB */
+	/* 8-bit RGB or RGBA */
+	unsigned char header[13] = { [8] = 8, [9] = size == 4 ? 6 : 2 };
 	png_u32(header, w);
 	png_u32(header + 4, h);
 	const unsigned char zlib[] = { 0x78, 0x01 };
@@ -44,7 +46,7 @@ static bool shot_png(FILE *f, const uint32_t *pixels, int w, int h,
 	    !png_chunk(f, "IDAT", zlib, sizeof zlib))
 		return false;
 
-	unsigned len = 1 + 3 * w;
+	unsigned len = 1 + size * w;
 	row[1] = len;
 	row[2] = len >> 8;
 	row[3] = ~row[1];
@@ -54,10 +56,17 @@ static bool shot_png(FILE *f, const uint32_t *pixels, int w, int h,
 	for (int y = 0; y < h; y++) {
 		row[0] = y == h - 1; /* BFINAL */
 		for (int x = 0; x < w; x++) {
-			uint32_t rgb = *pixels++;
-			row[6 + 3 * x] = rgb >> 16;
-			row[7 + 3 * x] = rgb >> 8;
-			row[8 + 3 * x] = rgb;
+			uint32_t argb = *pixels++, a = argb >> 24;
+			unsigned char *out = row + 6 + size * x;
+			for (int i = 0; i < 3; i++) {
+				uint32_t c = argb >> (16 - 8 * i) & 0xff;
+				/* A PNG has straight alpha. */
+				out[i] = size == 4 && a ?
+						 (c * 255 + a / 2) / a :
+						 c;
+			}
+			if (size == 4)
+				out[3] = a;
 		}
 		/* Adler-32 includes the filter byte, not the block header. */
 		for (unsigned i = 5; i < len + 5; i++) {
@@ -337,7 +346,7 @@ bool sw__shot(sw_ui *ui, struct io_loop *loop, const char *path,
 	}
 	int w = ui->width * scale, h = ui->height * scale;
 	uint32_t *pixels = malloc((size_t)w * h * sizeof *pixels);
-	unsigned char *row = malloc(6 + 3 * w);
+	unsigned char *row = malloc(6 + 4 * w);
 	bool ok = false;
 	if (pixels && row && input && *input &&
 	    !tools->act(ui, pixels, w, h, input)) {
@@ -351,7 +360,9 @@ bool sw__shot(sw_ui *ui, struct io_loop *loop, const char *path,
 			tools->report(ui);
 		FILE *f = fopen(path, "wb");
 		if (f) {
-			ok = shot_png(f, pixels, w, h, row);
+			/* A deflate block has no room for 16384 with alpha. */
+			bool alpha = ui_see_through(ui) && w < 16384;
+			ok = shot_png(f, pixels, w, h, alpha ? 4 : 3, row);
 			if (fclose(f) != 0)
 				ok = false;
 		}

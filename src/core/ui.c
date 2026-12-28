@@ -135,6 +135,7 @@ struct node {
 	long data_at;
 	size_t bytes;
 	bool on_surface; /* may be shown on a child surface */
+	bool fills; /* a drawing that covers its box, as shaders do */
 	bool moves; /* it changes with time */
 	/* NULL when it is, and the window only leaves a hole for it. */
 	void (*paint)(const sw_canvas *, const void *, size_t);
@@ -676,6 +677,8 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		/* fall through */
 	case SW__BG:
 		n->has_bg = s.value != -1;
+		if (n->kind == K_ROOT)
+			ui->clear = !n->has_bg;
 		if (!n->has_bg)
 			break;
 		n->bg = theme_color(ui, s.value, call);
@@ -805,8 +808,9 @@ static void set_colors(struct node *n)
 				   n->parent_content;
 	/* Contrast and hover colours are mixed from the solid colour. */
 	if (n->has_bg) {
-		n->bg = (n->bg & 0xffffff) | (uint32_t)n->bg_alpha << 24;
-		n->has_bg = n->bg_alpha > 0;
+		uint32_t alpha = (n->bg >> 24) * n->bg_alpha / 255;
+		n->bg = (n->bg & 0xffffff) | alpha << 24;
+		n->has_bg = alpha > 0;
 	}
 }
 
@@ -3366,6 +3370,17 @@ static bool inside_rounded(struct rect r, struct corners own, struct rect box,
 	return true;
 }
 
+/* The part of r, something of this node, that its scroll views show. */
+static struct rect in_sight(const sw_ui *ui, int node, struct rect r)
+{
+	for (int v = ui->nodes[node].viewport; v; v = ui->nodes[v].viewport) {
+		const struct layout_node *l = &ui->layout[v];
+		r = intersect(r, to_buffer(ui, l->x, l->y, view_width(l),
+					   l->height));
+	}
+	return r;
+}
+
 /* The buffer pixels that a step of painting may touch. */
 static struct rect paint_reach(sw_ui *ui, const struct paint *p)
 {
@@ -3383,13 +3398,7 @@ static struct rect paint_reach(sw_ui *ui, const struct paint *p)
 		r = (struct rect){ r.x - out, r.y - out, r.w + 2 * out,
 				   r.h + 2 * out };
 	}
-	for (int v = ui->nodes[p->node].viewport; v;
-	     v = ui->nodes[v].viewport) {
-		const struct layout_node *l = &ui->layout[v];
-		r = intersect(r, to_buffer(ui, l->x, l->y, view_width(l),
-					   l->height));
-	}
-	return r;
+	return in_sight(ui, p->node, r);
 }
 
 /* The colour behind r with its own corners, before paint[at]. False if it isn't
@@ -3421,11 +3430,14 @@ static bool plain_background(sw_ui *ui, int at, struct rect r,
 			corners = inner_corners(corners, line);
 			*color = n->surface;
 		}
+		/* The surface has square corners. A solid window hides them. */
+		if (ui_see_through(ui))
+			own = canvas_corners(0);
 		return *color >> 24 == 255 &&
 		       inside_rounded(r, own, inner, corners);
 	}
 	*color = ui->theme->colors[SW_BASE_100];
-	return true;
+	return !ui_see_through(ui);
 }
 
 /* The last node's natural size, in each direction that its styles leave open.
@@ -3442,6 +3454,7 @@ void sw__default_size(sw_ui *ui, float w, float h)
 	if (l->h_mode == LAYOUT_AUTO && !(grows && p->dir == LAYOUT_COL))
 		l->natural_h = h;
 	l->shrinks = true;
+	ui->nodes[ui->count - 1].fills = true;
 }
 
 void sw__moving_node(sw_ui *ui)
@@ -3670,7 +3683,9 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 						   !n->paint,
 					 .hovered = n->hovered,
 					 .hidden = n->hidden,
-					 .window = i ? 0 : n->bg,
+					 .window = i	     ? 0 :
+						   ui->clear ? 1 :
+							       n->bg,
 					 .background = n->has_bg };
 		if (next.direct)
 			next.hole = n->radius;
@@ -4068,6 +4083,7 @@ static void build_frame(sw_ui *ui)
 	ui->depth = 0;
 	ui->clip_open = false;
 	ui->acted = false;
+	ui->clear = false;
 
 	/* The window: a column with padding, the size of the window. */
 	int root = add_node(ui, K_ROOT, "swan");
@@ -4394,7 +4410,8 @@ static void paint_frame(sw_ui *ui, struct frame_cache *cache)
 			ui->canvas.limited = r.w != width || r.h != height;
 			ui->canvas.limit = r;
 		}
-		canvas_clear(&ui->canvas, ui->theme->colors[SW_BASE_100]);
+		canvas_clear(&ui->canvas,
+			     ui->clear ? 0 : ui->theme->colors[SW_BASE_100]);
 		paint_all(ui);
 		if (ui->titled)
 			paint_node_title(ui);
@@ -4424,6 +4441,136 @@ void ui_render_settled(sw_ui *ui, uint32_t *pixels, int width, int height,
 {
 	ui_settle(ui, pixels, width, height);
 	paint_frame(ui, cache);
+}
+
+bool ui_see_through(const sw_ui *ui)
+{
+	return ui->clear || ui->theme->colors[SW_BASE_100] >> 24 < 255;
+}
+
+/* The first logical pixel with its middle at or after buffer pixel v, or
+ * beyond it. v isn't negative. */
+SMALL static int first_middle(const sw_ui *ui, int v)
+{
+	int scale = (int)ui->scale120;
+	return (240 * v + scale - 1) / (2 * scale);
+}
+
+/* Add r, unless a rectangle from this frame's first one on has it already, as
+ * with most of what is inside a panel. */
+SMALL static void add_shape(sw_ui *ui, struct rect r, int first)
+{
+	for (int i = first; i < ui->shape_count; i++) {
+		struct rect *old = &ui->shape[i];
+		struct rect both = intersect(*old, r);
+		if (both.w == r.w && both.h == r.h)
+			return;
+		if (old->x == r.x && old->w == r.w && old->y + old->h == r.y) {
+			old->h += r.h;
+			return;
+		}
+	}
+	reserve((void **)&ui->shape, &ui->shape_capacity, ui->shape_count + 1,
+		sizeof *ui->shape);
+	ui->shape[ui->shape_count++] = r;
+}
+
+/* Add the part of r that is inside in and clip, a P_CLIP_BEGIN or NULL: one
+ * rectangle, but for each row of its round corners. Regions are in logical
+ * pixels, so one of those counts if the shape is painted at its middle. */
+SMALL static void add_rows(sw_ui *ui, struct rect r, struct corners corners,
+			   struct rect in, const struct paint *clip, int first)
+{
+	struct rect c = clip ? custom_rect(ui, clip) : in;
+	struct corners round = canvas_fit(
+		c, canvas_corners(clip ? scaled(ui, (float)clip->radius) : 0));
+
+	in = intersect(in, c);
+	int end = first_middle(ui, in.y + in.h);
+	for (int y = first_middle(ui, in.y); y < end; y++) {
+		int row = (2 * y + 1) * (int)ui->scale120 / 240;
+		struct rect a = intersect(canvas_row(r, corners, row),
+					  canvas_row(c, round, row));
+		a = intersect(a, in);
+		int left = first_middle(ui, a.x);
+		int right = first_middle(ui, a.x + a.w);
+		if (left < right)
+			add_shape(ui,
+				  (struct rect){ left, y + ui->host.top,
+						 right - left, 1 },
+				  first);
+	}
+}
+
+/* Is this step of painting a shape that takes the mouse, and which? Boxes that
+ * are filled, and widgets that have a use for the mouse. */
+SMALL static bool shape_of(const sw_ui *ui, const struct paint *p,
+			   struct rect *r, struct corners *corners)
+{
+	const struct node *n = &ui->nodes[p->node];
+	float radius = (float)ui->theme->radius;
+
+	if (n->hidden)
+		return false;
+	if (p->type == P_FILL || p->type == P_BORDER) {
+		*r = custom_rect(ui, p);
+		*corners = canvas_fit(
+			*r, canvas_corners(scaled(ui, (float)p->radius)));
+		return (p->argb | p->line) >> 24;
+	}
+	/* The text of a sw_textarea is as tall as it needs; its field counts. */
+	if (p->type != P_NODE || !p->node || n->many)
+		return false;
+	const struct layout_scroll *scroll = ui->layout[p->node].scroll;
+	bool field = n->field || n->kind == K_INPUT;
+	bool control = n->kind == K_SPACE && n->id;
+	*r = node_rect(ui, p->node);
+	*corners = node_corners(
+		ui, n, *r,
+		control || (field && n->variant != VARIANT_GHOST) ? radius : 0);
+	return field || n->fills || n->pointer_count || n->hovers ||
+	       n->title_at != NO_TEXT || (n->has_bg && n->kind != K_CUSTOM) ||
+	       (scroll && scroll->max > 0);
+}
+
+SMALL bool ui_shape(sw_ui *ui)
+{
+	int old = ui->shape_count;
+	bool was = ui->shaped;
+	const struct paint *clip = NULL;
+	struct rect window = { 0, 0, ui->canvas.width, ui->canvas.height };
+
+	ui->shaped = ui->clear;
+	if (!ui->clear) {
+		ui->shape_count = 0;
+		return was;
+	}
+	/* After the last frame's, to compare them. */
+	if (ui->host.top)
+		add_shape(ui, (struct rect){ 0, 0, ui->width, ui->host.top },
+			  old);
+	for (int i = 0; i < ui->paint_count; i++) {
+		const struct paint *p = &ui->paint[i];
+		struct corners corners;
+		struct rect r;
+		if (p->type == P_CLIP_BEGIN)
+			clip = p;
+		else if (p->type == P_CLIP_END)
+			clip = NULL;
+		else if (shape_of(ui, p, &r, &corners))
+			add_rows(ui, r, corners,
+				 intersect(in_sight(ui, p->node, r), window),
+				 clip, old);
+	}
+	int count = ui->shape_count - old;
+	bool same = was && count == old;
+	for (int i = 0; i < count; i++) {
+		same = same && !memcmp(&ui->shape[i], &ui->shape[old + i],
+				       sizeof *ui->shape);
+		ui->shape[i] = ui->shape[old + i];
+	}
+	ui->shape_count = count;
+	return !same;
 }
 
 /* The text that this step of painting shows, or NULL. */
@@ -4809,6 +4956,7 @@ void ui_free(sw_ui *ui)
 	free(ui->size_lookup.slots);
 	free(ui->last_hits);
 	free(ui->sizes);
+	free(ui->shape);
 	for (int i = 0; i < ui->memory_count; i++)
 		free(ui->memory[i].bytes);
 	free(ui->memory);

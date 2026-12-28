@@ -71,6 +71,32 @@ static void check_shot(const char *path, int width, int height, int scale,
 	stbi_image_free(rgb);
 }
 
+static void draw_glass(sw_ui *ui, void *state)
+{
+	(void)state;
+	sw_space(ui, 20, 20, sw_s.bg.error, sw_s.bg_opacity(40));
+}
+
+/* The picture of a transparent window has straight alpha. */
+static void check_clear(const char *path)
+{
+	assert(sw_run(&(sw_app){ .width = 36,
+				 .height = 36,
+				 .theme = "light",
+				 .draw = draw_glass,
+				 .style = sw_s.bg.transparent }) == 0);
+	int w, h, channels;
+	unsigned char *rgba = stbi_load(path, &w, &h, &channels, 4);
+	assert(rgba && w == 36 && h == 36 && channels == 4);
+	uint32_t color = sw_theme_find("light")->colors[SW_ERROR];
+	const unsigned char *middle = rgba + 4 * (18 * 36 + 18);
+	assert(!rgba[3] && middle[3] == 102);
+	for (int i = 0; i < 3; i++)
+		assert(abs(middle[i] - (int)(color >> (16 - 8 * i) & 255)) <=
+		       2);
+	stbi_image_free(rgba);
+}
+
 static bool step(void *state)
 {
 	return ++*(int *)state < 40;
@@ -203,6 +229,7 @@ int main(int argc, char **argv)
 	check_steps(0, 30);
 	check_steps(20, 10);
 	check_steps(200, 40);
+	check_clear(argv[1]);
 	check_shot(argv[1], 0, 0, 1, 1);
 	check_shot(argv[1], 100, 0, 1, 1);
 	setenv("SWAN_THEME", "light", 1);

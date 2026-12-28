@@ -49,6 +49,7 @@ make examples      # builds each example with cli/swan
 make showcase      # builds the showcase apps, skipping those whose libraries are missing
 make test-shaders test-presentation  # if you touched shaders; needs slangc, Vulkan and sway
 make wayland-desktop wayland-copy  # if you touched workspaces or the clipboard; needs sway
+make wayland-transparent  # if you touched transparent windows; needs sway
 make test-volume   # if you touched the volume; needs pipewire-pulse and bwrap
 make format        # clang-format (make format-check only reports)
 make golden        # rewrite golden images, only after a deliberate visual change

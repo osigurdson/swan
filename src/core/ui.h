@@ -190,6 +190,13 @@ struct sw_ui {
 	unsigned scale120; /* 120 is 1x, 180 is 1.5x */
 	int width, height; /* the window, in logical pixels */
 	int fitted_width, fitted_height; /* from sw__fit; 0 if the app chose */
+	bool clear; /* the window has sw_s.bg.transparent */
+	/* Then where it takes the mouse, in logical pixels, with the title
+	 * bar's height added. shaped: the compositor has been told of one,
+	 * for the surface that is open. */
+	bool shaped;
+	struct rect *shape;
+	int shape_count, shape_capacity;
 
 	/* Input, set by the window. */
 	bool pointer_inside;
@@ -372,6 +379,12 @@ void ui_render_settled(sw_ui *ui, uint32_t *pixels, int width, int height,
 /* The same, without painting. */
 void ui_settle(sw_ui *ui, uint32_t *pixels, int width, int height);
 
+/* Work out ui->shape for the frame just rendered. True if the window must send
+ * it, or that there is none any more. */
+bool ui_shape(sw_ui *ui);
+/* Can what is behind the window show through its background? */
+bool ui_see_through(const sw_ui *ui);
+
 /* For screenshots, about the last frame. Where is this text, in the middle? If
  * clicks, it is on something to click. */
 bool ui_find_text(const sw_ui *ui, const char *text, bool clicks, float *x,
@@ -380,7 +393,7 @@ bool ui_find_text(const sw_ui *ui, const char *text, bool clicks, float *x,
 void ui_report_overflow(sw_ui *ui);
 
 /* The drawing just added goes on a child surface, if it can. */
-void sw__default_size(sw_ui *ui, float w, float h);
+void sw__default_size(sw_ui *ui, float w, float h); /* it fills its box too */
 void sw__surface_node(sw_ui *ui);
 /* It changes with time. */
 void sw__moving_node(sw_ui *ui);

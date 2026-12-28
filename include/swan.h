@@ -112,7 +112,9 @@ static const struct {
  * "one-dark", "night-owl", "ayu", "kanagawa", "nightfox", "oxocarbon",
  * "matte-black", "vantablack", "vague", "vesper", "miasma", "osaka-jade",
  * "flexoki", "flexoki-light", "gruvbox-light" and "rose-pine-dawn";
- * sw_theme_at lists them. */
+ * sw_theme_at lists them. In a theme of your own, a colour with some alpha
+ * lets what is behind it show through. Under the inside of an outline or a
+ * border is the colour of its line, so give those a solid one. */
 typedef struct sw_theme {
 	const char *name;
 	uint32_t colors[SW_COLOR_COUNT];
@@ -177,7 +179,20 @@ typedef struct sw_app {
 	 *
 	 * It takes padding, gap, flex_row, justify, items, bg and text, and
 	 * several in an SW_STYLE. sw_s.p(0) is a function call, so C doesn't
-	 * allow it in a static or global sw_app: make yours in main. */
+	 * allow it in a static or global sw_app: make yours in main.
+	 *
+	 * sw_s.bg.transparent shows only what is in the window, such as a round
+	 * pill, with nothing around it. The mouse goes to what is behind the
+	 * window, except on
+	 *   - what has a background, and what sw_fill and sw_border draw
+	 *   - buttons and other controls, text fields and shaders
+	 *   - divs that scroll, and widgets with sw_s.pointer, press, hover or
+	 *     title
+	 * up to their round corners, from sw_s.rounded. So padding and gaps let
+	 * it through, and so do text, lines and drawings without one of those.
+	 * For a gap that keeps the mouse, as from a button to the menu it opens,
+	 * put an empty sw_div with sw_s.pointer there. Edges are to the nearest
+	 * logical pixel, as in all of Wayland. */
 	sw_style style;
 } sw_app;
 
@@ -195,7 +210,8 @@ typedef struct sw_app {
  * sw_shortcut has for them. A click or the mouse goes to a place in the window,
  * or to the first text that says just that. It prints a warning about what is
  * outside the div or window around it, and about text that is cut off. The input
- * and the warnings are only in debug builds and those of swan shot. */
+ * and the warnings are only in debug builds and those of swan shot. A window
+ * that isn't solid gives a picture with an alpha channel. */
 int sw_run(const sw_app *app);
 /* What sw_run is in those builds, by -Dsw_run=sw_run_shot. Apps don't call it,
  * so that others leave out the code. */
@@ -1538,10 +1554,11 @@ void sw_custom_with(sw_ui *ui, const sw_drawing *drawing,
  * and widgets can cover it. present draws opaque pixels at the given physical
  * size, blended over background, or returns false for the drawing's paint to do
  * it. paint also does screenshots, drawings in a sw_clip, and those over
- * anything but one plain colour. If moves says so, present runs every frame,
- * without the app's draw. present can keep things in state, and set
- * release to free them. There is one backend for each app; shutdown runs after
- * every release, and in screenshots too. */
+ * anything but one plain colour, such as the clear part of a transparent
+ * window. If moves says so, present runs every frame, without the app's draw.
+ * present can keep things in state, and set release to free them. There is one
+ * backend for each app; shutdown runs after every release, and in screenshots
+ * too. */
 typedef struct sw_surface sw_surface;
 struct sw_surface {
 	struct wl_display *display;

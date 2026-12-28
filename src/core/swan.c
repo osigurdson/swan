@@ -470,6 +470,26 @@ static int64_t frame_wait(const struct window *win)
 
 static void update_keyboard(struct window *win);
 
+/* A transparent window takes the mouse only where it shows something. What is
+ * behind it has the rest. It counts from the next commit. */
+SMALL static void send_shape(struct window *win)
+{
+	const sw_ui *ui = &win->ui;
+	struct wl_region *region = NULL; /* the whole window */
+
+	if (ui->shaped) {
+		region = wl_compositor_create_region(
+			win->run->shared.compositor);
+		for (int i = 0; i < ui->shape_count; i++) {
+			struct rect r = ui->shape[i];
+			wl_region_add(region, r.x, r.y, r.w, r.h);
+		}
+	}
+	wl_surface_set_input_region(win->surface, region);
+	if (region)
+		wl_region_destroy(region);
+}
+
 static void redraw(struct window *win)
 {
 	if (win->rescaled && !win->maximized && !win->fullscreen &&
@@ -501,6 +521,8 @@ static void redraw(struct window *win)
 					 win->ui.pointer_y);
 	if (top)
 		paint_title(win, buffer);
+	if (ui_shape(&win->ui))
+		send_shape(win);
 	update_keyboard(win);
 	if (win->run->debug) {
 		unsigned later = win->causes;
@@ -1591,6 +1613,7 @@ static void close_window(struct window *win)
 	if (win->surface) {
 		wl_surface_destroy(win->surface);
 	}
+	win->ui.shaped = false; /* the next surface has yet to be told */
 	size_t kept = offsetof(struct window, surface);
 	memset((char *)win + kept, 0, sizeof *win - kept);
 }

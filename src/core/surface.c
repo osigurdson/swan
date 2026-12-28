@@ -108,6 +108,9 @@ static bool child_present(sw_ui *ui, const struct surface_place *at,
 	struct surface_pool *pool = ui->surfaces;
 	struct child_surface *child = *pool->cursor;
 	bool shown = at->crop.w > 0 && at->crop.h > 0;
+	/* One pixel of it would show through this window, so do without. */
+	if (!shown && ui_see_through(ui))
+		return false;
 	if (!child) {
 		child = child_create(ui);
 		if (!child)

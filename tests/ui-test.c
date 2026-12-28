@@ -3807,6 +3807,7 @@ static void hole_drawing(sw_ui *ui)
 {
 	sw_custom(ui, &(sw_drawing){ .paint = hole_paint }, sw_s.w_px(40),
 		  sw_s.h_px(20));
+	sw__default_size(ui, 300, 150);
 	sw__surface_node(ui);
 }
 
@@ -3823,6 +3824,13 @@ static void hole_draw(sw_ui *ui, void *data)
 		sw_div(ui, sw_s.bg.primary, sw_s.p_px(0), sw_s.w_px(40),
 		       sw_s.rounded.lg)
 			hole_drawing(ui);
+	else if (s->inside == 5)
+		sw_div(ui, sw_s.bg.primary, sw_s.p_px(0), sw_s.w_px(40),
+		       sw_s.rounded.lg) {
+			sw_custom(ui, &(sw_drawing){ .paint = hole_paint },
+				  sw_s.h_px(20), sw_s.rounded.lg);
+			sw__surface_node(ui);
+		}
 	else if (s->inside == 3)
 		sw_div(ui, sw_s.outline, sw_s.p_px(8))
 			hole_drawing(ui);
@@ -3919,6 +3927,404 @@ static void test_holes(void)
 }
 
 /* A label and a button in a div, and a dial in a list that scrolls. */
+/* Transparent windows. */
+
+struct clear_state {
+	bool menu, bridge, wide;
+	char time[8];
+};
+
+static void clear_draw(sw_ui *ui, void *data)
+{
+	struct clear_state *s = data;
+	sw_pointer p;
+	sw_div(ui, sw_s.gap(0), sw_s.w_px(90), sw_s.p_px(7), sw_s.bg.base_200,
+	       sw_s.rounded.full)
+		sw_label(ui, s->time, sw_s.text.center);
+	if (s->bridge)
+		sw_div(ui, sw_s.h_px(8), sw_s.w_px(60), sw_s.pointer(&p)) {
+		}
+	if (s->menu)
+		sw_div(ui, sw_s.bg.base_300, sw_s.rounded.xl, sw_s.p_px(9),
+		       sw_s.w_px(151)) {
+			sw_btn(ui, "One", sw_s.primary);
+			sw_btn(ui, "Two");
+		}
+	sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+		sw_btn(ui, "Out", sw_s.rounded.full, sw_s.error);
+		swc_badge(ui, "7");
+		sw_label(ui, "just text");
+	}
+	sw_div(ui, sw_s.absolute, sw_s.left_px(170), sw_s.top_px(11),
+	       sw_s.w_px(33), sw_s.h_px(33), sw_s.bg.accent,
+	       sw_s.rounded_l.px(16), sw_s.rounded_b.px(5)) {
+	}
+	sw_space(ui, 40, 20);
+	sw_clip(ui, (sw_rect){ 3, 0, 25, 17 }, 6)
+		sw_fill(ui, (sw_rect){ 0, 0, 40, 20 }, 3, sw_c.info);
+	sw_div(ui, sw_s.absolute, sw_s.left_px(170), sw_s.top_px(60),
+	       sw_s.w_px(50), sw_s.h_px(30), sw_s.gap(0),
+	       sw_s.overflow_y_auto) {
+		sw_space(ui, 20, 100, sw_s.bg.success, sw_s.rounded.xl);
+	}
+}
+
+static bool in_shape(const sw_ui *ui, int x, int y)
+{
+	for (int i = 0; i < ui->shape_count; i++) {
+		struct rect r = ui->shape[i];
+		if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)
+			return true;
+	}
+	return false;
+}
+
+/* The pixels say what is there. A logical pixel is in the shape if the buffer
+ * pixel at its middle is at least half covered. */
+static void check_shape(unsigned scale)
+{
+	enum { W = 233, H = 251 };
+	static uint32_t pixels[2 * W * 2 * H];
+	struct clear_state s = { .menu = true, .time = "12:30" };
+	sw_app app = { .draw = clear_draw,
+		       .state = &s,
+		       .style = sw_s.bg.transparent };
+	int w = scale_length(W, scale), h = scale_length(H, scale);
+	sw_ui ui;
+	CHECK(ui_init(&ui, &app));
+	ui.width = W;
+	ui.height = H;
+	ui_set_scale(&ui, scale);
+	ui_render_settled(&ui, pixels, w, h, NULL);
+	CHECK(ui_shape(&ui) && ui.shaped && !ui_shape(&ui));
+	int wrong = 0, on = 0, texts = 0;
+	for (int y = 0; y < H; y++) {
+		for (int x = 0; x < W; x++) {
+			int px = (2 * x + 1) * (int)scale / 240;
+			int py = (2 * y + 1) * (int)scale / 240;
+			bool drawn = pixels[py * w + px] >> 24 >= 128;
+			bool in = in_shape(&ui, x, y);
+			/* All of a div that scrolls counts, and text alone
+			 * doesn't: it is right of the badge. */
+			bool view = x >= 170 && x < 220 && y >= 60 && y < 90;
+			on += in;
+			if (view)
+				wrong += !in;
+			else if (drawn && !in && x > 104 && y > 130)
+				texts++;
+			else
+				wrong += in != drawn;
+		}
+	}
+	if (wrong)
+		fprintf(stderr, "%d wrong at scale %u/120\n", wrong, scale);
+	CHECK(!wrong && on > 9000 && texts > 20 && texts < 400);
+	CHECK(!in_shape(&ui, 0, 0) && !in_shape(&ui, 8, 8));
+	CHECK(in_shape(&ui, 8 + 45, 8) && !in_shape(&ui, 8 + 45, 7));
+
+	/* The gap to the menu, while there is a bridge. */
+	int gap = 8 + (int)ui.layout[1].height + 4;
+	CHECK(!in_shape(&ui, 20, gap));
+	int rects = ui.shape_count;
+	s.bridge = true;
+	ui_render_settled(&ui, pixels, w, h, NULL);
+	CHECK(ui_shape(&ui) && in_shape(&ui, 20, gap + 8));
+	CHECK(in_shape(&ui, 8, gap + 8) && !in_shape(&ui, 7, gap + 8));
+	CHECK(in_shape(&ui, 67, gap + 8) && !in_shape(&ui, 68, gap + 8));
+	s.bridge = s.menu = false;
+	ui_render_settled(&ui, pixels, w, h, NULL);
+	CHECK(ui_shape(&ui) && !in_shape(&ui, 130, 120));
+	CHECK(ui.shape_count < rects);
+
+	/* Under a title bar of swan's own. */
+	ui.host.top = 32;
+	ui_render_settled(&ui, pixels, w, h, NULL);
+	CHECK(ui_shape(&ui) && in_shape(&ui, 0, 0) && in_shape(&ui, W - 1, 31));
+	CHECK(!in_shape(&ui, 0, 32) && !in_shape(&ui, 8 + 45, 32 + 7));
+	CHECK(in_shape(&ui, 8 + 45, 32 + 8));
+
+	/* The window can get its background back. */
+	app.style = sw_s.bg.base_100;
+	ui_render_settled(&ui, pixels, w, h, NULL);
+	CHECK(ui_shape(&ui) && !ui.shaped && !ui_shape(&ui));
+	ui_free(&ui);
+}
+
+/* A clock like Waybar's. Its pill has only sw_s.pointer, and is drawn inside
+ * by hand. solid gives it a background instead, which mustn't matter. */
+struct clock_state {
+	bool solid, menu;
+};
+
+static void clock_draw(sw_ui *ui, void *data)
+{
+	const struct clock_state *s = data;
+	sw_pointer pill, bridge, menu;
+	sw_div(ui, sw_s.items.end, sw_s.gap(0)) {
+		sw_div(ui, sw_s.pointer(&pill), sw_s.rounded.full, sw_s.p(0),
+		       s->solid ? sw_s.bg.primary : sw_s.bg.transparent) {
+			sw_space(ui, 91, 27);
+			sw_clip(ui, (sw_rect){ 0, 9, 91, 18 }, 0)
+				sw_fill_argb(ui, (sw_rect){ 0, 0, 91, 27 }, 14,
+					     0xb3ff8000);
+			sw_clip(ui, (sw_rect){ 0, 0, 91, 9 }, 0)
+				sw_fill_argb(ui, (sw_rect){ 0, 0, 91, 27 }, 14,
+					     0xb3404040);
+		}
+		if (s->menu) {
+			sw_div(ui, sw_s.pointer(&bridge), sw_s.w_px(186),
+			       sw_s.h_px(4)) {
+			}
+			sw_div(ui, sw_s.pointer(&menu), sw_s.bg.base_200,
+			       sw_s.bg_opacity(92), sw_s.rounded.xl,
+			       sw_s.w_px(186), sw_s.h_px(60)) {
+			}
+		}
+	}
+}
+
+static void check_clock(unsigned scale)
+{
+	enum { W = 202, H = 120 };
+	static uint32_t pixels[2 * W * 2 * H];
+	static bool solid[W * H];
+	struct clock_state s = { .solid = true };
+	sw_app app = { .draw = clock_draw,
+		       .state = &s,
+		       .style = sw_s.bg.transparent };
+	int w = scale_length(W, scale), h = scale_length(H, scale);
+	sw_ui ui;
+	CHECK(ui_init(&ui, &app));
+	ui.width = W;
+	ui.height = H;
+	ui_set_scale(&ui, scale);
+	ui_render_settled(&ui, pixels, w, h, NULL);
+	CHECK(ui_shape(&ui));
+	for (int i = 0; i < W * H; i++)
+		solid[i] = in_shape(&ui, i % W, i / W);
+	s.solid = false;
+	ui_render_settled(&ui, pixels, w, h, NULL);
+	ui_shape(&ui);
+	int differ = 0;
+	for (int i = 0; i < W * H; i++)
+		differ += solid[i] != in_shape(&ui, i % W, i / W);
+	CHECK(!differ);
+	/* The pill is at 103,8 and 91 x 27. Its corners aren't in it, nor is
+	 * the empty side of the div around it. */
+	CHECK(in_shape(&ui, 103, 8 + 13) && in_shape(&ui, 193, 8 + 13));
+	CHECK(!in_shape(&ui, 102, 8 + 13) && !in_shape(&ui, 194, 8 + 13));
+	CHECK(in_shape(&ui, 150, 8) && in_shape(&ui, 150, 34));
+	CHECK(!in_shape(&ui, 150, 7) && !in_shape(&ui, 150, 35));
+	CHECK(!in_shape(&ui, 104, 9) && !in_shape(&ui, 192, 9));
+	CHECK(!in_shape(&ui, 104, 33) && !in_shape(&ui, 192, 33));
+	CHECK(!in_shape(&ui, 60, 8 + 13));
+	s.menu = true;
+	ui_render_settled(&ui, pixels, w, h, NULL);
+	CHECK(ui_shape(&ui));
+	CHECK(!in_shape(&ui, 60, 34) && !in_shape(&ui, 104, 9));
+	CHECK(in_shape(&ui, 8, 35) && in_shape(&ui, 193, 38));
+	CHECK(!in_shape(&ui, 7, 36) && !in_shape(&ui, 194, 36));
+	CHECK(!in_shape(&ui, 8, 39) && in_shape(&ui, 100, 98));
+	CHECK(!in_shape(&ui, 100, 99) && !in_shape(&ui, 8, 98));
+	s.menu = false;
+	ui_render_settled(&ui, pixels, w, h, NULL);
+	CHECK(ui_shape(&ui) && !in_shape(&ui, 100, 36));
+	ui_free(&ui);
+}
+
+static void blend_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_label(ui, "Text on nothing", sw_s.text.primary, sw_s.font.bold);
+	sw_div(ui, sw_s.bg.primary, sw_s.bg_opacity(40), sw_s.rounded.full) {
+		sw_label(ui, "On a see-through pill", sw_s.text.error);
+		sw_div(ui, sw_s.bg.accent, sw_s.bg_opacity(70), sw_s.rounded.md)
+			sw_label(ui, "Twice");
+	}
+	sw_div(ui, sw_s.flex_row) {
+		sw_btn(ui, "A", sw_s.outline);
+		sw_btn(ui, "B", sw_s.ghost);
+		sw_btn(ui, "C", sw_s.icon(swc_icon_save));
+	}
+	sw_space(ui, 100, 30);
+	sw_line(ui, 3, 3, 80, 25, 2.5f, sw_c.info);
+	sw_arc_argb(ui, (sw_rect){ 60, 0, 30, 30 }, 5, 0.1f, 0.8f, 0x90ff8000);
+	sw_clip(ui, (sw_rect){ 10, 5, 40, 20 }, 9)
+		sw_fill_argb(ui, (sw_rect){ 0, 0, 60, 30 }, 0, 0x5500ff00);
+}
+
+/* Put over the usual background, a transparent window is the usual one. */
+static void test_clear_blending(void)
+{
+	enum { W = 300, H = 330 };
+	static uint32_t clear[W * H], solid[W * H];
+	sw_app app = { .draw = blend_draw,
+		       .width = W * 2 / 3,
+		       .height = H * 2 / 3,
+		       .theme = "latte",
+		       .style = sw_s.bg.transparent };
+	sw_ui ui;
+	CHECK(ui_init(&ui, &app));
+	ui_set_scale(&ui, 180);
+	memset(clear, 0xaa, sizeof clear);
+	ui_render_settled(&ui, clear, W, H, NULL);
+	app.style = sw_s.bg.base_100;
+	ui_render_settled(&ui, solid, W, H, NULL);
+	CHECK(!ui_shape(&ui));
+	uint32_t back = ui.theme->colors[SW_BASE_100];
+	int none = 0, some = 0, all = 0, bad = 0, most = 0;
+	for (int i = 0; i < W * H; i++) {
+		int a = (int)(clear[i] >> 24);
+		none += a == 0;
+		some += a > 0 && a < 255;
+		all += a == 255;
+		for (int shift = 0; shift < 24; shift += 8) {
+			int c = (int)(clear[i] >> shift & 255);
+			int b = (int)(back >> shift & 255);
+			int want = (int)(solid[i] >> shift & 255);
+			int off = abs(c + (b * (255 - a) + 127) / 255 - want);
+			bad += c > a; /* it is premultiplied */
+			most = off > most ? off : most;
+		}
+	}
+	CHECK(clear[0] == 0 && none > 10000 && some > 5000 && all > 1000);
+	CHECK(!bad && most <= 2);
+	ui_free(&ui);
+}
+
+static void clear_cache_draw(sw_ui *ui, void *data)
+{
+	const struct clear_state *s = data;
+	sw_div(ui, sw_s.cache(1), sw_s.bg.primary, sw_s.bg_opacity(40),
+	       sw_s.rounded.full)
+		sw_label(ui, "Kept");
+	sw_label(ui, s->time);
+	sw_div(ui, sw_s.w_px(s->wide ? 90 : 50), sw_s.bg.accent,
+	       sw_s.bg_opacity(50), sw_s.rounded.xl)
+		sw_label(ui, s->time);
+}
+
+/* What was there is cleared before it is painted again. */
+static void test_clear_damage(void)
+{
+	enum { W = 180, H = 150 };
+	static uint32_t pixels[W * H], fresh[W * H];
+	struct clear_state s = { .time = "12:30" };
+	sw_app app = { .draw = clear_cache_draw,
+		       .state = &s,
+		       .width = W,
+		       .height = H,
+		       .style = sw_s.bg.transparent };
+	struct frame_cache cache = { 0 };
+	sw_ui ui;
+	CHECK(ui_init(&ui, &app));
+	memset(pixels, 0xaa, sizeof pixels);
+	bool part = false;
+	for (int i = 0; i < 8; i++) {
+		if (i > 1)
+			snprintf(s.time, sizeof s.time, "12:%d", 30 + i);
+		s.wide = i > 5;
+		ui_render_cached(&ui, pixels, W, H, &cache);
+		part |= cache.damage_count > 0 && cache.damage[0].h < H;
+		ui_render(&ui, fresh, W, H);
+		CHECK(!memcmp(pixels, fresh, sizeof pixels));
+	}
+	CHECK(part && pixels[0] == 0);
+	/* A change of the window's background repaints it all, both ways. */
+	app.style = sw_s.p(2);
+	ui_render_cached(&ui, pixels, W, H, &cache);
+	CHECK(pixels[0] == ui.theme->colors[SW_BASE_100]);
+	app.style = sw_s.bg.transparent;
+	ui_render_cached(&ui, pixels, W, H, &cache);
+	CHECK(pixels[0] == 0 && !memcmp(pixels, fresh, sizeof pixels));
+	free(cache.nodes);
+	ui_free(&ui);
+}
+
+static void alpha_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_div(ui, sw_s.bg.base_200, sw_s.w_px(40), sw_s.h_px(20)) {
+	}
+	sw_div(ui, sw_s.bg.base_200, sw_s.bg_opacity(50), sw_s.w_px(40),
+	       sw_s.h_px(20)) {
+	}
+}
+
+/* The alpha of a theme's colours counts, along with sw_s.bg_opacity. */
+static void test_theme_alpha(void)
+{
+	static uint32_t pixels[60 * 80];
+	sw_theme theme = *sw_theme_find("dark");
+	theme.colors[SW_BASE_200] = 0xb3ffffff;
+	sw_app app = { .draw = alpha_draw,
+		       .custom_theme = &theme,
+		       .width = 60,
+		       .height = 80,
+		       .style = sw_s.bg.transparent };
+	sw_ui ui;
+	CHECK(ui_init(&ui, &app));
+	ui_render_settled(&ui, pixels, 60, 80, NULL);
+	CHECK(pixels[10 * 60 + 10] == 0xb3b3b3b3);
+	CHECK(pixels[40 * 60 + 10] >> 24 == 0xb3 * 128 / 255);
+	/* A window that is only see-through still has all of the mouse. */
+	theme.colors[SW_BASE_100] = 0x80000000;
+	app.style = sw_s.p(2);
+	ui_render_settled(&ui, pixels, 60, 80, NULL);
+	CHECK(pixels[0] == 0x80000000 && !ui_shape(&ui) && !ui.shaped);
+	ui_free(&ui);
+}
+
+/* A shader's surface shows wherever the window is clear, past its corners too,
+ * so the canvas paints it there. On a solid panel it is as ever. */
+static void test_clear_holes(void)
+{
+	struct hole_state s = { .label = "one" };
+	sw_app app = { .draw = hole_draw,
+		       .state = &s,
+		       .width = 144,
+		       .height = 112,
+		       .style = sw_s.bg.transparent };
+	static uint32_t pixels[144 * 112];
+	sw_ui ui;
+	CHECK(ui_init(&ui, &app));
+	ui.update_surfaces = hole_update;
+	settle(&ui, pixels);
+	CHECK(hole_count == 1 && !holes[0].crop.w);
+	CHECK(pixels[40 * 144 + 10] == 0xff123456 && !pixels[0]);
+	CHECK(ui_shape(&ui));
+	CHECK(in_shape(&ui, 8, 36) && in_shape(&ui, 47, 55));
+	CHECK(!in_shape(&ui, 7, 36) && !in_shape(&ui, 48, 55));
+	CHECK(!in_shape(&ui, 10, 15)); /* the label */
+	s.inside = 1;
+	settle(&ui, pixels);
+	CHECK(holes[0].crop.w == 40 && !pixels[50 * 144 + 20]);
+	CHECK(ui_shape(&ui) && in_shape(&ui, 20, 50));
+	/* As round as its panel, which hides its corners only if the window
+	 * does. */
+	s.inside = 5;
+	settle(&ui, pixels);
+	CHECK(!holes[0].crop.w && !pixels[36 * 144 + 8]);
+	CHECK(pixels[46 * 144 + 20] == 0xff123456);
+	app.style = sw_s.bg.base_100;
+	settle(&ui, pixels);
+	CHECK(holes[0].crop.w == 40);
+	ui_free(&ui);
+}
+
+static void test_clear(void)
+{
+	static const unsigned scales[] = { 120, 150, 180, 200, 240 };
+	for (int i = 0; i < 5; i++) {
+		check_shape(scales[i]);
+		check_clock(scales[i]);
+	}
+	test_clear_blending();
+	test_clear_damage();
+	test_theme_alpha();
+	test_clear_holes();
+}
+
 static void clicks_draw(sw_ui *ui, void *data)
 {
 	struct pointer_state *s = data;
@@ -4735,6 +5141,7 @@ int main(int argc, char **argv)
 	test_invisible();
 	test_fit();
 	test_title();
+	test_clear();
 	const char *slash = strrchr(argv[0], '/');
 	test_default_draw(slash ? slash + 1 : argv[0]);
 	test_theme_switch();

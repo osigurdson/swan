@@ -141,6 +141,18 @@ static void whole_run(struct rect r, struct corners c, int y, int *left,
 	*right = r.x + r.w - after;
 }
 
+SMALL struct rect canvas_row(struct rect r, struct corners corners, int y)
+{
+	int left = r.x, right = r.x + r.w;
+
+	while (left < right && rounded_coverage(r, corners, left, y) < 0.5f)
+		left++;
+	while (left < right &&
+	       rounded_coverage(r, corners, right - 1, y) < 0.5f)
+		right--;
+	return (struct rect){ left, y, right - left, 1 };
+}
+
 static float clip_coverage(const struct canvas *canvas, int x, int y)
 {
 	/* A square clip covers every pixel it is asked about: callers only

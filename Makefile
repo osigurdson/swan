@@ -134,7 +134,7 @@ examples-release:
 # These need slangc and a working Vulkan device, unlike the CPU test suite, and
 # test-presentation needs sway too. Try make -j4 test-presentation.
 SHADER_TESTS := cli-shaders cli-project-shaders
-WAYLAND_TESTS := wayland-shaders wayland-layers wayland-pointer wayland-fps wayland-themes wayland-keep wayland-compose wayland-desktop wayland-copy
+WAYLAND_TESTS := wayland-shaders wayland-layers wayland-pointer wayland-fps wayland-themes wayland-keep wayland-compose wayland-desktop wayland-copy wayland-transparent
 .PHONY: $(SHADER_TESTS) $(WAYLAND_TESTS) test-volume
 test-shaders: $(SHADER_TESTS)
 test-presentation: $(WAYLAND_TESTS)

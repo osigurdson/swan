@@ -66,12 +66,18 @@ static void draw(sw_ui *ui, void *data)
 }
 int main(void)
 {
-	return sw_run(&(sw_app){ .name = "layers", .draw = draw });
+	return sw_run(&(sw_app){ .name = "layers", .draw = draw,
+#ifdef CLEAR
+		.style = sw_s.bg.transparent,
+#endif
+	});
 }
 END
 "$root/cli/swan" build layers
 sed 's/^#include "swan.h"/#define MIXED\n&/' layers.c >mixed.c
 "$root/cli/swan" build mixed
+sed 's/^#include "swan.h"/#define CLEAR\n&/' layers.c >clear.c
+"$root/cli/swan" build clear
 # shellcheck disable=SC2046
 ${CC:-cc} -std=c11 -O1 -Wno-deprecated-declarations -o vp "$root/tests/virtual-pointer.c" $(pkg-config --cflags --libs wayland-client xkbcommon)
 unset DISPLAY WAYLAND_DISPLAY SWAYSOCK
@@ -138,9 +144,20 @@ colour() { magick "auto-1-0.png" -format "%[pixel:p{$1}]" info:; }
 top=$((8 + 80 + 8 + 160 + 8))
 [ "$(colour "9,$((top + 1))")" = "$(colour 2,2)" ]
 [ "$(colour "9,$((top + 40))")" != "$(colour 2,2)" ]
+# In a transparent window only those on something solid have a surface, and none
+# of the others may show in a corner or while it is scrolled out of view.
+swaymsg -q 'output * scale 1'
+show clear canvas clear-canvas
+show clear auto clear
+same clear-canvas clear 0
+grep -q 'Wayland swapchain' clear.log
+grep -q 'copying shader under' clear.log
+clear_colour() { magick "clear-0.png" -format "%[pixel:p{$1}]" info:; }
+[ "$(clear_colour "0,0")" = "$(clear_colour "899,899")" ]
+[ "$(clear_colour "0,0")" != "$(colour 0,0)" ]
+[ "$(clear_colour "9,$((top + 1))")" = "$(clear_colour 0,0)" ]
 # The pictures do show it scrolling.
 if magick compare -metric AE auto-1-0.png auto-1-1.png null: 2>/dev/null; then exit 1; fi
-swaymsg -q 'output * scale 1'
 show mixed canvas mixed-canvas
 show mixed auto mixed
 same mixed-canvas mixed 0
