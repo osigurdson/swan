@@ -13,7 +13,7 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
   desktop's theme, `canvas.c` and
   `tiny-font.c` draw pixels and glyphs, `shot.c` makes headless PNGs. `surface.c` puts drawings on
   Wayland surfaces of their own, below the window and seen through holes in it; only apps with
-  shaders link it.
+  shaders link it. `desktop.c` has the workspaces and the active window's title, for apps that ask.
 - `src/system/`: optional Linux metrics under `swansys_*`. One public function per source file, so
   archive users only link the readers they call; only the volume's four share one. libpulse and
   libsystemd are loaded with `dlopen` when first used, so no app has to link them.
@@ -48,6 +48,8 @@ make check         # exports match the public headers; swan.c builds with -Werro
 make examples      # builds each example with cli/swan
 make showcase      # builds the showcase apps, skipping those whose libraries are missing
 make test-shaders test-presentation  # if you touched shaders; needs slangc, Vulkan and sway
+make wayland-desktop wayland-copy  # if you touched workspaces or the clipboard; needs sway
+make test-volume   # if you touched the volume; needs pipewire-pulse and bwrap
 make format        # clang-format (make format-check only reports)
 make golden        # rewrite golden images, only after a deliberate visual change
 cd examples && ../cli/swan shot blink  # writes blink.png without Wayland

@@ -27,7 +27,11 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
 - More files in one app: `NAME_SOURCES` in the Makefile. Libraries: `NAME_PKGS`.
 <!-- end -->
 - For Linux metrics, include `swan-system.h` and use the `swansys_` prefix for functions
-  and structs. Readers are synchronous. Keep slow ones off the UI thread.
+  and structs. Readers are synchronous. Keep slow ones off the UI thread. Only the volume tells
+  you when it changes, through a descriptor for `sw_read`.
+- Bars get the workspaces and the active window's title from `swan.h`, on any compositor that has
+  the protocols. Don't talk to Hyprland's or Sway's own socket for them, nor run `wl-copy`: use
+  `sw_copy`.
 - To use POSIX functions (`clock_gettime`, `opendir`), put `#define _POSIX_C_SOURCE 200809L`
   before the includes.
 

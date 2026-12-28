@@ -104,7 +104,8 @@ make test       # canvas, text and theme tests, with sanitisers and golden image
 make check      # exports match the headers, and apps leave out unused components
 make examples   # learning examples with sanitizers (examples-release for optimised builds)
 make showcase   # larger apps, skipping those whose tools or libraries are missing
-make test-shaders test-presentation  # shaders (needs slangc, Vulkan, ImageMagick; the second also Sway and grim)
+make test-shaders test-presentation  # shaders (needs slangc, Vulkan, ImageMagick; the second also Sway, grim and wl-clipboard)
+make test-volume  # against a private PipeWire (needs pipewire-pulse, wireplumber, pactl and bwrap)
 make dist       # sources, header and starter for this version, in .build/dist/
 make package    # the release archive and SHA256SUMS in .build/release/
 make install    # the swan command and this version: ~/.local, or /usr/local as root

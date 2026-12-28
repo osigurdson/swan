@@ -1085,6 +1085,9 @@ button on the frame when you press Enter.
     the next one. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste plain text.
 \end{description}
 
+For a button that copies something, no text field is needed: \code{sw\_copy(ui, text)} puts text on
+the clipboard when a button is clicked or a shortcut pressed.
+
 Clipboard transfers handle up to 4096 bytes on Linux. Paste takes as much
 of the first line as fits, keeping UTF-8 code points intact. The editor moves
 by code point, so a letter and a combining accent can take two steps.
@@ -2159,7 +2162,7 @@ ends for free.
 Swan Sys is the optional part of swan that reads Linux. You never need it: a callback can read
 anything with ordinary C, as the clock in Chapter~\ref{chap:system} does. The readers save you
 parsing \code{/proc} and \code{/sys} for common values. Swan Sys comes in \code{swan-system.h}, and every
-reader is synchronous: the call finishes before it returns and fills a struct you own. The readers
+reader but the volume is synchronous: the call finishes before it returns and fills a struct you own. The readers
 are optional. Each one is its own object in \code{libswan.a}, so an app that calls only some of them
 links only those.
 
@@ -2178,8 +2181,13 @@ Check the return value before you use a reading. A missing battery or sensor is 
 \code{swansys\_read\_disk(\&disk, path)} & Bytes for the filesystem at \code{path}. Remote mounts can block. \\
 \code{swansys\_read\_disk\_io(\&io, "nvme0n1")} & Read and write rates in bytes per second, for one block device. \\
 \code{swansys\_read\_network(\&net, "eth0")} & Receive and transmit rates in bytes per second, for one interface. \\
+\code{swansys\_default\_interface(name, size)} & The interface that the internet is reached through, such as \code{wlan0}. False when offline. \\
+\code{swansys\_read\_wifi(\&wifi, "wlan0")} & The network's name, and the signal in dBm. \\
+\code{swansys\_find\_cpu\_temperature(path, size)} & The path of the CPU's sensor, for the next reader. Look once, in \code{start}. \\
 \code{swansys\_read\_temperature(\&c, path)} & Converts a millidegree sensor file, such as \code{/sys/class/hwmon/hwmon2/temp1\_input}, to degrees Celsius. \\
-\code{swansys\_read\_battery(\&b)} & The first system battery: \code{percent} (-1 if unknown), \code{charging} and \code{full}. \\
+\code{swansys\_read\_battery(\&b)} & The first system battery: \code{percent} (-1 if unknown), \code{charging}, \code{full}, \code{plugged}, \code{watts}, and \code{minutes} until it is empty or full. \\
+\code{swansys\_read\_brightness(\&percent)} & The brightness of a laptop's screen. \code{swansys\_set\_brightness(50)} changes it. \\
+\code{swansys\_read\_volume(\&volume)} & The volume, and whether the sound is muted. See below. \\
 \code{swansys\_read\_host(\&h)} & Host name and kernel release. \\
 \code{swansys\_read\_uptime(\&u)} & Seconds since boot, the CPU count and load averages over 1, 5 and 15 minutes. \\
 \code{swansys\_read\_processes(\&table)} & CPU and resident memory (RSS) for every process. False if the scan was incomplete. \\
@@ -2191,6 +2199,15 @@ Check the return value before you use a reading. A missing battery or sensor is 
 \section{Rates and devices}
 Keep one struct per device. A rate needs two samples from the same device, measured with monotonic time.
 If the name changes or a counter goes down, the reader starts again and \code{ready} goes false.
+
+\section{Volume}
+PulseAudio and PipeWire tell Swan Sys when the volume changes, so there is nothing to ask for on a timer.
+\code{swansys\_open\_volume} returns a descriptor for \code{sw\_read}, which has something to read after
+each change. The callback then calls \code{swansys\_read\_volume}. The comment in \code{swan-system.h} has
+the code. \code{swansys\_set\_volume} and \code{swansys\_set\_muted} change it.
+
+This uses a library called libpulse, and setting the brightness uses libsystemd. Both are loaded when they are first
+needed, so there is nothing to add to a build, and an app also runs where they are missing.
 
 \section{Processes}
 \code{swansys\_read\_processes} skips processes that have vanished or that you cannot read. The table
@@ -2213,8 +2230,8 @@ and list the system functions in the binary with \code{nm -{}-defined-only} and 
 already set these flags.
 
 \section{How much it adds}
-A stripped release binary that calls all 13 readers is about 8\,KiB bigger than the same app without
-them. A single reader adds about 1\,KB of code. Its file size can barely
+A stripped release binary that calls every function in Swan Sys is about 21\,KiB bigger than the same app without
+them. Most readers add about 1\,KB of code each, and the volume the most. Its file size can barely
 move, because the linker pads sections to page boundaries, so compare the section sizes if the
 difference matters. These figures come from test programs compiled the way \code{swan build}
 compiles them.

@@ -135,13 +135,16 @@ examples-release:
 # test-presentation needs sway too. Try make -j4 test-presentation.
 SHADER_TESTS := cli-shaders cli-project-shaders
 WAYLAND_TESTS := wayland-shaders wayland-layers wayland-pointer wayland-fps wayland-themes wayland-keep wayland-compose wayland-desktop wayland-copy
-.PHONY: $(SHADER_TESTS) $(WAYLAND_TESTS)
+.PHONY: $(SHADER_TESTS) $(WAYLAND_TESTS) test-volume
 test-shaders: $(SHADER_TESTS)
 test-presentation: $(WAYLAND_TESTS)
 $(SHADER_TESTS): dist
 	@sh tests/$@.sh
 $(WAYLAND_TESTS): dist
 	@timeout 60 sh tests/$@.sh
+
+test-volume:
+	@timeout 60 sh tests/volume.sh
 
 # Keep the audio and shader tools optional for the rest of the checkout.
 showcase:
