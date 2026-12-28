@@ -49,59 +49,29 @@ struct buffer {
 	struct frame_cache cache;
 };
 
+/* One window, and what is on it. */
 struct window {
-	const sw_app *app;
+	struct app_run *run;
 	sw_ui ui;
-	struct io_loop loop;
-	sw_io io, app_io; /* our own events, and the app's */
+	int want_width, want_height; /* the logical size we ask for */
 
-	/* Wayland objects. */
-	struct wl_display *display;
-	struct wl_registry *registry;
-	struct wl_compositor *compositor;
-	struct wl_shm *shm;
-	struct wl_seat *seat;
-	struct wl_pointer *pointer;
-	struct wl_keyboard *keyboard;
-	int notches[2]; /* across and down, of the wheel, for the axis event that follows */
-	struct clipboard clipboard;
-	struct xkb_state *keys;
-	struct compose compose;
-	bool keyboard_available, keyboard_active;
-	int repeat_rate, repeat_delay;
-	xkb_keycode_t repeat_key;
-	int64_t repeat_at, blink_at;
-	int64_t drag_at; /* when to select more, past the edge of a text */
-	size_t drag_cursor;
-	struct xdg_wm_base *wm_base;
-	struct wp_cursor_shape_manager_v1 *cursor_manager;
-	struct wp_cursor_shape_device_v1 *cursor_device;
-	struct wp_viewporter *viewporter;
-	struct wp_fractional_scale_manager_v1 *scale_manager;
 	struct wl_surface *surface;
 	struct wp_viewport *viewport;
 	struct wp_fractional_scale_v1 *fractional_scale;
 	struct xdg_surface *xdg_surface;
 	struct xdg_toplevel *toplevel;
-	struct zxdg_decoration_manager_v1 *manager;
 	struct zxdg_toplevel_decoration_v1 *decoration;
 	bool client_side, fullscreen, maximized, sizing;
 	int bar, pending_width, pending_height, click_x;
-	uint32_t enter_serial, edge, last_click;
+	uint32_t edge, last_click;
 	enum title_part title_hover, title_pressed;
 	struct buffer buffers[BUFFERS];
 	struct buffer *last_commit;
 
-	/* The window's logical size and scale are in win. */
-	int want_width, want_height; /* the size we ask for */
 	bool rescaled; /* and not drawn since */
-	/* SWAN_SIZE_FILE, set by swan run --watch: the window's size is kept
-	 * there, so a restarted app opens at the size the user last gave it. */
-	const char *size_file;
-	int saved_width, saved_height;
 	bool configured;
-	bool running;
 	bool needs_redraw;
+	unsigned causes; /* why, for SWAN_DEBUG */
 	/* The compositor's frame callback: drawing waits for it, so frames
 	 * come at most once per display refresh, and stop while hidden. */
 	struct wl_callback *frame;
@@ -109,19 +79,60 @@ struct window {
 	 * changes. */
 	uint64_t hover;
 	int64_t last_frame; /* monotonic ms when the last frame was drawn */
+	enum ui_motion motion; /* of what the last frame drew */
+};
+
+/* The app while sw_run runs it: what its windows share. There is one window. */
+struct app_run {
+	const sw_app *app;
+	struct io_loop loop;
+	sw_io io, app_io; /* our own events, and the app's */
+	struct window window;
+	bool running;
+	bool debug; /* SWAN_DEBUG=1 logs each frame and what caused it */
+
+	/* Wayland objects. */
+	struct wl_display *display;
+	struct wl_registry *registry;
+	struct wl_compositor *compositor;
+	struct wl_shm *shm;
+	struct xdg_wm_base *wm_base;
+	struct zxdg_decoration_manager_v1 *manager;
+	struct wp_viewporter *viewporter;
+	struct wp_fractional_scale_manager_v1 *scale_manager;
+	struct wp_cursor_shape_manager_v1 *cursor_manager;
+
+	/* Input. */
+	struct wl_seat *seat;
+	struct wl_pointer *pointer;
+	struct wp_cursor_shape_device_v1 *cursor_device;
+	uint32_t enter_serial;
+	int notches[2]; /* across and down, of the wheel, for the axis event that follows */
+	int64_t drag_at; /* when to select more, past the edge of a text */
+	size_t drag_cursor;
+	struct wl_keyboard *keyboard;
+	struct xkb_state *keys;
+	struct compose compose;
+	bool keyboard_available, keyboard_active;
+	int repeat_rate, repeat_delay;
+	xkb_keycode_t repeat_key;
+	int64_t repeat_at, blink_at;
+	struct clipboard clipboard;
+
+	/* SWAN_SIZE_FILE, set by swan run --watch: the window's size is kept
+	 * there, so a restarted app opens at the size the user last gave it. */
+	const char *size_file;
+	int saved_width, saved_height;
+
 	/* Following the desktop's theme: a read of the descriptor that tells of
 	 * changes, and when to look at them, or 0. */
 	int theme_read;
 	int64_t theme_at, theme_by;
 	char theme_events[4096];
+
 	bool stepping; /* app.step has more to do */
 	bool stepped; /* and its last call moved something */
 	double step_at; /* monotonic seconds of the next step */
-	enum ui_motion motion; /* of what the last frame drew */
-
-	/* SWAN_DEBUG=1 logs each frame and what caused it. */
-	bool debug;
-	unsigned causes;
 };
 
 static void fail(const char *fmt, ...)
@@ -229,7 +240,7 @@ static bool buffer_create(struct window *win, struct buffer *buffer, int width,
 	}
 
 	struct wl_shm_pool *pool =
-		wl_shm_create_pool(win->shm, fd, (int32_t)size);
+		wl_shm_create_pool(win->run->shm, fd, (int32_t)size);
 	buffer->wl = wl_shm_pool_create_buffer(pool, 0, width, height, stride,
 					       WL_SHM_FORMAT_ARGB8888);
 	wl_shm_pool_destroy(pool);
@@ -373,7 +384,7 @@ static const struct wl_callback_listener frame_listener = {
 /* Read a size saved by an earlier run into want_width and want_height. */
 static void load_size(struct window *win)
 {
-	FILE *f = win->size_file ? fopen(win->size_file, "r") : NULL;
+	FILE *f = win->run->size_file ? fopen(win->run->size_file, "r") : NULL;
 	int w, h;
 
 	if (!f) {
@@ -381,25 +392,26 @@ static void load_size(struct window *win)
 	}
 	if (fscanf(f, "%d %d", &w, &h) == 2 && w > 0 && h > 0 && w <= 16384 &&
 	    h <= 16384) {
-		win->want_width = win->saved_width = w;
-		win->want_height = win->saved_height = h;
+		win->want_width = win->run->saved_width = w;
+		win->want_height = win->run->saved_height = h;
 	}
 	fclose(f);
 }
 
 static void save_size(struct window *win)
 {
-	if (!win->size_file || (win->ui.width == win->saved_width &&
-				win->ui.height == win->saved_height)) {
+	if (!win->run->size_file ||
+	    (win->ui.width == win->run->saved_width &&
+	     win->ui.height == win->run->saved_height)) {
 		return;
 	}
-	FILE *f = fopen(win->size_file, "w");
+	FILE *f = fopen(win->run->size_file, "w");
 	if (f) {
 		fprintf(f, "%d %d\n", win->ui.width, win->ui.height);
 		fclose(f);
 	}
-	win->saved_width = win->ui.width;
-	win->saved_height = win->ui.height;
+	win->run->saved_width = win->ui.width;
+	win->run->saved_height = win->ui.height;
 }
 
 static double step_seconds(const sw_app *app)
@@ -411,20 +423,20 @@ static double step_seconds(const sw_app *app)
  * so that frames that come a little unevenly still get the same number. */
 static void run_steps(struct window *win)
 {
-	if (!win->stepping) {
+	if (!win->run->stepping) {
 		return;
 	}
-	double now = now_seconds(), size = step_seconds(win->app);
-	if (now - win->step_at > 0.25) {
+	double now = now_seconds(), size = step_seconds(win->run->app);
+	if (now - win->run->step_at > 0.25) {
 		/* It was hidden, or steps are too slow: don't catch up. */
-		win->step_at = now;
+		win->run->step_at = now;
 	}
-	bool moved = win->stepped;
-	while (win->stepping && win->step_at <= now + size / 2) {
-		win->step_at += size;
-		win->stepping = win->app->step(win->app->state);
-		win->stepped = win->stepping;
-		if (win->stepped || moved) {
+	bool moved = win->run->stepped;
+	while (win->run->stepping && win->run->step_at <= now + size / 2) {
+		win->run->step_at += size;
+		win->run->stepping = win->run->app->step(win->run->app->state);
+		win->run->stepped = win->run->stepping;
+		if (win->run->stepped || moved) {
 			moved = true;
 			request_redraw(win, CAUSE_STEP);
 		}
@@ -437,19 +449,20 @@ static int64_t frame_wait(const struct window *win)
 {
 	bool moving = win->motion == UI_SURFACES_MOVE;
 	if (!win->configured || win->frame ||
-	    (!win->needs_redraw && !win->stepping && !moving)) {
+	    (!win->needs_redraw && !win->run->stepping && !moving)) {
 		return -1;
 	}
 	/* A release event will wake us when drawing can resume. */
-	if ((win->needs_redraw || win->stepping) && win->buffers[0].busy &&
+	if ((win->needs_redraw || win->run->stepping) && win->buffers[0].busy &&
 	    win->buffers[1].busy) {
 		return -1;
 	}
-	int fps = win->app->max_fps > 0 ? win->app->max_fps : DEFAULT_FPS;
+	int fps = win->run->app->max_fps > 0 ? win->run->app->max_fps :
+					       DEFAULT_FPS;
 	int64_t left = win->last_frame + 1000 / fps - io_now();
 	if (!win->needs_redraw && !moving) {
-		double due = win->step_at - 0.5 * step_seconds(win->app) -
-			     now_seconds();
+		double due = win->run->step_at -
+			     0.5 * step_seconds(win->run->app) - now_seconds();
 		int64_t ms = (int64_t)ceil(1000 * due);
 		left = ms > left ? ms : left;
 	}
@@ -469,7 +482,7 @@ static void redraw(struct window *win)
 	struct buffer *buffer = next_buffer(win);
 
 	if (!buffer) {
-		if (win->debug) {
+		if (win->run->debug) {
 			fprintf(stderr,
 				"swan: no free buffer, waiting for a release\n");
 		}
@@ -490,7 +503,7 @@ static void redraw(struct window *win)
 	if (top)
 		paint_title(win, buffer);
 	update_keyboard(win);
-	if (win->debug) {
+	if (win->run->debug) {
 		unsigned later = win->causes;
 		win->causes = causes;
 		log_frame(win, buffer);
@@ -507,10 +520,10 @@ static void redraw(struct window *win)
 		request_redraw(win, CAUSE_MOTION);
 	}
 	/* Anything but motion may have given the app something to move. */
-	if (win->app->step && !win->stepping &&
+	if (win->run->app->step && !win->run->stepping &&
 	    causes & ~(unsigned)(CAUSE_STEP | CAUSE_MOTION)) {
-		win->stepping = true;
-		win->step_at = now_seconds() + step_seconds(win->app);
+		win->run->stepping = true;
+		win->run->step_at = now_seconds() + step_seconds(win->run->app);
 	}
 
 	/* Tell the compositor the buffer's logical size, so it isn't scaled
@@ -630,7 +643,7 @@ static void toplevel_configure(void *data, struct xdg_toplevel *toplevel,
 static void toplevel_close(void *data, struct xdg_toplevel *toplevel)
 {
 	(void)toplevel;
-	((struct window *)data)->running = false;
+	((struct window *)data)->run->running = false;
 }
 
 static void toplevel_configure_bounds(void *data, struct xdg_toplevel *toplevel,
@@ -691,7 +704,7 @@ static void refresh_title_pointer(struct window *win)
 		win->title_hover = part;
 		request_redraw(win, CAUSE_POINTER);
 	}
-	if (win->cursor_device && edge != win->edge) {
+	if (win->run->cursor_device && edge != win->edge) {
 		static const uint32_t shapes[] = {
 			[0] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT,
 			[1] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_N_RESIZE,
@@ -703,8 +716,9 @@ static void refresh_title_pointer(struct window *win)
 			[9] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NE_RESIZE,
 			[10] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SE_RESIZE
 		};
-		wp_cursor_shape_device_v1_set_shape(
-			win->cursor_device, win->enter_serial, shapes[edge]);
+		wp_cursor_shape_device_v1_set_shape(win->run->cursor_device,
+						    win->run->enter_serial,
+						    shapes[edge]);
 	}
 	win->edge = edge;
 }
@@ -726,7 +740,7 @@ static bool title_button(struct window *win, uint32_t serial, uint32_t time,
 			return false;
 		if (part == win->title_pressed) {
 			if (part == TITLE_CLOSE)
-				win->running = false;
+				win->run->running = false;
 			if (part == TITLE_MAX)
 				toggle_maximized(win);
 			if (part == TITLE_MIN)
@@ -736,8 +750,8 @@ static bool title_button(struct window *win, uint32_t serial, uint32_t time,
 		return true;
 	}
 	if (button == BTN_RIGHT && part) {
-		xdg_toplevel_show_window_menu(win->toplevel, win->seat, serial,
-					      win->ui.pointer_x,
+		xdg_toplevel_show_window_menu(win->toplevel, win->run->seat,
+					      serial, win->ui.pointer_x,
 					      win->ui.pointer_y + win->bar);
 		return true;
 	}
@@ -746,7 +760,7 @@ static bool title_button(struct window *win, uint32_t serial, uint32_t time,
 	uint32_t last = win->last_click;
 	win->last_click = 0;
 	if (win->edge) {
-		xdg_toplevel_resize(win->toplevel, win->seat, serial,
+		xdg_toplevel_resize(win->toplevel, win->run->seat, serial,
 				    win->edge);
 		return true;
 	}
@@ -757,7 +771,8 @@ static bool title_button(struct window *win, uint32_t serial, uint32_t time,
 		else {
 			win->last_click = time;
 			win->click_x = win->ui.pointer_x;
-			xdg_toplevel_move(win->toplevel, win->seat, serial);
+			xdg_toplevel_move(win->toplevel, win->run->seat,
+					  serial);
 		}
 	} else
 		win->title_pressed = part;
@@ -772,7 +787,7 @@ static void pointer_enter(void *data, struct wl_pointer *pointer,
 
 	(void)pointer;
 	(void)surface;
-	win->enter_serial = serial;
+	win->run->enter_serial = serial;
 	win->edge = UINT32_MAX;
 	win->ui.pointer_inside = true;
 	update_pointer(win, x, y);
@@ -805,20 +820,20 @@ static bool selecting(const struct window *win)
 /* The pointer is held still past the edge of a text. */
 static void keep_selecting(struct window *win)
 {
-	if (!win->drag_at || io_now() < win->drag_at)
+	if (!win->run->drag_at || io_now() < win->run->drag_at)
 		return;
 	if (!selecting(win)) {
-		win->drag_at = 0;
+		win->run->drag_at = 0;
 		return;
 	}
-	win->drag_at = io_now() + DRAG_MS;
+	win->run->drag_at = io_now() + DRAG_MS;
 	if (win->ui.event_count) /* the last one isn't drawn yet */
 		return;
 	size_t cursor = win->ui.editor.cursor;
-	bool stuck = cursor == win->drag_cursor;
-	win->drag_cursor = cursor;
+	bool stuck = cursor == win->run->drag_cursor;
+	win->run->drag_cursor = cursor;
 	if (stuck || !ui_drag_text(&win->ui))
-		win->drag_at = 0; /* until the pointer moves */
+		win->run->drag_at = 0; /* until the pointer moves */
 	if (!stuck)
 		request_redraw(win, CAUSE_POINTER);
 }
@@ -838,14 +853,14 @@ static void pointer_motion(void *data, struct wl_pointer *pointer,
 	uint64_t hover =
 		ui_hover_at(&win->ui, win->ui.pointer_x, win->ui.pointer_y);
 	/* Once past an edge, the timer sets the pace, not the mouse. */
-	if (selecting(win) && !win->drag_at) {
+	if (selecting(win) && !win->run->drag_at) {
 		if (ui_drag_text(&win->ui)) {
-			win->drag_at = io_now() + DRAG_MS;
-			win->drag_cursor = SIZE_MAX;
+			win->run->drag_at = io_now() + DRAG_MS;
+			win->run->drag_cursor = SIZE_MAX;
 		}
 		request_redraw(win, CAUSE_POINTER);
-	} else if (win->drag_at) {
-		win->drag_cursor = SIZE_MAX; /* there may be more now */
+	} else if (win->run->drag_at) {
+		win->run->drag_cursor = SIZE_MAX; /* there may be more now */
 	}
 	if (hover != win->hover) {
 		win->hover = hover;
@@ -881,16 +896,16 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
 			return;
 		}
 		ui_press(&win->ui, id);
-		compose_reset(&win->compose);
-		win->repeat_at = 0;
-		win->blink_at = io_now() + 550;
+		compose_reset(&win->run->compose);
+		win->run->repeat_at = 0;
+		win->run->blink_at = io_now() + 550;
 		ui_point(&win->ui, id, win->ui.pointer_x, win->ui.pointer_y,
 			 false);
 	} else {
 		win->ui.drag_view = 0;
-		if (win->drag_at && selecting(win))
+		if (win->run->drag_at && selecting(win))
 			ui_drag_text(&win->ui); /* where it was let go */
-		win->drag_at = 0;
+		win->run->drag_at = 0;
 		ui_release(&win->ui, id, time);
 	}
 	request_redraw(win, CAUSE_BUTTON);
@@ -906,9 +921,10 @@ static void pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time,
 	float distance = (float)wl_fixed_to_double(value);
 	/* A wheel says how many notches just before. A touchpad doesn't, so
 	 * count the 15 units that most compositors send for one. */
-	float notches = win->notches[down] ? (float)win->notches[down] :
-					     distance / 15;
-	win->notches[down] = 0;
+	float notches = win->run->notches[down] ?
+				(float)win->run->notches[down] :
+				distance / 15;
+	win->run->notches[down] = 0;
 	bool side = !down || win->ui.mods & UI_SHIFT;
 	if ((side && sw__scroll_side(&win->ui, distance)) ||
 	    (down && sw__scroll(&win->ui, distance)) ||
@@ -945,7 +961,7 @@ static void pointer_axis_discrete(void *data, struct wl_pointer *pointer,
 {
 	struct window *win = data;
 	(void)pointer;
-	win->notches[axis == WL_POINTER_AXIS_VERTICAL_SCROLL] = discrete;
+	win->run->notches[axis == WL_POINTER_AXIS_VERTICAL_SCROLL] = discrete;
 }
 
 static const struct wl_pointer_listener pointer_listener = {
@@ -968,10 +984,10 @@ static void keyboard_keymap(void *data, struct wl_keyboard *keyboard,
 {
 	struct window *win = data;
 	(void)keyboard;
-	win->repeat_at = 0;
-	compose_reset(&win->compose);
-	xkb_state_unref(win->keys);
-	win->keys = NULL;
+	win->run->repeat_at = 0;
+	compose_reset(&win->run->compose);
+	xkb_state_unref(win->run->keys);
+	win->run->keys = NULL;
 	if (format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size) {
 		void *map = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
 		if (map != MAP_FAILED) {
@@ -984,14 +1000,14 @@ static void keyboard_keymap(void *data, struct wl_keyboard *keyboard,
 						  XKB_KEYMAP_COMPILE_NO_FLAGS) :
 					  NULL;
 			if (layout)
-				win->keys = xkb_state_new(layout);
+				win->run->keys = xkb_state_new(layout);
 			xkb_keymap_unref(layout);
 			xkb_context_unref(context);
 			munmap(map, size);
 		}
 	}
 	close(fd);
-	if (!win->keys)
+	if (!win->run->keys)
 		fail("could not load the Wayland keyboard layout");
 }
 
@@ -1004,8 +1020,8 @@ static void keyboard_enter(void *data, struct wl_keyboard *keyboard,
 	(void)surface;
 	(void)keys;
 	struct window *win = data;
-	win->keyboard_active = true;
-	win->blink_at = io_now() + 550;
+	win->run->keyboard_active = true;
+	win->run->blink_at = io_now() + 550;
 	win->ui.caret_hidden = false;
 	if (win->ui.has_inputs)
 		request_redraw(win, CAUSE_KEY);
@@ -1018,9 +1034,9 @@ static void keyboard_leave(void *data, struct wl_keyboard *keyboard,
 	(void)serial;
 	(void)surface;
 	struct window *win = data;
-	win->keyboard_active = false;
-	win->repeat_at = 0;
-	compose_reset(&win->compose);
+	win->run->keyboard_active = false;
+	win->run->repeat_at = 0;
+	compose_reset(&win->run->compose);
 	win->ui.caret_hidden = true;
 	bool let_go = ui_hold(&win->ui, 0, NULL);
 	if (ui_mods(&win->ui, 0) || win->ui.has_inputs || let_go)
@@ -1029,7 +1045,7 @@ static void keyboard_leave(void *data, struct wl_keyboard *keyboard,
 
 static bool modifier(struct window *win, const char *name)
 {
-	return xkb_state_mod_name_is_active(win->keys, name,
+	return xkb_state_mod_name_is_active(win->run->keys, name,
 					    XKB_STATE_MODS_EFFECTIVE) > 0;
 }
 
@@ -1074,7 +1090,7 @@ static void report_key(struct window *win, xkb_keysym_t sym)
 static xkb_keysym_t latin(struct window *win, xkb_keycode_t key,
 			  xkb_keysym_t sym)
 {
-	struct xkb_keymap *map = xkb_state_get_keymap(win->keys);
+	struct xkb_keymap *map = xkb_state_get_keymap(win->run->keys);
 	/* Keys without a letter, such as F1, are from 0xfe00 to 0xffff. */
 	if (sym < 0x80 || (sym >= 0xfe00 && sym <= 0xffff))
 		return sym;
@@ -1095,12 +1111,13 @@ static void hold_key(struct window *win, xkb_keycode_t key, bool down)
 	char name[32];
 	const xkb_keysym_t *syms;
 
-	if (!win->ui.wants_held || !win->keys)
+	if (!win->ui.wants_held || !win->run->keys)
 		return;
 	if (down) {
 		int count = xkb_keymap_key_get_syms_by_level(
-			xkb_state_get_keymap(win->keys), key,
-			xkb_state_key_get_layout(win->keys, key), 0, &syms);
+			xkb_state_get_keymap(win->run->keys), key,
+			xkb_state_key_get_layout(win->run->keys, key), 0,
+			&syms);
 		if (count != 1)
 			return;
 		name_key(latin(win, key, syms[0]), name);
@@ -1130,7 +1147,7 @@ static void type_composed(sw_ui *ui, const char *text)
 static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
 {
 	sw_ui *ui = &win->ui;
-	xkb_keysym_t sym = xkb_state_key_get_one_sym(win->keys, key);
+	xkb_keysym_t sym = xkb_state_key_get_one_sym(win->run->keys, key);
 	struct edit_event ev = { .shift = modifier(win, XKB_MOD_NAME_SHIFT) };
 	bool alt = modifier(win, XKB_MOD_NAME_ALT);
 	if (modifier(win, XKB_MOD_NAME_LOGO))
@@ -1156,7 +1173,7 @@ static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
 			ev.op = EDIT_CUT;
 			break;
 		case XKB_KEY_v:
-			clipboard_paste(&win->clipboard, ui->focus,
+			clipboard_paste(&win->run->clipboard, ui->focus,
 					ui_many_lines(ui));
 			return false;
 		case XKB_KEY_z:
@@ -1176,7 +1193,7 @@ static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
 	}
 	if (ui->focus && !ev.far && serial) {
 		char text[256];
-		switch (compose_key(&win->compose, ui->focus, sym, text,
+		switch (compose_key(&win->run->compose, ui->focus, sym, text,
 				    sizeof text)) {
 		case COMPOSE_TYPE:
 			type_composed(ui, text);
@@ -1251,7 +1268,7 @@ static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
 			report_key(win, sym);
 			return false;
 		}
-		int n = xkb_state_key_get_utf8(win->keys, key, ev.text,
+		int n = xkb_state_key_get_utf8(win->run->keys, key, ev.text,
 					       sizeof ev.text);
 		if (n <= 0 || n >= (int)sizeof ev.text ||
 		    (unsigned char)ev.text[0] < 32 || ev.text[0] == 127) {
@@ -1276,22 +1293,22 @@ static void keyboard_key(void *data, struct wl_keyboard *keyboard,
 	win->ui.input_serial = serial;
 	if (state == WL_KEYBOARD_KEY_STATE_RELEASED) {
 		hold_key(win, key, false);
-		if (key == win->repeat_key)
-			win->repeat_at = 0;
+		if (key == win->run->repeat_key)
+			win->run->repeat_at = 0;
 		return;
 	}
-	if (!win->keys || !win->keyboard_active ||
+	if (!win->run->keys || !win->run->keyboard_active ||
 	    !(win->ui.has_inputs || win->ui.wants_keys))
 		return;
 	hold_key(win, key, true);
-	win->repeat_at = 0;
+	win->run->repeat_at = 0;
 	bool repeat = type_key(win, key, serial);
-	if (repeat && win->ui.focus && win->repeat_rate > 0 &&
-	    xkb_keymap_key_repeats(xkb_state_get_keymap(win->keys), key)) {
-		win->repeat_key = key;
-		win->repeat_at = io_now() + win->repeat_delay;
+	if (repeat && win->ui.focus && win->run->repeat_rate > 0 &&
+	    xkb_keymap_key_repeats(xkb_state_get_keymap(win->run->keys), key)) {
+		win->run->repeat_key = key;
+		win->run->repeat_at = io_now() + win->run->repeat_delay;
 	}
-	win->blink_at = io_now() + 550;
+	win->run->blink_at = io_now() + 550;
 	request_redraw(win, CAUSE_KEY);
 }
 
@@ -1303,9 +1320,9 @@ static void keyboard_modifiers(void *data, struct wl_keyboard *keyboard,
 	(void)keyboard;
 	(void)serial;
 	struct window *win = data;
-	if (!win->keys)
+	if (!win->run->keys)
 		return;
-	xkb_state_update_mask(win->keys, depressed, latched, locked, 0, 0,
+	xkb_state_update_mask(win->run->keys, depressed, latched, locked, 0, 0,
 			      group);
 	unsigned mods = 0;
 	if (modifier(win, XKB_MOD_NAME_SHIFT))
@@ -1323,9 +1340,9 @@ static void keyboard_repeat(void *data, struct wl_keyboard *keyboard,
 {
 	(void)keyboard;
 	struct window *win = data;
-	win->repeat_rate = rate > 1000 ? 1000 : rate;
-	win->repeat_delay = delay;
-	win->repeat_at = 0;
+	win->run->repeat_rate = rate > 1000 ? 1000 : rate;
+	win->run->repeat_delay = delay;
+	win->run->repeat_at = 0;
 }
 
 static const struct wl_keyboard_listener keyboard_listener = {
@@ -1339,38 +1356,38 @@ static const struct wl_keyboard_listener keyboard_listener = {
 
 static void release_keyboard(struct window *win)
 {
-	if (!win->keyboard)
+	if (!win->run->keyboard)
 		return;
-	if (wl_keyboard_get_version(win->keyboard) >=
+	if (wl_keyboard_get_version(win->run->keyboard) >=
 	    WL_KEYBOARD_RELEASE_SINCE_VERSION)
-		wl_keyboard_release(win->keyboard);
+		wl_keyboard_release(win->run->keyboard);
 	else
-		wl_keyboard_destroy(win->keyboard);
-	win->keyboard = NULL;
-	compose_free(&win->compose);
-	xkb_state_unref(win->keys);
-	win->keys = NULL;
-	win->keyboard_active = false;
-	win->repeat_at = 0;
+		wl_keyboard_destroy(win->run->keyboard);
+	win->run->keyboard = NULL;
+	compose_free(&win->run->compose);
+	xkb_state_unref(win->run->keys);
+	win->run->keys = NULL;
+	win->run->keyboard_active = false;
+	win->run->repeat_at = 0;
 	if (ui_hold(&win->ui, 0, NULL))
 		request_redraw(win, CAUSE_KEY);
 }
 
 static void update_keyboard(struct window *win)
 {
-	if (!win->keyboard_available)
+	if (!win->run->keyboard_available)
 		release_keyboard(win);
 	else if ((win->ui.has_inputs || win->ui.wants_mods ||
 		  win->ui.wants_keys) &&
-		 !win->keyboard) {
-		win->keyboard = wl_seat_get_keyboard(win->seat);
-		wl_keyboard_add_listener(win->keyboard, &keyboard_listener,
+		 !win->run->keyboard) {
+		win->run->keyboard = wl_seat_get_keyboard(win->run->seat);
+		wl_keyboard_add_listener(win->run->keyboard, &keyboard_listener,
 					 win);
 	}
-	if (win->keyboard && win->ui.has_inputs)
-		clipboard_open(&win->clipboard);
+	if (win->run->keyboard && win->ui.has_inputs)
+		clipboard_open(&win->run->clipboard);
 	if (!win->ui.focus)
-		win->repeat_at = 0;
+		win->run->repeat_at = 0;
 }
 
 static void seat_capabilities(void *data, struct wl_seat *seat,
@@ -1378,24 +1395,28 @@ static void seat_capabilities(void *data, struct wl_seat *seat,
 {
 	struct window *win = data;
 	bool has_pointer = capabilities & WL_SEAT_CAPABILITY_POINTER;
-	win->keyboard_available = capabilities & WL_SEAT_CAPABILITY_KEYBOARD;
+	win->run->keyboard_available = capabilities &
+				       WL_SEAT_CAPABILITY_KEYBOARD;
 	update_keyboard(win);
 
-	if (has_pointer && !win->pointer) {
-		win->pointer = wl_seat_get_pointer(seat);
-		wl_pointer_add_listener(win->pointer, &pointer_listener, win);
-		if (win->cursor_manager) {
-			win->cursor_device =
+	if (has_pointer && !win->run->pointer) {
+		win->run->pointer = wl_seat_get_pointer(seat);
+		wl_pointer_add_listener(win->run->pointer, &pointer_listener,
+					win);
+		if (win->run->cursor_manager) {
+			win->run->cursor_device =
 				wp_cursor_shape_manager_v1_get_pointer(
-					win->cursor_manager, win->pointer);
+					win->run->cursor_manager,
+					win->run->pointer);
 		}
-	} else if (!has_pointer && win->pointer) {
-		if (win->cursor_device) {
-			wp_cursor_shape_device_v1_destroy(win->cursor_device);
-			win->cursor_device = NULL;
+	} else if (!has_pointer && win->run->pointer) {
+		if (win->run->cursor_device) {
+			wp_cursor_shape_device_v1_destroy(
+				win->run->cursor_device);
+			win->run->cursor_device = NULL;
 		}
-		wl_pointer_release(win->pointer);
-		win->pointer = NULL;
+		wl_pointer_release(win->run->pointer);
+		win->run->pointer = NULL;
 		ui_leave(&win->ui);
 	}
 }
@@ -1422,44 +1443,46 @@ static void registry_global(void *data, struct wl_registry *registry,
 
 	if (strcmp(interface, wl_compositor_interface.name) == 0) {
 		/* Version 6 sends the preferred integer scale. */
-		win->compositor = wl_registry_bind(registry, name,
-						   &wl_compositor_interface,
-						   version < 6 ? version : 6);
+		win->run->compositor = wl_registry_bind(
+			registry, name, &wl_compositor_interface,
+			version < 6 ? version : 6);
 	} else if (strcmp(interface, "wl_subcompositor") == 0) {
 		win->ui.host.subcompositor_name = name;
 	} else if (strcmp(interface, wp_viewporter_interface.name) == 0) {
-		win->viewporter = wl_registry_bind(registry, name,
-						   &wp_viewporter_interface, 1);
+		win->run->viewporter = wl_registry_bind(
+			registry, name, &wp_viewporter_interface, 1);
 	} else if (strcmp(interface,
 			  wp_fractional_scale_manager_v1_interface.name) == 0) {
-		win->scale_manager = wl_registry_bind(
+		win->run->scale_manager = wl_registry_bind(
 			registry, name,
 			&wp_fractional_scale_manager_v1_interface, 1);
 	} else if (!strcmp(interface, wl_data_device_manager_interface.name) &&
-		   !win->clipboard.manager) {
-		win->clipboard.manager = wl_registry_bind(
+		   !win->run->clipboard.manager) {
+		win->run->clipboard.manager = wl_registry_bind(
 			registry, name, &wl_data_device_manager_interface, 1);
 	} else if (strcmp(interface, wl_shm_interface.name) == 0) {
-		win->shm =
+		win->run->shm =
 			wl_registry_bind(registry, name, &wl_shm_interface, 1);
 	} else if (strcmp(interface, wl_seat_interface.name) == 0 &&
-		   !win->seat) {
-		win->seat = wl_registry_bind(registry, name, &wl_seat_interface,
-					     version < 5 ? version : 5);
-		win->clipboard.seat = win->seat;
-		wl_seat_add_listener(win->seat, &seat_listener, win);
+		   !win->run->seat) {
+		win->run->seat = wl_registry_bind(registry, name,
+						  &wl_seat_interface,
+						  version < 5 ? version : 5);
+		win->run->clipboard.seat = win->run->seat;
+		wl_seat_add_listener(win->run->seat, &seat_listener, win);
 	} else if (strcmp(interface,
 			  zxdg_decoration_manager_v1_interface.name) == 0) {
-		win->manager = wl_registry_bind(
+		win->run->manager = wl_registry_bind(
 			registry, name, &zxdg_decoration_manager_v1_interface,
 			1);
 	} else if (strcmp(interface, xdg_wm_base_interface.name) == 0) {
-		win->wm_base = wl_registry_bind(registry, name,
-						&xdg_wm_base_interface, 1);
-		xdg_wm_base_add_listener(win->wm_base, &wm_base_listener, win);
+		win->run->wm_base = wl_registry_bind(registry, name,
+						     &xdg_wm_base_interface, 1);
+		xdg_wm_base_add_listener(win->run->wm_base, &wm_base_listener,
+					 win);
 	} else if (strcmp(interface,
 			  wp_cursor_shape_manager_v1_interface.name) == 0) {
-		win->cursor_manager = wl_registry_bind(
+		win->run->cursor_manager = wl_registry_bind(
 			registry, name, &wp_cursor_shape_manager_v1_interface,
 			1);
 	}
@@ -1483,8 +1506,8 @@ static const struct wl_registry_listener registry_listener = {
 static void cleanup(struct window *win)
 {
 	release_keyboard(win);
-	io_loop_close(&win->loop);
-	clipboard_close(&win->clipboard);
+	io_loop_close(&win->run->loop);
+	clipboard_close(&win->run->clipboard);
 	if (win->ui.close_desktop) {
 		win->ui.close_desktop(&win->ui);
 	}
@@ -1497,8 +1520,8 @@ static void cleanup(struct window *win)
 	}
 	if (win->decoration)
 		zxdg_toplevel_decoration_v1_destroy(win->decoration);
-	if (win->manager)
-		zxdg_decoration_manager_v1_destroy(win->manager);
+	if (win->run->manager)
+		zxdg_decoration_manager_v1_destroy(win->run->manager);
 	if (win->toplevel) {
 		xdg_toplevel_destroy(win->toplevel);
 	}
@@ -1514,38 +1537,38 @@ static void cleanup(struct window *win)
 	if (win->surface) {
 		wl_surface_destroy(win->surface);
 	}
-	if (win->scale_manager) {
-		wp_fractional_scale_manager_v1_destroy(win->scale_manager);
+	if (win->run->scale_manager) {
+		wp_fractional_scale_manager_v1_destroy(win->run->scale_manager);
 	}
-	if (win->viewporter) {
-		wp_viewporter_destroy(win->viewporter);
+	if (win->run->viewporter) {
+		wp_viewporter_destroy(win->run->viewporter);
 	}
-	if (win->cursor_device) {
-		wp_cursor_shape_device_v1_destroy(win->cursor_device);
+	if (win->run->cursor_device) {
+		wp_cursor_shape_device_v1_destroy(win->run->cursor_device);
 	}
-	if (win->pointer) {
-		wl_pointer_release(win->pointer);
+	if (win->run->pointer) {
+		wl_pointer_release(win->run->pointer);
 	}
-	if (win->cursor_manager) {
-		wp_cursor_shape_manager_v1_destroy(win->cursor_manager);
+	if (win->run->cursor_manager) {
+		wp_cursor_shape_manager_v1_destroy(win->run->cursor_manager);
 	}
-	if (win->seat) {
-		wl_seat_release(win->seat);
+	if (win->run->seat) {
+		wl_seat_release(win->run->seat);
 	}
-	if (win->wm_base) {
-		xdg_wm_base_destroy(win->wm_base);
+	if (win->run->wm_base) {
+		xdg_wm_base_destroy(win->run->wm_base);
 	}
-	if (win->shm) {
-		wl_shm_destroy(win->shm);
+	if (win->run->shm) {
+		wl_shm_destroy(win->run->shm);
 	}
-	if (win->compositor) {
-		wl_compositor_destroy(win->compositor);
+	if (win->run->compositor) {
+		wl_compositor_destroy(win->run->compositor);
 	}
-	if (win->registry) {
-		wl_registry_destroy(win->registry);
+	if (win->run->registry) {
+		wl_registry_destroy(win->run->registry);
 	}
-	if (win->display) {
-		wl_display_disconnect(win->display);
+	if (win->run->display) {
+		wl_display_disconnect(win->run->display);
 	}
 }
 
@@ -1579,21 +1602,21 @@ static bool check_app(const sw_app *app)
 
 static bool wayland_connect(struct window *win)
 {
-	win->display = wl_display_connect(NULL);
-	if (!win->display) {
+	win->run->display = wl_display_connect(NULL);
+	if (!win->run->display) {
 		fail("can't connect to a Wayland display; is WAYLAND_DISPLAY set?");
 		return false;
 	}
-	win->registry = wl_display_get_registry(win->display);
-	wl_registry_add_listener(win->registry, &registry_listener, win);
+	win->run->registry = wl_display_get_registry(win->run->display);
+	wl_registry_add_listener(win->run->registry, &registry_listener, win);
 	/* One roundtrip for the globals, one for the seat's capabilities. */
-	wl_display_roundtrip(win->display);
-	wl_display_roundtrip(win->display);
+	wl_display_roundtrip(win->run->display);
+	wl_display_roundtrip(win->run->display);
 
-	const char *missing = !win->compositor ? "wl_compositor" :
-			      !win->shm	       ? "wl_shm" :
-			      !win->wm_base    ? "xdg_wm_base" :
-						 NULL;
+	const char *missing = !win->run->compositor ? "wl_compositor" :
+			      !win->run->shm	    ? "wl_shm" :
+			      !win->run->wm_base    ? "xdg_wm_base" :
+						      NULL;
 	if (missing) {
 		fail("the compositor doesn't offer %s", missing);
 		return false;
@@ -1610,7 +1633,7 @@ static void set_scale(struct window *win, unsigned scale120)
 	}
 	ui_set_scale(&win->ui, scale120);
 	win->rescaled = true;
-	if (win->debug) {
+	if (win->run->debug) {
 		fprintf(stderr, "swan: scale %.3fx\n", scale120 / 120.0);
 	}
 	request_redraw(win, CAUSE_CONFIGURE);
@@ -1675,33 +1698,33 @@ static const struct wl_surface_listener surface_listener = {
 
 static void open_window(struct window *win)
 {
-	win->surface = wl_compositor_create_surface(win->compositor);
-	win->ui.host.registry = win->registry;
+	win->surface = wl_compositor_create_surface(win->run->compositor);
+	win->ui.host.registry = win->run->registry;
 	win->ui.host.parent = win->surface;
-	win->ui.host.compositor = win->compositor;
-	win->ui.host.viewporter = win->viewporter;
+	win->ui.host.compositor = win->run->compositor;
+	win->ui.host.viewporter = win->run->viewporter;
 	wl_surface_add_listener(win->surface, &surface_listener, win);
 	/* Fractional scaling needs both protocols: one reports the scale, the
 	 * other lets a larger buffer cover the same logical size. */
-	if (win->viewporter && win->scale_manager) {
-		win->viewport = wp_viewporter_get_viewport(win->viewporter,
+	if (win->run->viewporter && win->run->scale_manager) {
+		win->viewport = wp_viewporter_get_viewport(win->run->viewporter,
 							   win->surface);
 		win->fractional_scale =
 			wp_fractional_scale_manager_v1_get_fractional_scale(
-				win->scale_manager, win->surface);
+				win->run->scale_manager, win->surface);
 		wp_fractional_scale_v1_add_listener(
 			win->fractional_scale, &fractional_scale_listener, win);
 	}
 	win->xdg_surface =
-		xdg_wm_base_get_xdg_surface(win->wm_base, win->surface);
+		xdg_wm_base_get_xdg_surface(win->run->wm_base, win->surface);
 	xdg_surface_add_listener(win->xdg_surface, &xdg_surface_listener, win);
 	win->toplevel = xdg_surface_get_toplevel(win->xdg_surface);
 	xdg_toplevel_add_listener(win->toplevel, &toplevel_listener, win);
-	win->client_side = !win->manager;
-	if (win->manager) {
+	win->client_side = !win->run->manager;
+	if (win->run->manager) {
 		win->decoration =
 			zxdg_decoration_manager_v1_get_toplevel_decoration(
-				win->manager, win->toplevel);
+				win->run->manager, win->toplevel);
 		zxdg_toplevel_decoration_v1_add_listener(
 			win->decoration, &decoration_listener, win);
 		zxdg_toplevel_decoration_v1_set_mode(
@@ -1723,7 +1746,7 @@ static void move_surfaces(struct window *win)
 		request_redraw(win, CAUSE_MOTION);
 		return;
 	}
-	if (win->debug) {
+	if (win->run->debug) {
 		fprintf(stderr, "swan: surfaces moved\n");
 	}
 	win->frame = wl_surface_frame(win->surface);
@@ -1755,12 +1778,12 @@ static bool pasted(sw_io *io, void *window, ptrdiff_t n)
 	struct window *win = window;
 
 	(void)io;
-	return clipboard_read(&win->clipboard, &win->ui, n);
+	return clipboard_read(&win->run->clipboard, &win->ui, n);
 }
 
 static bool open_loop(struct window *win)
 {
-	int error = io_loop_open(&win->loop);
+	int error = io_loop_open(&win->run->loop);
 
 	if (error == -EPERM || error == -EACCES) {
 		fail("io_uring is blocked on this system, and swan needs it; check "
@@ -1779,9 +1802,10 @@ static bool theme_touched(sw_io *io, void *window, ptrdiff_t n);
 static void watch_theme(struct window *win)
 {
 	if (win->ui.system.fd >= 0) {
-		win->theme_read =
-			sw_read(&win->io, win->ui.system.fd, win->theme_events,
-				sizeof win->theme_events, theme_touched);
+		win->run->theme_read = sw_read(&win->run->io, win->ui.system.fd,
+					       win->run->theme_events,
+					       sizeof win->run->theme_events,
+					       theme_touched);
 	}
 }
 
@@ -1792,21 +1816,21 @@ static bool theme_touched(sw_io *io, void *window, ptrdiff_t n)
 	int64_t now = io_now();
 
 	(void)io;
-	win->theme_read = 0;
+	win->run->theme_read = 0;
 	if (n <= 0) {
 		return false;
 	}
-	if (!system_theme_changed(&win->ui.system, win->theme_events,
+	if (!system_theme_changed(&win->ui.system, win->run->theme_events,
 				  (size_t)n)) {
 		watch_theme(win);
 		return false;
 	}
-	if (!win->theme_at) {
-		win->theme_by = now + THEME_LATEST;
+	if (!win->run->theme_at) {
+		win->run->theme_by = now + THEME_LATEST;
 	}
-	win->theme_at = now + THEME_SETTLES < win->theme_by ?
-				now + THEME_SETTLES :
-				win->theme_by;
+	win->run->theme_at = now + THEME_SETTLES < win->run->theme_by ?
+				     now + THEME_SETTLES :
+				     win->run->theme_by;
 	watch_theme(win);
 	return false; /* follow_theme draws, if it did change */
 }
@@ -1819,13 +1843,13 @@ static void follow_theme(struct window *win)
 
 	if (win->ui.theme != &system->theme) {
 		if (system->fd >= 0) {
-			sw_cancel(&win->io, win->theme_read);
+			sw_cancel(&win->run->io, win->run->theme_read);
 			system_theme_close(system);
-			win->theme_at = 0;
+			win->run->theme_at = 0;
 		}
-	} else if (win->theme_at && io_now() >= win->theme_at) {
-		win->theme_at = 0;
-		sw_cancel(&win->io, win->theme_read);
+	} else if (win->run->theme_at && io_now() >= win->run->theme_at) {
+		win->run->theme_at = 0;
+		sw_cancel(&win->run->io, win->run->theme_read);
 		if (system_theme_reload(system)) {
 			request_redraw(win, CAUSE_THEME);
 		}
@@ -1836,68 +1860,70 @@ static void follow_theme(struct window *win)
 /* Wait for Wayland events, the app's events or a deadline, then dispatch. */
 static bool wait_and_dispatch(struct window *win)
 {
-	while (wl_display_prepare_read(win->display) != 0) {
-		if (wl_display_dispatch_pending(win->display) < 0) {
+	while (wl_display_prepare_read(win->run->display) != 0) {
+		if (wl_display_dispatch_pending(win->run->display) < 0) {
 			return false;
 		}
 	}
-	wl_display_flush(win->display);
+	wl_display_flush(win->run->display);
 
 	/* Wake for a frame held back by the cap, or the text field. io_wait
 	 * adds the app's timers. */
 	int64_t wake = frame_wait(win);
-	if (win->keyboard_active && win->ui.focus) {
-		int64_t deadline = win->repeat_at ? win->repeat_at :
-						    win->blink_at;
+	if (win->run->keyboard_active && win->ui.focus) {
+		int64_t deadline = win->run->repeat_at ? win->run->repeat_at :
+							 win->run->blink_at;
 		int64_t left = deadline - io_now();
 		if (wake < 0 || left < wake)
 			wake = left < 0 ? 0 : left;
 	}
-	if (win->drag_at) {
-		int64_t left = win->drag_at - io_now();
+	if (win->run->drag_at) {
+		int64_t left = win->run->drag_at - io_now();
 		if (wake < 0 || left < wake)
 			wake = left < 0 ? 0 : left;
 	}
-	if (win->theme_at) {
-		int64_t left = win->theme_at - io_now();
+	if (win->run->theme_at) {
+		int64_t left = win->run->theme_at - io_now();
 		if (wake < 0 || left < wake)
 			wake = left < 0 ? 0 : left;
 	}
 
 	bool display;
-	int error = io_wait(&win->loop, wl_display_get_fd(win->display), wake,
+	int error = io_wait(&win->run->loop,
+			    wl_display_get_fd(win->run->display), wake,
 			    &display);
 	if (display) {
-		if (wl_display_read_events(win->display) < 0) {
+		if (wl_display_read_events(win->run->display) < 0) {
 			return false;
 		}
 	} else {
-		wl_display_cancel_read(win->display);
+		wl_display_cancel_read(win->run->display);
 	}
 	if (error < 0) {
 		fail("waiting on io_uring failed: %s", strerror(-error));
 		return false;
 	}
-	if (wl_display_dispatch_pending(win->display) < 0) {
+	if (wl_display_dispatch_pending(win->run->display) < 0) {
 		return false;
 	}
 
 	follow_theme(win);
 	keep_selecting(win);
-	if (win->keyboard_active && win->ui.focus) {
+	if (win->run->keyboard_active && win->ui.focus) {
 		int64_t now = io_now();
-		if (win->repeat_at && now >= win->repeat_at) {
-			type_key(win, win->repeat_key, 0);
-			win->repeat_at = now + 1000 / win->repeat_rate;
-			win->blink_at = now + 550;
+		if (win->run->repeat_at && now >= win->run->repeat_at) {
+			type_key(win, win->run->repeat_key, 0);
+			win->run->repeat_at =
+				now + 1000 / win->run->repeat_rate;
+			win->run->blink_at = now + 550;
 			request_redraw(win, CAUSE_KEY);
-		} else if (!win->repeat_at && now >= win->blink_at) {
+		} else if (!win->run->repeat_at && now >= win->run->blink_at) {
 			win->ui.caret_hidden = !win->ui.caret_hidden;
-			win->blink_at = now + 550;
+			win->run->blink_at = now + 550;
 			request_redraw(win, CAUSE_KEY);
 		}
 	}
-	if (io_dispatch(&win->loop)) {
+	if (io_dispatch(&win->run->loop)) {
 		request_redraw(win, CAUSE_EVENT);
 	}
 	return true;
@@ -1908,22 +1934,25 @@ static void desktop_changed(void *window)
 	request_redraw(window, CAUSE_EVENT);
 }
 
-static int run(const sw_app *app, const struct shot_tools *tools)
+static int run_app(const sw_app *app, const struct shot_tools *tools)
 {
 	if (!check_app(app)) {
 		return 1;
 	}
 
-	struct window *win = calloc(1, sizeof *win);
-	if (!win) {
+	struct app_run *run = calloc(1, sizeof *run);
+	if (!run) {
 		fail("out of memory");
 		return 1;
 	}
-	win->io = (sw_io){ .loop = &win->loop, .state = win };
-	win->app_io = (sw_io){ .loop = &win->loop, .state = app->state };
-	win->clipboard.fd = -1;
-	win->clipboard.io = &win->io;
-	win->clipboard.pasted = pasted;
+	struct window *win = &run->window;
+	win->run = run;
+	run->app = app;
+	run->io = (sw_io){ .loop = &run->loop, .state = win };
+	run->app_io = (sw_io){ .loop = &run->loop, .state = app->state };
+	run->clipboard.fd = -1;
+	run->clipboard.io = &run->io;
+	run->clipboard.pasted = pasted;
 	int status = 0;
 	if (!ui_init(&win->ui, app)) {
 		status = 1;
@@ -1932,40 +1961,39 @@ static int run(const sw_app *app, const struct shot_tools *tools)
 	const char *shot = getenv("SWAN_SHOT");
 	if (shot && *shot) {
 		if (app->start) {
-			app->start(&win->app_io, app->state);
+			app->start(&run->app_io, app->state);
 		}
-		status = sw__shot(&win->ui, &win->loop, shot, tools) ? 0 : 1;
+		status = sw__shot(&win->ui, &run->loop, shot, tools) ? 0 : 1;
 		goto done;
 	}
-	win->ui.clipboard = &win->clipboard;
+	win->ui.clipboard = &run->clipboard;
 	win->ui.copy_selection = clipboard_copy;
-	win->app = app;
 	win->want_width = app->width;
 	win->want_height = app->height;
 	const char *size_file = getenv("SWAN_SIZE_FILE");
-	win->size_file = size_file && *size_file ? size_file : NULL;
+	run->size_file = size_file && *size_file ? size_file : NULL;
 	load_size(win);
 	win->ui.width = win->want_width;
 	win->ui.height = win->want_height;
 	win->hover = UI_NO_WIDGET;
-	win->running = true;
+	run->running = true;
 	const char *debug = getenv("SWAN_DEBUG");
-	win->debug = debug && *debug && strcmp(debug, "0") != 0;
+	run->debug = debug && *debug && strcmp(debug, "0") != 0;
 
 	if (!open_loop(win) || !wayland_connect(win)) {
 		status = 1;
 		goto done;
 	}
-	win->ui.host.display = win->display;
+	win->ui.host.display = run->display;
 	win->ui.host.window = win;
 	win->ui.host.changed = desktop_changed;
 
 	/* Run new timers once before the first frame, so draw starts from
 	 * real state. */
 	if (app->start) {
-		app->start(&win->app_io, app->state);
+		app->start(&run->app_io, app->state);
 	}
-	io_dispatch(&win->loop);
+	io_dispatch(&run->loop);
 	watch_theme(win);
 
 	sw__fit(&win->ui);
@@ -1973,7 +2001,7 @@ static int run(const sw_app *app, const struct shot_tools *tools)
 	win->want_height = win->ui.height;
 	open_window(win);
 
-	while (win->running) {
+	while (run->running) {
 		if (frame_wait(win) == 0) {
 			show_frame(win);
 		}
@@ -1986,16 +2014,16 @@ static int run(const sw_app *app, const struct shot_tools *tools)
 
 done:
 	cleanup(win);
-	free(win);
+	free(run);
 	return status;
 }
 
 int sw_run(const sw_app *app)
 {
-	return run(app, NULL);
+	return run_app(app, NULL);
 }
 
 int sw_run_shot(const sw_app *app)
 {
-	return run(app, &sw__shot_tools);
+	return run_app(app, &sw__shot_tools);
 }
