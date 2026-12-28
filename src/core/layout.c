@@ -30,6 +30,7 @@ struct layout_node layout_default(void)
 		.cap_w = INFINITY,
 		.floor_h = -1,
 		.cap_h = INFINITY,
+		.baseline = -1,
 	};
 }
 
@@ -211,6 +212,54 @@ static bool fills_cross(const struct layout_node *n,
 	       (mode == LAYOUT_AUTO && n->items == LAYOUT_STRETCH);
 }
 
+/* As in CSS, what has no text stands on the line itself. */
+static float base_of(const struct layout_node *k)
+{
+	return k->baseline >= 0 ? k->baseline : k->natural_h;
+}
+
+/* The tallest of the children from first up to end, or if they stand on one
+ * line, how far they go above it and below it. Sets *above. */
+static float line_size(const struct layout_node *nodes,
+		       const struct layout_node *n, int first, int end,
+		       float *above)
+{
+	float most = 0, below = 0;
+
+	*above = 0;
+	for (int c = first; c != end; c = nodes[c].next_sibling) {
+		const struct layout_node *k = &nodes[c];
+		float base = base_of(k);
+		most = k->natural_h > most ? k->natural_h : most;
+		*above = base > *above ? base : *above;
+		below = k->natural_h - base > below ? k->natural_h - base :
+						      below;
+	}
+	return n->items == LAYOUT_BASELINE ? *above + below : most;
+}
+
+/* Where the first line of text in a container is, from the first child. */
+static float find_baseline(const struct layout_node *nodes,
+			   const struct layout_node *n)
+{
+	if (n->first_child == LAYOUT_NONE) {
+		return -1;
+	}
+	const struct layout_node *k = &nodes[n->first_child];
+	float base = base_of(k), above;
+
+	if (n->dir == LAYOUT_ROW && !n->columns) {
+		float height = line_size(nodes, n, n->first_child, LAYOUT_NONE,
+					 &above);
+		float spare = height - k->natural_h;
+		base = n->items == LAYOUT_BASELINE ? above :
+		       n->items == LAYOUT_CENTER   ? base + spare / 2 :
+		       n->items == LAYOUT_END	   ? base + spare :
+						     base;
+	}
+	return n->pad[LAYOUT_TOP] + base;
+}
+
 /* The least a row or column can be: the minimum of each child that arrange
  * can make smaller, and the natural size of the rest. */
 static void measure_min(const struct layout_node *nodes, struct layout_node *n)
@@ -258,19 +307,16 @@ static int next_line(const struct layout_node *nodes,
 		     const struct layout_node *n, int first, float room,
 		     float *height)
 {
-	float used = 0;
+	float used = 0, above;
 	int c = first;
 
-	*height = 0;
 	for (; c != LAYOUT_NONE; c = nodes[c].next_sibling) {
 		used += line_part(&nodes[c], room) + (c == first ? 0 : n->gap);
 		if (c != first && used > room + 0.01f) {
 			break;
 		}
-		if (nodes[c].natural_h > *height) {
-			*height = nodes[c].natural_h;
-		}
 	}
+	*height = line_size(nodes, n, first, c, &above);
 	return c;
 }
 
@@ -367,9 +413,20 @@ void layout_measure(struct layout_node *nodes, int count)
 				       n->pad[LAYOUT_TOP] +
 				       n->pad[LAYOUT_BOTTOM];
 			measure_min(nodes, n);
+			if (row && n->items == LAYOUT_BASELINE) {
+				float above, down = n->pad[LAYOUT_TOP] +
+						    n->pad[LAYOUT_BOTTOM];
+				n->natural_h = n->min_h =
+					down + line_size(nodes, n,
+							 n->first_child,
+							 LAYOUT_NONE, &above);
+			}
 			if (row && n->wrap) {
 				measure_lines(nodes, n);
 			}
+		}
+		if (n->container) {
+			n->baseline = find_baseline(nodes, n);
 		}
 		if (n->scroll) {
 			n->min_w = n->min_h = 0;
@@ -657,6 +714,8 @@ static void arrange_children(struct layout_node *nodes,
 		}
 	}
 
+	float above;
+	line_size(nodes, n, n->first_child, LAYOUT_NONE, &above);
 	float pos = (row ? cx : cy) + offset;
 	for (int c = n->first_child; c != LAYOUT_NONE;
 	     c = nodes[c].next_sibling) {
@@ -678,6 +737,8 @@ static void arrange_children(struct layout_node *nodes,
 			along = (content_cross - cross) / 2;
 		} else if (n->items == LAYOUT_END) {
 			along = content_cross - cross;
+		} else if (n->items == LAYOUT_BASELINE && row) {
+			along = above - base_of(k);
 		}
 		if (row) {
 			k->height = cross;

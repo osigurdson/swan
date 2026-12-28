@@ -27,6 +27,7 @@ enum layout_align {
 	LAYOUT_END,
 	LAYOUT_BETWEEN, /* justify only */
 	LAYOUT_STRETCH, /* items only */
+	LAYOUT_BASELINE, /* items only, and only in a row */
 };
 
 enum { LAYOUT_LEFT, LAYOUT_TOP, LAYOUT_RIGHT, LAYOUT_BOTTOM };
@@ -71,6 +72,9 @@ struct layout_node {
 	/* The least it can be without its contents spilling out. Set along with
 	 * the natural size; 0 for a leaf that draws at any size. */
 	float min_w, min_h;
+	/* From its top to where its first line of text stands, or below 0. Set
+	 * with the natural size, for containers by layout_measure. */
+	float baseline;
 	bool settled; /* scratch, while a row or column shares its room */
 	/* Result of layout_arrange, in logical pixels from the window's
 	 * top-left. */

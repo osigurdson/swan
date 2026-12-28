@@ -1262,6 +1262,76 @@ static void test_window_sizes(void)
 	ui_free(&ui);
 }
 
+/* Everything that can have text, in sizes of its own. It all has an H, whose
+ * feet are where the text stands. */
+static void baseline_draw(sw_ui *ui, void *data)
+{
+	static char text[] = "H", note[] = "H";
+	bool wrap = *(bool *)data;
+	sw_div(ui, sw_s.flex_row, sw_s.items.baseline,
+	       wrap ? sw_s.flex_wrap : SW_STYLE()) {
+		sw_label(ui, "H", sw_s.text.xs);
+		sw_label(ui, "H", sw_s.text._2xl, sw_s.py(2));
+		sw_btn(ui, "H", sw_s.lg, sw_s.ghost);
+		sw_input(ui, text, sizeof text, sw_s.w(12), sw_s.ghost);
+		sw_div(ui, sw_s.p(1)) {
+			sw_label(ui, "H", sw_s.text.lg);
+			sw_label(ui, "--");
+		}
+		sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+			sw_label(ui, "H");
+			sw_space(ui, 4, 60);
+		}
+		sw_textarea(ui, note, sizeof note, sw_s.w(12), sw_s.h(6),
+			    sw_s.ghost);
+		sw_space(ui, 10, 5, sw_s.bg.base_content);
+	}
+}
+
+/* The row of the lowest pixel of text or box in each part. */
+static void test_baseline(void)
+{
+	enum { W = 500, H = 140 };
+	static uint32_t pixels[W * H];
+	bool wrap = false;
+	sw_app app = { .draw = baseline_draw, .state = &wrap };
+	sw_ui ui;
+
+	for (int turn = 0; turn < 2; turn++, wrap = true) {
+		CHECK(ui_init(&ui, &app));
+		ui.width = W;
+		ui.height = H;
+		ui_render_settled(&ui, pixels, W, H, NULL);
+		uint32_t back = ui.theme->colors[SW_BASE_100];
+		int feet[8], count = 0;
+		for (int id = 2; id < ui.count; id++) {
+			const struct layout_node *l = &ui.layout[id];
+			if (l->parent != 1)
+				continue;
+			feet[count] = 0;
+			/* Not the second line in the div of two. */
+			int until = count == 4 ? (int)(l->y + 28) : H;
+			for (int y = (int)l->y; y < until; y++)
+				for (int x = (int)l->x; x < l->x + l->width;
+				     x++)
+					if (pixels[y * W + x] != back)
+						feet[count] = y;
+			count++;
+		}
+		CHECK(count == 8);
+		for (int i = 1; i < count; i++)
+			CHECK(abs(feet[i] - feet[0]) <= 1);
+		/* Nothing sticks out of the row at the top or the bottom. */
+		const struct layout_node *row = &ui.layout[1];
+		for (int id = 2; id < ui.count; id++) {
+			const struct layout_node *l = &ui.layout[id];
+			CHECK(l->y >= row->y - 0.01f &&
+			      l->y + l->height <= row->y + row->height + 0.01f);
+		}
+		ui_free(&ui);
+	}
+}
+
 /* A row that wraps, under a div that asks how much room it has. */
 struct room_seen {
 	sw_rect room, window;
@@ -4434,6 +4504,7 @@ int main(int argc, char **argv)
 	test_misuse();
 	test_window_sizes();
 	test_room();
+	test_baseline();
 	const char *slash = strrchr(argv[0], '/');
 	test_default_draw(slash ? slash + 1 : argv[0]);
 	test_theme_switch();

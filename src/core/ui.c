@@ -346,6 +346,14 @@ static float text_height(sw_ui *ui, int px)
 	return to_logical(ui, m.ascender - m.descender);
 }
 
+/* From the top of a line of text to where it stands. */
+static float text_ascent(sw_ui *ui, int px)
+{
+	struct tiny_font_metrics m = tiny_font_metrics_at(
+		ui->font, (unsigned)px * 64 * ui->scale120 / 120);
+	return to_logical(ui, m.ascender);
+}
+
 /* Nodes. */
 
 static int add_node(sw_ui *ui, enum kind kind, const char *call)
@@ -1183,6 +1191,7 @@ void sw_label_with(sw_ui *ui, const char *text, const sw_style *styles,
 		n->least_w = across + to_logical(ui, widest);
 	}
 	set_natural(ui, id, n->full_w, n->full_h);
+	l->baseline = l->pad[LAYOUT_TOP] + text_ascent(ui, n->text_px);
 	l->min_w = n->least_w;
 	l->shrinks = n->least_w < n->full_w;
 	l->shrinks_first = n->truncate;
@@ -1236,6 +1245,9 @@ bool sw_input_at(const char *site, sw_ui *ui, char *text, size_t capacity,
 				    pad[LAYOUT_BOTTOM] :
 			   (float)sizes[n->size].height);
 	ui->layout[id].min_w = 0; /* long text scrolls inside it */
+	ui->layout[id].baseline =
+		(ui->layout[id].natural_h - text_height(ui, n->text_px)) / 2 +
+		text_ascent(ui, n->text_px);
 	n->site = n->id ? n->id : site;
 	n->identity = identity(ui, n->site, K_INPUT);
 	ui->has_inputs = true;
@@ -1322,6 +1334,7 @@ bool sw_textarea_at(const char *site, sw_ui *ui, char *text, size_t capacity,
 		    l->pad[LAYOUT_RIGHT];
 	n->full_h = label_height(ui, id, lines);
 	set_natural(ui, id, 180, n->full_h);
+	l->baseline = l->pad[LAYOUT_TOP] + text_ascent(ui, n->text_px);
 	l->min_w = 0;
 	return changed;
 }
@@ -2056,21 +2069,25 @@ void sw_text_in_with(sw_ui *ui, sw_rect r, const char *text,
 	long at = copy_text(ui, text, "sw_text_in");
 	sw_look look = sw_look_of(ui, sw__array(styles, count));
 	int node = draw_node(ui);
-	add_paint(ui,
-		  (struct paint){
-			  .type = P_TEXT_IN,
-			  .node = node,
-			  .r = r,
-			  .argb = argb		? *argb :
-				  look.has_text ? look.text :
-						  ui->nodes[node].content,
-			  .text_at = at,
-			  .px = (unsigned char)(look.text_px ? look.text_px :
-							       TEXT_PX),
-			  .align = look.centre ? ALIGN_CENTER :
-				   look.right  ? ALIGN_RIGHT :
-						 ALIGN_LEFT,
-			  .bold = look.bold });
+	int px = look.text_px ? look.text_px : TEXT_PX;
+	/* The first text in a control is what it lines up by. */
+	if (ui->nodes[node].kind == K_SPACE && ui->layout[node].baseline < 0)
+		ui->layout[node].baseline =
+			(float)r.y + ((float)r.h - text_height(ui, px)) / 2 +
+			text_ascent(ui, px);
+	add_paint(ui, (struct paint){ .type = P_TEXT_IN,
+				      .node = node,
+				      .r = r,
+				      .argb = argb ? *argb :
+					      look.has_text ?
+						     look.text :
+						     ui->nodes[node].content,
+				      .text_at = at,
+				      .px = (unsigned char)px,
+				      .align = look.centre ? ALIGN_CENTER :
+					       look.right  ? ALIGN_RIGHT :
+							     ALIGN_LEFT,
+				      .bold = look.bold });
 }
 
 sw_rect sw_text_size_with(sw_ui *ui, const char *text, const sw_style *styles,

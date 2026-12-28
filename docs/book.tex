@@ -1958,7 +1958,7 @@ Width, height, limits on them, padding, gaps and insets use Tailwind 4 units of 
 \code{grow(n)}                      & take a share of the spare room, in proportion to \code{n} \\
 \code{flex\_1}                      & grow from zero, so siblings get equal sizes, but never smaller than the contents \\
 \code{justify.}                     & along the direction: \code{start}, \code{center}, \code{end}, \code{between} \\
-\code{items.}                       & across it: \code{start}, \code{center}, \code{end}, \code{stretch} \\
+\code{items.}                       & across it: \code{start}, \code{center}, \code{end}, \code{stretch}, or in a row, \code{baseline} \\
 \code{overflow\_y\_auto}            & scroll when the children don't fit \\
 \code{absolute}                     & lay it over its div, taking no room; see Section~\ref{sec:layers} \\
 \code{inset(n)}, \code{top(n)}, \ldots & how far an absolute one is from its div's edges: all, or \code{top}, \code{right}, \code{bottom}, \code{left} \\
@@ -2004,7 +2004,8 @@ it is bigger than its contents.
 
 Children stretch across by default: in a row, to the row's height, and in a column, to its width.
 Fixed-size children, such as bars, graphs and custom drawings, keep their own size. Use
-\code{sw\_s.items.center} to line up a row of mixed heights, such as a label next to a button.
+\code{sw\_s.items.center} to line up a row of mixed heights, such as a label next to a button. When text
+of different sizes is side by side, \code{sw\_s.items.baseline} looks better: it all stands on one line.
 
 \section{Scrolling}
 \code{sw\_s.overflow\_y\_auto} scrolls a column or a grid when its children overflow. Give the column a height,

@@ -482,12 +482,14 @@ struct sw__styles {
 	 * stretch across by default: with flex_row, children are as tall as
 	 * the row, with text at the top; stacked, as wide. Bars, graphs and
 	 * custom spaces keep their own size. Use items.center to line up a
-	 * row of mixed heights, such as a label next to a button. */
+	 * row of mixed heights, such as a label next to a button, and
+	 * items.baseline for text of different sizes, so that it all stands on
+	 * one line. */
 	struct {
 		sw_style start, center, end, between;
 	} justify;
 	struct {
-		sw_style start, center, end, stretch;
+		sw_style start, center, end, stretch, baseline;
 	} items;
 
 	/* Lay a widget over what came before it in its div, which is laid out as
@@ -1389,7 +1391,8 @@ static const struct sw__styles sw_s SW__UNUSED = {
 	.items = { .start = SW__IS(SW__ITEMS, 0),
 		   .center = SW__IS(SW__ITEMS, 1),
 		   .end = SW__IS(SW__ITEMS, 2),
-		   .stretch = SW__IS(SW__ITEMS, 4) },
+		   .stretch = SW__IS(SW__ITEMS, 4),
+		   .baseline = SW__IS(SW__ITEMS, 5) },
 	.absolute = SW__IS(SW__ABSOLUTE, 1),
 	.inset = sw__inset,
 	.inset_px = sw__inset_px,
