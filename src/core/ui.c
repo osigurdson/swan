@@ -1942,7 +1942,7 @@ const char *sw_prev_theme(sw_ui *ui)
 void sw_release_surfaces(sw_ui *ui)
 {
 	/* The next module is a new app, so its time starts at 0. */
-	ui->clock_started = false;
+	ui->shared->clock_started = false;
 	ui->time = 0;
 	if (ui->update_surfaces)
 		ui->update_surfaces(ui, true);
@@ -4733,12 +4733,13 @@ void ui_set_scale(sw_ui *ui, unsigned scale120)
 	ui->scale120 = scale120;
 }
 
-bool ui_init(sw_ui *ui, const sw_app *app)
+bool ui_open(sw_ui *ui, const sw_app *app, struct ui_shared *shared)
 {
 	const char *env = getenv("SWAN_THEME");
 	const char *debug = getenv("SWAN_DEBUG");
 
-	*ui = (sw_ui){ .app = app,
+	*ui = (sw_ui){ .shared = shared,
+		       .app = app,
 		       .width = app->width,
 		       .height = app->height,
 		       .scale120 = 120,
@@ -4772,8 +4773,10 @@ bool ui_init(sw_ui *ui, const sw_app *app)
 			return false;
 		}
 	} else {
-		system_theme_open(&ui->system);
-		ui->theme = &ui->system.theme;
+		struct system_theme *system = shared ? &shared->system :
+						       &ui->system;
+		system_theme_open(system);
+		ui->theme = &system->theme;
 	}
 
 	ui->font = tiny_font_open(font_default_data, font_default_size);

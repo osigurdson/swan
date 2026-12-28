@@ -127,18 +127,10 @@ struct held_key {
 };
 
 /* What a child surface needs from the window. Its code is linked only by apps
- * that call sw_surface_with. desktop.c uses the display and changed, which draws again. Empty in
- * screenshots. */
+ * that call sw_surface_with. Empty in screenshots. */
 struct surface_host {
-	struct wl_display *display;
-	struct wl_registry *registry;
-	uint32_t subcompositor_name;
-	struct wl_compositor *compositor;
 	struct wl_surface *parent;
-	struct wp_viewporter *viewporter;
 	int top;
-	void (*changed)(void *window);
-	void *window;
 };
 
 /* The desktop's theme, which apps without one of their own follow. */
@@ -154,6 +146,26 @@ struct system_theme {
 	int source; /* where it is from, or -1 for the default */
 };
 
+/* What belongs to the app, and is the same for all its windows. There is no
+ * connection in screenshots. */
+struct ui_shared {
+	struct wl_display *display;
+	struct wl_registry *registry;
+	uint32_t subcompositor_name;
+	struct wl_compositor *compositor;
+	struct wp_viewporter *viewporter;
+	/* Workspaces and the active window (desktop.c), linked and set up only
+	 * if the app asks for them. */
+	struct desktop *desktop;
+	void (*close_desktop)(struct ui_shared *);
+	void (*changed)(void *app); /* they did, so draw again */
+	void *app;
+	/* The app's clock, from its first frame. */
+	bool clock_started;
+	double clock_start;
+	struct system_theme system;
+};
+
 /* Sequential by default. Index previous entries only after a frame's
  * worth of searching out of order. */
 struct lookup {
@@ -162,24 +174,18 @@ struct lookup {
 };
 
 struct sw_ui {
+	struct ui_shared *shared; /* NULL in tests */
 	struct surface_host host;
 	struct surface_pool *surfaces;
 	/* Set by sw_surface_with, so other apps don't link what is behind it. */
 	void (*update_surfaces)(sw_ui *, bool closing);
 	bool surface_lost; /* one couldn't be shown again, so draw */
-	/* Workspaces and the active window (desktop.c), linked and set up only
-	 * if the app asks for them. */
-	struct desktop *desktop;
-	void (*close_desktop)(sw_ui *);
-	/* The app's clock. The window sets time before each frame. */
-	bool clock_started;
-	double clock_start;
-	float time;
+	float time; /* by the app's clock; the window sets it before each frame */
 	const sw_app *app;
 	const char *name;
 	const sw_theme *theme;
 	const sw_theme *next_theme; /* from sw_set_theme */
-	struct system_theme system; /* theme points into it to follow it */
+	struct system_theme system; /* used instead of shared's without one */
 	struct tiny_font *font;
 	unsigned scale120; /* 120 is 1x, 180 is 1.5x */
 	int width, height; /* the window, in logical pixels */
@@ -323,8 +329,14 @@ void ui_free_fields(sw_ui *ui);
 bool ui_edit_buffer(sw_ui *ui, uint64_t id, char *text, size_t capacity);
 
 /* Pick the theme (SWAN_THEME, the app's, the desktop's) and open the font. Prints why
- * and returns false if it can't. */
-bool ui_init(sw_ui *ui, const sw_app *app);
+ * and returns false if it can't. To follow the desktop's theme, ui->theme points
+ * into shared. */
+bool ui_open(sw_ui *ui, const sw_app *app, struct ui_shared *shared);
+/* A ui on its own, as in the tests. */
+static inline bool ui_init(sw_ui *ui, const sw_app *app)
+{
+	return ui_open(ui, app, NULL);
+}
 void sw__fit(sw_ui *ui);
 bool sw__fit_again(sw_ui *ui);
 struct io_loop;

@@ -35,26 +35,28 @@ static void child_destroy(struct child_surface *child)
 
 static struct child_surface *child_create(sw_ui *ui)
 {
-	struct surface_host *h = &ui->host;
+	struct ui_shared *shared = ui->shared;
+	struct wl_surface *parent = ui->host.parent;
 	struct child_surface *child = calloc(1, sizeof *child);
 	if (!child)
 		return NULL;
-	child->target.display = h->display;
+	child->target.display = shared->display;
 	struct wl_surface *surface =
-		wl_compositor_create_surface(h->compositor);
+		wl_compositor_create_surface(shared->compositor);
 	if (!surface)
 		goto fail;
 	child->target.surface = surface;
 	child->sub = wl_subcompositor_get_subsurface(ui->surfaces->manager,
-						     surface, h->parent);
+						     surface, parent);
 	if (!child->sub)
 		goto fail;
-	wl_subsurface_place_below(child->sub, h->parent);
-	child->viewport = wp_viewporter_get_viewport(h->viewporter, surface);
+	wl_subsurface_place_below(child->sub, parent);
+	child->viewport =
+		wp_viewporter_get_viewport(shared->viewporter, surface);
 	if (!child->viewport)
 		goto fail;
 	struct wl_region *empty_input =
-		wl_compositor_create_region(h->compositor);
+		wl_compositor_create_region(shared->compositor);
 	if (!empty_input)
 		goto fail;
 	wl_surface_set_input_region(surface, empty_input);
@@ -150,7 +152,7 @@ static void children_update(sw_ui *ui, bool closing)
 	struct surface_pool *pool = ui->surfaces;
 	pool->cursor = &pool->first;
 	if (!closing && pool->manager &&
-	    pool->backend->available(ui->host.display))
+	    pool->backend->available(ui->shared->display))
 		sw__place_surfaces(ui, child_present);
 	while (*pool->cursor) {
 		struct child_surface *child = *pool->cursor;
@@ -179,7 +181,7 @@ void sw_surface_with(sw_ui *ui, const sw_drawing *drawing,
 {
 	sw_custom_with(ui, drawing, styles, count);
 	sw__default_size(ui, 300, 150); /* as a browser's canvas */
-	struct surface_host *h = &ui->host;
+	struct ui_shared *shared = ui->shared;
 	if (!backend || !backend->present || !backend->available)
 		return;
 	if (backend->moves && backend->moves(drawing->data))
@@ -192,12 +194,12 @@ void sw_surface_with(sw_ui *ui, const sw_drawing *drawing,
 		ui->surfaces = pool;
 		ui->update_surfaces = update_hook;
 	}
-	if (!h->parent || !h->subcompositor_name || !h->viewporter ||
-	    backend != ui->surfaces->backend)
+	if (!ui->host.parent || !shared->subcompositor_name ||
+	    !shared->viewporter || backend != ui->surfaces->backend)
 		return;
 	if (!ui->surfaces->manager)
-		ui->surfaces->manager =
-			wl_registry_bind(h->registry, h->subcompositor_name,
-					 &wl_subcompositor_interface, 1);
+		ui->surfaces->manager = wl_registry_bind(
+			shared->registry, shared->subcompositor_name,
+			&wl_subcompositor_interface, 1);
 	sw__surface_node(ui);
 }

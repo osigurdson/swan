@@ -87,18 +87,15 @@ struct app_run {
 	const sw_app *app;
 	struct io_loop loop;
 	sw_io io, app_io; /* our own events, and the app's */
+	struct ui_shared shared;
 	struct window window;
 	bool running;
 	bool debug; /* SWAN_DEBUG=1 logs each frame and what caused it */
 
-	/* Wayland objects. */
-	struct wl_display *display;
-	struct wl_registry *registry;
-	struct wl_compositor *compositor;
+	/* The rest of the Wayland objects are in shared. */
 	struct wl_shm *shm;
 	struct xdg_wm_base *wm_base;
 	struct zxdg_decoration_manager_v1 *manager;
-	struct wp_viewporter *viewporter;
 	struct wp_fractional_scale_manager_v1 *scale_manager;
 	struct wp_cursor_shape_manager_v1 *cursor_manager;
 
@@ -1443,13 +1440,13 @@ static void registry_global(void *data, struct wl_registry *registry,
 
 	if (strcmp(interface, wl_compositor_interface.name) == 0) {
 		/* Version 6 sends the preferred integer scale. */
-		win->run->compositor = wl_registry_bind(
+		win->run->shared.compositor = wl_registry_bind(
 			registry, name, &wl_compositor_interface,
 			version < 6 ? version : 6);
 	} else if (strcmp(interface, "wl_subcompositor") == 0) {
-		win->ui.host.subcompositor_name = name;
+		win->run->shared.subcompositor_name = name;
 	} else if (strcmp(interface, wp_viewporter_interface.name) == 0) {
-		win->run->viewporter = wl_registry_bind(
+		win->run->shared.viewporter = wl_registry_bind(
 			registry, name, &wp_viewporter_interface, 1);
 	} else if (strcmp(interface,
 			  wp_fractional_scale_manager_v1_interface.name) == 0) {
@@ -1508,10 +1505,11 @@ static void cleanup(struct window *win)
 	release_keyboard(win);
 	io_loop_close(&win->run->loop);
 	clipboard_close(&win->run->clipboard);
-	if (win->ui.close_desktop) {
-		win->ui.close_desktop(&win->ui);
+	if (win->run->shared.close_desktop) {
+		win->run->shared.close_desktop(&win->run->shared);
 	}
 	ui_free(&win->ui);
+	system_theme_close(&win->run->shared.system);
 	if (win->frame) {
 		wl_callback_destroy(win->frame);
 	}
@@ -1540,8 +1538,8 @@ static void cleanup(struct window *win)
 	if (win->run->scale_manager) {
 		wp_fractional_scale_manager_v1_destroy(win->run->scale_manager);
 	}
-	if (win->run->viewporter) {
-		wp_viewporter_destroy(win->run->viewporter);
+	if (win->run->shared.viewporter) {
+		wp_viewporter_destroy(win->run->shared.viewporter);
 	}
 	if (win->run->cursor_device) {
 		wp_cursor_shape_device_v1_destroy(win->run->cursor_device);
@@ -1561,14 +1559,14 @@ static void cleanup(struct window *win)
 	if (win->run->shm) {
 		wl_shm_destroy(win->run->shm);
 	}
-	if (win->run->compositor) {
-		wl_compositor_destroy(win->run->compositor);
+	if (win->run->shared.compositor) {
+		wl_compositor_destroy(win->run->shared.compositor);
 	}
-	if (win->run->registry) {
-		wl_registry_destroy(win->run->registry);
+	if (win->run->shared.registry) {
+		wl_registry_destroy(win->run->shared.registry);
 	}
-	if (win->run->display) {
-		wl_display_disconnect(win->run->display);
+	if (win->run->shared.display) {
+		wl_display_disconnect(win->run->shared.display);
 	}
 }
 
@@ -1602,21 +1600,23 @@ static bool check_app(const sw_app *app)
 
 static bool wayland_connect(struct window *win)
 {
-	win->run->display = wl_display_connect(NULL);
-	if (!win->run->display) {
+	win->run->shared.display = wl_display_connect(NULL);
+	if (!win->run->shared.display) {
 		fail("can't connect to a Wayland display; is WAYLAND_DISPLAY set?");
 		return false;
 	}
-	win->run->registry = wl_display_get_registry(win->run->display);
-	wl_registry_add_listener(win->run->registry, &registry_listener, win);
+	win->run->shared.registry =
+		wl_display_get_registry(win->run->shared.display);
+	wl_registry_add_listener(win->run->shared.registry, &registry_listener,
+				 win);
 	/* One roundtrip for the globals, one for the seat's capabilities. */
-	wl_display_roundtrip(win->run->display);
-	wl_display_roundtrip(win->run->display);
+	wl_display_roundtrip(win->run->shared.display);
+	wl_display_roundtrip(win->run->shared.display);
 
-	const char *missing = !win->run->compositor ? "wl_compositor" :
-			      !win->run->shm	    ? "wl_shm" :
-			      !win->run->wm_base    ? "xdg_wm_base" :
-						      NULL;
+	const char *missing = !win->run->shared.compositor ? "wl_compositor" :
+			      !win->run->shm		   ? "wl_shm" :
+			      !win->run->wm_base	   ? "xdg_wm_base" :
+							     NULL;
 	if (missing) {
 		fail("the compositor doesn't offer %s", missing);
 		return false;
@@ -1698,17 +1698,15 @@ static const struct wl_surface_listener surface_listener = {
 
 static void open_window(struct window *win)
 {
-	win->surface = wl_compositor_create_surface(win->run->compositor);
-	win->ui.host.registry = win->run->registry;
+	win->surface =
+		wl_compositor_create_surface(win->run->shared.compositor);
 	win->ui.host.parent = win->surface;
-	win->ui.host.compositor = win->run->compositor;
-	win->ui.host.viewporter = win->run->viewporter;
 	wl_surface_add_listener(win->surface, &surface_listener, win);
 	/* Fractional scaling needs both protocols: one reports the scale, the
 	 * other lets a larger buffer cover the same logical size. */
-	if (win->run->viewporter && win->run->scale_manager) {
-		win->viewport = wp_viewporter_get_viewport(win->run->viewporter,
-							   win->surface);
+	if (win->run->shared.viewporter && win->run->scale_manager) {
+		win->viewport = wp_viewporter_get_viewport(
+			win->run->shared.viewporter, win->surface);
 		win->fractional_scale =
 			wp_fractional_scale_manager_v1_get_fractional_scale(
 				win->run->scale_manager, win->surface);
@@ -1760,11 +1758,11 @@ static void show_frame(struct window *win)
 	double now = now_seconds();
 
 	win->last_frame = io_now();
-	if (!ui->clock_started) {
-		ui->clock_started = true;
-		ui->clock_start = now;
+	if (!ui->shared->clock_started) {
+		ui->shared->clock_started = true;
+		ui->shared->clock_start = now;
 	}
-	ui->time = (float)(now - ui->clock_start);
+	ui->time = (float)(now - ui->shared->clock_start);
 	run_steps(win);
 	if (win->needs_redraw) {
 		redraw(win);
@@ -1801,11 +1799,11 @@ static bool theme_touched(sw_io *io, void *window, ptrdiff_t n);
 
 static void watch_theme(struct window *win)
 {
-	if (win->ui.system.fd >= 0) {
-		win->run->theme_read = sw_read(&win->run->io, win->ui.system.fd,
-					       win->run->theme_events,
-					       sizeof win->run->theme_events,
-					       theme_touched);
+	if (win->run->shared.system.fd >= 0) {
+		win->run->theme_read =
+			sw_read(&win->run->io, win->run->shared.system.fd,
+				win->run->theme_events,
+				sizeof win->run->theme_events, theme_touched);
 	}
 }
 
@@ -1820,8 +1818,8 @@ static bool theme_touched(sw_io *io, void *window, ptrdiff_t n)
 	if (n <= 0) {
 		return false;
 	}
-	if (!system_theme_changed(&win->ui.system, win->run->theme_events,
-				  (size_t)n)) {
+	if (!system_theme_changed(&win->run->shared.system,
+				  win->run->theme_events, (size_t)n)) {
 		watch_theme(win);
 		return false;
 	}
@@ -1839,7 +1837,7 @@ static bool theme_touched(sw_io *io, void *window, ptrdiff_t n)
  * app has chosen one. The read ends before its descriptor is closed. */
 static void follow_theme(struct window *win)
 {
-	struct system_theme *system = &win->ui.system;
+	struct system_theme *system = &win->run->shared.system;
 
 	if (win->ui.theme != &system->theme) {
 		if (system->fd >= 0) {
@@ -1860,12 +1858,12 @@ static void follow_theme(struct window *win)
 /* Wait for Wayland events, the app's events or a deadline, then dispatch. */
 static bool wait_and_dispatch(struct window *win)
 {
-	while (wl_display_prepare_read(win->run->display) != 0) {
-		if (wl_display_dispatch_pending(win->run->display) < 0) {
+	while (wl_display_prepare_read(win->run->shared.display) != 0) {
+		if (wl_display_dispatch_pending(win->run->shared.display) < 0) {
 			return false;
 		}
 	}
-	wl_display_flush(win->run->display);
+	wl_display_flush(win->run->shared.display);
 
 	/* Wake for a frame held back by the cap, or the text field. io_wait
 	 * adds the app's timers. */
@@ -1890,20 +1888,20 @@ static bool wait_and_dispatch(struct window *win)
 
 	bool display;
 	int error = io_wait(&win->run->loop,
-			    wl_display_get_fd(win->run->display), wake,
+			    wl_display_get_fd(win->run->shared.display), wake,
 			    &display);
 	if (display) {
-		if (wl_display_read_events(win->run->display) < 0) {
+		if (wl_display_read_events(win->run->shared.display) < 0) {
 			return false;
 		}
 	} else {
-		wl_display_cancel_read(win->run->display);
+		wl_display_cancel_read(win->run->shared.display);
 	}
 	if (error < 0) {
 		fail("waiting on io_uring failed: %s", strerror(-error));
 		return false;
 	}
-	if (wl_display_dispatch_pending(win->run->display) < 0) {
+	if (wl_display_dispatch_pending(win->run->shared.display) < 0) {
 		return false;
 	}
 
@@ -1954,7 +1952,8 @@ static int run_app(const sw_app *app, const struct shot_tools *tools)
 	run->clipboard.io = &run->io;
 	run->clipboard.pasted = pasted;
 	int status = 0;
-	if (!ui_init(&win->ui, app)) {
+	run->shared.system.fd = -1;
+	if (!ui_open(&win->ui, app, &run->shared)) {
 		status = 1;
 		goto done;
 	}
@@ -1984,9 +1983,8 @@ static int run_app(const sw_app *app, const struct shot_tools *tools)
 		status = 1;
 		goto done;
 	}
-	win->ui.host.display = run->display;
-	win->ui.host.window = win;
-	win->ui.host.changed = desktop_changed;
+	run->shared.app = win;
+	run->shared.changed = desktop_changed;
 
 	/* Run new timers once before the first frame, so draw starts from
 	 * real state. */

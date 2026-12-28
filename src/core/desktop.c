@@ -42,7 +42,7 @@ struct desk_window {
 };
 
 struct desktop {
-	const struct surface_host *host;
+	const struct ui_shared *shared;
 	bool binding; /* in draw, so what changes is about to be drawn */
 	uint64_t last_id;
 
@@ -62,7 +62,7 @@ struct desktop {
 static void desk_changed(const struct desktop *d)
 {
 	if (!d->binding)
-		d->host->changed(d->host->window);
+		d->shared->changed(d->shared->app);
 }
 
 static void desk_set_text(char **to, const char *text)
@@ -527,30 +527,33 @@ static const struct wl_registry_listener desk_registry_listener = {
 	.global_remove = desk_global_remove,
 };
 
-static void desk_close(sw_ui *ui)
+static void desk_close(struct ui_shared *shared)
 {
-	struct desktop *d = ui->desktop;
+	struct desktop *d = shared->desktop;
 	desk_close_spaces(d);
 	desk_close_windows(d);
 	free(d->title);
 	free(d);
-	ui->desktop = NULL;
+	shared->desktop = NULL;
 }
 
 /* Read through a volatile, as in surface.c, so that apps which never ask don't
  * link this. */
-static void (*const volatile desk_close_hook)(sw_ui *) = desk_close;
+static void (*const volatile desk_close_hook)(struct ui_shared *) = desk_close;
 
 static struct desktop *desk_open(sw_ui *ui)
 {
-	if (!ui->desktop && ui->host.display) {
-		ui->desktop = calloc(1, sizeof *ui->desktop);
-		if (ui->desktop) {
-			ui->desktop->host = &ui->host;
-			ui->close_desktop = desk_close_hook;
+	struct ui_shared *shared = ui->shared;
+	if (!shared || !shared->display)
+		return NULL;
+	if (!shared->desktop) {
+		shared->desktop = calloc(1, sizeof *shared->desktop);
+		if (shared->desktop) {
+			shared->desktop->shared = shared;
+			shared->close_desktop = desk_close_hook;
 		}
 	}
-	return ui->desktop;
+	return shared->desktop;
 }
 
 static void desk_use_queue(struct desktop *d, struct wl_event_queue *queue)
@@ -571,11 +574,11 @@ static void desk_use_queue(struct desktop *d, struct wl_event_queue *queue)
  * frame is right. This runs in draw, when the window's own events mustn't be
  * handled, so it waits on a queue of its own. Afterwards that queue is empty and
  * everything moves to the window's. */
-static void desk_bind(sw_ui *ui, struct wl_proxy **manager,
+static void desk_bind(struct desktop *d, struct wl_proxy **manager,
 		      const struct wl_interface *interface, uint32_t version,
 		      const void *listener)
 {
-	struct wl_display *display = ui->host.display;
+	struct wl_display *display = d->shared->display;
 	struct desk_find find = { .interface = interface->name };
 	struct wl_event_queue *queue = wl_display_create_queue(display);
 	struct wl_display *wrapper = wl_proxy_create_wrapper(display);
@@ -595,12 +598,11 @@ static void desk_bind(sw_ui *ui, struct wl_proxy **manager,
 			registry, find.name, interface,
 			find.version < version ? find.version : version);
 	if (*manager) {
-		wl_proxy_add_listener(*manager, (void (**)(void))listener,
-				      ui->desktop);
-		ui->desktop->binding = true;
+		wl_proxy_add_listener(*manager, (void (**)(void))listener, d);
+		d->binding = true;
 		wl_display_roundtrip_queue(display, queue);
-		ui->desktop->binding = false;
-		desk_use_queue(ui->desktop, NULL);
+		d->binding = false;
+		desk_use_queue(d, NULL);
 	}
 	if (registry)
 		wl_registry_destroy(registry);
@@ -616,8 +618,8 @@ int sw_workspaces(sw_ui *ui, const sw_workspace **list)
 	*list = NULL;
 	if (d && !d->asked_spaces) {
 		d->asked_spaces = true;
-		desk_bind(ui, &d->spaces, &ext_workspace_manager_v1_interface,
-			  1, &desk_spaces_listener);
+		desk_bind(d, &d->spaces, &ext_workspace_manager_v1_interface, 1,
+			  &desk_spaces_listener);
 	}
 	if (!d || !d->spaces)
 		return -1;
@@ -627,7 +629,7 @@ int sw_workspaces(sw_ui *ui, const sw_workspace **list)
 
 void sw_go_to_workspace(sw_ui *ui, uint64_t id)
 {
-	struct desktop *d = ui->desktop;
+	struct desktop *d = ui->shared ? ui->shared->desktop : NULL;
 	for (struct desk_space *s = d ? d->first_space : NULL; s; s = s->next) {
 		if (s->id == id) {
 			ext_workspace_handle_v1_activate(s->handle);
@@ -643,7 +645,7 @@ const char *sw_active_title(sw_ui *ui)
 	struct desktop *d = desk_open(ui);
 	if (d && !d->asked_windows) {
 		d->asked_windows = true;
-		desk_bind(ui, &d->windows,
+		desk_bind(d, &d->windows,
 			  &zwlr_foreign_toplevel_manager_v1_interface, 3,
 			  &desk_windows_listener);
 	}
