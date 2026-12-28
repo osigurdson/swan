@@ -120,7 +120,8 @@ struct held_key {
 };
 
 /* What a child surface needs from the window. Its code is linked only by apps
- * that call sw_surface_with. Empty in screenshots. */
+ * that call sw_surface_with. desktop.c uses the display and changed, which draws again. Empty in
+ * screenshots. */
 struct surface_host {
 	struct wl_display *display;
 	struct wl_registry *registry;
@@ -129,6 +130,8 @@ struct surface_host {
 	struct wl_surface *parent;
 	struct wp_viewporter *viewporter;
 	int top;
+	void (*changed)(void *window);
+	void *window;
 };
 
 /* The desktop's theme, which apps without one of their own follow. */
@@ -157,6 +160,10 @@ struct sw_ui {
 	/* Set by sw_surface_with, so other apps don't link what is behind it. */
 	void (*update_surfaces)(sw_ui *, bool closing);
 	bool surface_lost; /* one couldn't be shown again, so draw */
+	/* Workspaces and the active window (desktop.c), linked and set up only
+	 * if the app asks for them. */
+	struct desktop *desktop;
+	void (*close_desktop)(sw_ui *);
 	/* The app's clock. The window sets time before each frame. */
 	bool clock_started;
 	double clock_start;

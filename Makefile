@@ -24,18 +24,22 @@ WAYLAND_LIBS := $(shell $(PKG_CONFIG) --libs wayland-client xkbcommon)
 PROTOCOLS_DIR := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols)
 
 # Cursor-shape refers to the tablet-tool interface, so its glue is needed too.
-PROTOCOLS := xdg-shell xdg-decoration-unstable-v1 viewporter fractional-scale-v1 cursor-shape-v1 tablet-unstable-v2
+PROTOCOLS := xdg-shell xdg-decoration-unstable-v1 viewporter fractional-scale-v1 cursor-shape-v1 tablet-unstable-v2 \
+	ext-workspace-v1 wlr-foreign-toplevel-management-unstable-v1
 xdg-shell_XML := $(PROTOCOLS_DIR)/stable/xdg-shell/xdg-shell.xml
 xdg-decoration-unstable-v1_XML := $(PROTOCOLS_DIR)/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
 viewporter_XML := $(PROTOCOLS_DIR)/stable/viewporter/viewporter.xml
 fractional-scale-v1_XML := $(PROTOCOLS_DIR)/staging/fractional-scale/fractional-scale-v1.xml
 cursor-shape-v1_XML := $(PROTOCOLS_DIR)/staging/cursor-shape/cursor-shape-v1.xml
 tablet-unstable-v2_XML := $(PROTOCOLS_DIR)/unstable/tablet/tablet-unstable-v2.xml
+# These two are in the repository, as few distributions have both.
+ext-workspace-v1_XML := third_party/wayland/ext-workspace-v1.xml
+wlr-foreign-toplevel-management-unstable-v1_XML := third_party/wayland/wlr-foreign-toplevel-management-unstable-v1.xml
 PROTOCOL_HEADERS := $(PROTOCOLS:%=$(GEN)/%-client-protocol.h)
 PROTOCOL_OBJECTS := $(PROTOCOLS:%=$(OBJ)/%-protocol.o)
 
 LIB := $(BUILD)/libswan.a
-SOURCES := src/core/swan.c src/core/io.c src/core/keep.c src/core/surface.c src/core/shot.c src/core/clipboard.c src/core/compose.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
+SOURCES := src/core/swan.c src/core/io.c src/core/keep.c src/core/surface.c src/core/desktop.c src/core/shot.c src/core/clipboard.c src/core/compose.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
 # The part of liburing that src/core/io.c uses, compiled in (third_party/liburing).
 URING := third_party/liburing
 URING_SOURCES := $(URING)/setup.c $(URING)/queue.c $(URING)/register.c
@@ -130,7 +134,7 @@ examples-release:
 # These need slangc and a working Vulkan device, unlike the CPU test suite, and
 # test-presentation needs sway too. Try make -j4 test-presentation.
 SHADER_TESTS := cli-shaders cli-project-shaders
-WAYLAND_TESTS := wayland-shaders wayland-layers wayland-pointer wayland-fps wayland-themes wayland-keep wayland-compose
+WAYLAND_TESTS := wayland-shaders wayland-layers wayland-pointer wayland-fps wayland-themes wayland-keep wayland-compose wayland-desktop
 .PHONY: $(SHADER_TESTS) $(WAYLAND_TESTS)
 test-shaders: $(SHADER_TESTS)
 test-presentation: $(WAYLAND_TESTS)
@@ -338,7 +342,7 @@ check-gc: dist
 		$(CC) -std=c11 -O2 -I$(DIST) -o $(BUILD)/gc-$$e $$source $(AMALGAMATION_O) \
 			$(WAYLAND_LIBS) -lm -Wl,--gc-sections; \
 		found=$$($(NM) --defined-only $(BUILD)/gc-$$e | \
-			awk '$$3 ~ /^(children_update|swc_(graph_with|waveform_with)|swansys_.*|(sw_)?keep_.*)$$/ {print $$3}' | sort | paste -sd ' ' -); \
+			awk '$$3 ~ /^(children_update|swc_(graph_with|waveform_with)|swansys_.*|(sw_)?keep_.*|desk_.*)$$/ {print $$3}' | sort | paste -sd ' ' -); \
 		if [ "$$found" != "$$expected" ]; then \
 			echo "check: $$e linked [$$found], expected [$$expected]"; exit 1; \
 		fi; \
@@ -471,7 +475,7 @@ compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(SYSTEM_SOURCES) $(wildcard
 	@echo "wrote $@"
 
 # tiny-font.c keeps mib's formatting so it stays easy to compare with mib.
-FORMAT_FILES := $(SYSTEM_SOURCES) $(wildcard src/system/*.h) include/swan-system.h src/core/swan.c src/core/io.c src/core/keep.c src/core/surface.c src/core/clipboard.c src/core/compose.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c cli/templates/starter.c cli/templates/hot-host.c cli/templates/shader-runtime.c cli/templates/shader-runtime.h cli/templates/shader-present.h $(wildcard src/components/*.c) $(COMPONENT_HEADERS) $(filter-out src/core/tiny-font.h,$(wildcard src/core/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
+FORMAT_FILES := $(SYSTEM_SOURCES) $(wildcard src/system/*.h) include/swan-system.h src/core/swan.c src/core/io.c src/core/keep.c src/core/surface.c src/core/desktop.c src/core/clipboard.c src/core/compose.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c cli/templates/starter.c cli/templates/hot-host.c cli/templates/shader-runtime.c cli/templates/shader-runtime.h cli/templates/shader-present.h $(wildcard src/components/*.c) $(COMPONENT_HEADERS) $(filter-out src/core/tiny-font.h,$(wildcard src/core/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
 format:
 	$(CLANG_FORMAT) -i $(FORMAT_FILES)
 format-check:

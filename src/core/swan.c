@@ -1483,6 +1483,9 @@ static void cleanup(struct window *win)
 	release_keyboard(win);
 	io_loop_close(&win->loop);
 	clipboard_close(&win->clipboard);
+	if (win->ui.close_desktop) {
+		win->ui.close_desktop(&win->ui);
+	}
 	ui_free(&win->ui);
 	if (win->frame) {
 		wl_callback_destroy(win->frame);
@@ -1671,7 +1674,6 @@ static const struct wl_surface_listener surface_listener = {
 static void open_window(struct window *win)
 {
 	win->surface = wl_compositor_create_surface(win->compositor);
-	win->ui.host.display = win->display;
 	win->ui.host.registry = win->registry;
 	win->ui.host.parent = win->surface;
 	win->ui.host.compositor = win->compositor;
@@ -1899,6 +1901,11 @@ static bool wait_and_dispatch(struct window *win)
 	return true;
 }
 
+static void desktop_changed(void *window)
+{
+	request_redraw(window, CAUSE_EVENT);
+}
+
 int sw_run(const sw_app *app)
 {
 	if (!check_app(app)) {
@@ -1947,6 +1954,9 @@ int sw_run(const sw_app *app)
 		status = 1;
 		goto done;
 	}
+	win->ui.host.display = win->display;
+	win->ui.host.window = win;
+	win->ui.host.changed = desktop_changed;
 
 	/* Run new timers once before the first frame, so draw starts from
 	 * real state. */

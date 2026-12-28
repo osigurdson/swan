@@ -269,6 +269,34 @@ void sw_keep_choice(sw_io *io, const char *name, const char *const *choices,
  * draw runs again with the actual size before painting. */
 sw_rect sw_window_rect(sw_ui *ui);
 
+/* The desktop, for bars. Swan draws again when any of this changes.
+ *
+ * Hyprland, Sway and niri are known to have both. Elsewhere, and in
+ * SWAN_SHOT, there may be neither. */
+
+typedef struct sw_workspace {
+	uint64_t id; /* for sw_key and sw_go_to_workspace; not used again */
+	const char *name;
+	bool active; /* shown now; with several monitors, one is on each */
+	bool urgent; /* a window there wants attention */
+} sw_workspace;
+
+/* The workspaces of all monitors, in order. Returns how many, or -1 if the
+ * compositor doesn't say. The list is valid until draw returns.
+ *
+ *     const sw_workspace *w;
+ *     int count = sw_workspaces(ui, &w);
+ *     for (int i = 0; i < count; i++)
+ *       sw_key(ui, w[i].id)
+ *         if (sw_btn(ui, w[i].name, w[i].active ? sw_s.primary : sw_s.ghost))
+ *           sw_go_to_workspace(ui, w[i].id); */
+int sw_workspaces(sw_ui *ui, const sw_workspace **list);
+/* Ask the compositor to show one. Does nothing if it has gone. */
+void sw_go_to_workspace(sw_ui *ui, uint64_t id);
+/* The title of the window with the focus, which can be this one. "" if there
+ * is none, or the compositor doesn't say. Valid until draw returns. */
+const char *sw_active_title(sw_ui *ui);
+
 /* Choose a layout by the window's width, as Tailwind's prefixes do. Each is
  * true from its size up, so sm:flex-row is
  *
