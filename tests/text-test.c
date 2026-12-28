@@ -150,6 +150,7 @@ static const char *const languages[] = {
 	"Љубазни фењерџија чађавог лица ђћ", /* Serbian */
 	"Do bạch kim rất quý nên sẽ dùng để lắp vô xương ừởẵ", /* Vietnamese */
 	"“Curly” ‘quotes’ – € ₴ ₽ ₫ … ← ↑ → ↓ · × °",
+	"√2 ≈ 1.41 ≠ ∞, −3 ≤ x ≥ 5÷2, 10⁰¹²³⁴⁵⁶⁷⁸⁹",
 };
 #define LANGUAGES (int)(sizeof languages / sizeof *languages)
 

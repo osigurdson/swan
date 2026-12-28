@@ -3002,6 +3002,41 @@
       "commands": 7
     },
     {
+      "codepoint": "U+2070",
+      "source_glyph": "uni2070",
+      "commands": 24
+    },
+    {
+      "codepoint": "U+2074",
+      "source_glyph": "uni2074",
+      "commands": 13
+    },
+    {
+      "codepoint": "U+2075",
+      "source_glyph": "uni2075",
+      "commands": 22
+    },
+    {
+      "codepoint": "U+2076",
+      "source_glyph": "uni2076",
+      "commands": 24
+    },
+    {
+      "codepoint": "U+2077",
+      "source_glyph": "uni2077",
+      "commands": 10
+    },
+    {
+      "codepoint": "U+2078",
+      "source_glyph": "uni2078",
+      "commands": 40
+    },
+    {
+      "codepoint": "U+2079",
+      "source_glyph": "uni2079",
+      "commands": 25
+    },
+    {
       "codepoint": "U+20AB",
       "source_glyph": "dong",
       "commands": 44
@@ -3045,6 +3080,41 @@
       "codepoint": "U+2193",
       "source_glyph": "arrowdown",
       "commands": 14
+    },
+    {
+      "codepoint": "U+2212",
+      "source_glyph": "minus",
+      "commands": 5
+    },
+    {
+      "codepoint": "U+221A",
+      "source_glyph": "radical",
+      "commands": 15
+    },
+    {
+      "codepoint": "U+221E",
+      "source_glyph": "infinity",
+      "commands": 48
+    },
+    {
+      "codepoint": "U+2248",
+      "source_glyph": "approxequal",
+      "commands": 46
+    },
+    {
+      "codepoint": "U+2260",
+      "source_glyph": "notequal",
+      "commands": 21
+    },
+    {
+      "codepoint": "U+2264",
+      "source_glyph": "lessequal",
+      "commands": 17
+    },
+    {
+      "codepoint": "U+2265",
+      "source_glyph": "greaterequal",
+      "commands": 17
     },
     {
       "codepoint": "U+2500",
