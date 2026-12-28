@@ -217,6 +217,39 @@ int sw_run(const sw_app *app);
  * so that others leave out the code. */
 int sw_run_shot(const sw_app *app);
 
+/* Docking: a bar at an edge of the screen, or something small in a corner. */
+typedef enum sw_dock_place {
+	SW_DOCK_TOP = 1,
+	SW_DOCK_BOTTOM,
+	SW_DOCK_LEFT,
+	SW_DOCK_RIGHT,
+	SW_DOCK_TOP_LEFT,
+	SW_DOCK_TOP_RIGHT,
+	SW_DOCK_BOTTOM_LEFT,
+	SW_DOCK_BOTTOM_RIGHT,
+} sw_dock_place;
+
+/* Make the app's window a dock. Call it from start:
+ *
+ *     static void start(sw_io *io, void *data) { sw_dock(io, SW_DOCK_TOP); }
+ *
+ * An edge is a bar: other windows keep clear of it. If the app has no size, it
+ * is as long as the edge, and as thick as its content; sw_app's width or height
+ * makes it shorter, in the middle. A corner is over other windows, and is the
+ * size of its content if the app has none. As in any window, content that grows
+ * later needs a size from the start. With sw_s.bg.transparent for the window
+ * that is no loss: what is empty isn't seen, and lets the mouse through.
+ *
+ * A dock has no title bar. Clicking it leaves the keyboard where it was, unless
+ * it has a text field, so sw_shortcut does nothing in one without. When its
+ * monitor is unplugged it moves to another. The compositor chooses the monitor,
+ * unless the SWAN_MONITOR environment variable names one, such as DP-3: then it
+ * waits for that one. Later calls, from a callback, move it.
+ *
+ * Hyprland, Sway, niri and KDE have docks. GNOME doesn't: there it is an
+ * ordinary window. */
+void sw_dock(sw_io *io, sw_dock_place place);
+
 /* Seconds since the app's first frame: the same clock as f.time in a shader. It
  * stays the same throughout a frame. To show how long ago something happened,
  * keep the time it did. */

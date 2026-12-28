@@ -50,6 +50,7 @@ make showcase      # builds the showcase apps, skipping those whose libraries ar
 make test-shaders test-presentation  # if you touched shaders; needs slangc, Vulkan and sway
 make wayland-desktop wayland-copy  # if you touched workspaces or the clipboard; needs sway
 make wayland-transparent  # if you touched transparent windows; needs sway
+make wayland-dock  # if you touched sw_dock or opening windows; needs sway and grim
 make test-volume   # if you touched the volume; needs pipewire-pulse and bwrap
 make format        # clang-format (make format-check only reports)
 make golden        # rewrite golden images, only after a deliberate visual change

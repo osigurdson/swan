@@ -1,4 +1,4 @@
-/* swan: one regular xdg-shell window drawn into wl_shm, input, and the event
+/* swan: one window (xdg-shell, or a dock from dock.c) drawn into wl_shm, input, and the event
  * loop. The frame (widgets, layout, painting) lives in ui.c, and the
  * io_uring that everything waits on lives in io.c.
  *
@@ -6,12 +6,8 @@
  * rest of the library's symbols. */
 #define _GNU_SOURCE
 #include "swan.h"
-#include "ui.h"
-#include "io.h"
-#include "titlebar.h"
+#include "window.h"
 #include "xdg-decoration-unstable-v1-client-protocol.h"
-#include "clipboard.h"
-#include "compose.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
@@ -27,10 +23,8 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
-#include <xkbcommon/xkbcommon.h>
 
 enum {
-	BUFFERS = 2,
 	/* Unless the app sets max_fps: plenty for panels and small apps, and
 	 * half the work of following a 60 Hz display. */
 	DEFAULT_FPS = 30,
@@ -38,100 +32,6 @@ enum {
 	 * stopped for this long, in ms, but don't wait forever. */
 	THEME_SETTLES = 50,
 	THEME_LATEST = 500,
-};
-
-struct buffer {
-	struct wl_buffer *wl;
-	uint32_t *pixels;
-	size_t size;
-	int width, height;
-	bool busy;
-	struct frame_cache cache;
-};
-
-/* One window, and what is on it. */
-struct window {
-	struct app_run *run;
-	sw_ui ui;
-	int want_width, want_height; /* the logical size we ask for */
-
-	/* The rest is for as long as it is open: close_window clears it. */
-	struct wl_surface *surface;
-	struct wp_viewport *viewport;
-	struct wp_fractional_scale_v1 *fractional_scale;
-	struct xdg_surface *xdg_surface;
-	struct xdg_toplevel *toplevel;
-	struct zxdg_toplevel_decoration_v1 *decoration;
-	bool client_side, fullscreen, maximized, sizing;
-	int bar, pending_width, pending_height, click_x;
-	uint32_t edge, last_click;
-	enum title_part title_hover, title_pressed;
-	struct buffer buffers[BUFFERS];
-	struct buffer *last_commit;
-
-	bool rescaled; /* and not drawn since */
-	bool configured;
-	bool needs_redraw;
-	unsigned causes; /* why, for SWAN_DEBUG */
-	/* The compositor's frame callback: drawing waits for it, so frames
-	 * come at most once per display refresh, and stop while hidden. */
-	struct wl_callback *frame;
-	/* The button under the pointer, so motion only redraws when it
-	 * changes. */
-	uint64_t hover;
-	int64_t last_frame; /* monotonic ms when the last frame was drawn */
-	enum ui_motion motion; /* of what the last frame drew */
-};
-
-/* The app while sw_run runs it: what its windows share. There is one window. */
-struct app_run {
-	const sw_app *app;
-	struct io_loop loop;
-	sw_io io, app_io; /* our own events, and the app's */
-	struct ui_shared shared;
-	struct window window;
-	bool running;
-	bool debug; /* SWAN_DEBUG=1 logs each frame and what caused it */
-
-	/* The rest of the Wayland objects are in shared. */
-	struct wl_shm *shm;
-	struct xdg_wm_base *wm_base;
-	struct zxdg_decoration_manager_v1 *manager;
-	struct wp_fractional_scale_manager_v1 *scale_manager;
-	struct wp_cursor_shape_manager_v1 *cursor_manager;
-
-	/* Input. Events after these two entered are for the same window. */
-	struct window *pointer_on, *keyboard_on; /* or NULL */
-	struct wl_seat *seat;
-	struct wl_pointer *pointer;
-	struct wp_cursor_shape_device_v1 *cursor_device;
-	uint32_t enter_serial;
-	int notches[2]; /* across and down, of the wheel, for the axis event that follows */
-	int64_t drag_at; /* when to select more, past the edge of a text */
-	size_t drag_cursor;
-	struct wl_keyboard *keyboard;
-	struct xkb_state *keys;
-	struct compose compose;
-	bool keyboard_available;
-	int repeat_rate, repeat_delay;
-	xkb_keycode_t repeat_key;
-	int64_t repeat_at, blink_at;
-	struct clipboard clipboard;
-
-	/* SWAN_SIZE_FILE, set by swan run --watch: the window's size is kept
-	 * there, so a restarted app opens at the size the user last gave it. */
-	const char *size_file;
-	int saved_width, saved_height;
-
-	/* Following the desktop's theme: a read of the descriptor that tells of
-	 * changes, and when to look at them, or 0. */
-	int theme_read;
-	int64_t theme_at, theme_by;
-	char theme_events[4096];
-
-	bool stepping; /* app.step has more to do */
-	bool stepped; /* and its last call moved something */
-	double step_at; /* monotonic seconds of the next step */
 };
 
 static void fail(const char *fmt, ...)
@@ -151,24 +51,6 @@ static double now_seconds(void)
 
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
-}
-
-enum {
-	CAUSE_CONFIGURE = 1,
-	CAUSE_POINTER = 2,
-	CAUSE_BUTTON = 4,
-	CAUSE_EVENT = 8,
-	CAUSE_ACTION = 16,
-	CAUSE_KEY = 32,
-	CAUSE_STEP = 64,
-	CAUSE_MOTION = 128, /* a drawing that moves by itself */
-	CAUSE_THEME = 256,
-};
-
-static void request_redraw(struct window *win, unsigned cause)
-{
-	win->needs_redraw = true;
-	win->causes |= cause;
 }
 
 static void log_frame(struct window *win, const struct buffer *buffer)
@@ -524,6 +406,9 @@ static void redraw(struct window *win)
 	if (ui_shape(&win->ui))
 		send_shape(win);
 	update_keyboard(win);
+	if (win->layer) {
+		win->run->docking->drawn(win);
+	}
 	if (win->run->debug) {
 		unsigned later = win->causes;
 		win->causes = causes;
@@ -1574,8 +1459,7 @@ static const struct wl_registry_listener registry_listener = {
 
 /* Run. */
 
-/* Take the window down, but not what the app shows in it: ui stays as it is. */
-static void close_window(struct window *win)
+void close_window(struct window *win)
 {
 	struct app_run *run = win->run;
 
@@ -1598,6 +1482,9 @@ static void close_window(struct window *win)
 	}
 	if (win->decoration)
 		zxdg_toplevel_decoration_v1_destroy(win->decoration);
+	if (win->layer) {
+		run->docking->close(win);
+	}
 	if (win->toplevel) {
 		xdg_toplevel_destroy(win->toplevel);
 	}
@@ -1629,6 +1516,9 @@ static void cleanup(struct app_run *run)
 	close_window(&run->window);
 	ui_free(&run->window.ui);
 	system_theme_close(&run->shared.system);
+	if (run->docking) {
+		run->docking->end(run);
+	}
 	if (run->manager)
 		zxdg_decoration_manager_v1_destroy(run->manager);
 	if (run->scale_manager) {
@@ -1790,8 +1680,13 @@ static const struct wl_surface_listener surface_listener = {
 	.preferred_buffer_transform = surface_preferred_buffer_transform,
 };
 
-static void open_window(struct window *win)
+void open_window(struct window *win)
 {
+	const struct docking *docking = win->run->docking;
+
+	if (docking && docking->waits(win->run)) {
+		return;
+	}
 	win->surface =
 		wl_compositor_create_surface(win->run->shared.compositor);
 	win->ui.host.parent = win->surface;
@@ -1806,6 +1701,10 @@ static void open_window(struct window *win)
 				win->run->scale_manager, win->surface);
 		wp_fractional_scale_v1_add_listener(
 			win->fractional_scale, &fractional_scale_listener, win);
+	}
+	if (docking && docking->open(win)) {
+		wl_surface_commit(win->surface);
+		return;
 	}
 	win->xdg_surface =
 		xdg_wm_base_get_xdg_surface(win->run->wm_base, win->surface);
@@ -2094,6 +1993,7 @@ static int run_app(const sw_app *app, const struct shot_tools *tools)
 	sw__fit(&win->ui);
 	win->want_width = win->ui.width;
 	win->want_height = win->ui.height;
+	run->started = true;
 	open_window(win);
 
 	while (run->running) {

@@ -33,6 +33,8 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
 - For Linux metrics, include `swan-system.h` and use the `swansys_` prefix for functions
   and structs. Readers are synchronous. Keep slow ones off the UI thread. Only the volume tells
   you when it changes, through a descriptor for `sw_read`.
+- A bar at an edge of the screen, or something small in a corner, calls `sw_dock` in `start`. Keep what
+  is under the mouse or open in `sw_remember`, not in the state.
 - Bars get the workspaces and the active window's title from `swan.h`, on any compositor that has
   the protocols. Don't talk to Hyprland's or Sway's own socket for them, nor run `wl-copy`: use
   `sw_copy`.
