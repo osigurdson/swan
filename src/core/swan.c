@@ -99,7 +99,8 @@ struct app_run {
 	struct wp_fractional_scale_manager_v1 *scale_manager;
 	struct wp_cursor_shape_manager_v1 *cursor_manager;
 
-	/* Input. */
+	/* Input. Events after these two entered are for the same window. */
+	struct window *pointer_on, *keyboard_on; /* or NULL */
 	struct wl_seat *seat;
 	struct wl_pointer *pointer;
 	struct wp_cursor_shape_device_v1 *cursor_device;
@@ -110,7 +111,7 @@ struct app_run {
 	struct wl_keyboard *keyboard;
 	struct xkb_state *keys;
 	struct compose compose;
-	bool keyboard_available, keyboard_active;
+	bool keyboard_available;
 	int repeat_rate, repeat_delay;
 	xkb_keycode_t repeat_key;
 	int64_t repeat_at, blink_at;
@@ -669,6 +670,12 @@ static const struct xdg_toplevel_listener toplevel_listener = {
 
 /* Pointer. */
 
+/* A surface that input came to: a window, or NULL for one that has gone. */
+static struct window *window_of(struct wl_surface *surface)
+{
+	return surface ? wl_surface_get_user_data(surface) : NULL;
+}
+
 static uint32_t resize_edge(struct window *win)
 {
 	if (!win->bar || win->maximized)
@@ -780,11 +787,14 @@ static void pointer_enter(void *data, struct wl_pointer *pointer,
 			  uint32_t serial, struct wl_surface *surface,
 			  wl_fixed_t x, wl_fixed_t y)
 {
-	struct window *win = data;
+	struct app_run *run = data;
+	struct window *win = window_of(surface);
 
 	(void)pointer;
-	(void)surface;
-	win->run->enter_serial = serial;
+	if (!win)
+		return;
+	run->pointer_on = win;
+	run->enter_serial = serial;
 	win->edge = UINT32_MAX;
 	win->ui.pointer_inside = true;
 	update_pointer(win, x, y);
@@ -796,11 +806,15 @@ static void pointer_enter(void *data, struct wl_pointer *pointer,
 static void pointer_leave(void *data, struct wl_pointer *pointer,
 			  uint32_t serial, struct wl_surface *surface)
 {
-	struct window *win = data;
+	struct app_run *run = data;
+	struct window *win = run->pointer_on;
 
 	(void)pointer;
 	(void)serial;
 	(void)surface;
+	if (!win)
+		return;
+	run->pointer_on = NULL;
 	win->title_hover = win->title_pressed = TITLE_NONE;
 	ui_leave(&win->ui);
 	win->hover = UI_NO_WIDGET;
@@ -815,22 +829,24 @@ static bool selecting(const struct window *win)
 }
 
 /* The pointer is held still past the edge of a text. */
-static void keep_selecting(struct window *win)
+static void keep_selecting(struct app_run *run)
 {
-	if (!win->run->drag_at || io_now() < win->run->drag_at)
+	struct window *win = run->pointer_on;
+
+	if (!run->drag_at || io_now() < run->drag_at)
 		return;
-	if (!selecting(win)) {
-		win->run->drag_at = 0;
+	if (!win || !selecting(win)) {
+		run->drag_at = 0;
 		return;
 	}
-	win->run->drag_at = io_now() + DRAG_MS;
+	run->drag_at = io_now() + DRAG_MS;
 	if (win->ui.event_count) /* the last one isn't drawn yet */
 		return;
 	size_t cursor = win->ui.editor.cursor;
-	bool stuck = cursor == win->run->drag_cursor;
-	win->run->drag_cursor = cursor;
+	bool stuck = cursor == run->drag_cursor;
+	run->drag_cursor = cursor;
 	if (stuck || !ui_drag_text(&win->ui))
-		win->run->drag_at = 0; /* until the pointer moves */
+		run->drag_at = 0; /* until the pointer moves */
 	if (!stuck)
 		request_redraw(win, CAUSE_POINTER);
 }
@@ -838,10 +854,13 @@ static void keep_selecting(struct window *win)
 static void pointer_motion(void *data, struct wl_pointer *pointer,
 			   uint32_t time, wl_fixed_t x, wl_fixed_t y)
 {
-	struct window *win = data;
+	struct app_run *run = data;
+	struct window *win = run->pointer_on;
 
 	(void)pointer;
 	(void)time;
+	if (!win)
+		return;
 	update_pointer(win, x, y);
 	if (win->ui.drag_view && sw__scroll_drag(&win->ui))
 		request_redraw(win, CAUSE_POINTER);
@@ -850,14 +869,14 @@ static void pointer_motion(void *data, struct wl_pointer *pointer,
 	uint64_t hover =
 		ui_hover_at(&win->ui, win->ui.pointer_x, win->ui.pointer_y);
 	/* Once past an edge, the timer sets the pace, not the mouse. */
-	if (selecting(win) && !win->run->drag_at) {
+	if (selecting(win) && !run->drag_at) {
 		if (ui_drag_text(&win->ui)) {
-			win->run->drag_at = io_now() + DRAG_MS;
-			win->run->drag_cursor = SIZE_MAX;
+			run->drag_at = io_now() + DRAG_MS;
+			run->drag_cursor = SIZE_MAX;
 		}
 		request_redraw(win, CAUSE_POINTER);
-	} else if (win->run->drag_at) {
-		win->run->drag_cursor = SIZE_MAX; /* there may be more now */
+	} else if (run->drag_at) {
+		run->drag_cursor = SIZE_MAX; /* there may be more now */
 	}
 	if (hover != win->hover) {
 		win->hover = hover;
@@ -869,11 +888,15 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
 			   uint32_t serial, uint32_t time, uint32_t button,
 			   uint32_t state)
 {
-	struct window *win = data;
-	uint64_t id =
-		ui_widget_at(&win->ui, win->ui.pointer_x, win->ui.pointer_y);
+	struct app_run *run = data;
+	struct window *win = run->pointer_on;
 
 	(void)pointer;
+	if (!win)
+		return;
+
+	uint64_t id =
+		ui_widget_at(&win->ui, win->ui.pointer_x, win->ui.pointer_y);
 	win->ui.input_serial = serial;
 	if (title_button(win, serial, time, button, state))
 		return;
@@ -893,16 +916,16 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
 			return;
 		}
 		ui_press(&win->ui, id);
-		compose_reset(&win->run->compose);
-		win->run->repeat_at = 0;
-		win->run->blink_at = io_now() + 550;
+		compose_reset(&run->compose);
+		run->repeat_at = 0;
+		run->blink_at = io_now() + 550;
 		ui_point(&win->ui, id, win->ui.pointer_x, win->ui.pointer_y,
 			 false);
 	} else {
 		win->ui.drag_view = 0;
-		if (win->run->drag_at && selecting(win))
+		if (run->drag_at && selecting(win))
 			ui_drag_text(&win->ui); /* where it was let go */
-		win->run->drag_at = 0;
+		run->drag_at = 0;
 		ui_release(&win->ui, id, time);
 	}
 	request_redraw(win, CAUSE_BUTTON);
@@ -911,17 +934,20 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
 static void pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time,
 			 uint32_t axis, wl_fixed_t value)
 {
-	struct window *win = data;
+	struct app_run *run = data;
+	struct window *win = run->pointer_on;
+
 	(void)pointer;
 	(void)time;
+	if (!win)
+		return;
 	bool down = axis == WL_POINTER_AXIS_VERTICAL_SCROLL;
 	float distance = (float)wl_fixed_to_double(value);
 	/* A wheel says how many notches just before. A touchpad doesn't, so
 	 * count the 15 units that most compositors send for one. */
-	float notches = win->run->notches[down] ?
-				(float)win->run->notches[down] :
-				distance / 15;
-	win->run->notches[down] = 0;
+	float notches = run->notches[down] ? (float)run->notches[down] :
+					     distance / 15;
+	run->notches[down] = 0;
 	bool side = !down || win->ui.mods & UI_SHIFT;
 	if ((side && sw__scroll_side(&win->ui, distance)) ||
 	    (down && sw__scroll(&win->ui, distance)) ||
@@ -956,9 +982,10 @@ static void pointer_axis_stop(void *data, struct wl_pointer *pointer,
 static void pointer_axis_discrete(void *data, struct wl_pointer *pointer,
 				  uint32_t axis, int32_t discrete)
 {
-	struct window *win = data;
+	struct app_run *run = data;
+
 	(void)pointer;
-	win->run->notches[axis == WL_POINTER_AXIS_VERTICAL_SCROLL] = discrete;
+	run->notches[axis == WL_POINTER_AXIS_VERTICAL_SCROLL] = discrete;
 }
 
 static const struct wl_pointer_listener pointer_listener = {
@@ -979,12 +1006,13 @@ static const struct wl_pointer_listener pointer_listener = {
 static void keyboard_keymap(void *data, struct wl_keyboard *keyboard,
 			    uint32_t format, int fd, uint32_t size)
 {
-	struct window *win = data;
+	struct app_run *run = data;
+
 	(void)keyboard;
-	win->run->repeat_at = 0;
-	compose_reset(&win->run->compose);
-	xkb_state_unref(win->run->keys);
-	win->run->keys = NULL;
+	run->repeat_at = 0;
+	compose_reset(&run->compose);
+	xkb_state_unref(run->keys);
+	run->keys = NULL;
 	if (format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size) {
 		void *map = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
 		if (map != MAP_FAILED) {
@@ -997,14 +1025,14 @@ static void keyboard_keymap(void *data, struct wl_keyboard *keyboard,
 						  XKB_KEYMAP_COMPILE_NO_FLAGS) :
 					  NULL;
 			if (layout)
-				win->run->keys = xkb_state_new(layout);
+				run->keys = xkb_state_new(layout);
 			xkb_keymap_unref(layout);
 			xkb_context_unref(context);
 			munmap(map, size);
 		}
 	}
 	close(fd);
-	if (!win->run->keys)
+	if (!run->keys)
 		fail("could not load the Wayland keyboard layout");
 }
 
@@ -1012,13 +1040,16 @@ static void keyboard_enter(void *data, struct wl_keyboard *keyboard,
 			   uint32_t serial, struct wl_surface *surface,
 			   struct wl_array *keys)
 {
+	struct app_run *run = data;
+	struct window *win = window_of(surface);
+
 	(void)keyboard;
 	(void)serial;
-	(void)surface;
 	(void)keys;
-	struct window *win = data;
-	win->run->keyboard_active = true;
-	win->run->blink_at = io_now() + 550;
+	if (!win)
+		return;
+	run->keyboard_on = win;
+	run->blink_at = io_now() + 550;
 	win->ui.caret_hidden = false;
 	if (win->ui.has_inputs)
 		request_redraw(win, CAUSE_KEY);
@@ -1027,22 +1058,26 @@ static void keyboard_enter(void *data, struct wl_keyboard *keyboard,
 static void keyboard_leave(void *data, struct wl_keyboard *keyboard,
 			   uint32_t serial, struct wl_surface *surface)
 {
+	struct app_run *run = data;
+	struct window *win = run->keyboard_on;
+
 	(void)keyboard;
 	(void)serial;
 	(void)surface;
-	struct window *win = data;
-	win->run->keyboard_active = false;
-	win->run->repeat_at = 0;
-	compose_reset(&win->run->compose);
+	if (!win)
+		return;
+	run->keyboard_on = NULL;
+	run->repeat_at = 0;
+	compose_reset(&run->compose);
 	win->ui.caret_hidden = true;
 	bool let_go = ui_hold(&win->ui, 0, NULL);
 	if (ui_mods(&win->ui, 0) || win->ui.has_inputs || let_go)
 		request_redraw(win, CAUSE_KEY);
 }
 
-static bool modifier(struct window *win, const char *name)
+static bool modifier(const struct app_run *run, const char *name)
 {
-	return xkb_state_mod_name_is_active(win->run->keys, name,
+	return xkb_state_mod_name_is_active(run->keys, name,
 					    XKB_STATE_MODS_EFFECTIVE) > 0;
 }
 
@@ -1075,19 +1110,20 @@ static void name_key(xkb_keysym_t sym, char *name)
 static void report_key(struct window *win, xkb_keysym_t sym)
 {
 	char name[32];
-	unsigned mods = (modifier(win, XKB_MOD_NAME_SHIFT) ? UI_SHIFT : 0) |
-			(modifier(win, XKB_MOD_NAME_CTRL) ? UI_CTRL : 0) |
-			(modifier(win, XKB_MOD_NAME_ALT) ? UI_ALT : 0);
+	unsigned mods =
+		(modifier(win->run, XKB_MOD_NAME_SHIFT) ? UI_SHIFT : 0) |
+		(modifier(win->run, XKB_MOD_NAME_CTRL) ? UI_CTRL : 0) |
+		(modifier(win->run, XKB_MOD_NAME_ALT) ? UI_ALT : 0);
 	name_key(sym, name);
 	ui_key(&win->ui, mods, name);
 }
 
 /* In a shortcut, a key means its Latin letter. If this layout has none
  * there, as with Russian, take it from another one. */
-static xkb_keysym_t latin(struct window *win, xkb_keycode_t key,
+static xkb_keysym_t latin(const struct app_run *run, xkb_keycode_t key,
 			  xkb_keysym_t sym)
 {
-	struct xkb_keymap *map = xkb_state_get_keymap(win->run->keys);
+	struct xkb_keymap *map = xkb_state_get_keymap(run->keys);
 	/* Keys without a letter, such as F1, are from 0xfe00 to 0xffff. */
 	if (sym < 0x80 || (sym >= 0xfe00 && sym <= 0xffff))
 		return sym;
@@ -1117,7 +1153,7 @@ static void hold_key(struct window *win, xkb_keycode_t key, bool down)
 			&syms);
 		if (count != 1)
 			return;
-		name_key(latin(win, key, syms[0]), name);
+		name_key(latin(win->run, key, syms[0]), name);
 	}
 	if (ui_hold(&win->ui, key, down ? name : NULL))
 		request_redraw(win, CAUSE_KEY);
@@ -1143,19 +1179,20 @@ static void type_composed(sw_ui *ui, const char *text)
 /* Returns whether to repeat it while it is held. Then serial is 0. */
 static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
 {
+	struct app_run *run = win->run;
 	sw_ui *ui = &win->ui;
-	xkb_keysym_t sym = xkb_state_key_get_one_sym(win->run->keys, key);
-	struct edit_event ev = { .shift = modifier(win, XKB_MOD_NAME_SHIFT) };
-	bool alt = modifier(win, XKB_MOD_NAME_ALT);
-	if (modifier(win, XKB_MOD_NAME_LOGO))
+	xkb_keysym_t sym = xkb_state_key_get_one_sym(run->keys, key);
+	struct edit_event ev = { .shift = modifier(run, XKB_MOD_NAME_SHIFT) };
+	bool alt = modifier(run, XKB_MOD_NAME_ALT);
+	if (modifier(run, XKB_MOD_NAME_LOGO))
 		return false;
-	ev.far = modifier(win, XKB_MOD_NAME_CTRL);
+	ev.far = modifier(run, XKB_MOD_NAME_CTRL);
 	if (ev.far)
-		sym = latin(win, key, sym);
+		sym = latin(run, key, sym);
 	bool tab = !ev.far && ui->has_inputs &&
 		   (sym == XKB_KEY_Tab || sym == XKB_KEY_ISO_Left_Tab);
 	if (alt || (!ui->focus && !tab)) {
-		report_key(win, latin(win, key, sym));
+		report_key(win, latin(run, key, sym));
 		return false;
 	}
 	if (ev.far) {
@@ -1170,7 +1207,7 @@ static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
 			ev.op = EDIT_CUT;
 			break;
 		case XKB_KEY_v:
-			clipboard_paste(&win->run->clipboard, ui->focus,
+			clipboard_paste(&run->clipboard, ui->focus,
 					ui_many_lines(ui));
 			return false;
 		case XKB_KEY_z:
@@ -1190,7 +1227,7 @@ static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
 	}
 	if (ui->focus && !ev.far && serial) {
 		char text[256];
-		switch (compose_key(&win->run->compose, ui->focus, sym, text,
+		switch (compose_key(&run->compose, ui->focus, sym, text,
 				    sizeof text)) {
 		case COMPOSE_TYPE:
 			type_composed(ui, text);
@@ -1265,7 +1302,7 @@ static bool type_key(struct window *win, xkb_keycode_t key, uint32_t serial)
 			report_key(win, sym);
 			return false;
 		}
-		int n = xkb_state_key_get_utf8(win->run->keys, key, ev.text,
+		int n = xkb_state_key_get_utf8(run->keys, key, ev.text,
 					       sizeof ev.text);
 		if (n <= 0 || n >= (int)sizeof ev.text ||
 		    (unsigned char)ev.text[0] < 32 || ev.text[0] == 127) {
@@ -1283,29 +1320,32 @@ static void keyboard_key(void *data, struct wl_keyboard *keyboard,
 			 uint32_t serial, uint32_t time, uint32_t code,
 			 uint32_t state)
 {
+	struct app_run *run = data;
+	struct window *win = run->keyboard_on;
+
 	(void)keyboard;
 	(void)time;
-	struct window *win = data;
+	if (!win)
+		return;
 	xkb_keycode_t key = code + 8;
 	win->ui.input_serial = serial;
 	if (state == WL_KEYBOARD_KEY_STATE_RELEASED) {
 		hold_key(win, key, false);
-		if (key == win->run->repeat_key)
-			win->run->repeat_at = 0;
+		if (key == run->repeat_key)
+			run->repeat_at = 0;
 		return;
 	}
-	if (!win->run->keys || !win->run->keyboard_active ||
-	    !(win->ui.has_inputs || win->ui.wants_keys))
+	if (!run->keys || !(win->ui.has_inputs || win->ui.wants_keys))
 		return;
 	hold_key(win, key, true);
-	win->run->repeat_at = 0;
+	run->repeat_at = 0;
 	bool repeat = type_key(win, key, serial);
-	if (repeat && win->ui.focus && win->run->repeat_rate > 0 &&
-	    xkb_keymap_key_repeats(xkb_state_get_keymap(win->run->keys), key)) {
-		win->run->repeat_key = key;
-		win->run->repeat_at = io_now() + win->run->repeat_delay;
+	if (repeat && win->ui.focus && run->repeat_rate > 0 &&
+	    xkb_keymap_key_repeats(xkb_state_get_keymap(run->keys), key)) {
+		run->repeat_key = key;
+		run->repeat_at = io_now() + run->repeat_delay;
 	}
-	win->run->blink_at = io_now() + 550;
+	run->blink_at = io_now() + 550;
 	request_redraw(win, CAUSE_KEY);
 }
 
@@ -1314,19 +1354,22 @@ static void keyboard_modifiers(void *data, struct wl_keyboard *keyboard,
 			       uint32_t latched, uint32_t locked,
 			       uint32_t group)
 {
+	struct app_run *run = data;
+	struct window *win = &run->window;
+
 	(void)keyboard;
 	(void)serial;
-	struct window *win = data;
-	if (!win->run->keys)
+	/* These can also come without the keyboard, for the pointer. */
+	if (!run->keys)
 		return;
-	xkb_state_update_mask(win->run->keys, depressed, latched, locked, 0, 0,
+	xkb_state_update_mask(run->keys, depressed, latched, locked, 0, 0,
 			      group);
 	unsigned mods = 0;
-	if (modifier(win, XKB_MOD_NAME_SHIFT))
+	if (modifier(run, XKB_MOD_NAME_SHIFT))
 		mods |= UI_SHIFT;
-	if (modifier(win, XKB_MOD_NAME_CTRL))
+	if (modifier(run, XKB_MOD_NAME_CTRL))
 		mods |= UI_CTRL;
-	if (modifier(win, XKB_MOD_NAME_ALT))
+	if (modifier(run, XKB_MOD_NAME_ALT))
 		mods |= UI_ALT;
 	if (ui_mods(&win->ui, mods))
 		request_redraw(win, CAUSE_KEY);
@@ -1335,11 +1378,12 @@ static void keyboard_modifiers(void *data, struct wl_keyboard *keyboard,
 static void keyboard_repeat(void *data, struct wl_keyboard *keyboard,
 			    int32_t rate, int32_t delay)
 {
+	struct app_run *run = data;
+
 	(void)keyboard;
-	struct window *win = data;
-	win->run->repeat_rate = rate > 1000 ? 1000 : rate;
-	win->run->repeat_delay = delay;
-	win->run->repeat_at = 0;
+	run->repeat_rate = rate > 1000 ? 1000 : rate;
+	run->repeat_delay = delay;
+	run->repeat_at = 0;
 }
 
 static const struct wl_keyboard_listener keyboard_listener = {
@@ -1351,70 +1395,73 @@ static const struct wl_keyboard_listener keyboard_listener = {
 	.repeat_info = keyboard_repeat
 };
 
-static void release_keyboard(struct window *win)
+static void release_keyboard(struct app_run *run)
 {
-	if (!win->run->keyboard)
+	struct window *win = run->keyboard_on;
+
+	if (!run->keyboard)
 		return;
-	if (wl_keyboard_get_version(win->run->keyboard) >=
+	if (wl_keyboard_get_version(run->keyboard) >=
 	    WL_KEYBOARD_RELEASE_SINCE_VERSION)
-		wl_keyboard_release(win->run->keyboard);
+		wl_keyboard_release(run->keyboard);
 	else
-		wl_keyboard_destroy(win->run->keyboard);
-	win->run->keyboard = NULL;
-	compose_free(&win->run->compose);
-	xkb_state_unref(win->run->keys);
-	win->run->keys = NULL;
-	win->run->keyboard_active = false;
-	win->run->repeat_at = 0;
-	if (ui_hold(&win->ui, 0, NULL))
+		wl_keyboard_destroy(run->keyboard);
+	run->keyboard = NULL;
+	compose_free(&run->compose);
+	xkb_state_unref(run->keys);
+	run->keys = NULL;
+	run->keyboard_on = NULL;
+	run->repeat_at = 0;
+	if (win && ui_hold(&win->ui, 0, NULL))
 		request_redraw(win, CAUSE_KEY);
 }
 
 static void update_keyboard(struct window *win)
 {
-	if (!win->run->keyboard_available)
-		release_keyboard(win);
+	struct app_run *run = win->run;
+
+	if (!run->keyboard_available)
+		release_keyboard(run);
 	else if ((win->ui.has_inputs || win->ui.wants_mods ||
 		  win->ui.wants_keys) &&
-		 !win->run->keyboard) {
-		win->run->keyboard = wl_seat_get_keyboard(win->run->seat);
-		wl_keyboard_add_listener(win->run->keyboard, &keyboard_listener,
-					 win);
+		 !run->keyboard) {
+		run->keyboard = wl_seat_get_keyboard(run->seat);
+		wl_keyboard_add_listener(run->keyboard, &keyboard_listener,
+					 run);
 	}
-	if (win->run->keyboard && win->ui.has_inputs)
-		clipboard_open(&win->run->clipboard);
-	if (!win->ui.focus)
-		win->run->repeat_at = 0;
+	if (run->keyboard && win->ui.has_inputs)
+		clipboard_open(&run->clipboard);
+	if (win == run->keyboard_on && !win->ui.focus)
+		run->repeat_at = 0;
 }
 
 static void seat_capabilities(void *data, struct wl_seat *seat,
 			      uint32_t capabilities)
 {
-	struct window *win = data;
-	bool has_pointer = capabilities & WL_SEAT_CAPABILITY_POINTER;
-	win->run->keyboard_available = capabilities &
-				       WL_SEAT_CAPABILITY_KEYBOARD;
-	update_keyboard(win);
+	struct app_run *run = data;
 
-	if (has_pointer && !win->run->pointer) {
-		win->run->pointer = wl_seat_get_pointer(seat);
-		wl_pointer_add_listener(win->run->pointer, &pointer_listener,
-					win);
-		if (win->run->cursor_manager) {
-			win->run->cursor_device =
+	bool has_pointer = capabilities & WL_SEAT_CAPABILITY_POINTER;
+	run->keyboard_available = capabilities & WL_SEAT_CAPABILITY_KEYBOARD;
+	update_keyboard(&run->window);
+
+	if (has_pointer && !run->pointer) {
+		run->pointer = wl_seat_get_pointer(seat);
+		wl_pointer_add_listener(run->pointer, &pointer_listener, run);
+		if (run->cursor_manager) {
+			run->cursor_device =
 				wp_cursor_shape_manager_v1_get_pointer(
-					win->run->cursor_manager,
-					win->run->pointer);
+					run->cursor_manager, run->pointer);
 		}
-	} else if (!has_pointer && win->run->pointer) {
-		if (win->run->cursor_device) {
-			wp_cursor_shape_device_v1_destroy(
-				win->run->cursor_device);
-			win->run->cursor_device = NULL;
+	} else if (!has_pointer && run->pointer) {
+		if (run->cursor_device) {
+			wp_cursor_shape_device_v1_destroy(run->cursor_device);
+			run->cursor_device = NULL;
 		}
-		wl_pointer_release(win->run->pointer);
-		win->run->pointer = NULL;
-		ui_leave(&win->ui);
+		wl_pointer_release(run->pointer);
+		run->pointer = NULL;
+		if (run->pointer_on)
+			ui_leave(&run->pointer_on->ui);
+		run->pointer_on = NULL;
 	}
 }
 
@@ -1436,50 +1483,48 @@ static void registry_global(void *data, struct wl_registry *registry,
 			    uint32_t name, const char *interface,
 			    uint32_t version)
 {
-	struct window *win = data;
+	struct app_run *run = data;
 
 	if (strcmp(interface, wl_compositor_interface.name) == 0) {
 		/* Version 6 sends the preferred integer scale. */
-		win->run->shared.compositor = wl_registry_bind(
+		run->shared.compositor = wl_registry_bind(
 			registry, name, &wl_compositor_interface,
 			version < 6 ? version : 6);
 	} else if (strcmp(interface, "wl_subcompositor") == 0) {
-		win->run->shared.subcompositor_name = name;
+		run->shared.subcompositor_name = name;
 	} else if (strcmp(interface, wp_viewporter_interface.name) == 0) {
-		win->run->shared.viewporter = wl_registry_bind(
+		run->shared.viewporter = wl_registry_bind(
 			registry, name, &wp_viewporter_interface, 1);
 	} else if (strcmp(interface,
 			  wp_fractional_scale_manager_v1_interface.name) == 0) {
-		win->run->scale_manager = wl_registry_bind(
+		run->scale_manager = wl_registry_bind(
 			registry, name,
 			&wp_fractional_scale_manager_v1_interface, 1);
 	} else if (!strcmp(interface, wl_data_device_manager_interface.name) &&
-		   !win->run->clipboard.manager) {
-		win->run->clipboard.manager = wl_registry_bind(
+		   !run->clipboard.manager) {
+		run->clipboard.manager = wl_registry_bind(
 			registry, name, &wl_data_device_manager_interface, 1);
 	} else if (strcmp(interface, wl_shm_interface.name) == 0) {
-		win->run->shm =
+		run->shm =
 			wl_registry_bind(registry, name, &wl_shm_interface, 1);
 	} else if (strcmp(interface, wl_seat_interface.name) == 0 &&
-		   !win->run->seat) {
-		win->run->seat = wl_registry_bind(registry, name,
-						  &wl_seat_interface,
-						  version < 5 ? version : 5);
-		win->run->clipboard.seat = win->run->seat;
-		wl_seat_add_listener(win->run->seat, &seat_listener, win);
+		   !run->seat) {
+		run->seat = wl_registry_bind(registry, name, &wl_seat_interface,
+					     version < 5 ? version : 5);
+		run->clipboard.seat = run->seat;
+		wl_seat_add_listener(run->seat, &seat_listener, run);
 	} else if (strcmp(interface,
 			  zxdg_decoration_manager_v1_interface.name) == 0) {
-		win->run->manager = wl_registry_bind(
+		run->manager = wl_registry_bind(
 			registry, name, &zxdg_decoration_manager_v1_interface,
 			1);
 	} else if (strcmp(interface, xdg_wm_base_interface.name) == 0) {
-		win->run->wm_base = wl_registry_bind(registry, name,
-						     &xdg_wm_base_interface, 1);
-		xdg_wm_base_add_listener(win->run->wm_base, &wm_base_listener,
-					 win);
+		run->wm_base = wl_registry_bind(registry, name,
+						&xdg_wm_base_interface, 1);
+		xdg_wm_base_add_listener(run->wm_base, &wm_base_listener, NULL);
 	} else if (strcmp(interface,
 			  wp_cursor_shape_manager_v1_interface.name) == 0) {
-		win->run->cursor_manager = wl_registry_bind(
+		run->cursor_manager = wl_registry_bind(
 			registry, name, &wp_cursor_shape_manager_v1_interface,
 			1);
 	}
@@ -1502,7 +1547,7 @@ static const struct wl_registry_listener registry_listener = {
 
 static void cleanup(struct window *win)
 {
-	release_keyboard(win);
+	release_keyboard(win->run);
 	io_loop_close(&win->run->loop);
 	clipboard_close(&win->run->clipboard);
 	if (win->run->shared.close_desktop) {
@@ -1598,25 +1643,23 @@ static bool check_app(const sw_app *app)
 	return true;
 }
 
-static bool wayland_connect(struct window *win)
+static bool wayland_connect(struct app_run *run)
 {
-	win->run->shared.display = wl_display_connect(NULL);
-	if (!win->run->shared.display) {
+	run->shared.display = wl_display_connect(NULL);
+	if (!run->shared.display) {
 		fail("can't connect to a Wayland display; is WAYLAND_DISPLAY set?");
 		return false;
 	}
-	win->run->shared.registry =
-		wl_display_get_registry(win->run->shared.display);
-	wl_registry_add_listener(win->run->shared.registry, &registry_listener,
-				 win);
+	run->shared.registry = wl_display_get_registry(run->shared.display);
+	wl_registry_add_listener(run->shared.registry, &registry_listener, run);
 	/* One roundtrip for the globals, one for the seat's capabilities. */
-	wl_display_roundtrip(win->run->shared.display);
-	wl_display_roundtrip(win->run->shared.display);
+	wl_display_roundtrip(run->shared.display);
+	wl_display_roundtrip(run->shared.display);
 
-	const char *missing = !win->run->shared.compositor ? "wl_compositor" :
-			      !win->run->shm		   ? "wl_shm" :
-			      !win->run->wm_base	   ? "xdg_wm_base" :
-							     NULL;
+	const char *missing = !run->shared.compositor ? "wl_compositor" :
+			      !run->shm		      ? "wl_shm" :
+			      !run->wm_base	      ? "xdg_wm_base" :
+							NULL;
 	if (missing) {
 		fail("the compositor doesn't offer %s", missing);
 		return false;
@@ -1868,7 +1911,8 @@ static bool wait_and_dispatch(struct window *win)
 	/* Wake for a frame held back by the cap, or the text field. io_wait
 	 * adds the app's timers. */
 	int64_t wake = frame_wait(win);
-	if (win->run->keyboard_active && win->ui.focus) {
+	struct window *typing = win->run->keyboard_on;
+	if (typing && typing->ui.focus) {
 		int64_t deadline = win->run->repeat_at ? win->run->repeat_at :
 							 win->run->blink_at;
 		int64_t left = deadline - io_now();
@@ -1906,19 +1950,20 @@ static bool wait_and_dispatch(struct window *win)
 	}
 
 	follow_theme(win);
-	keep_selecting(win);
-	if (win->run->keyboard_active && win->ui.focus) {
+	keep_selecting(win->run);
+	typing = win->run->keyboard_on;
+	if (typing && typing->ui.focus) {
 		int64_t now = io_now();
 		if (win->run->repeat_at && now >= win->run->repeat_at) {
-			type_key(win, win->run->repeat_key, 0);
+			type_key(typing, win->run->repeat_key, 0);
 			win->run->repeat_at =
 				now + 1000 / win->run->repeat_rate;
 			win->run->blink_at = now + 550;
-			request_redraw(win, CAUSE_KEY);
+			request_redraw(typing, CAUSE_KEY);
 		} else if (!win->run->repeat_at && now >= win->run->blink_at) {
-			win->ui.caret_hidden = !win->ui.caret_hidden;
+			typing->ui.caret_hidden = !typing->ui.caret_hidden;
 			win->run->blink_at = now + 550;
-			request_redraw(win, CAUSE_KEY);
+			request_redraw(typing, CAUSE_KEY);
 		}
 	}
 	if (io_dispatch(&win->run->loop)) {
@@ -1979,7 +2024,7 @@ static int run_app(const sw_app *app, const struct shot_tools *tools)
 	const char *debug = getenv("SWAN_DEBUG");
 	run->debug = debug && *debug && strcmp(debug, "0") != 0;
 
-	if (!open_loop(win) || !wayland_connect(win)) {
+	if (!open_loop(win) || !wayland_connect(run)) {
 		status = 1;
 		goto done;
 	}
