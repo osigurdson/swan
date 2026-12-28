@@ -43,8 +43,9 @@ static bool any_key(void)
 static bool starts(xkb_keysym_t sym)
 {
 	return sym == XKB_KEY_Multi_key ||
-	       (sym >= XKB_KEY_dead_grave &&
-		sym <= XKB_KEY_dead_longsolidusoverlay) ||
+	       /* To dead_longsolidusoverlay, which libxkbcommon 1.6 has no name
+		* for. */
+	       (sym >= XKB_KEY_dead_grave && sym <= 0xfe93) ||
 	       /* One key for two letters: Breton, Khmer and Arabic. */
 	       (sym >= XKB_KEY_ch && sym <= XKB_KEY_C_H) ||
 	       (sym >= 0x10017fb && sym <= 0x10017ff) ||
