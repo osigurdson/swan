@@ -419,24 +419,24 @@ static double step_seconds(const sw_app *app)
 
 /* Do the steps that are due by this frame. One up to half a step early counts,
  * so that frames that come a little unevenly still get the same number. */
-static void run_steps(struct window *win)
+static void run_steps(struct app_run *run)
 {
-	if (!win->run->stepping) {
+	if (!run->stepping) {
 		return;
 	}
-	double now = now_seconds(), size = step_seconds(win->run->app);
-	if (now - win->run->step_at > 0.25) {
+	double now = now_seconds(), size = step_seconds(run->app);
+	if (now - run->step_at > 0.25) {
 		/* It was hidden, or steps are too slow: don't catch up. */
-		win->run->step_at = now;
+		run->step_at = now;
 	}
-	bool moved = win->run->stepped;
-	while (win->run->stepping && win->run->step_at <= now + size / 2) {
-		win->run->step_at += size;
-		win->run->stepping = win->run->app->step(win->run->app->state);
-		win->run->stepped = win->run->stepping;
-		if (win->run->stepped || moved) {
+	bool moved = run->stepped;
+	while (run->stepping && run->step_at <= now + size / 2) {
+		run->step_at += size;
+		run->stepping = run->app->step(run->app->state);
+		run->stepped = run->stepping;
+		if (run->stepped || moved) {
 			moved = true;
-			request_redraw(win, CAUSE_STEP);
+			request_redraw(&run->window, CAUSE_STEP);
 		}
 	}
 }
@@ -445,22 +445,22 @@ static void run_steps(struct window *win)
  * is waiting to be drawn (or the compositor's frame callback hasn't come). */
 static int64_t frame_wait(const struct window *win)
 {
+	const struct app_run *run = win->run;
 	bool moving = win->motion == UI_SURFACES_MOVE;
 	if (!win->configured || win->frame ||
-	    (!win->needs_redraw && !win->run->stepping && !moving)) {
+	    (!win->needs_redraw && !run->stepping && !moving)) {
 		return -1;
 	}
 	/* A release event will wake us when drawing can resume. */
-	if ((win->needs_redraw || win->run->stepping) && win->buffers[0].busy &&
+	if ((win->needs_redraw || run->stepping) && win->buffers[0].busy &&
 	    win->buffers[1].busy) {
 		return -1;
 	}
-	int fps = win->run->app->max_fps > 0 ? win->run->app->max_fps :
-					       DEFAULT_FPS;
+	int fps = run->app->max_fps > 0 ? run->app->max_fps : DEFAULT_FPS;
 	int64_t left = win->last_frame + 1000 / fps - io_now();
 	if (!win->needs_redraw && !moving) {
-		double due = win->run->step_at -
-			     0.5 * step_seconds(win->run->app) - now_seconds();
+		double due = run->step_at - 0.5 * step_seconds(run->app) -
+			     now_seconds();
 		int64_t ms = (int64_t)ceil(1000 * due);
 		left = ms > left ? ms : left;
 	}
@@ -1806,7 +1806,7 @@ static void show_frame(struct window *win)
 		ui->shared->clock_start = now;
 	}
 	ui->time = (float)(now - ui->shared->clock_start);
-	run_steps(win);
+	run_steps(win->run);
 	if (win->needs_redraw) {
 		redraw(win);
 	} else if (win->motion == UI_SURFACES_MOVE) {
@@ -1814,17 +1814,17 @@ static void show_frame(struct window *win)
 	}
 }
 
-static bool pasted(sw_io *io, void *window, ptrdiff_t n)
+static bool pasted(sw_io *io, void *data, ptrdiff_t n)
 {
-	struct window *win = window;
+	struct app_run *run = data;
 
 	(void)io;
-	return clipboard_read(&win->run->clipboard, &win->ui, n);
+	return clipboard_read(&run->clipboard, &run->window.ui, n);
 }
 
-static bool open_loop(struct window *win)
+static bool open_loop(struct app_run *run)
 {
-	int error = io_loop_open(&win->run->loop);
+	int error = io_loop_open(&run->loop);
 
 	if (error == -EPERM || error == -EACCES) {
 		fail("io_uring is blocked on this system, and swan needs it; check "
@@ -1838,143 +1838,145 @@ static bool open_loop(struct window *win)
 	return error == 0;
 }
 
-static bool theme_touched(sw_io *io, void *window, ptrdiff_t n);
+static bool theme_touched(sw_io *io, void *data, ptrdiff_t n);
 
-static void watch_theme(struct window *win)
+static void watch_theme(struct app_run *run)
 {
-	if (win->run->shared.system.fd >= 0) {
-		win->run->theme_read =
-			sw_read(&win->run->io, win->run->shared.system.fd,
-				win->run->theme_events,
-				sizeof win->run->theme_events, theme_touched);
+	if (run->shared.system.fd >= 0) {
+		run->theme_read = sw_read(&run->io, run->shared.system.fd,
+					  run->theme_events,
+					  sizeof run->theme_events,
+					  theme_touched);
 	}
 }
 
 /* Coalesce writes to the theme, ignoring unrelated files. */
-static bool theme_touched(sw_io *io, void *window, ptrdiff_t n)
+static bool theme_touched(sw_io *io, void *data, ptrdiff_t n)
 {
-	struct window *win = window;
+	struct app_run *run = data;
 	int64_t now = io_now();
 
 	(void)io;
-	win->run->theme_read = 0;
+	run->theme_read = 0;
 	if (n <= 0) {
 		return false;
 	}
-	if (!system_theme_changed(&win->run->shared.system,
-				  win->run->theme_events, (size_t)n)) {
-		watch_theme(win);
+	if (!system_theme_changed(&run->shared.system, run->theme_events,
+				  (size_t)n)) {
+		watch_theme(run);
 		return false;
 	}
-	if (!win->run->theme_at) {
-		win->run->theme_by = now + THEME_LATEST;
+	if (!run->theme_at) {
+		run->theme_by = now + THEME_LATEST;
 	}
-	win->run->theme_at = now + THEME_SETTLES < win->run->theme_by ?
-				     now + THEME_SETTLES :
-				     win->run->theme_by;
-	watch_theme(win);
+	run->theme_at = now + THEME_SETTLES < run->theme_by ?
+				now + THEME_SETTLES :
+				run->theme_by;
+	watch_theme(run);
 	return false; /* follow_theme draws, if it did change */
 }
 
 /* Read the theme again a moment after it changed, or stop watching it once the
  * app has chosen one. The read ends before its descriptor is closed. */
-static void follow_theme(struct window *win)
+static void follow_theme(struct app_run *run)
 {
-	struct system_theme *system = &win->run->shared.system;
+	struct system_theme *system = &run->shared.system;
 
-	if (win->ui.theme != &system->theme) {
+	if (run->window.ui.theme != &system->theme) {
 		if (system->fd >= 0) {
-			sw_cancel(&win->run->io, win->run->theme_read);
+			sw_cancel(&run->io, run->theme_read);
 			system_theme_close(system);
-			win->run->theme_at = 0;
+			run->theme_at = 0;
 		}
-	} else if (win->run->theme_at && io_now() >= win->run->theme_at) {
-		win->run->theme_at = 0;
-		sw_cancel(&win->run->io, win->run->theme_read);
+	} else if (run->theme_at && io_now() >= run->theme_at) {
+		run->theme_at = 0;
+		sw_cancel(&run->io, run->theme_read);
 		if (system_theme_reload(system)) {
-			request_redraw(win, CAUSE_THEME);
+			request_redraw(&run->window, CAUSE_THEME);
 		}
-		watch_theme(win);
+		watch_theme(run);
 	}
 }
 
-/* Wait for Wayland events, the app's events or a deadline, then dispatch. */
-static bool wait_and_dispatch(struct window *win)
+/* The wait in ms until then, if that is less than wake, or wake is -1. */
+static int64_t sooner(int64_t wake, int64_t then)
 {
-	while (wl_display_prepare_read(win->run->shared.display) != 0) {
-		if (wl_display_dispatch_pending(win->run->shared.display) < 0) {
+	int64_t left = then - io_now();
+
+	if (left < 0) {
+		left = 0;
+	}
+	return wake < 0 || left < wake ? left : wake;
+}
+
+/* Wait for Wayland events, the app's events or a deadline, then dispatch. */
+static bool wait_and_dispatch(struct app_run *run)
+{
+	while (wl_display_prepare_read(run->shared.display) != 0) {
+		if (wl_display_dispatch_pending(run->shared.display) < 0) {
 			return false;
 		}
 	}
-	wl_display_flush(win->run->shared.display);
+	wl_display_flush(run->shared.display);
 
 	/* Wake for a frame held back by the cap, or the text field. io_wait
 	 * adds the app's timers. */
-	int64_t wake = frame_wait(win);
-	struct window *typing = win->run->keyboard_on;
+	int64_t wake = frame_wait(&run->window);
+	struct window *typing = run->keyboard_on;
 	if (typing && typing->ui.focus) {
-		int64_t deadline = win->run->repeat_at ? win->run->repeat_at :
-							 win->run->blink_at;
-		int64_t left = deadline - io_now();
-		if (wake < 0 || left < wake)
-			wake = left < 0 ? 0 : left;
+		wake = sooner(wake,
+			      run->repeat_at ? run->repeat_at : run->blink_at);
 	}
-	if (win->run->drag_at) {
-		int64_t left = win->run->drag_at - io_now();
-		if (wake < 0 || left < wake)
-			wake = left < 0 ? 0 : left;
-	}
-	if (win->run->theme_at) {
-		int64_t left = win->run->theme_at - io_now();
-		if (wake < 0 || left < wake)
-			wake = left < 0 ? 0 : left;
-	}
+	if (run->drag_at)
+		wake = sooner(wake, run->drag_at);
+	if (run->theme_at)
+		wake = sooner(wake, run->theme_at);
 
 	bool display;
-	int error = io_wait(&win->run->loop,
-			    wl_display_get_fd(win->run->shared.display), wake,
-			    &display);
+	int error = io_wait(&run->loop, wl_display_get_fd(run->shared.display),
+			    wake, &display);
 	if (display) {
-		if (wl_display_read_events(win->run->shared.display) < 0) {
+		if (wl_display_read_events(run->shared.display) < 0) {
 			return false;
 		}
 	} else {
-		wl_display_cancel_read(win->run->shared.display);
+		wl_display_cancel_read(run->shared.display);
 	}
 	if (error < 0) {
 		fail("waiting on io_uring failed: %s", strerror(-error));
 		return false;
 	}
-	if (wl_display_dispatch_pending(win->run->shared.display) < 0) {
+	if (wl_display_dispatch_pending(run->shared.display) < 0) {
 		return false;
 	}
 
-	follow_theme(win);
-	keep_selecting(win->run);
-	typing = win->run->keyboard_on;
+	follow_theme(run);
+	keep_selecting(run);
+	typing = run->keyboard_on;
 	if (typing && typing->ui.focus) {
 		int64_t now = io_now();
-		if (win->run->repeat_at && now >= win->run->repeat_at) {
-			type_key(typing, win->run->repeat_key, 0);
-			win->run->repeat_at =
-				now + 1000 / win->run->repeat_rate;
-			win->run->blink_at = now + 550;
+		if (run->repeat_at && now >= run->repeat_at) {
+			type_key(typing, run->repeat_key, 0);
+			run->repeat_at = now + 1000 / run->repeat_rate;
+			run->blink_at = now + 550;
 			request_redraw(typing, CAUSE_KEY);
-		} else if (!win->run->repeat_at && now >= win->run->blink_at) {
+		} else if (!run->repeat_at && now >= run->blink_at) {
 			typing->ui.caret_hidden = !typing->ui.caret_hidden;
-			win->run->blink_at = now + 550;
+			run->blink_at = now + 550;
 			request_redraw(typing, CAUSE_KEY);
 		}
 	}
-	if (io_dispatch(&win->run->loop)) {
-		request_redraw(win, CAUSE_EVENT);
+	if (io_dispatch(&run->loop)) {
+		request_redraw(&run->window, CAUSE_EVENT);
 	}
 	return true;
 }
 
-static void desktop_changed(void *window)
+static void desktop_changed(void *data)
 {
-	request_redraw(window, CAUSE_EVENT);
+	struct app_run *run = data;
+
+	request_redraw(&run->window, CAUSE_EVENT);
 }
 
 static int run_app(const sw_app *app, const struct shot_tools *tools)
@@ -1991,7 +1993,7 @@ static int run_app(const sw_app *app, const struct shot_tools *tools)
 	struct window *win = &run->window;
 	win->run = run;
 	run->app = app;
-	run->io = (sw_io){ .loop = &run->loop, .state = win };
+	run->io = (sw_io){ .loop = &run->loop, .state = run };
 	run->app_io = (sw_io){ .loop = &run->loop, .state = app->state };
 	run->clipboard.fd = -1;
 	run->clipboard.io = &run->io;
@@ -2024,11 +2026,11 @@ static int run_app(const sw_app *app, const struct shot_tools *tools)
 	const char *debug = getenv("SWAN_DEBUG");
 	run->debug = debug && *debug && strcmp(debug, "0") != 0;
 
-	if (!open_loop(win) || !wayland_connect(run)) {
+	if (!open_loop(run) || !wayland_connect(run)) {
 		status = 1;
 		goto done;
 	}
-	run->shared.app = win;
+	run->shared.app = run;
 	run->shared.changed = desktop_changed;
 
 	/* Run new timers once before the first frame, so draw starts from
@@ -2037,7 +2039,7 @@ static int run_app(const sw_app *app, const struct shot_tools *tools)
 		app->start(&run->app_io, app->state);
 	}
 	io_dispatch(&run->loop);
-	watch_theme(win);
+	watch_theme(run);
 
 	sw__fit(&win->ui);
 	win->want_width = win->ui.width;
@@ -2048,7 +2050,7 @@ static int run_app(const sw_app *app, const struct shot_tools *tools)
 		if (frame_wait(win) == 0) {
 			show_frame(win);
 		}
-		if (!wait_and_dispatch(win)) {
+		if (!wait_and_dispatch(run)) {
 			fail("lost the connection to the compositor");
 			status = 1;
 			break;
