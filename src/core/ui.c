@@ -97,6 +97,7 @@ struct node {
 	int told_w,
 		told_h; /* the size sw_space returned, if styles may set it */
 	bool sized;
+	bool asked; /* the same, for sw_div_rect */
 	uint64_t identity;
 	bool cached;
 	uint32_t version;
@@ -404,6 +405,7 @@ static float style_number(sw_style s, const char *call, const char *what)
 static uint64_t next_identity(sw_ui *ui, uint64_t base, bool keyed);
 static uint64_t identity(sw_ui *ui, const char *site, enum kind kind);
 static void tell_pointer(sw_ui *ui, int id);
+static float view_width(const struct layout_node *l);
 static const struct hit *last_hit(sw_ui *ui, uint64_t id);
 static uint64_t mix_id(uint64_t x);
 
@@ -517,6 +519,27 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		break;
 	case SW__MAX_W:
 		l->cap_w = style_number(s, call, "sw_s.max_w");
+		break;
+	case SW__MIN_H:
+		l->floor_h = style_number(s, call, "sw_s.min_h");
+		break;
+	case SW__MAX_H:
+		l->cap_h = style_number(s, call, "sw_s.max_h");
+		break;
+	case SW__FLEX_WRAP:
+		if (!l->container)
+			misuse(call, "sw_s.flex_wrap needs a sw_div");
+		l->wrap = true;
+		break;
+	case SW__COL_SPAN:
+	case SW__ROW_SPAN:
+		if (!(s.value >= 1 && s.value <= 1000) ||
+		    s.value != floorf(s.value))
+			misuse(call,
+			       "sw_s.col_span or row_span is %g; pass a whole number, 1 or more",
+			       (double)s.value);
+		*(s.kind == SW__COL_SPAN ? &l->col_span : &l->row_span) =
+			(int)s.value;
 		break;
 	case SW__W_AUTO:
 		l->w_mode = LAYOUT_AUTO;
@@ -1090,7 +1113,7 @@ static void arrange_once(sw_ui *ui)
 }
 
 /* Lay the frame out. How tall a label is depends on how wide it turns out to
- * be, so when one wraps, do it again with the new heights. That can make a list
+ * be, and so does a row with sw_s.flex_wrap, so when one wraps, do it again with the new heights. That can make a list
  * scroll, whose bar then takes some width, so it may take a few turns. */
 static void arrange(sw_ui *ui)
 {
@@ -1102,6 +1125,11 @@ static void arrange(sw_ui *ui)
 		for (int id = 1; id < ui->count; id++) {
 			const struct node *n = &ui->nodes[id];
 			struct layout_node *l = &ui->layout[id];
+			if (l->wrap && l->dir == LAYOUT_ROW &&
+			    fabsf(l->width - l->wrap_w) > 0.01f) {
+				l->wrap_w = l->width;
+				changed = true;
+			}
 			if ((n->kind != K_LABEL && !n->many) || n->one_line ||
 			    l->h_mode == LAYOUT_FIXED)
 				continue;
@@ -1114,6 +1142,7 @@ static void arrange(sw_ui *ui)
 						count_lines(ui, id,
 							    label_room(ui, id),
 							    &widest));
+			h = layout_limit_h(l, h);
 			if (h != l->natural_h) {
 				l->natural_h = l->min_h = h;
 				changed = true;
@@ -1731,7 +1760,8 @@ sw_rect sw_space_at(const char *site, sw_ui *ui, int w, int h,
 
 	bool sized = l->w_mode != LAYOUT_AUTO || l->h_mode != LAYOUT_AUTO ||
 		     l->grow > 0 || n->w_auto || n->h_auto ||
-		     layout_limit_w(l, (float)w) != (float)w;
+		     layout_limit_w(l, (float)w) != (float)w ||
+		     layout_limit_h(l, (float)h) != (float)h;
 	set_natural(ui, id, (float)w, (float)h);
 	if (l->w_mode == LAYOUT_AUTO && !n->w_auto) {
 		l->w_mode = LAYOUT_FIXED;
@@ -1753,7 +1783,8 @@ sw_rect sw_space_at(const char *site, sw_ui *ui, int w, int h,
 	n->sized = true;
 	n->told_w = iround(
 		layout_limit_w(l, l->w_mode == LAYOUT_FIXED ? l->w : (float)w));
-	n->told_h = l->h_mode == LAYOUT_FIXED ? iround(l->h) : h;
+	n->told_h = iround(
+		layout_limit_h(l, l->h_mode == LAYOUT_FIXED ? l->h : (float)h));
 	int at = previous(ui, &ui->size_lookup, ui->size_count, size_id,
 			  n->identity);
 	if (at >= 0) {
@@ -1942,6 +1973,42 @@ sw_rect sw_window_rect(sw_ui *ui)
 {
 	check_frame(ui, "sw_window_rect");
 	return (sw_rect){ 0, 0, ui->width, ui->height };
+}
+
+/* The room for the children of a div. */
+static void inner_size(const sw_ui *ui, int id, int *w, int *h)
+{
+	const struct layout_node *l = &ui->layout[id];
+	float across = l->scroll ? view_width(l) : l->width;
+
+	*w = iround(
+		fmaxf(0, across - l->pad[LAYOUT_LEFT] - l->pad[LAYOUT_RIGHT]));
+	*h = iround(fmaxf(0, l->height - l->pad[LAYOUT_TOP] -
+				     l->pad[LAYOUT_BOTTOM]));
+}
+
+sw_rect sw_div_rect(sw_ui *ui)
+{
+	check_frame(ui, "sw_div_rect");
+	int id = ui->stack[ui->depth - 1];
+	struct node *n = &ui->nodes[id];
+
+	if (!id) {
+		struct layout_node *l = &ui->layout[id];
+		int w, h;
+		l->width = (float)ui->width;
+		l->height = (float)ui->height;
+		inner_size(ui, id, &w, &h);
+		return (sw_rect){ 0, 0, w, h };
+	}
+	if (!n->asked) {
+		int at = previous(ui, &ui->size_lookup, ui->size_count, size_id,
+				  n->identity);
+		n->asked = true;
+		n->told_w = at >= 0 ? ui->sizes[at].w : 0;
+		n->told_h = at >= 0 ? ui->sizes[at].h : 0;
+	}
+	return (sw_rect){ 0, 0, n->told_w, n->told_h };
 }
 
 bool sw_xs(sw_ui *ui)
@@ -3420,11 +3487,13 @@ static void keep_sizes(sw_ui *ui)
 	ui->size_count = 0;
 	for (int id = 1; id < ui->count; id++) {
 		const struct node *n = &ui->nodes[id];
-		if (!n->sized)
+		if (!n->sized && !n->asked)
 			continue;
 		struct space_size size = { .id = n->identity,
 					   .w = iround(ui->layout[id].width),
 					   .h = iround(ui->layout[id].height) };
+		if (n->asked)
+			inner_size(ui, id, &size.w, &size.h);
 		wrong |= size.w != n->told_w || size.h != n->told_h;
 		reserve((void **)&ui->sizes, &ui->size_capacity,
 			ui->size_count + 1, sizeof *ui->sizes);

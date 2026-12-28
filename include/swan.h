@@ -30,8 +30,8 @@
  * differ: a div is always a flexbox or a grid, so "flex" is never written,
  * and it has an 8 px gap between children unless a style says otherwise.
  *
- * w, h, min_w, max_w, p, px, py, gap and inset use Tailwind 4 units (4 logical pixels each), so
- * sw_s.px(1.5) pads both sides by 6 px. Append _px for logical pixels, as in
+ * w, h, min_w, max_h and so on, p, px, py, gap and inset use Tailwind 4 units
+ * (4 logical pixels each), so sw_s.px(1.5) pads both sides by 6 px. Append _px for logical pixels, as in
  * sw_s.w_px(70). Window and drawing coordinates stay in logical pixels.
  * Text uses the built-in font (JetBrains Mono Nerd Font). */
 #ifndef SWAN_SWAN_H
@@ -308,11 +308,27 @@ const char *sw_active_title(sw_ui *ui);
  *     sw_div(ui, sw_sm(ui) ? sw_s.flex_row : sw_s.flex_col)
  *
  * and sw_sm(ui) is still true in a large window. A window that fits its
- * content counts as narrow while it is first measured. */
+ * content counts as narrow while it is first measured. Tailwind has no names
+ * for heights: compare sw_window_rect(ui).h with the height that your layout
+ * needs. */
 bool sw_xs(sw_ui *ui); /* 480 px; Swan's own, for small panels */
 bool sw_sm(sw_ui *ui); /* 640 px */
 bool sw_md(sw_ui *ui); /* 768 px */
 bool sw_lg(sw_ui *ui); /* 1024 px */
+
+/* The room inside the div around this call, without its padding, as { 0, 0, w,
+ * h }. So a component can suit the place it is in instead of the window, as
+ * with Tailwind's @container. Its @sm is from 384 px and @lg from 512:
+ *
+ *     sw_div(ui, sw_s.w_full) {
+ *       bool wide = sw_div_rect(ui).w >= 384;
+ *       sw_div(ui, wide ? sw_s.flex_row : sw_s.flex_col) { ... }
+ *     }
+ *
+ * It is from the last frame: 0 at first, and swan draws again when it changes.
+ * Give the div a size that doesn't depend on what you choose, such as w_full or
+ * flex_1 with min_w(0), or the two could go back and forth. */
+sw_rect sw_div_rect(sw_ui *ui);
 
 /* Is the window too small for the normal layout? True under 256 px wide or
  * 180 px tall, as tiles can be. A side sized to fit its content never counts.
@@ -417,9 +433,17 @@ struct sw__styles {
 	 * columns, filled row by row. The last of the three given wins, so a
 	 * window's width can choose:
 	 *
-	 *     sw_div(ui, wide ? sw_s.flex_row : sw_s.flex_col) */
+	 *     sw_div(ui, wide ? sw_s.flex_row : sw_s.flex_col)
+	 *
+	 * A grid that is taller than its rows need shares the rest between them,
+	 * so with grow(1) a grid of buttons fills the window. */
 	sw_style flex_row, flex_col;
 	sw_style (*grid_cols)(int n);
+	/* On a child of a grid: how many columns or rows it covers. In a narrow
+	 * grid, no more columns than there are. */
+	sw_style (*col_span)(int n), (*row_span)(int n);
+	/* With flex_row: what doesn't fit goes on to another line. */
+	sw_style flex_wrap;
 
 	/* Size. Without these, things take their natural size. */
 	sw_style (*w)(float n), (*h)(float n);
@@ -434,6 +458,10 @@ struct sw__styles {
 	 * min_w(0) flex_1 siblings are equal however much is in them. */
 	sw_style (*min_w)(float n), (*max_w)(float n);
 	sw_style (*min_w_px)(float n), (*max_w_px)(float n);
+	/* The same for the height. With overflow_y_auto, max_h makes a list as
+	 * tall as what is in it, up to where it scrolls. */
+	sw_style (*min_h)(float n), (*max_h)(float n);
+	sw_style (*min_h_px)(float n), (*max_h_px)(float n);
 
 	/* Space inside: all round, left and right, top and bottom. */
 	sw_style (*p)(float n), (*px)(float n), (*py)(float n);
@@ -1161,6 +1189,11 @@ enum sw__style_kind {
 	SW__BG_OPACITY,
 	SW__MIN_W,
 	SW__MAX_W,
+	SW__MIN_H,
+	SW__MAX_H,
+	SW__FLEX_WRAP,
+	SW__COL_SPAN,
+	SW__ROW_SPAN,
 	SW__ROUNDED_L,
 	SW__ROUNDED_R,
 	SW__ROUNDED_T,
@@ -1184,6 +1217,8 @@ SW__NUMBER(w, SW__W, 4)
 SW__NUMBER(h, SW__H, 4)
 SW__NUMBER(min_w, SW__MIN_W, 4)
 SW__NUMBER(max_w, SW__MAX_W, 4)
+SW__NUMBER(min_h, SW__MIN_H, 4)
+SW__NUMBER(max_h, SW__MAX_H, 4)
 SW__NUMBER(p, SW__P, 4)
 SW__NUMBER(px, SW__PX, 4)
 SW__NUMBER(py, SW__PY, 4)
@@ -1192,6 +1227,8 @@ SW__NUMBER(w_px, SW__W, 1)
 SW__NUMBER(h_px, SW__H, 1)
 SW__NUMBER(min_w_px, SW__MIN_W, 1)
 SW__NUMBER(max_w_px, SW__MAX_W, 1)
+SW__NUMBER(min_h_px, SW__MIN_H, 1)
+SW__NUMBER(max_h_px, SW__MAX_H, 1)
 SW__NUMBER(p_px, SW__P, 1)
 SW__NUMBER(px_px, SW__PX, 1)
 SW__NUMBER(py_px, SW__PY, 1)
@@ -1218,6 +1255,14 @@ SW__NUMBER(bg_opacity, SW__BG_OPACITY, 1)
 static inline sw_style sw__grid_cols(int n)
 {
 	return sw__style(SW__GRID, (float)n);
+}
+static inline sw_style sw__col_span(int n)
+{
+	return sw__style(SW__COL_SPAN, (float)n);
+}
+static inline sw_style sw__row_span(int n)
+{
+	return sw__style(SW__ROW_SPAN, (float)n);
 }
 static inline sw_style sw__bg_color(sw_color color)
 {
@@ -1307,7 +1352,10 @@ static inline sw_style sw__cache(uint32_t version)
 static const struct sw__styles sw_s SW__UNUSED = {
 	.flex_row = SW__IS(SW__DIR, 1),
 	.flex_col = SW__IS(SW__DIR, 0),
+	.flex_wrap = SW__IS(SW__FLEX_WRAP, 1),
 	.grid_cols = sw__grid_cols,
+	.col_span = sw__col_span,
+	.row_span = sw__row_span,
 	.w = sw__w,
 	.h = sw__h,
 	.w_px = sw__w_px,
@@ -1320,6 +1368,10 @@ static const struct sw__styles sw_s SW__UNUSED = {
 	.max_w = sw__max_w,
 	.min_w_px = sw__min_w_px,
 	.max_w_px = sw__max_w_px,
+	.min_h = sw__min_h,
+	.max_h = sw__max_h,
+	.min_h_px = sw__min_h_px,
+	.max_h_px = sw__max_h_px,
 	.p = sw__p,
 	.px = sw__px,
 	.py = sw__py,

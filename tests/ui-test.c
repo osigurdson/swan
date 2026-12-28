@@ -388,6 +388,151 @@ static void test_grid(void)
 	CHECK(NEAR(n[grid].natural_h, 10) && NEAR(n[grid].natural_w, 20));
 }
 
+/* A wide 0 and a tall =, as on a calculator:
+ *
+ *     1 2 =
+ *     0 0 =
+ *     3 3 3
+ */
+static void test_grid_spans(void)
+{
+	struct layout_node n[8];
+	int count = 0;
+	int grid = add_box(n, &count, -1, LAYOUT_COL);
+	n[grid].columns = 3;
+	n[grid].gap = 10;
+	n[grid].items = LAYOUT_STRETCH;
+	int one = add(n, &count, grid, 20, 20);
+	int two = add(n, &count, grid, 20, 20);
+	int equals = add(n, &count, grid, 20, 80);
+	int zero = add(n, &count, grid, 90, 20);
+	int three = add(n, &count, grid, 20, 20);
+	n[equals].row_span = 2;
+	n[zero].col_span = 2;
+	n[three].col_span = 9; /* as many as there are */
+	layout_measure(n, count);
+	/* Half of 90 less a gap is the widest column. The tall one makes the
+	 * two rows it is in 35 each. */
+	CHECK(NEAR(n[grid].natural_w, 3 * 40 + 20));
+	CHECK(NEAR(n[grid].natural_h, 35 + 10 + 35 + 10 + 20));
+
+	/* The rows share the spare 30. */
+	layout_arrange(n, count, 0, 0, 320, 140);
+	CHECK(NEAR(n[one].width, 100) && NEAR(n[one].height, 45));
+	CHECK(NEAR(n[two].x, 110) && NEAR(n[equals].x, 220));
+	CHECK(NEAR(n[equals].y, 0) && NEAR(n[equals].height, 100));
+	CHECK(NEAR(n[zero].x, 0) && NEAR(n[zero].y, 55));
+	CHECK(NEAR(n[zero].width, 210) && NEAR(n[zero].height, 45));
+	CHECK(NEAR(n[three].y, 110) && NEAR(n[three].width, 320));
+	CHECK(NEAR(n[three].height, 30));
+
+	/* What is too wide for the rest of a row starts the next. */
+	count = 0;
+	grid = add_box(n, &count, -1, LAYOUT_COL);
+	n[grid].columns = 3;
+	add(n, &count, grid, 10, 10);
+	add(n, &count, grid, 10, 10);
+	int wide = add(n, &count, grid, 10, 10);
+	int next = add(n, &count, grid, 10, 10);
+	n[wide].col_span = 2;
+	lay_out(n, count, 90, 20);
+	CHECK(NEAR(n[wide].x, 0) && NEAR(n[wide].y, 10));
+	CHECK(NEAR(n[next].x, 60) && NEAR(n[next].y, 10));
+
+	/* Tall ones at the left push the others along, and may end in a row
+	 * where nothing starts. */
+	count = 0;
+	grid = add_box(n, &count, -1, LAYOUT_COL);
+	n[grid].columns = 2;
+	int tall = add(n, &count, grid, 10, 90);
+	int b = add(n, &count, grid, 10, 10);
+	int c = add(n, &count, grid, 10, 10);
+	n[tall].row_span = 3;
+	lay_out(n, count, 100, 90);
+	CHECK(NEAR(n[grid].natural_h, 90));
+	CHECK(NEAR(n[b].x, 50) && NEAR(n[c].x, 50));
+	CHECK(n[c].row == 1 && n[grid].rows == 3 && n[c].y > n[b].y);
+}
+
+static void test_height_limits(void)
+{
+	struct layout_node n[5];
+	int count = 0;
+	int col = add_box(n, &count, -1, LAYOUT_COL);
+	n[col].items = LAYOUT_STRETCH;
+	int a = add_box(n, &count, col, LAYOUT_COL);
+	int b = add_box(n, &count, col, LAYOUT_COL);
+	n[a].grow = n[b].grow = 1;
+	n[a].cap_h = 40;
+	lay_out(n, count, 50, 200);
+	CHECK(NEAR(n[a].height, 40) && NEAR(n[b].height, 160));
+	n[b].grow = 0;
+	n[b].floor_h = 70;
+	lay_out(n, count, 50, 200);
+	CHECK(NEAR(n[b].height, 70) && NEAR(n[col].natural_h, 70));
+
+	/* Across a row, too. */
+	n[col].dir = LAYOUT_ROW;
+	lay_out(n, count, 200, 50);
+	CHECK(NEAR(n[a].height, 40) && NEAR(n[b].height, 70));
+
+	/* A list is as tall as its items, up to where it scrolls. */
+	count = 0;
+	col = add_box(n, &count, -1, LAYOUT_COL);
+	int list = add_box(n, &count, col, LAYOUT_COL);
+	int item = add(n, &count, list, 30, 30);
+	struct layout_scroll scroll = { 0 };
+	n[list].scroll = &scroll;
+	n[list].cap_h = 50;
+	lay_out(n, count, 100, 100);
+	CHECK(NEAR(n[list].height, 30) && scroll.max == 0);
+	n[item].natural_h = n[item].min_h = 90;
+	lay_out(n, count, 100, 100);
+	CHECK(NEAR(n[list].height, 50) && NEAR(scroll.max, 40));
+	CHECK(NEAR(n[list].width, 30 + SCROLL_GUTTER));
+}
+
+static void test_lines(void)
+{
+	struct layout_node n[6];
+	int count = 0;
+	int col = add_box(n, &count, -1, LAYOUT_COL);
+	n[col].items = LAYOUT_STRETCH;
+	int row = add_box(n, &count, col, LAYOUT_ROW);
+	n[row].wrap = true;
+	n[row].gap = 10;
+	n[row].pad[LAYOUT_LEFT] = n[row].pad[LAYOUT_TOP] = 5;
+	int a = add(n, &count, row, 50, 20);
+	int b = add(n, &count, row, 50, 30);
+	int c = add(n, &count, row, 60, 20);
+	int after = add(n, &count, col, 10, 10);
+	lay_out(n, count, 300, 200);
+	CHECK(NEAR(n[row].natural_w, 5 + 50 + 10 + 50 + 10 + 60));
+	CHECK(NEAR(n[row].min_w, 65) && NEAR(n[row].natural_h, 35));
+	CHECK(NEAR(n[c].x, 125) && NEAR(n[c].y, 5));
+
+	/* 115 is just enough for two. */
+	for (int turn = 0; turn < 2; turn++) {
+		lay_out(n, count, 115, 200);
+		n[row].wrap_w = n[row].width;
+	}
+	CHECK(NEAR(n[b].x, 65) && NEAR(n[b].y, 5));
+	CHECK(NEAR(n[c].x, 5) && NEAR(n[c].y, 45));
+	CHECK(NEAR(n[row].height, 65) && NEAR(n[after].y, 65));
+
+	/* Each line has its own room to share, and its own height. */
+	n[a].grow = n[b].grow = n[c].grow = 1;
+	n[row].items = LAYOUT_CENTER;
+	lay_out(n, count, 135, 200);
+	CHECK(NEAR(n[a].width, 60) && NEAR(n[a].y, 10));
+	CHECK(NEAR(n[c].width, 130) && NEAR(n[c].y, 45));
+
+	/* Too wide even alone, it sticks out. */
+	lay_out(n, count, 45, 200);
+	CHECK(NEAR(n[a].x, 5) && NEAR(n[b].x, 5) && NEAR(n[c].x, 5));
+	CHECK(NEAR(n[a].width, 50) && n[c].y > n[b].y);
+}
+
 /* Tailwind's `grow overflow-y-auto` scrolls: only children that scroll give
  * up height, and only as much as is missing. */
 static void test_scroll_shrinks(void)
@@ -913,6 +1058,12 @@ static void round_btn_draw(sw_ui *ui, void *data)
 	sw_btn(ui, "x", sw_s.rounded_l.lg);
 }
 
+static void span_misuse_draw(sw_ui *ui, void *data)
+{
+	(void)data;
+	sw_label(ui, "x", sw_s.col_span(0));
+}
+
 static void max_w_misuse_draw(sw_ui *ui, void *data)
 {
 	(void)data;
@@ -961,7 +1112,7 @@ static void test_misuse(void)
 		round_btn_draw,	      max_w_misuse_draw,   field_gap_draw,
 		field_center_draw,    field_disabled_draw, field_outline_draw,
 		field_dotted_draw,    textarea_right_draw, btn_padding_draw,
-		no_field_draw,
+		no_field_draw,	      span_misuse_draw,
 	};
 
 	for (size_t i = 0; i < sizeof draws / sizeof *draws; i++) {
@@ -1108,6 +1259,65 @@ static void test_window_sizes(void)
 	ui.width -= 1;
 	ui_render(&ui, pixels, ui.width, ui.height);
 	CHECK(seen.tiny);
+	ui_free(&ui);
+}
+
+/* A row that wraps, under a div that asks how much room it has. */
+struct room_seen {
+	sw_rect room, window;
+	int draws;
+};
+
+static void room_draw(sw_ui *ui, void *data)
+{
+	struct room_seen *s = data;
+	s->draws++;
+	s->window = sw_div_rect(ui);
+	sw_div(ui, sw_s.flex_row, sw_s.gap(0)) {
+		sw_space(ui, 100, 10);
+		sw_div(ui, sw_s.flex_1, sw_s.min_w(0), sw_s.p(1)) {
+			sw_key(ui, 1) {
+				s->room = sw_div_rect(ui);
+			}
+			if (sw_div_rect(ui).w >= 60)
+				sw_space(ui, 60, 40);
+		}
+	}
+	sw_div(ui, sw_s.flex_row, sw_s.flex_wrap) {
+		for (int i = 0; i < 4; i++)
+			sw_label(ui, "one two", sw_s.min_h(5));
+	}
+	sw_label(ui, "last");
+}
+
+static void test_room(void)
+{
+	static uint32_t pixels[300 * 200];
+	struct room_seen s = { 0 };
+	sw_app app = { .draw = room_draw, .state = &s };
+	sw_ui ui;
+
+	CHECK(ui_init(&ui, &app));
+	sw__fit(&ui); /* on one line */
+	CHECK(s.room.w == 0 && ui.width == 16 + 4 * 56 + 3 * 8);
+	ui.width = 216;
+	ui.height = 200;
+	ui_render_settled(&ui, pixels, 216, 200, NULL);
+	CHECK(!ui.acted && s.window.w == 200 && s.window.h == 184);
+	CHECK(s.room.w == 92 && s.room.h == 40);
+	/* The labels are on two lines of 20, and the last is below both. */
+	const struct layout_node *last = &ui.layout[ui.count - 1];
+	const struct layout_node *fourth = last - 1;
+	CHECK(NEAR(fourth->x, 8) && NEAR(fourth->height, 20));
+	CHECK(NEAR(last->y, fourth->y + 20 + 8));
+
+	/* It hears of another size in the frame that has it, and only then. */
+	s.draws = 0;
+	ui_render_settled(&ui, pixels, 216, 200, NULL);
+	CHECK(s.draws == 1);
+	ui.width = 160;
+	ui_render_settled(&ui, pixels, 160, 200, NULL);
+	CHECK(s.draws == 4 && s.room.w == 36 && s.room.h == 2);
 	ui_free(&ui);
 }
 
@@ -4212,6 +4422,9 @@ int main(int argc, char **argv)
 	test_flex_minimum();
 	test_width_limits();
 	test_grid();
+	test_grid_spans();
+	test_height_limits();
+	test_lines();
 	test_scroll_shrinks();
 	test_many_views();
 	test_truncate();
@@ -4220,6 +4433,7 @@ int main(int argc, char **argv)
 	test_bundles();
 	test_misuse();
 	test_window_sizes();
+	test_room();
 	const char *slash = strrchr(argv[0], '/');
 	test_default_draw(slash ? slash + 1 : argv[0]);
 	test_theme_switch();

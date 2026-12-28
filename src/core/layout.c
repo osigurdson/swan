@@ -2,10 +2,12 @@
  * recursion. Overflow is allowed: when children don't fit, they stick out
  * rather than shrink, and sizes never go negative. Children that scroll are
  * the exception, giving up height, and labels that wrap or truncate and divs
- * with one inside, giving up width. */
+ * with one inside, giving up width. How tall a row is that wraps, like a label,
+ * is known only once it has a width, so the caller measures again. */
 #include "layout.h"
 #include <math.h>
 #include <stddef.h>
+#include <stdlib.h>
 
 static float clamp0(float v)
 {
@@ -26,6 +28,8 @@ struct layout_node layout_default(void)
 		.items = LAYOUT_START,
 		.floor_w = -1,
 		.cap_w = INFINITY,
+		.floor_h = -1,
+		.cap_h = INFINITY,
 	};
 }
 
@@ -33,6 +37,17 @@ float layout_limit_w(const struct layout_node *n, float w)
 {
 	w = w > n->cap_w ? n->cap_w : w;
 	return w < n->floor_w ? n->floor_w : w;
+}
+
+float layout_limit_h(const struct layout_node *n, float h)
+{
+	h = h > n->cap_h ? n->cap_h : h;
+	return h < n->floor_h ? n->floor_h : h;
+}
+
+static float limit(const struct layout_node *n, bool across, float size)
+{
+	return across ? layout_limit_w(n, size) : layout_limit_h(n, size);
 }
 
 void layout_append(struct layout_node *nodes, int parent, int child)
@@ -73,34 +88,107 @@ void layout_detach(struct layout_node *nodes, int child)
 	nodes[c].next_sibling = LAYOUT_NONE;
 }
 
-/* The tallest of the grid row starting at child c. Sets *next to the first
- * child of the row after it. */
-static float grid_row(const struct layout_node *nodes, int c, int columns,
-		      int *next)
+static int spans(int n)
 {
-	float height = 0;
+	return n > 1 ? n : 1;
+}
 
-	for (int i = 0; i < columns && c != LAYOUT_NONE; i++) {
-		if (nodes[c].natural_h > height) {
-			height = nodes[c].natural_h;
-		}
-		c = nodes[c].next_sibling;
+/* Is this cell, and those to its right, in an earlier child that is several
+ * rows tall? */
+static bool covered(const struct layout_node *nodes,
+		    const struct layout_node *n, int child, int col, int wide,
+		    int row)
+{
+	for (int c = n->first_child; c != child; c = nodes[c].next_sibling) {
+		const struct layout_node *k = &nodes[c];
+		if (k->row + spans(k->row_span) > row && k->col < col + wide &&
+		    k->col + spans(k->col_span) > col)
+			return true;
 	}
-	*next = c;
+	return false;
+}
+
+/* Fill the rows in order, as CSS does, leaving a gap where a wide child has to
+ * go on to the next one. */
+static void place_cells(struct layout_node *nodes, struct layout_node *n)
+{
+	int col = 0, row = 0;
+	bool tall = false;
+
+	n->rows = 0;
+	for (int c = n->first_child; c != LAYOUT_NONE;
+	     c = nodes[c].next_sibling) {
+		struct layout_node *k = &nodes[c];
+		int wide = spans(k->col_span);
+
+		wide = wide < n->columns ? wide : n->columns;
+		k->col_span = wide;
+		while (col + wide > n->columns ||
+		       (tall && covered(nodes, n, c, col, wide, row))) {
+			if (++col + wide > n->columns) {
+				col = 0;
+				row++;
+			}
+		}
+		k->col = col;
+		k->row = row;
+		col += wide;
+		tall |= k->row_span > 1;
+		if (row + spans(k->row_span) > n->rows) {
+			n->rows = row + spans(k->row_span);
+		}
+	}
+}
+
+/* From the top of row to the bottom of the last of count rows. */
+static float rows_height(const float *heights, int row, int count, float gap)
+{
+	float height = gap * (float)(count - 1);
+
+	for (int i = 0; i < count; i++) {
+		height += heights[row + i];
+	}
 	return height;
 }
 
-/* The natural height of a grid's rows and the gaps between them. */
-static float grid_height(const struct layout_node *nodes,
-			 const struct layout_node *n, int *rows)
+/* The natural height of each row of a grid with children, to free. */
+static float *grid_rows(const struct layout_node *nodes,
+			const struct layout_node *n)
 {
-	float height = 0;
+	float *heights = calloc((size_t)n->rows, sizeof *heights);
 
-	*rows = 0;
-	for (int c = n->first_child; c != LAYOUT_NONE; (*rows)++) {
-		height += grid_row(nodes, c, n->columns, &c);
+	if (!heights) {
+		abort();
 	}
-	return *rows > 1 ? height + n->gap * (float)(*rows - 1) : height;
+	for (int tall = 0; tall < 2; tall++) {
+		for (int c = n->first_child; c != LAYOUT_NONE;
+		     c = nodes[c].next_sibling) {
+			const struct layout_node *k = &nodes[c];
+			int count = spans(k->row_span);
+			if ((count > 1) != tall) {
+				continue;
+			}
+			/* One of several rows makes them all a bit taller. */
+			float more = k->natural_h - rows_height(heights, k->row,
+								count, n->gap);
+			for (int i = 0; more > 0 && i < count; i++) {
+				heights[k->row + i] += more / (float)count;
+			}
+		}
+	}
+	return heights;
+}
+
+static float grid_height(const struct layout_node *nodes,
+			 const struct layout_node *n)
+{
+	if (!n->rows) {
+		return 0;
+	}
+	float *heights = grid_rows(nodes, n);
+	float height = rows_height(heights, 0, n->rows, n->gap);
+	free(heights);
+	return height;
 }
 
 /* Does k give up size along its parent's direction when short of room? As in
@@ -156,6 +244,76 @@ static void measure_min(const struct layout_node *nodes, struct layout_node *n)
 		   n->pad[LAYOUT_BOTTOM];
 }
 
+/* What a child of a row that wraps has to have on its line. */
+static float line_part(const struct layout_node *k, float room)
+{
+	return k->basis_zero		? k->min_w :
+	       k->w_mode == LAYOUT_FULL ? room :
+					  layout_limit_w(k, k->natural_w);
+}
+
+/* The child that starts the next line after the one from first, or LAYOUT_NONE.
+ * A line has at least one. Sets *height to its tallest. */
+static int next_line(const struct layout_node *nodes,
+		     const struct layout_node *n, int first, float room,
+		     float *height)
+{
+	float used = 0;
+	int c = first;
+
+	*height = 0;
+	for (; c != LAYOUT_NONE; c = nodes[c].next_sibling) {
+		used += line_part(&nodes[c], room) + (c == first ? 0 : n->gap);
+		if (c != first && used > room + 0.01f) {
+			break;
+		}
+		if (nodes[c].natural_h > *height) {
+			*height = nodes[c].natural_h;
+		}
+	}
+	return c;
+}
+
+/* The height of all the lines, with the gaps between them. */
+static float lines_height(const struct layout_node *nodes,
+			  const struct layout_node *n, float room, int *lines)
+{
+	float height, sum = 0;
+
+	*lines = 0;
+	for (int c = n->first_child; c != LAYOUT_NONE; ++*lines) {
+		c = next_line(nodes, n, c, room, &height);
+		sum += height + (*lines ? n->gap : 0);
+	}
+	return sum;
+}
+
+/* A row that wraps would like to be one line, needs no more width than its
+ * widest child, and is as tall as the lines were in the last arrange. */
+static void measure_lines(const struct layout_node *nodes,
+			  struct layout_node *n)
+{
+	float across = n->pad[LAYOUT_LEFT] + n->pad[LAYOUT_RIGHT];
+	int lines;
+
+	n->min_w = 0;
+	for (int c = n->first_child; c != LAYOUT_NONE;
+	     c = nodes[c].next_sibling) {
+		const struct layout_node *k = &nodes[c];
+		bool less = k->basis_zero || k->w_mode == LAYOUT_FULL ||
+			    gives_way(k, true);
+		float w = less ? k->min_w : k->natural_w;
+		n->min_w = w > n->min_w ? w : n->min_w;
+	}
+	n->min_w += across;
+	n->min_h = n->natural_h =
+		lines_height(nodes, n,
+			     n->wrap_w > 0 ? clamp0(n->wrap_w - across) :
+					     INFINITY,
+			     &lines) +
+		n->pad[LAYOUT_TOP] + n->pad[LAYOUT_BOTTOM];
+}
+
 void layout_measure(struct layout_node *nodes, int count)
 {
 	for (int i = count - 1; i >= 0; i--) {
@@ -163,19 +321,21 @@ void layout_measure(struct layout_node *nodes, int count)
 
 		if (n->columns > 0) {
 			float widest = 0;
-			int rows;
 
+			place_cells(nodes, n);
 			for (int c = n->first_child; c != LAYOUT_NONE;
 			     c = nodes[c].next_sibling) {
-				if (nodes[c].natural_w > widest) {
-					widest = nodes[c].natural_w;
-				}
+				int wide = nodes[c].col_span;
+				float w = (nodes[c].natural_w -
+					   n->gap * (float)(wide - 1)) /
+					  (float)wide;
+				widest = w > widest ? w : widest;
 			}
 			n->natural_w = widest * (float)n->columns +
 				       n->gap * (float)(n->columns - 1) +
 				       n->pad[LAYOUT_LEFT] +
 				       n->pad[LAYOUT_RIGHT];
-			n->natural_h = grid_height(nodes, n, &rows) +
+			n->natural_h = grid_height(nodes, n) +
 				       n->pad[LAYOUT_TOP] +
 				       n->pad[LAYOUT_BOTTOM];
 			/* Columns stay equal however narrow, as in Tailwind. */
@@ -207,12 +367,16 @@ void layout_measure(struct layout_node *nodes, int count)
 				       n->pad[LAYOUT_TOP] +
 				       n->pad[LAYOUT_BOTTOM];
 			measure_min(nodes, n);
+			if (row && n->wrap) {
+				measure_lines(nodes, n);
+			}
 		}
 		if (n->scroll) {
 			n->min_w = n->min_h = 0;
 		}
-		if (n->scroll && n->h_mode == LAYOUT_FIXED &&
-		    n->natural_h > n->h)
+		if (n->scroll && (n->natural_h > n->cap_h ||
+				  (n->h_mode == LAYOUT_FIXED &&
+				   n->natural_h > layout_limit_h(n, n->h))))
 			n->natural_w += SCROLL_GUTTER;
 		if (n->w_mode == LAYOUT_FIXED) {
 			n->natural_w = n->w;
@@ -225,6 +389,8 @@ void layout_measure(struct layout_node *nodes, int count)
 		/* As in CSS, a minimum replaces what the contents need. */
 		n->natural_w = layout_limit_w(n, n->natural_w);
 		n->min_w = layout_limit_w(n, n->floor_w >= 0 ? 0 : n->min_w);
+		n->natural_h = layout_limit_h(n, n->natural_h);
+		n->min_h = layout_limit_h(n, n->floor_h >= 0 ? 0 : n->min_h);
 	}
 }
 
@@ -250,41 +416,49 @@ static void arrange_grid(struct layout_node *nodes, int i)
 	float ch =
 		clamp0(n->height - n->pad[LAYOUT_TOP] - n->pad[LAYOUT_BOTTOM]);
 	float top = n->y + n->pad[LAYOUT_TOP];
-	int rows;
-	float free = ch - grid_height(nodes, n, &rows);
+	float spare = ch - grid_height(nodes, n);
 
 	if (n->scroll) {
-		cw = update_scroll(n->scroll, -free, cw);
+		cw = update_scroll(n->scroll, -spare, cw);
 		top -= n->scroll->offset;
+	}
+	if (!n->rows) {
+		return;
 	}
 	float width = clamp0((cw - n->gap * (float)(n->columns - 1)) /
 			     (float)n->columns);
-	for (int c = n->first_child; c != LAYOUT_NONE;) {
-		int next;
-		float height = grid_row(nodes, c, n->columns, &next) +
-			       clamp0(free) / (float)rows;
-		float left = n->x + n->pad[LAYOUT_LEFT];
-
-		for (; c != next; c = nodes[c].next_sibling) {
-			struct layout_node *k = &nodes[c];
-			bool fill = k->h_mode == LAYOUT_FULL ||
-				    (k->h_mode == LAYOUT_AUTO &&
-				     n->items == LAYOUT_STRETCH);
-
-			k->width = layout_limit_w(
-				k, k->w_mode == LAYOUT_FIXED ? k->w : width);
-			k->height = fill ? height : k->natural_h;
-			k->x = left;
-			k->y = top;
-			if (n->items == LAYOUT_CENTER) {
-				k->y += (height - k->height) / 2;
-			} else if (n->items == LAYOUT_END) {
-				k->y += height - k->height;
-			}
-			left += width + n->gap;
-		}
-		top += height + n->gap;
+	float *heights = grid_rows(nodes, n);
+	for (int i = 0; i < n->rows; i++) {
+		heights[i] += clamp0(spare) / (float)n->rows;
 	}
+	int row = 0;
+	for (int c = n->first_child; c != LAYOUT_NONE;
+	     c = nodes[c].next_sibling) {
+		struct layout_node *k = &nodes[c];
+		bool fill = k->h_mode == LAYOUT_FULL ||
+			    (k->h_mode == LAYOUT_AUTO &&
+			     n->items == LAYOUT_STRETCH);
+
+		for (; row < k->row; row++) {
+			top += heights[row] + n->gap;
+		}
+		float height =
+			rows_height(heights, row, spans(k->row_span), n->gap);
+		float across = width * (float)k->col_span +
+			       n->gap * (float)(k->col_span - 1);
+		k->width = layout_limit_w(
+			k, k->w_mode == LAYOUT_FIXED ? k->w : across);
+		k->height = layout_limit_h(k, fill ? height : k->natural_h);
+		k->x = n->x + n->pad[LAYOUT_LEFT] +
+		       (width + n->gap) * (float)k->col;
+		k->y = top;
+		if (n->items == LAYOUT_CENTER) {
+			k->y += (height - k->height) / 2;
+		} else if (n->items == LAYOUT_END) {
+			k->y += height - k->height;
+		}
+	}
+	free(heights);
 }
 
 /* Children that can be smaller than their contents give up what a row or
@@ -380,7 +554,7 @@ static float grow_children(struct layout_node *nodes,
 				}
 				float want = *main + share * k->grow;
 				float got = want < least ? least : want;
-				got = row ? layout_limit_w(k, got) : got;
+				got = limit(k, row, got);
 				if (pass == 0) {
 					off += got - want;
 				} else if (off > 0 ? got > want : got < want) {
@@ -406,17 +580,17 @@ static float grow_children(struct layout_node *nodes,
 
 			if (!k->settled) {
 				*main += room * k->grow / total;
-				*main = row ? layout_limit_w(k, *main) : *main;
+				*main = limit(k, row, *main);
 			}
 		}
 		return 0;
 	}
 }
 
-/* Size and place the children of container i, whose own rectangle is set. */
-static void arrange_children(struct layout_node *nodes, int i)
+/* Size and place the children of n, whose own rectangle is set. */
+static void arrange_children(struct layout_node *nodes,
+			     const struct layout_node *n)
 {
-	struct layout_node *n = &nodes[i];
 	bool row = n->dir == LAYOUT_ROW;
 	float cx = n->x + n->pad[LAYOUT_LEFT];
 	float cy = n->y + n->pad[LAYOUT_TOP];
@@ -439,8 +613,8 @@ static void arrange_children(struct layout_node *nodes, int i)
 			     main_mode == LAYOUT_FULL ? content_main :
 			     row		      ? k->natural_w :
 							k->natural_h;
+		main = k->basis_zero ? main : limit(k, row, main);
 		if (row) {
-			main = k->basis_zero ? main : layout_limit_w(k, main);
 			k->width = main;
 		} else {
 			k->height = main;
@@ -496,9 +670,7 @@ static void arrange_children(struct layout_node *nodes, int i)
 			cross = k->min_w > content_cross ? k->min_w :
 							   content_cross;
 		}
-		if (!row) {
-			cross = layout_limit_w(k, cross);
-		}
+		cross = limit(k, !row, cross);
 
 		float along = 0;
 
@@ -520,14 +692,41 @@ static void arrange_children(struct layout_node *nodes, int i)
 	}
 }
 
+/* The same for a row that wraps: each line is a row of its own. As in CSS, they
+ * share spare height. */
+static void arrange_lines(struct layout_node *nodes,
+			  const struct layout_node *n)
+{
+	float room =
+		clamp0(n->width - n->pad[LAYOUT_LEFT] - n->pad[LAYOUT_RIGHT]);
+	float down = n->pad[LAYOUT_TOP] + n->pad[LAYOUT_BOTTOM];
+	int lines;
+	float spare = n->height - down - lines_height(nodes, n, room, &lines);
+	struct layout_node line = *n;
+
+	for (int c = n->first_child; c != LAYOUT_NONE;) {
+		int next = next_line(nodes, n, c, room, &line.height), last = c;
+		while (nodes[last].next_sibling != next) {
+			last = nodes[last].next_sibling;
+		}
+		line.first_child = c;
+		line.height += clamp0(spare) / (float)lines + down;
+		nodes[last].next_sibling = LAYOUT_NONE;
+		arrange_children(nodes, &line);
+		nodes[last].next_sibling = next;
+		line.y += line.height - down + n->gap;
+		c = next;
+	}
+}
+
 /* One axis of an absolute child, in the padding box from start, size long.
- * near and far are the insets there. limits has the app's, if it is the width. An edge that isn't pinned falls where
+ * near and far are the insets there, and across says if it is the width. An edge that isn't pinned falls where
  * align would put an only child, between the paddings. */
 static void place_axis(float start, float size, const float inset[2],
 		       const bool pinned[2], const float pad[2],
 		       unsigned char mode, unsigned char align, float natural,
-		       float least, const struct layout_node *limits, float *at,
-		       float *length)
+		       float least, const struct layout_node *n, bool across,
+		       float *at, float *length)
 {
 	bool loose = !pinned[0] && !pinned[1];
 	float near = pinned[0] ? inset[0] : loose ? pad[0] : 0;
@@ -543,9 +742,7 @@ static void place_axis(float start, float size, const float inset[2],
 				  (least > room ? least : room) :
 				  natural;
 	}
-	if (limits) {
-		*length = layout_limit_w(limits, *length);
-	}
+	*length = limit(n, across, *length);
 	if (pinned[0]) {
 		*at = start + near;
 	} else if (pinned[1]) {
@@ -586,13 +783,13 @@ static void arrange_absolute(struct layout_node *nodes, int i)
 				   inset, pinned, pad, n->w_mode, align,
 				   n->natural_w,
 				   gives_way(n, true) ? n->min_w : n->natural_w,
-				   n, &n->x, &n->width);
+				   n, true, &n->x, &n->width);
 		} else {
 			place_axis(p->y - (p->scroll ? p->scroll->offset : 0),
 				   p->height, inset, pinned, pad, n->h_mode,
 				   align, n->natural_h,
-				   gives_way(n, false) ? 0 : n->natural_h, NULL,
-				   &n->y, &n->height);
+				   gives_way(n, false) ? 0 : n->natural_h, n,
+				   false, &n->y, &n->height);
 		}
 	}
 }
@@ -613,8 +810,10 @@ void layout_arrange(struct layout_node *nodes, int count, float x, float y,
 		}
 		if (nodes[i].columns > 0) {
 			arrange_grid(nodes, i);
+		} else if (nodes[i].wrap && nodes[i].dir == LAYOUT_ROW) {
+			arrange_lines(nodes, &nodes[i]);
 		} else if (nodes[i].container) {
-			arrange_children(nodes, i);
+			arrange_children(nodes, &nodes[i]);
 		}
 	}
 }

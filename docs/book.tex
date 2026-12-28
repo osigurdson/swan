@@ -500,6 +500,9 @@ Both work on divs too. A child that grows stops at its \code{max\_w}, and its si
 couldn't use. If the two contradict each other, \code{min\_w} wins. As with \code{w}, there are
 \code{min\_w\_px} and \code{max\_w\_px} for pixels.
 
+\code{min\_h} and \code{max\_h} do the same for the height. A list with \code{max\_h} and
+\code{overflow\_y\_auto} is as tall as what is in it, up to where it starts to scroll.
+
 \section{Pushing things apart}
 Children start at the left of a row. \code{sw\_s.justify} puts them somewhere else, such as the middle:
 
@@ -547,7 +550,23 @@ Change the number and the same children fall into two columns:
 \step{grid-2}{5}
 
 Items on a line share the height of the tallest. A grid suits tiles, swatches and calendars, where
-every box should match.
+every box should match. If the grid itself is taller than it needs to be, its lines share the rest, so a grid
+of buttons with \code{sw\_s.grow(1)} fills the window.
+
+One child can take more than one place, as a wide 0 or a tall = does on a calculator.
+\code{sw\_s.col\_span(2)} covers two columns, and \code{sw\_s.row\_span(2)} two lines. The others fill the
+places that are left:
+
+\begin{lstlisting}
+sw_div(ui, sw_s.grid_cols(4), sw_s.grow(1)) {
+    ...
+    sw_btn(ui, "0", sw_s.col_span(2));
+    sw_btn(ui, "=", sw_s.row_span(2));
+}
+\end{lstlisting}
+
+When the children have different widths, such as a set of tags, use a row with \code{sw\_s.flex\_wrap}. What
+doesn't fit goes on to another line, as words do.
 
 \section{Reusing styles}\label{sec:bundles}
 When several boxes should look alike, the styles get repetitive:
@@ -664,6 +683,22 @@ wide window and two in a narrow one:
 \begin{lstlisting}
 sw_div(ui, sw_s.grid_cols(sw_md(ui) ? 4 : 2)) {
 \end{lstlisting}
+
+For the height, compare \code{sw\_window\_rect(ui).h} with what your layout needs. Tailwind has no names for
+heights either.
+
+A component may not know where it will be used: the same card can be in a wide column or a narrow one.
+\code{sw\_div\_rect(ui)} is the room inside the div around the call, like Tailwind's \code{@container}:
+
+\begin{lstlisting}
+sw_div(ui, sw_s.w_full) {
+    bool wide = sw_div_rect(ui).w >= 384;
+    sw_div(ui, wide ? sw_s.flex_row : sw_s.flex_col) { ... }
+}
+\end{lstlisting}
+
+Swan only knows the size of a div once everything is laid out, so this is the size in the last frame. When it
+changes, Swan draws again before anything is shown.
 
 \code{showcase/dashboard.c} puts these pieces together in a larger app.
 
@@ -1902,7 +1937,7 @@ compositor maps or releases it, so compare apps at the same size and scale.
 \chapter{Layout Reference}\label{app:layout}
 
 \section{Units}
-Width, height, limits on the width, padding, gaps and insets use Tailwind 4 units of 4\,px each. \code{sw\_s.p(2)} adds 8\,px and
+Width, height, limits on them, padding, gaps and insets use Tailwind 4 units of 4\,px each. \code{sw\_s.p(2)} adds 8\,px and
 \code{sw\_s.w(20)} is 80\,px. Append \code{\_px} to any of them for pixels: \code{sw\_s.w\_px(70)} is
 70\,px.
 
@@ -1912,9 +1947,12 @@ Width, height, limits on the width, padding, gaps and insets use Tailwind 4 unit
 \textbf{Style, after \code{sw\_s.}} & \textbf{Meaning} \\\hline
 \code{flex\_col}, \code{flex\_row}  & stack children (the default), or put them side by side \\
 \code{grid\_cols(n)}                & \code{n} equal columns, filled line by line \\
+\code{col\_span(n)}, \code{row\_span(n)} & on a child of a grid: cover \code{n} columns or lines \\
+\code{flex\_wrap}                   & with \code{flex\_row}: go on to another line when one is full \\
 \code{w(n)}, \code{h(n)}            & fixed size \\
 \code{w\_full}, \code{h\_full}      & as big as the parent allows \\
 \code{min\_w(n)}, \code{max\_w(n)} & limits on the width, whatever else sets it; \code{min\_w} wins, and replaces what the contents need, so \code{min\_w(0)} lets a \code{flex\_1} div be narrower than they are \\
+\code{min\_h(n)}, \code{max\_h(n)} & the same for the height \\
 \code{p(n)}, \code{px(n)}, \code{py(n)} & padding: all sides, left and right, top and bottom \\
 \code{gap(n)}                       & space between children (8\,px by default) \\
 \code{grow(n)}                      & take a share of the spare room, in proportion to \code{n} \\
@@ -1952,6 +1990,9 @@ styles for the window itself; see Section~\ref{sec:windowstyle}.
 \code{sw\_tiny(ui)} & under 256\,px wide or 180\,px tall \\
 \end{tabular}
 \end{center}
+
+\code{sw\_window\_rect(ui)} is the window itself, and \code{sw\_div\_rect(ui)} the room in the div around the
+call, as it was in the last frame.
 
 If \code{sw\_app} leaves out the width or height, Swan sizes the window to fit its content. A side
 chosen that way never counts as tiny. While Swan measures the content, the window counts as narrow.

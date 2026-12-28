@@ -43,13 +43,21 @@ struct layout_node {
 	bool container;
 	unsigned char dir, w_mode, h_mode, justify, items;
 	int columns; /* above 0, a grid of this many equal columns; dir is unused */
+	int col_span,
+		row_span; /* cells of the grid it is in, 0 counting as 1 */
+	int col, row; /* where layout_measure put it there; row counts from 0 */
+	int rows; /* of a grid, once measured */
+	bool wrap; /* a row that starts another line when one is full */
+	/* The width it got, to measure how tall its lines make it. The caller
+	 * sets it after a layout_arrange and measures again. 0: one line. */
+	float wrap_w;
 	bool basis_zero; /* grow from 0, but not below min_w or min_h (flex-1) */
 	bool shrinks; /* a leaf that gives up width, down to min_w */
 	bool shrinks_first; /* and before its siblings give up any */
 	float w, h; /* for LAYOUT_FIXED */
-	/* The app's limits on the width. floor_w is below 0 without one, and
-	 * wins over cap_w, which is INFINITY without one. */
-	float floor_w, cap_w;
+	/* The app's limits on the size. The floors are below 0 without one, and
+	 * win over the caps, which are INFINITY without one. */
+	float floor_w, cap_w, floor_h, cap_h;
 	float pad[4];
 	/* Out of the flow: placed in its parent's box, over its siblings. pin
 	 * has a bit, 1 << LAYOUT_LEFT and so on, for each side in inset. */
@@ -78,8 +86,9 @@ void layout_append(struct layout_node *nodes, int parent, int child);
 /* Make child absolute: its parent's children no longer include it. */
 void layout_detach(struct layout_node *nodes, int child);
 
-/* w within the limits of n. */
+/* A size within the limits of n. */
 float layout_limit_w(const struct layout_node *n, float w);
+float layout_limit_h(const struct layout_node *n, float h);
 
 /* Natural sizes, children first. */
 void layout_measure(struct layout_node *nodes, int count);
