@@ -678,6 +678,24 @@ temperature, large and in the middle. \code{h\_full} makes the div as tall as th
 
 \step{window-tiny}{2}
 
+You don't have to resize a window to check all this. \code{swan shot} takes a picture at any size, and warns
+about what doesn't fit, with the line that drew it:
+
+\begin{lstlisting}[language=sh]
+$ swan shot weather --size 300x200
+swan: weather.c:31: "Tomorrow" is 24 px past the right of the window
+\end{lstlisting}
+
+It can also use the app first. \code{-{}-type}, \code{-{}-key}, \code{-{}-click} and \code{-{}-hover} are done in
+the order you give them:
+
+\begin{lstlisting}[language=sh]
+$ swan shot search --type cal --key enter --click Calgary
+\end{lstlisting}
+
+A click finds the first button or other control with that text, or give it a place in the window, such as
+\code{40,120}.
+
 %--------------------------------------------------------------------
 \chapter{Color and themes}
 
@@ -2338,7 +2356,8 @@ There are two versions. A folder made with \code{swan init} gets one that uses \
     agents have seen a great deal of. Names such as \code{sw\_s.items.center}, \code{sw\_s.gap(2)}
     and \code{sw\_s.bg.base\_200} mean what an agent expects them to mean.
   \item \textbf{It can see its work.} \code{swan shot} renders an app to a PNG without opening a
-    window, so an agent can look at what it built and fix clipping or alignment before it hands the
+    window, at any size and after any input, so an agent can look at what it built and fix clipping or
+    alignment before it hands the
     app back. In a \code{-{}-project} folder, \code{SWAN\_SHOT=shot.png ./NAME} does the same.
   \item \textbf{The compiler checks it.} Styles are C values, so a misspelled style or color is a
     build error, not a silent mistake.

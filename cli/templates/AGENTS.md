@@ -6,7 +6,9 @@ Each `NAME.c` here is a Wayland app built with swan, a small C11 library. Read `
 
 ## Build
 
-- Before finishing, run `swan shot NAME` and inspect `NAME.png` for clipping and alignment.
+- Before finishing, run `swan shot NAME` and inspect `NAME.png` for clipping and alignment. Fix what
+  it warns about. Look at other sizes too, with `--size 400x300`, and at what the app does, with
+  `--type 2+2 --key enter --click OK`: they are done in order, and a click finds its text.
 - `swan build` builds every app with warnings shown. Fix them all.
 - `swan run NAME` runs a debug build with sanitizers. It opens a window and blocks, so leave
   running to the user.
@@ -21,6 +23,8 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
 ## Build
 
 - After building, run `SWAN_SHOT=shot.png ./NAME` and inspect `shot.png` for clipping and alignment.
+  Fix what it warns about. `SWAN_SHOT_SIZE=400x300` shows another size, and `SWAN_SHOT_INPUT` has
+  lines of input to do first, such as `type 2+2`, `key enter` and `click OK`.
 - `make` builds every app in `APPS`, with warnings shown. Fix them all.
 - `make DEBUG=1` builds with sanitizers. Running `./NAME` opens a window and blocks, so leave
   running to the user.

@@ -4,6 +4,8 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
 
 static bool tick(sw_io *io, void *state)
 {
@@ -94,6 +96,94 @@ static void check_steps(int rate, int expected)
 	unsetenv("SWAN_SHOT_TIME");
 }
 
+struct form {
+	char name[16], note[32];
+	int clicks, saves, width;
+	bool over, moved;
+};
+
+static void draw_form(sw_ui *ui, void *state)
+{
+	struct form *f = state;
+	sw_pointer p;
+	f->width = sw_window_rect(ui).w;
+	sw_input(ui, f->name, sizeof f->name);
+	sw_textarea(ui, f->note, sizeof f->note);
+	f->clicks += sw_btn(ui, "Add");
+	f->saves += sw_shortcut(ui, "ctrl+s");
+	f->moved |= sw_key_held(ui, "right");
+	sw_label(ui, "Here", sw_s.pointer(&p));
+	f->over = p.over;
+	sw_btn(ui, "Too long for it", sw_s.w(10));
+	sw_div(ui, sw_s.overflow_y_auto, sw_s.h(5)) {
+		sw_space(ui, 10, 50); /* it scrolls, so this is fine */
+	}
+	sw_space(ui, 10, 10, sw_s.absolute, sw_s.right(-1));
+}
+
+/* The state after this input, and what swan said about it. */
+static struct form check_input(const char *input, bool ok, char *said,
+			       size_t size)
+{
+	struct form f = { 0 };
+	FILE *log = tmpfile();
+	int saved = dup(2);
+	assert(log && saved >= 0);
+	fflush(stderr);
+	dup2(fileno(log), 2);
+	setenv("SWAN_SHOT_INPUT", input, 1);
+	int status = sw_run(&(sw_app){
+		.width = 300, .height = 300, .draw = draw_form, .state = &f });
+	unsetenv("SWAN_SHOT_INPUT");
+	fflush(stderr);
+	dup2(saved, 2);
+	close(saved);
+	rewind(log);
+	said[fread(said, 1, size - 1, log)] = 0;
+	fclose(log);
+	assert((status == 0) == ok);
+	return f;
+}
+
+static void check_inputs(void)
+{
+	char said[1024];
+	struct form f =
+		check_input("key tab\ntype a\u00e9b\nkey left\nkey delete\n"
+			    "key tab\ntype one\nkey enter\nkey space\n"
+			    "type x y\nkey shift+home\nkey backspace\n"
+			    "key ctrl+z\nkey ctrl+s\nclick Add\nclick Add\n"
+			    "hover Here",
+			    true, said, sizeof said);
+	assert(!strcmp(f.name, "a\u00e9"));
+	assert(!strcmp(f.note, "one\n x y"));
+	assert(f.clicks == 2 && f.saves == 1 && f.over && !f.moved);
+	/* The one warning. */
+	assert(strstr(said, "\"Too long for it\" is cut off: it needs "));
+	assert(strstr(said, "shot-test.c:"));
+	assert(strchr(said, '\n') == strrchr(said, '\n'));
+
+	/* Without a field, letters are keys. */
+	setenv("SWAN_SHOT_SIZE", "200x310", 1);
+	f = check_input(
+		"key right\nclick 20,20\ntype z\nkey escape\nkey ctrl+s", true,
+		said, sizeof said);
+	assert(f.moved && f.saves == 1 && f.width == 200);
+	assert(!strcmp(f.name, "z"));
+	unsetenv("SWAN_SHOT_SIZE");
+
+	check_input("click Subtract", false, said, sizeof said);
+	assert(strstr(said, "nothing to click says \"Subtract\""));
+	check_input("click Here\nkey hyper", false, said, sizeof said);
+	assert(strstr(said, "no key is called \"hyper\""));
+	check_input("press x", false, said, sizeof said);
+	assert(strstr(said, "can't do \"press\""));
+	setenv("SWAN_SHOT_SIZE", "200x310px", 1);
+	check_input("", false, said, sizeof said);
+	assert(strstr(said, "SWAN_SHOT_SIZE must be"));
+	unsetenv("SWAN_SHOT_SIZE");
+}
+
 int main(int argc, char **argv)
 {
 	assert(sw_run(&(sw_app){ .draw = draw, .max_fps = -1 }) != 0);
@@ -107,6 +197,9 @@ int main(int argc, char **argv)
 	setenv("HOME", "/nonexistent", 1); /* nor the desktop's theme */
 	unsetenv("XDG_STATE_HOME");
 	unsetenv("SWAN_SHOT_TIME");
+	unsetenv("SWAN_SHOT_SIZE");
+	unsetenv("SWAN_SHOT_INPUT");
+	check_inputs();
 	check_steps(0, 30);
 	check_steps(20, 10);
 	check_steps(200, 40);

@@ -88,6 +88,184 @@ static int shot_option(const char *name, int max)
 	return (int)n;
 }
 
+/* What a shot does before the picture is taken: the input, a line for each. */
+struct actor {
+	sw_ui *ui;
+	uint32_t *pixels;
+	int width, height; /* of pixels */
+	uint32_t ms;
+};
+
+static void settle_input(struct actor *a)
+{
+	ui_settle(a->ui, a->pixels, a->width, a->height);
+}
+
+static void type_letter(sw_ui *ui, const char *letter, size_t len)
+{
+	struct edit_event ev = { .op = EDIT_INSERT };
+
+	if (ui->focus) {
+		memcpy(ev.text, letter, len);
+		ui_edit(ui, ev);
+	} else {
+		char name[8] = "";
+		memcpy(name, letter, len);
+		ui_key(ui, 0, *name == ' ' ? "space" : name);
+	}
+}
+
+static bool act_type(struct actor *a, const char *text)
+{
+	if (!a->ui->focus && !a->ui->wants_keys) {
+		fprintf(stderr,
+			"swan: SWAN_SHOT_INPUT: no text field has the focus for \"%s\"; click one first\n",
+			text);
+		return false;
+	}
+	while (*text) {
+		const char *letter = text;
+		utf8_next(&text);
+		type_letter(a->ui, letter, (size_t)(text - letter));
+		settle_input(a);
+	}
+	return true;
+}
+
+/* As the window has it, in type_key, but by name instead of by symbol. */
+static bool act_key(struct actor *a, const char *keys)
+{
+	static const struct {
+		const char *name;
+		enum edit_op op;
+		bool ctrl, far;
+	} edits[] = {
+		{ "enter", EDIT_SUBMIT, false, false },
+		{ "left", EDIT_LEFT, false, false },
+		{ "right", EDIT_RIGHT, false, false },
+		{ "up", EDIT_UP, false, false },
+		{ "down", EDIT_DOWN, false, false },
+		{ "page_up", EDIT_UP, false, true },
+		{ "page_down", EDIT_DOWN, false, true },
+		{ "home", EDIT_HOME, false, false },
+		{ "end", EDIT_END, false, false },
+		{ "backspace", EDIT_BACKSPACE, false, false },
+		{ "delete", EDIT_DELETE, false, false },
+		{ "a", EDIT_ALL, true, false },
+		{ "c", EDIT_COPY, true, false },
+		{ "x", EDIT_CUT, true, false },
+		{ "z", EDIT_UNDO, true, false },
+		{ "y", EDIT_REDO, true, false },
+	};
+	sw_ui *ui = a->ui;
+	unsigned mods;
+	const char *name = ui_read_key(keys, &mods);
+
+	if (!name) {
+		fprintf(stderr,
+			"swan: SWAN_SHOT_INPUT: no key is called \"%s\"; write it like \"ctrl+s\", \"f5\" or \"page_up\"\n",
+			keys);
+		return false;
+	}
+	bool ctrl = mods & UI_CTRL, shift = mods & UI_SHIFT;
+	bool typing = ui->focus && !(mods & UI_ALT);
+	bool tab = !strcmp(name, "tab") && !ctrl && !(mods & UI_ALT);
+	size_t i = 0, count = sizeof edits / sizeof *edits;
+
+	for (; i < count; i++)
+		if (!strcmp(name, edits[i].name) && (ctrl || !edits[i].ctrl))
+			break;
+	if (tab && ui_indents(ui)) {
+		ui_edit(ui, (struct edit_event){ .op = EDIT_TAB,
+						 .shift = shift });
+	} else if (tab && ui->has_inputs) {
+		ui_tab(ui, shift);
+	} else if (typing && i < count) {
+		bool redo = edits[i].op == EDIT_UNDO && shift;
+		ui_edit(ui, (struct edit_event){
+				    .op = redo ? EDIT_REDO : edits[i].op,
+				    .shift = shift,
+				    .far = ctrl || edits[i].far });
+	} else if (typing && !ctrl && (!name[1] || !strcmp(name, "space"))) {
+		type_letter(ui, name[1] ? " " : name, 1);
+	} else {
+		if (!strcmp(name, "escape"))
+			ui->focus = UI_NO_WIDGET;
+		ui_key(ui, mods, name);
+	}
+	ui_hold(ui, 1, name);
+	settle_input(a);
+	if (ui_hold(ui, 1, NULL) && ui->wants_held)
+		settle_input(a);
+	return true;
+}
+
+/* On "x,y", or on what has this text. */
+static bool act_pointer(struct actor *a, const char *where, bool click)
+{
+	sw_ui *ui = a->ui;
+	float x, y;
+	int end = 0;
+
+	if (sscanf(where, "%f ,%f%n", &x, &y, &end) != 2 || where[end]) {
+		if (!ui_find_text(ui, where, click, &x, &y)) {
+			fprintf(stderr,
+				"swan: SWAN_SHOT_INPUT: %s says \"%s\"; or give a place, such as 40,120\n",
+				click ? "nothing to click" : "nothing in sight",
+				where);
+			return false;
+		}
+	}
+	ui->pointer_inside = true;
+	ui_move(ui, x, y);
+	settle_input(a);
+	if (!click)
+		return true;
+	if (!sw__scroll_press(ui)) {
+		uint64_t id = ui_widget_at(ui, ui->pointer_x, ui->pointer_y);
+		ui_press(ui, id);
+		ui_point(ui, id, ui->pointer_x, ui->pointer_y, false);
+		settle_input(a);
+		a->ms += 1000; /* so that two aren't a double click */
+		ui_release(ui, ui_widget_at(ui, ui->pointer_x, ui->pointer_y),
+			   a->ms);
+	}
+	ui->drag_view = 0;
+	settle_input(a);
+	return true;
+}
+
+static bool act(struct actor *a, const char *script)
+{
+	bool ok = true;
+	char *lines = strdup(script), *rest = lines, *line;
+
+	if (!lines)
+		return false;
+	while (ok && (line = strsep(&rest, "\n"))) {
+		char *what = strchr(line, ' ');
+		if (!*line)
+			continue;
+		if (what)
+			*what++ = 0;
+		if (what && !strcmp(line, "type")) {
+			ok = act_type(a, what);
+		} else if (what && !strcmp(line, "key")) {
+			ok = act_key(a, what);
+		} else if (what && (!strcmp(line, "click") ||
+				    !strcmp(line, "hover"))) {
+			ok = act_pointer(a, what, *line == 'c');
+		} else {
+			fprintf(stderr,
+				"swan: SWAN_SHOT_INPUT: can't do \"%s\"; each line is type TEXT, key NAME, click WHERE or hover WHERE\n",
+				line);
+			ok = false;
+		}
+	}
+	free(lines);
+	return ok;
+}
+
 bool sw__shot(sw_ui *ui, struct io_loop *loop, const char *path)
 {
 	int scale = shot_option("SWAN_SHOT_SCALE", 8);
@@ -114,6 +292,17 @@ bool sw__shot(sw_ui *ui, struct io_loop *loop, const char *path)
 				break;
 	}
 
+	const char *size = getenv("SWAN_SHOT_SIZE");
+	if (size && *size) {
+		int end = 0;
+		if (sscanf(size, "%5dx%5d%n", &ui->width, &ui->height, &end) !=
+			    2 ||
+		    size[end] || ui->width < 1 || ui->height < 1) {
+			fprintf(stderr,
+				"swan: SWAN_SHOT_SIZE must be a width and a height, such as 760x440\n");
+			return false;
+		}
+	}
 	ui_set_scale(ui, 120 * scale);
 	sw__fit(ui);
 	if (ui->width > 16384 / scale || ui->height > 16384 / scale) {
@@ -125,8 +314,19 @@ bool sw__shot(sw_ui *ui, struct io_loop *loop, const char *path)
 	uint32_t *pixels = malloc((size_t)w * h * sizeof *pixels);
 	unsigned char *row = malloc(6 + 3 * w);
 	bool ok = false;
+	const char *input = getenv("SWAN_SHOT_INPUT");
+	if (pixels && row && input && *input) {
+		struct actor actor = { ui, pixels, w, h, 0 };
+		settle_input(&actor);
+		if (!act(&actor, input)) {
+			free(row);
+			free(pixels);
+			return false;
+		}
+	}
 	if (pixels && row) {
 		ui_render_settled(ui, pixels, w, h, NULL);
+		ui_report_overflow(ui);
 		FILE *f = fopen(path, "wb");
 		if (f) {
 			ok = shot_png(f, pixels, w, h, row);

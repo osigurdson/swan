@@ -189,7 +189,12 @@ typedef struct sw_app {
  * and exits. It runs each timer SWAN_SHOT_TICKS times first, and doesn't wait
  * for sw_read or sw_watch. SWAN_SHOT_SCALE and SWAN_SHOT_TICKS default
  * to 1. SWAN_SHOT_TIME shows it after that many seconds, with their steps
- * done. */
+ * done. SWAN_SHOT_SIZE is another size for the window, such as 760x440.
+ * SWAN_SHOT_INPUT is what the user does first, a line for each: "type 2+2",
+ * "key ctrl+s", "click OK" or "hover 40,120". Keys have the names that
+ * sw_shortcut has for them. A click or the mouse goes to a place in the window,
+ * or to the first text that says just that. It prints a warning about what is
+ * outside the div or window around it, and about text that is cut off. */
 int sw_run(const sw_app *app);
 
 /* Seconds since the app's first frame: the same clock as f.time in a shader. It

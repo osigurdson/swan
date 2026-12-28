@@ -82,14 +82,22 @@ Omit NAME for a single app. Pass arguments to the app after --.'
 		;;
 	shot)
 		description='Render an app to NAME.png in the current directory without Wayland.
-Omit NAME for a single app. Set SWAN_SHOT_SCALE for higher resolution
+Omit NAME for a single app. It warns about anything too big for its place.
+Set SWAN_SHOT_SCALE for higher resolution
 SWAN_SHOT_TICKS to run its timers several times before drawing, or
 SWAN_SHOT_TIME to show it after that many seconds.'
 		args=' [NAME] [more.c...] [flags] [-- app args...]'
 		examples='  swan shot monitor
   swan shot bar -o preview.png
+  swan shot search --size 600x400 --click Banff
+  swan shot search --type cal --key enter
   SWAN_SHOT_SCALE=2 SWAN_SHOT_TICKS=10 swan shot cpu'
-		flags='  -o FILE              Set the output PNG path'
+		flags='  -o FILE              Set the output PNG path
+      --size WxH       Set the window size, such as 760x440
+      --type TEXT      Type first. Input flags are done in the order given
+      --key NAME       Press a key first, such as enter or ctrl+z
+      --click WHERE    Click first, on some text or at a place, such as 40,120
+      --hover WHERE    Move the mouse there first'
 		;;
 	build)
 		description='Build a release executable next to its source. With no NAME, build
@@ -1005,11 +1013,21 @@ watch_loop() {
 # --- Commands ---------------------------------------------------------------
 
 cmd_run() {
-	watch='' mode=debug NAME='' files='' shot_path=''
+	watch='' mode=debug NAME='' files='' shot_path='' shot_size='' shot_input=''
 	while [ $# -gt 0 ]; do
 		case $1 in
 		-w | --watch) watch=1 ;;
 		--no-sanitize) mode=debug-nosan ;;
+		--size | --type | --key | --click | --hover)
+			[ "$CMD" = shot ] || die "$1 is for swan shot"
+			[ $# -ge 2 ] || die "$1 needs a value"
+			if [ "$1" = --size ]; then
+				shot_size=$2
+			else
+				shot_input="$shot_input${1#--} $2$NL"
+			fi
+			shift
+			;;
 		-o)
 			[ $# -ge 2 ] || die "-o needs a name"
 			if [ "$CMD" = shot ]; then
@@ -1038,6 +1056,8 @@ cmd_run() {
 	if [ "$CMD" = shot ]; then
 		[ -z "$watch" ] || die "shot doesn't support --watch"
 		grep -q SWAN_SHOT "$INC/swan.h" || die "this Swan library lacks screenshot support. Rebuild it from the current checkout."
+		[ -z "$shot_size$shot_input" ] || grep -q SWAN_SHOT_SIZE "$INC/swan.h" ||
+			die "this Swan library can't do --size or input yet. Update it."
 		mode=release
 		shot_path=${shot_path:-$(app_name).png}
 	fi
@@ -1050,7 +1070,8 @@ cmd_run() {
 		compile "$mode" "$OUT" || exit 1
 	fi
 	if [ "$CMD" = shot ]; then
-		SWAN_SHOT="$shot_path" "$OUT" "$@" || exit $?
+		SWAN_SHOT="$shot_path" SWAN_SHOT_SIZE="${shot_size:-${SWAN_SHOT_SIZE:-}}" \
+			SWAN_SHOT_INPUT="${shot_input:-${SWAN_SHOT_INPUT:-}}" "$OUT" "$@" || exit $?
 		[ -s "$shot_path" ] || die "the app didn't write $shot_path"
 		say "wrote $shot_path"
 		return

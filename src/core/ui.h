@@ -308,6 +308,8 @@ char *ui_clean_paste(const char *text, bool many);
 void sw__text_size(sw_ui *ui, int px);
 void ui_tab(sw_ui *ui, bool backwards);
 void ui_key(sw_ui *ui, unsigned mods, const char *name);
+/* The key in "ctrl+shift+f" and its modifiers, or NULL if there is none. */
+const char *ui_read_key(const char *keys, unsigned *mods);
 /* A key went down, or up if name is NULL. Code 0 lets go of them all. Does that
  * need a new frame? */
 bool ui_hold(sw_ui *ui, unsigned code, const char *name);
@@ -344,6 +346,15 @@ enum ui_motion {
 enum ui_motion ui_motion(const sw_ui *ui);
 void ui_render_settled(sw_ui *ui, uint32_t *pixels, int width, int height,
 		       struct frame_cache *cache);
+/* The same, without painting. */
+void ui_settle(sw_ui *ui, uint32_t *pixels, int width, int height);
+
+/* For screenshots, about the last frame. Where is this text, in the middle? If
+ * clicks, it is on something to click. */
+bool ui_find_text(const sw_ui *ui, const char *text, bool clicks, float *x,
+		  float *y);
+/* Print what doesn't fit in what is around it, and text that is cut off. */
+void ui_report_overflow(sw_ui *ui);
 
 /* The drawing just added goes on a child surface, if it can. */
 void sw__default_size(sw_ui *ui, float w, float h);

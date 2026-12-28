@@ -52,7 +52,7 @@ make wayland-desktop wayland-copy  # if you touched workspaces or the clipboard;
 make test-volume   # if you touched the volume; needs pipewire-pulse and bwrap
 make format        # clang-format (make format-check only reports)
 make golden        # rewrite golden images, only after a deliberate visual change
-cd examples && ../cli/swan shot blink  # writes blink.png without Wayland
+cd examples && ../cli/swan shot blink  # writes blink.png without Wayland; see --help for sizes and input
 cd examples && ../cli/swan run blink   # SWAN_DEBUG=1 logs each frame
 ```
 

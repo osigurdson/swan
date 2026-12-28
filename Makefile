@@ -161,7 +161,7 @@ showcase:
 # Only deterministic frames, in no home folder that has a theme. Never publish a screenshot of the local process list.
 gallery:
 	@mkdir -p $(BUILD)/gallery docs/gallery
-	@set -e; unset SWAN_THEME SWAN_SHOT_SCALE SWAN_SHOT_TICKS XDG_STATE_HOME; \
+	@set -e; unset SWAN_THEME SWAN_SHOT_SCALE SWAN_SHOT_TICKS SWAN_SHOT_SIZE SWAN_SHOT_INPUT XDG_STATE_HOME; \
 	export HOME=$(abspath $(BUILD))/gallery; \
 	for src in examples/departures examples/swatches examples/packing showcase/daw showcase/editor; do \
 		name=$${src##*/}; png=$(abspath $(BUILD))/gallery/$$name.png; \
@@ -413,7 +413,7 @@ EXAMPLE_TEST_BINS := $(EXAMPLE_TESTS:%=$(TEST_BIN)/example-%)
 EXAMPLE_ENV := SWAN_GOLDEN_DIR=tests/golden SWAN_OUT_DIR=$(TEST_BIN)
 
 # Exercise sw_run itself without connecting to a compositor.
-SHOT_SOURCES := tests/shot-test.c $(SOURCES) $(FONT_SOURCE)
+SHOT_SOURCES := tests/shot-test.c $(SOURCES) src/components/btn.c $(FONT_SOURCE)
 $(TEST_BIN)/shot-test: $(SHOT_SOURCES) $(HEADERS) $(PROTOCOL_HEADERS) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o | $(TEST_BIN)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -Isrc/core -I$(GEN) -Ithird_party/stb $(URING_CFLAGS) $(WAYLAND_CFLAGS) \
 		-o $@ $(SHOT_SOURCES) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o $(WAYLAND_LIBS) -lm
@@ -448,6 +448,7 @@ test: $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/keep-test $(TEST_B
 	@sh tests/cli-help.sh
 	@sh tests/hot-reload.sh
 	@sh tests/cli-install.sh
+	@sh tests/cli-shot.sh
 	@sh tests/cli-project.sh
 	@sh tests/swan-themes.sh
 	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; $(abspath $(TEST_BIN))/theme-test "$$dir"

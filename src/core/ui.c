@@ -88,6 +88,8 @@ struct node {
 	unsigned char pointer_count;
 	bool asks_all; /* one is from sw_s.pointer */
 	const char *id; /* from sw_s.id */
+	const char *site; /* the line that made it, or NULL */
+	bool crowded; /* ui_report_overflow has something in it already */
 	bool w_auto, h_auto;
 	uint32_t drawing; /* a hash of what is drawn in a cached space */
 	bool spills; /* it may be drawn outside its box */
@@ -959,7 +961,8 @@ void sw_div_begin_at(const char *site, sw_ui *ui, const sw_style *styles,
 	l->items = LAYOUT_STRETCH; /* like Tailwind: items-stretch */
 	apply_styles(ui, id, styles, count, "sw_div");
 	const char *own = ui->nodes[id].id;
-	ui->scope[ui->depth] = identity(ui, own ? own : site, K_DIV);
+	ui->nodes[id].site = own ? own : site;
+	ui->scope[ui->depth] = identity(ui, ui->nodes[id].site, K_DIV);
 	ui->nodes[id].identity = ui->scope[ui->depth];
 	tell_pointer(ui, id);
 	show_hover(ui, id);
@@ -1204,7 +1207,8 @@ bool sw_input_at(const char *site, sw_ui *ui, char *text, size_t capacity,
 				    pad[LAYOUT_BOTTOM] :
 			   (float)sizes[n->size].height);
 	ui->layout[id].min_w = 0; /* long text scrolls inside it */
-	n->identity = identity(ui, n->id ? n->id : site, K_INPUT);
+	n->site = n->id ? n->id : site;
+	n->identity = identity(ui, n->site, K_INPUT);
 	ui->has_inputs = true;
 	ui->last_field = id;
 	bool changed = ui_edit_buffer(ui, n->identity, text, capacity);
@@ -1254,7 +1258,8 @@ bool sw_textarea_at(const char *site, sw_ui *ui, char *text, size_t capacity,
 		n->has_bg = true;
 	}
 	n->overflow_y = true;
-	ui->scope[ui->depth] = identity(ui, n->id ? n->id : site, K_DIV);
+	n->site = n->id ? n->id : site;
+	ui->scope[ui->depth] = identity(ui, n->site, K_DIV);
 	n->identity = ui->scope[ui->depth];
 	begin_view(ui, outer, n->identity);
 	ui->keyed[ui->depth] = false;
@@ -1436,32 +1441,38 @@ void ui_key(sw_ui *ui, unsigned mods, const char *name)
 				       name[i];
 }
 
-bool sw_shortcut(sw_ui *ui, const char *keys)
+const char *ui_read_key(const char *name, unsigned *mods)
 {
-	const char *call = "sw_shortcut";
-	check_frame(ui, call);
-	ui->wants_keys = true;
-	unsigned mods = 0;
-	const char *name = keys ? keys : "";
+	*mods = 0;
 	for (;;) {
 		size_t len = strcspn(name, "+");
 		if (!len || !name[len]) /* the last one, or a + itself */
 			break;
 		if (same_word("ctrl", name, len))
-			mods |= UI_CTRL;
+			*mods |= UI_CTRL;
 		else if (same_word("shift", name, len))
-			mods |= UI_SHIFT;
+			*mods |= UI_SHIFT;
 		else if (same_word("alt", name, len))
-			mods |= UI_ALT;
+			*mods |= UI_ALT;
 		else
 			break;
 		name += len + 1;
 	}
-	size_t len = strlen(name);
-	if (!key_exists(name, len))
+	return key_exists(name, strlen(name)) ? name : NULL;
+}
+
+bool sw_shortcut(sw_ui *ui, const char *keys)
+{
+	const char *call = "sw_shortcut";
+	check_frame(ui, call);
+	ui->wants_keys = true;
+	unsigned mods;
+	const char *name = ui_read_key(keys ? keys : "", &mods);
+	if (!name)
 		misuse(call,
 		       "no key is called \"%s\"; write it like \"ctrl+s\", \"f5\" or \"page_up\"",
 		       keys ? keys : "NULL");
+	size_t len = strlen(name);
 	mods = key_mods(mods, name, len);
 	for (int i = 0; i < ui->key_count; i++) {
 		if (ui->keys[i].mods == mods &&
@@ -1711,7 +1722,8 @@ sw_rect sw_space_at(const char *site, sw_ui *ui, int w, int h,
 	apply_styles(ui, id, styles, count, "sw_space");
 	struct node *n = &ui->nodes[id];
 	struct layout_node *l = &ui->layout[id];
-	n->identity = identity(ui, n->id ? n->id : site, K_SPACE);
+	n->site = n->id ? n->id : site;
+	n->identity = identity(ui, n->site, K_SPACE);
 	if (!n->disabled)
 		tell_pointer(ui, id);
 	show_hover(ui, id);
@@ -4165,15 +4177,148 @@ void ui_render_cached(sw_ui *ui, uint32_t *pixels, int width, int height,
 	paint_frame(ui, cache);
 }
 
-void ui_render_settled(sw_ui *ui, uint32_t *pixels, int width, int height,
-		       struct frame_cache *cache)
+void ui_settle(sw_ui *ui, uint32_t *pixels, int width, int height)
 {
 	int tries = 4; /* then leave it to the next frame */
 
 	do {
 		prepare_frame(ui, pixels, width, height);
 	} while (ui->acted && --tries > 0);
+}
+
+void ui_render_settled(sw_ui *ui, uint32_t *pixels, int width, int height,
+		       struct frame_cache *cache)
+{
+	ui_settle(ui, pixels, width, height);
 	paint_frame(ui, cache);
+}
+
+/* The text that this step of painting shows, or NULL. */
+static const char *painted_text(const sw_ui *ui, const struct paint *p)
+{
+	const struct node *n = &ui->nodes[p->node];
+
+	if (p->type == P_TEXT || p->type == P_TEXT_IN)
+		return text_at(ui, p->text_at);
+	return p->type == P_NODE && n->kind == K_LABEL ?
+		       text_at(ui, n->text_at) :
+		       NULL;
+}
+
+bool ui_find_text(const sw_ui *ui, const char *text, bool clicks, float *x,
+		  float *y)
+{
+	for (int i = 0; i < ui->paint_count; i++) {
+		const struct paint *p = &ui->paint[i];
+		const struct layout_node *l = &ui->layout[p->node];
+		const char *here = painted_text(ui, p);
+		if (!here || strcmp(here, text) != 0)
+			continue;
+		bool part = p->type == P_TEXT_IN;
+		*x = part ? l->x + (float)p->r.x + (float)p->r.w / 2 :
+			    l->x + l->width / 2;
+		*y = part ? l->y + (float)p->r.y + (float)p->r.h / 2 :
+			    l->y + l->height / 2;
+		if (clicks ? ui_widget_at(ui, (int)*x, (int)*y) != 0 :
+			     in_views(ui, p->node, *x, *y))
+			return true;
+	}
+	return false;
+}
+
+/* Is this a line of the app? A component's is in its own file, or in swan.c
+ * together with this one. */
+static bool is_app_line(const char *site)
+{
+	static const char components[] = "src/components/";
+	return site && *site &&
+	       strncmp(site, components, sizeof components - 1) != 0 &&
+	       strncmp(site, __FILE__, sizeof __FILE__ - 1) != 0;
+}
+
+/* "src/bar.c:12: " and the text that is there, as far as they are known. A
+ * label has no line of its own, so it gets that of the div around it. */
+static void report_place(const sw_ui *ui, int id)
+{
+	const struct layout_node *l = &ui->layout[id];
+	int at = id;
+	const char *text = NULL;
+
+	while (at > 0 && !is_app_line(ui->nodes[at].site))
+		at = ui->layout[at].parent;
+	fprintf(stderr, "swan: ");
+	if (at > 0)
+		fprintf(stderr, "%s: ", ui->nodes[at].site);
+	for (int i = 0; i < ui->paint_count && !text; i++)
+		if (ui->paint[i].node == id)
+			text = painted_text(ui, &ui->paint[i]);
+	if (text && *text)
+		fprintf(stderr, "\"%.40s\"", text);
+	else
+		fprintf(stderr, "a %s of %d x %d",
+			ui->nodes[id].kind == K_INPUT ?
+				"text field" :
+				kind_names[ui->nodes[id].kind],
+			iround(l->width), iround(l->height));
+}
+
+/* Only the first in each div, as the others are pushed out by the same. What
+ * is in a scrolling div may be above or below it, and what is absolute is where
+ * the app put it. */
+static void report_outside(sw_ui *ui, int id)
+{
+	static const char *const sides[] = { "left", "top", "right", "bottom" };
+	const struct layout_node *l = &ui->layout[id], *p;
+	struct node *parent = &ui->nodes[l->parent];
+
+	p = &ui->layout[l->parent];
+	if (l->absolute || parent->crowded || l->width <= 0 || l->height <= 0)
+		return;
+	const float out[] = {
+		p->x - l->x,
+		p->scroll ? 0 : p->y - l->y,
+		l->x + l->width - p->x - p->width,
+		p->scroll ? 0 : l->y + l->height - p->y - p->height,
+	};
+	for (int side = 0; side < 4; side++) {
+		if (out[side] < 1)
+			continue;
+		report_place(ui, id);
+		fprintf(stderr, " is %g px past the %s of the %s\n",
+			(double)ceilf(out[side]), sides[side],
+			l->parent ? "div around it" : "window");
+		parent->crowded = true;
+		return;
+	}
+}
+
+void ui_report_overflow(sw_ui *ui)
+{
+	for (int id = 1; id < ui->count; id++) {
+		if (!ui->nodes[id].many)
+			report_outside(ui, id);
+	}
+	for (int i = 0; i < ui->paint_count; i++) {
+		const struct paint *p = &ui->paint[i];
+		const struct layout_node *l = &ui->layout[p->node];
+		if (p->type != P_TEXT_IN || l->width <= 0 || l->height <= 0)
+			continue;
+		const char *text = text_at(ui, p->text_at);
+		float w = text_width(ui, text, p->px, p->bold);
+		float x = (float)p->r.x, spare = (float)p->r.w - w;
+		x += p->align == ALIGN_RIGHT  ? spare :
+		     p->align == ALIGN_CENTER ? spare / 2 :
+						0;
+		/* Its first and last letters have a little space beside them. */
+		if (x < -1 || x + w > l->width + 1 ||
+		    l->height + 1 < (float)p->px) {
+			report_place(ui, p->node);
+			fprintf(stderr,
+				" is cut off: it needs %d x %d px, and has %d x %d\n",
+				(int)ceilf(w), p->px, iround(l->width),
+				iround(l->height));
+		}
+	}
 }
 
 uint64_t ui_widget_at(const sw_ui *ui, int x, int y)
