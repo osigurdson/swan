@@ -214,8 +214,9 @@ static void test_watch(void)
 	assert(io_loop_open(&loop) == 0);
 }
 
-/* Send a device event as the kernel would. Allowed in our own namespace. */
-static void send_event(int fd, const char *subsystem)
+/* Send a device event as the kernel would. Allowed in our own namespace, unless
+ * the system gives us no capabilities there. */
+static bool try_event(int fd, const char *subsystem)
 {
 	struct sockaddr_nl to = { .nl_family = AF_NETLINK, .nl_groups = 1 };
 	struct {
@@ -228,8 +229,13 @@ static void send_event(int fd, const char *subsystem)
 			   0, 0, subsystem, 0);
 
 	message.header.nlmsg_len = NLMSG_LENGTH(len + 1);
-	assert(sendto(fd, &message, message.header.nlmsg_len, 0,
-		      (struct sockaddr *)&to, sizeof to) > 0);
+	return sendto(fd, &message, message.header.nlmsg_len, 0,
+		      (struct sockaddr *)&to, sizeof to) > 0;
+}
+
+static void send_event(int fd, const char *subsystem)
+{
+	assert(try_event(fd, subsystem));
 }
 
 /* In a child with its own user and network namespace, where it may send events
@@ -243,10 +249,17 @@ static int devices_child(void)
 	if (unshare(CLONE_NEWUSER | CLONE_NEWNET) < 0) {
 		return 77;
 	}
-	assert(io_loop_open(&loop) == 0 && pipe2(display, O_CLOEXEC) == 0);
 	int fd = socket(AF_NETLINK, SOCK_DGRAM | SOCK_CLOEXEC,
 			NETLINK_KOBJECT_UEVENT);
 	assert(fd >= 0);
+	/* Ubuntu's AppArmor allows the namespace but not its capabilities.
+	 * Nothing is watching yet, so this event goes nowhere. */
+	if (!try_event(fd, "probe")) {
+		assert(errno == EPERM);
+		close(fd);
+		return 77;
+	}
+	assert(io_loop_open(&loop) == 0 && pipe2(display, O_CLOEXEC) == 0);
 	int id = sw_watch_devices(&io, "power_supply", changed);
 	assert(id && sw_watch_devices(&any_io, NULL, changed));
 	assert(!run(&any.changes, 1, 30));
@@ -290,7 +303,7 @@ static void test_devices(void)
 	}
 	assert(waitpid(child, &status, 0) == child && WIFEXITED(status));
 	if (WEXITSTATUS(status) == 77) {
-		puts("io-test: no user namespaces here; skipped device events");
+		puts("io-test: no usable user namespaces here; skipped device events");
 	} else {
 		assert(WEXITSTATUS(status) == 0);
 	}
