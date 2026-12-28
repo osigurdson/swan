@@ -385,6 +385,14 @@ static void battery_time_test(void)
 	assert(b.watts == 0 && b.minutes == -1);
 }
 
+/* The kernel has no stand-in, so only what every machine answers. */
+static void wifi_test(void)
+{
+	struct swansys_wifi wifi = { "old", -50 };
+	assert(!swansys_read_wifi(&wifi, "lo") && !wifi.ssid[0] && !wifi.dbm);
+	assert(!swansys_read_wifi(&wifi, "missing"));
+}
+
 int main(int argc, char **argv)
 {
 	assert(argc == 2);
@@ -392,6 +400,7 @@ int main(int argc, char **argv)
 	cpu_test();
 	io_test();
 	interface_test();
+	wifi_test();
 	sensor_test();
 	library_test(argv[1]);
 	process_test();

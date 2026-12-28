@@ -46,6 +46,13 @@ bool swansys_read_network(struct swansys_network *network,
  * networks come and go, so ask again each time. */
 bool swansys_default_interface(char *name, size_t size);
 
+struct swansys_wifi {
+	char ssid[33]; /* the network's name, as it is sent: usually UTF-8 */
+	int dbm; /* signal: -50 is strong and -80 weak; 0 if unknown */
+};
+/* False if the interface has no Wi-Fi, or isn't connected. */
+bool swansys_read_wifi(struct swansys_wifi *wifi, const char *interface_name);
+
 struct swansys_disk_io {
 	double read_bytes_per_second, write_bytes_per_second;
 	bool ready;
