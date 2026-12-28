@@ -49,6 +49,7 @@ static void test_styles(void)
 	CHECK(sw_s.text.lg.value == 18);
 	CHECK(sw_s.text.xl.value == 20);
 	CHECK(sw_s.text._2xl.value == 24);
+	CHECK(sw_s.text._3xl.value == 30 && sw_s.text._9xl.value == 128);
 }
 
 /* Layout, straight from the numbers in native-c-ui-layout-plan.md. */
@@ -1259,6 +1260,77 @@ static void test_window_sizes(void)
 	ui.width -= 1;
 	ui_render(&ui, pixels, ui.width, ui.height);
 	CHECK(seen.tiny);
+	ui_free(&ui);
+}
+
+struct seen {
+	bool hide, hide_field, cached;
+	int clicks;
+	char text[4];
+	sw_selection field;
+};
+
+static void invisible_draw(sw_ui *ui, void *data)
+{
+	struct seen *s = data;
+	sw_div(ui, sw_s.bg.primary, sw_s.invisible(s->hide)) {
+		sw_label(ui, "HHH", sw_s.invisible(false));
+		s->clicks += sw_btn(ui, "HHH", sw_s.w_full);
+		sw_space(ui, 20, 10);
+		sw_fill(ui, (sw_rect){ 0, 0, 20, 10 }, 0, sw_c.error);
+		sw_space_end(ui);
+	}
+	sw_input(ui, s->text, sizeof s->text, sw_s.ghost,
+		 sw_s.invisible(s->hide_field));
+	s->field = sw_input_selection(ui);
+	sw_div(ui, s->cached ? sw_s.cache(1) : SW_STYLE()) {
+		sw_label(ui, "last");
+	}
+}
+
+static void test_invisible(void)
+{
+	enum { W = 120, H = 160 };
+	static uint32_t pixels[W * H];
+	struct seen s = { 0 };
+	sw_app app = { .draw = invisible_draw, .state = &s };
+	sw_ui ui;
+	struct frame_cache cache = { 0 };
+
+	CHECK(ui_init(&ui, &app));
+	ui.width = W;
+	ui.height = H;
+	for (int cached = 0; cached < 2; cached++) {
+		s.cached = cached;
+		s.hide = s.hide_field = false;
+		ui_render_settled(&ui, pixels, W, H, &cache);
+		uint32_t back = ui.theme->colors[SW_BASE_100];
+		const struct layout_node *box = &ui.layout[1];
+		float below = ui.layout[ui.count - 1].y;
+		int x = 60, y = (int)(ui.layout[3].y + 16), at = y * W + 10;
+		uint64_t btn = ui_widget_at(&ui, x, y);
+		CHECK(btn && pixels[at] != back);
+
+		/* Nothing of it is left but its place. */
+		s.hide = true;
+		ui_render_settled(&ui, pixels, W, H, &cache);
+		int shown = 0;
+		for (int row = 0; row < (int)(box->y + box->height); row++)
+			for (int col = 0; col < W; col++)
+				shown += pixels[row * W + col] != back;
+		CHECK(!shown && NEAR(ui.layout[ui.count - 1].y, below));
+		CHECK(!ui_widget_at(&ui, x, y));
+		CHECK(ui.last_hit_count == 1); /* the field */
+
+		/* A field that goes out of sight lets go of the focus. */
+		ui_tab(&ui, false);
+		ui_render_settled(&ui, pixels, W, H, &cache);
+		CHECK(s.field.focused);
+		s.hide_field = true;
+		ui_render_settled(&ui, pixels, W, H, &cache);
+		CHECK(!s.field.focused && !ui.focus && !ui.last_hit_count);
+	}
+	free(cache.nodes);
 	ui_free(&ui);
 }
 
@@ -4505,6 +4577,7 @@ int main(int argc, char **argv)
 	test_window_sizes();
 	test_room();
 	test_baseline();
+	test_invisible();
 	const char *slash = strrchr(argv[0], '/');
 	test_default_draw(slash ? slash + 1 : argv[0]);
 	test_theme_switch();

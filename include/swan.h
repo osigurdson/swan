@@ -551,9 +551,10 @@ struct sw__styles {
 	sw_style (*bg_opacity)(float percent);
 
 	struct {
-		/* 12, 14 (the default), 16, 18, 20 and 24 px. A C name can't
-		 * start with a digit, hence _2xl. */
-		sw_style xs, sm, base, lg, xl, _2xl;
+		/* 12, 14 (the default), 16, 18, 20, 24, 30, 36, 48, 60, 72, 96
+		 * and 128 px. A C name can't start with a digit, hence _2xl. */
+		sw_style xs, sm, base, lg, xl, _2xl, _3xl, _4xl, _5xl, _6xl,
+			_7xl, _8xl, _9xl;
 		sw_style (*px)(float n); /* any size, 1 to 255 px */
 		/* Where text sits in its box: labels default to the left,
 		 * buttons to the centre. Labels only show a difference when
@@ -608,6 +609,10 @@ struct sw__styles {
 	/* A disabled button, range or sw_space keeps its size and ignores the
 	 * mouse. Buttons and ranges look muted. */
 	sw_style (*disabled)(bool condition);
+	/* Keep the place of a widget, or of a div and all in it, but don't show
+	 * it: a line that comes and goes then doesn't move the rest. The mouse
+	 * and the Tab key pass it by. */
+	sw_style (*invisible)(bool condition);
 
 	/* Sizes for buttons, inputs and progress bars; not text, which has
 	 * sw_s.text.sm. A size sets height, padding and text size together.
@@ -1196,6 +1201,7 @@ enum sw__style_kind {
 	SW__FLEX_WRAP,
 	SW__COL_SPAN,
 	SW__ROW_SPAN,
+	SW__INVISIBLE,
 	SW__ROUNDED_L,
 	SW__ROUNDED_R,
 	SW__ROUNDED_T,
@@ -1277,6 +1283,10 @@ static inline sw_style sw__text_color(sw_color color)
 static inline sw_style sw__disabled(bool condition)
 {
 	return sw__style(SW__DISABLED, condition ? 1 : 0);
+}
+static inline sw_style sw__invisible(bool condition)
+{
+	return sw__style(SW__INVISIBLE, condition ? 1 : 0);
 }
 static inline sw_style sw__scroll_into_view(bool condition)
 {
@@ -1420,6 +1430,13 @@ static const struct sw__styles sw_s SW__UNUSED = {
 		  .lg = SW__IS(SW__TEXT_SIZE, 18),
 		  .xl = SW__IS(SW__TEXT_SIZE, 20),
 		  ._2xl = SW__IS(SW__TEXT_SIZE, 24),
+		  ._3xl = SW__IS(SW__TEXT_SIZE, 30),
+		  ._4xl = SW__IS(SW__TEXT_SIZE, 36),
+		  ._5xl = SW__IS(SW__TEXT_SIZE, 48),
+		  ._6xl = SW__IS(SW__TEXT_SIZE, 60),
+		  ._7xl = SW__IS(SW__TEXT_SIZE, 72),
+		  ._8xl = SW__IS(SW__TEXT_SIZE, 96),
+		  ._9xl = SW__IS(SW__TEXT_SIZE, 128),
 		  .px = sw__text_px,
 		  .left = SW__IS(SW__TEXT_ALIGN, 1),
 		  .center = SW__IS(SW__TEXT_ALIGN, 2),
@@ -1444,6 +1461,7 @@ static const struct sw__styles sw_s SW__UNUSED = {
 	.outline = SW__IS(SW__VARIANT, 1),
 	.ghost = SW__IS(SW__VARIANT, 2),
 	.disabled = sw__disabled,
+	.invisible = sw__invisible,
 	.sm = SW__IS(SW__SIZE, 0),
 	.lg = SW__IS(SW__SIZE, 2),
 	.truncate = SW__IS(SW__TRUNCATE, 1),

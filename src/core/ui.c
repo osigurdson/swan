@@ -108,6 +108,7 @@ struct node {
 	unsigned char bg_alpha; /* from sw_s.bg_opacity */
 	bool bold, has_bg, text_px_set, has_text, disabled;
 	bool one_line, truncate; /* a label that doesn't wrap */
+	bool hidden; /* by sw_s.invisible, here or around it */
 	/* A sw_textarea is a div that scrolls, with field, around an input as
 	 * tall as its text, with many. */
 	bool field, many;
@@ -392,6 +393,7 @@ static int add_node(sw_ui *ui, enum kind kind, const char *call)
 	if (id > 0) {
 		int parent = ui->stack[ui->depth - 1];
 		layout_append(ui->layout, parent, id);
+		ui->nodes[id].hidden = ui->nodes[parent].hidden;
 		ui->nodes[id].viewport = ui->layout[parent].scroll ?
 						 parent :
 						 ui->nodes[parent].viewport;
@@ -527,6 +529,10 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 		break;
 	case SW__MAX_W:
 		l->cap_w = style_number(s, call, "sw_s.max_w");
+		break;
+	case SW__INVISIBLE:
+		n->hidden = s.value != 0 ||
+			    ui->nodes[ui->stack[ui->depth - 1]].hidden;
 		break;
 	case SW__MIN_H:
 		l->floor_h = style_number(s, call, "sw_s.min_h");
@@ -1252,6 +1258,8 @@ bool sw_input_at(const char *site, sw_ui *ui, char *text, size_t capacity,
 	n->identity = identity(ui, n->site, K_INPUT);
 	ui->has_inputs = true;
 	ui->last_field = id;
+	if (n->hidden && ui->focus == n->identity)
+		ui->focus = UI_NO_WIDGET;
 	bool changed = ui_edit_buffer(ui, n->identity, text, capacity);
 	n->text_at = copy_text(ui, text, "sw_input");
 	return changed;
@@ -1327,6 +1335,8 @@ bool sw_textarea_at(const char *site, sw_ui *ui, char *text, size_t capacity,
 		ui->autofocus = id;
 	ui->has_inputs = true;
 	ui->last_field = id;
+	if (n->hidden && ui->focus == n->identity)
+		ui->focus = UI_NO_WIDGET;
 	bool changed = ui_edit_buffer(ui, n->identity, text, capacity);
 	n->text_at = copy_text(ui, text, call);
 	int widest, lines = count_lines(ui, id, INT_MAX, &widest);
@@ -2554,8 +2564,9 @@ static bool points_at(const sw_ui *ui, int id)
 	if (ui->input_blocked)
 		return false;
 #endif
-	return ui->pointer_inside && x >= l->x && x < l->x + l->width &&
-	       y >= l->y && y < l->y + l->height && in_views(ui, id, x, y);
+	return !ui->nodes[id].hidden && ui->pointer_inside && x >= l->x &&
+	       x < l->x + l->width && y >= l->y && y < l->y + l->height &&
+	       in_views(ui, id, x, y);
 }
 
 /* Is node inside around, or the same? A parent comes before its children. */
@@ -2580,6 +2591,8 @@ static int node_at(const sw_ui *ui, float x, float y, int *hit)
 
 		while (h >= 0 && ui->last_hits[h].node > id)
 			h--;
+		if (n->hidden)
+			continue;
 		bool takes = h >= 0 && ui->last_hits[h].node == id &&
 			     ui->last_hits[h].takes;
 		if (!takes && !n->has_bg && !n->hovers && n->kind != K_SPACE &&
@@ -3261,6 +3274,7 @@ struct snapshot {
 	int parent;
 	unsigned char kind;
 	bool cached, background, hovered, disabled, overflow_y, direct;
+	bool hidden;
 	uint32_t window; /* the window's own colour */
 	struct corners hole; /* of a direct one */
 	struct layout_scroll scroll;
@@ -3342,7 +3356,7 @@ static bool plain_background(sw_ui *ui, int at, struct rect r,
 			   (n->kind == K_ROOT || n->kind == K_DIV ||
 			    n->kind == K_SPACE || n->kind == K_SPACER);
 		if (p->type == P_CLIP_BEGIN || p->type == P_CLIP_END ||
-		    (box && !n->has_bg) ||
+		    (box && !n->has_bg) || n->hidden ||
 		    empty(intersect(r, paint_reach(ui, p))))
 			continue;
 		if (!box)
@@ -3420,7 +3434,7 @@ enum ui_motion ui_motion(const sw_ui *ui)
 	for (int i = 0; i < ui->paint_count; i++) {
 		const struct paint *p = &ui->paint[i];
 		const struct node *n = &ui->nodes[p->node];
-		if (p->type != P_NODE || !n->moves ||
+		if (p->type != P_NODE || !n->moves || n->hidden ||
 		    empty(shown_part(ui, n, surface_box(ui, p->node))))
 			continue;
 		if (n->paint) /* it isn't on a surface */
@@ -3457,7 +3471,7 @@ void sw__place_surfaces(sw_ui *ui, surface_place_fn place)
 		struct rect crop = scale_rect(at.crop, ui->scale120);
 		struct corners round = whole ? node_corners(ui, n, crop, 0) :
 					       canvas_corners(0);
-		if (clipped || at.width <= 0 || at.height <= 0 ||
+		if (clipped || n->hidden || at.width <= 0 || at.height <= 0 ||
 		    !plain_background(ui, i, crop, round, &at.background))
 			at.crop = (struct rect){ 0 };
 		/* Even with nothing to show, so it keeps its place in the pool. */
@@ -3604,6 +3618,7 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 					 .direct = n->kind == K_CUSTOM &&
 						   !n->paint,
 					 .hovered = n->hovered,
+					 .hidden = n->hidden,
 					 .window = i ? 0 : n->bg,
 					 .background = n->has_bg };
 		if (next.direct)
@@ -3615,6 +3630,7 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 		if (!full) {
 			if (old->kind != n->kind ||
 			    old->direct != next.direct ||
+			    old->hidden != next.hidden ||
 			    memcmp(&old->hole, &next.hole, sizeof next.hole) ||
 			    old->parent != parent || old->cached != n->cached ||
 			    (old->background != n->has_bg && !n->hovers) ||
@@ -3761,6 +3777,9 @@ static void paint_all(sw_ui *ui)
 				ui->canvas.limit = region;
 			}
 		}
+		if (ui->nodes[p->node].hidden && p->type != P_CLIP_BEGIN &&
+		    p->type != P_CLIP_END)
+			continue;
 		switch (p->type) {
 		case P_NODE:
 			paint_node(ui, p->node);
@@ -4177,7 +4196,7 @@ static void prepare_frame(sw_ui *ui, uint32_t *pixels, int width, int height)
 #endif
 		bool takes = ui->nodes[id].kind == K_INPUT ||
 			     ui->nodes[id].pointer_count;
-		if (ui->nodes[id].disabled ||
+		if (ui->nodes[id].disabled || ui->nodes[id].hidden ||
 		    (!takes && !ui->nodes[id].hovers)) {
 			continue;
 		}
@@ -4298,7 +4317,8 @@ bool ui_find_text(const sw_ui *ui, const char *text, bool clicks, float *x,
 		const struct paint *p = &ui->paint[i];
 		const struct layout_node *l = &ui->layout[p->node];
 		const char *here = painted_text(ui, p);
-		if (!here || strcmp(here, text) != 0)
+		if (!here || strcmp(here, text) != 0 ||
+		    ui->nodes[p->node].hidden)
 			continue;
 		bool part = p->type == P_TEXT_IN;
 		*x = part ? l->x + (float)p->r.x + (float)p->r.w / 2 :
