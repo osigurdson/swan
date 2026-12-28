@@ -55,6 +55,7 @@ struct window {
 	sw_ui ui;
 	int want_width, want_height; /* the logical size we ask for */
 
+	/* The rest is for as long as it is open: close_window clears it. */
 	struct wl_surface *surface;
 	struct wp_viewport *viewport;
 	struct wp_fractional_scale_v1 *fractional_scale;
@@ -1055,17 +1056,11 @@ static void keyboard_enter(void *data, struct wl_keyboard *keyboard,
 		request_redraw(win, CAUSE_KEY);
 }
 
-static void keyboard_leave(void *data, struct wl_keyboard *keyboard,
-			   uint32_t serial, struct wl_surface *surface)
+/* The window that has it doesn't any more. */
+static void lose_keyboard(struct app_run *run)
 {
-	struct app_run *run = data;
 	struct window *win = run->keyboard_on;
 
-	(void)keyboard;
-	(void)serial;
-	(void)surface;
-	if (!win)
-		return;
 	run->keyboard_on = NULL;
 	run->repeat_at = 0;
 	compose_reset(&run->compose);
@@ -1073,6 +1068,18 @@ static void keyboard_leave(void *data, struct wl_keyboard *keyboard,
 	bool let_go = ui_hold(&win->ui, 0, NULL);
 	if (ui_mods(&win->ui, 0) || win->ui.has_inputs || let_go)
 		request_redraw(win, CAUSE_KEY);
+}
+
+static void keyboard_leave(void *data, struct wl_keyboard *keyboard,
+			   uint32_t serial, struct wl_surface *surface)
+{
+	struct app_run *run = data;
+
+	(void)keyboard;
+	(void)serial;
+	(void)surface;
+	if (run->keyboard_on)
+		lose_keyboard(run);
 }
 
 static bool modifier(const struct app_run *run, const char *name)
@@ -1545,16 +1552,22 @@ static const struct wl_registry_listener registry_listener = {
 
 /* Run. */
 
-static void cleanup(struct window *win)
+/* Take the window down, but not what the app shows in it: ui stays as it is. */
+static void close_window(struct window *win)
 {
-	release_keyboard(win->run);
-	io_loop_close(&win->run->loop);
-	clipboard_close(&win->run->clipboard);
-	if (win->run->shared.close_desktop) {
-		win->run->shared.close_desktop(&win->run->shared);
+	struct app_run *run = win->run;
+
+	if (win->ui.update_surfaces) {
+		win->ui.update_surfaces(&win->ui, true);
 	}
-	ui_free(&win->ui);
-	system_theme_close(&win->run->shared.system);
+	win->ui.host.parent = NULL;
+	if (run->pointer_on == win) {
+		run->pointer_on = NULL;
+		ui_leave(&win->ui);
+	}
+	if (run->keyboard_on == win) {
+		lose_keyboard(run);
+	}
 	if (win->frame) {
 		wl_callback_destroy(win->frame);
 	}
@@ -1563,8 +1576,6 @@ static void cleanup(struct window *win)
 	}
 	if (win->decoration)
 		zxdg_toplevel_decoration_v1_destroy(win->decoration);
-	if (win->run->manager)
-		zxdg_decoration_manager_v1_destroy(win->run->manager);
 	if (win->toplevel) {
 		xdg_toplevel_destroy(win->toplevel);
 	}
@@ -1580,38 +1591,55 @@ static void cleanup(struct window *win)
 	if (win->surface) {
 		wl_surface_destroy(win->surface);
 	}
-	if (win->run->scale_manager) {
-		wp_fractional_scale_manager_v1_destroy(win->run->scale_manager);
+	size_t kept = offsetof(struct window, surface);
+	memset((char *)win + kept, 0, sizeof *win - kept);
+}
+
+static void cleanup(struct app_run *run)
+{
+	release_keyboard(run);
+	io_loop_close(&run->loop);
+	clipboard_close(&run->clipboard);
+	if (run->shared.close_desktop) {
+		run->shared.close_desktop(&run->shared);
 	}
-	if (win->run->shared.viewporter) {
-		wp_viewporter_destroy(win->run->shared.viewporter);
+	close_window(&run->window);
+	ui_free(&run->window.ui);
+	system_theme_close(&run->shared.system);
+	if (run->manager)
+		zxdg_decoration_manager_v1_destroy(run->manager);
+	if (run->scale_manager) {
+		wp_fractional_scale_manager_v1_destroy(run->scale_manager);
 	}
-	if (win->run->cursor_device) {
-		wp_cursor_shape_device_v1_destroy(win->run->cursor_device);
+	if (run->shared.viewporter) {
+		wp_viewporter_destroy(run->shared.viewporter);
 	}
-	if (win->run->pointer) {
-		wl_pointer_release(win->run->pointer);
+	if (run->cursor_device) {
+		wp_cursor_shape_device_v1_destroy(run->cursor_device);
 	}
-	if (win->run->cursor_manager) {
-		wp_cursor_shape_manager_v1_destroy(win->run->cursor_manager);
+	if (run->pointer) {
+		wl_pointer_release(run->pointer);
 	}
-	if (win->run->seat) {
-		wl_seat_release(win->run->seat);
+	if (run->cursor_manager) {
+		wp_cursor_shape_manager_v1_destroy(run->cursor_manager);
 	}
-	if (win->run->wm_base) {
-		xdg_wm_base_destroy(win->run->wm_base);
+	if (run->seat) {
+		wl_seat_release(run->seat);
 	}
-	if (win->run->shm) {
-		wl_shm_destroy(win->run->shm);
+	if (run->wm_base) {
+		xdg_wm_base_destroy(run->wm_base);
 	}
-	if (win->run->shared.compositor) {
-		wl_compositor_destroy(win->run->shared.compositor);
+	if (run->shm) {
+		wl_shm_destroy(run->shm);
 	}
-	if (win->run->shared.registry) {
-		wl_registry_destroy(win->run->shared.registry);
+	if (run->shared.compositor) {
+		wl_compositor_destroy(run->shared.compositor);
 	}
-	if (win->run->shared.display) {
-		wl_display_disconnect(win->run->shared.display);
+	if (run->shared.registry) {
+		wl_registry_destroy(run->shared.registry);
+	}
+	if (run->shared.display) {
+		wl_display_disconnect(run->shared.display);
 	}
 }
 
@@ -2021,7 +2049,6 @@ static int run_app(const sw_app *app, const struct shot_tools *tools)
 	load_size(win);
 	win->ui.width = win->want_width;
 	win->ui.height = win->want_height;
-	win->hover = UI_NO_WIDGET;
 	run->running = true;
 	const char *debug = getenv("SWAN_DEBUG");
 	run->debug = debug && *debug && strcmp(debug, "0") != 0;
@@ -2058,7 +2085,7 @@ static int run_app(const sw_app *app, const struct shot_tools *tools)
 	}
 
 done:
-	cleanup(win);
+	cleanup(run);
 	free(run);
 	return status;
 }
