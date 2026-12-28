@@ -59,5 +59,14 @@ for wrong in '--click Nothing' '--key nokey' '--size 20'; do
 		exit 1
 	fi
 done
+# A release build takes pictures at any size, but leaves out input and warnings.
+"$swan" build pad >out 2>&1
+SWAN_SHOT=release.png SWAN_SHOT_SIZE=200x90 ./pad >out 2>err
+[ -s release.png ] && [ ! -s err ]
+if SWAN_SHOT=release.png SWAN_SHOT_INPUT='key enter' ./pad >out 2>&1; then exit 1; fi
+grep -q 'SWAN_SHOT_INPUT needs a debug build' out
+"$swan" build pad --debug >out 2>&1
+SWAN_SHOT=debug.png SWAN_SHOT_INPUT='key ctrl+s' ./pad >out 2>&1
+grep -q '^saved ' out
 if "$swan" run pad --size 20x20 >out 2>&1; then exit 1; fi
 echo 'cli-shot: ok'

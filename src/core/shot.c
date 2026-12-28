@@ -235,13 +235,24 @@ static bool act_pointer(struct actor *a, const char *where, bool click)
 	return true;
 }
 
-static bool act(struct actor *a, const char *script)
+/* For what is only called through shot_tools. In swan.c GCC guesses which function
+ * that is, and calls it directly, so every app would link it. */
+#if defined(__GNUC__) && !defined(__clang__)
+#define SHOT_OPTIONAL __attribute__((noipa))
+#else
+#define SHOT_OPTIONAL
+#endif
+
+SHOT_OPTIONAL static bool act(sw_ui *ui, uint32_t *pixels, int width, int height,
+		const char *script)
 {
+	struct actor actor = { ui, pixels, width, height, 0 }, *a = &actor;
 	bool ok = true;
 	char *lines = strdup(script), *rest = lines, *line;
 
 	if (!lines)
 		return false;
+	settle_input(a);
 	while (ok && (line = strsep(&rest, "\n"))) {
 		char *what = strchr(line, ' ');
 		if (!*line)
@@ -266,8 +277,22 @@ static bool act(struct actor *a, const char *script)
 	return ok;
 }
 
-bool sw__shot(sw_ui *ui, struct io_loop *loop, const char *path)
+SHOT_OPTIONAL static void report(sw_ui *ui)
 {
+	ui_report_overflow(ui);
+}
+
+const struct shot_tools sw__shot_tools = { act, report };
+
+bool sw__shot(sw_ui *ui, struct io_loop *loop, const char *path,
+	      const struct shot_tools *tools)
+{
+	const char *input = getenv("SWAN_SHOT_INPUT");
+	if (input && *input && !tools) {
+		fprintf(stderr,
+			"swan: SWAN_SHOT_INPUT needs a debug build, or swan shot\n");
+		return false;
+	}
 	int scale = shot_option("SWAN_SHOT_SCALE", 8);
 	int ticks = shot_option("SWAN_SHOT_TICKS", 10000);
 	if (!scale || !ticks)
@@ -314,19 +339,16 @@ bool sw__shot(sw_ui *ui, struct io_loop *loop, const char *path)
 	uint32_t *pixels = malloc((size_t)w * h * sizeof *pixels);
 	unsigned char *row = malloc(6 + 3 * w);
 	bool ok = false;
-	const char *input = getenv("SWAN_SHOT_INPUT");
-	if (pixels && row && input && *input) {
-		struct actor actor = { ui, pixels, w, h, 0 };
-		settle_input(&actor);
-		if (!act(&actor, input)) {
-			free(row);
-			free(pixels);
-			return false;
-		}
+	if (pixels && row && input && *input &&
+	    !tools->act(ui, pixels, w, h, input)) {
+		free(row);
+		free(pixels);
+		return false;
 	}
 	if (pixels && row) {
 		ui_render_settled(ui, pixels, w, h, NULL);
-		ui_report_overflow(ui);
+		if (tools)
+			tools->report(ui);
 		FILE *f = fopen(path, "wb");
 		if (f) {
 			ok = shot_png(f, pixels, w, h, row);

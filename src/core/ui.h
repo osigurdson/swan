@@ -328,7 +328,16 @@ bool ui_init(sw_ui *ui, const sw_app *app);
 void sw__fit(sw_ui *ui);
 bool sw__fit_again(sw_ui *ui);
 struct io_loop;
-bool sw__shot(sw_ui *ui, struct io_loop *loop, const char *path);
+/* What only sw_run_shot links. */
+struct shot_tools {
+	/* Do what SWAN_SHOT_INPUT says, then false if it couldn't. */
+	bool (*act)(sw_ui *ui, uint32_t *pixels, int width, int height,
+		    const char *script);
+	void (*report)(sw_ui *ui);
+};
+extern const struct shot_tools sw__shot_tools;
+bool sw__shot(sw_ui *ui, struct io_loop *loop, const char *path,
+	      const struct shot_tools *tools); /* or NULL */
 void ui_free(sw_ui *ui);
 void ui_set_scale(sw_ui *ui, unsigned scale120);
 

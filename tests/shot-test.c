@@ -132,7 +132,7 @@ static struct form check_input(const char *input, bool ok, char *said,
 	fflush(stderr);
 	dup2(fileno(log), 2);
 	setenv("SWAN_SHOT_INPUT", input, 1);
-	int status = sw_run(&(sw_app){
+	int status = sw_run_shot(&(sw_app){
 		.width = 300, .height = 300, .draw = draw_form, .state = &f });
 	unsetenv("SWAN_SHOT_INPUT");
 	fflush(stderr);

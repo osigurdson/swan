@@ -194,8 +194,12 @@ typedef struct sw_app {
  * "key ctrl+s", "click OK" or "hover 40,120". Keys have the names that
  * sw_shortcut has for them. A click or the mouse goes to a place in the window,
  * or to the first text that says just that. It prints a warning about what is
- * outside the div or window around it, and about text that is cut off. */
+ * outside the div or window around it, and about text that is cut off. The input
+ * and the warnings are only in debug builds and those of swan shot. */
 int sw_run(const sw_app *app);
+/* What sw_run is in those builds, by -Dsw_run=sw_run_shot. Apps don't call it,
+ * so that others leave out the code. */
+int sw_run_shot(const sw_app *app);
 
 /* Seconds since the app's first frame: the same clock as f.time in a shader. It
  * stays the same throughout a frame. To show how long ago something happened,

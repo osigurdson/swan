@@ -1908,7 +1908,7 @@ static void desktop_changed(void *window)
 	request_redraw(window, CAUSE_EVENT);
 }
 
-int sw_run(const sw_app *app)
+static int run(const sw_app *app, const struct shot_tools *tools)
 {
 	if (!check_app(app)) {
 		return 1;
@@ -1934,7 +1934,7 @@ int sw_run(const sw_app *app)
 		if (app->start) {
 			app->start(&win->app_io, app->state);
 		}
-		status = sw__shot(&win->ui, &win->loop, shot) ? 0 : 1;
+		status = sw__shot(&win->ui, &win->loop, shot, tools) ? 0 : 1;
 		goto done;
 	}
 	win->ui.clipboard = &win->clipboard;
@@ -1988,4 +1988,14 @@ done:
 	cleanup(win);
 	free(win);
 	return status;
+}
+
+int sw_run(const sw_app *app)
+{
+	return run(app, NULL);
+}
+
+int sw_run_shot(const sw_app *app)
+{
+	return run(app, &sw__shot_tools);
 }

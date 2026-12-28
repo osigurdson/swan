@@ -22,8 +22,8 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
 
 ## Build
 
-- After building, run `SWAN_SHOT=shot.png ./NAME` and inspect `shot.png` for clipping and alignment.
-  Fix what it warns about. `SWAN_SHOT_SIZE=400x300` shows another size, and `SWAN_SHOT_INPUT` has
+- After `make DEBUG=1`, run `SWAN_SHOT=shot.png ./NAME` and inspect `shot.png` for clipping and
+  alignment. Fix what it warns about; a plain `make` leaves the warnings and input out. `SWAN_SHOT_SIZE=400x300` shows another size, and `SWAN_SHOT_INPUT` has
   lines of input to do first, such as `type 2+2`, `key enter` and `click OK`.
 - `make` builds every app in `APPS`, with warnings shown. Fix them all.
 - `make DEBUG=1` builds with sanitizers. Running `./NAME` opens a window and blocks, so leave

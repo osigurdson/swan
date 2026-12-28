@@ -619,6 +619,11 @@ compile() {
 	debug-nosan) flags=$DEBUG_CFLAGS ;;
 	release) flags=$RELEASE_CFLAGS ;;
 	esac
+	# Input for screenshots and warnings about them, which release builds leave out.
+	if [ "$kind" != hot ] && { [ "$mode" != release ] || [ "$CMD" = shot ]; } &&
+		grep -q sw_run_shot "$INC/swan.h"; then
+		flags="$flags -Dsw_run=sw_run_shot"
+	fi
 	pc_cflags="-I$INC"
 	if ! wl_libs=$(pkg-config --libs wayland-client xkbcommon 2>&1); then
 		say "$wl_libs"
@@ -1767,6 +1772,8 @@ SWAN_LIB := $(SWAN_OBJ)
 # The apps: optimised and stripped, or with sanitizers when DEBUG is set.
 ifdef DEBUG
 APP_CFLAGS := -std=c11 -O0 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer
+# Input for screenshots, and warnings about them.
+APP_CFLAGS += -Dsw_run=sw_run_shot
 else
 APP_CFLAGS := -std=c11 -O2 -Wall -Wextra -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -s
 # Without the tables for tracing a crash, which debug builds need.
