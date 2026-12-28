@@ -556,6 +556,11 @@ struct sw__styles {
 		sw_style xs, sm, base, lg, xl, _2xl, _3xl, _4xl, _5xl, _6xl,
 			_7xl, _8xl, _9xl;
 		sw_style (*px)(float n); /* any size, 1 to 255 px */
+		/* Keep a label on one line, in smaller text when it doesn't
+		 * fit, as text-fit does in CSS: for the number on a calculator
+		 * or a clock. Its height stays the same. From 12 px on, it
+		 * ends with an ellipsis instead. */
+		sw_style fit;
 		/* Where text sits in its box: labels default to the left,
 		 * buttons to the centre. Labels only show a difference when
 		 * they're wider than their text (w_full, a fixed w, or
@@ -835,7 +840,8 @@ bool sw_key_held(sw_ui *ui, const char *key);
 #define swc_divider(...) SW__CALL2(swc_divider_with, __VA_ARGS__, )
 
 /* A number that matters: a title, the value in large bold text, and more about
- * it. "" leaves out the last. sw_s.text is for the value's colour.
+ * it. "" leaves out the last. sw_s.text is for the value's colour. A long value
+ * gets smaller to fit.
  *
  *     swc_stat(ui, "Downloads", "31K", "This month"); */
 #define swc_stat(...) SW__CALL4(swc_stat_with, __VA_ARGS__, )
@@ -1202,6 +1208,7 @@ enum sw__style_kind {
 	SW__COL_SPAN,
 	SW__ROW_SPAN,
 	SW__INVISIBLE,
+	SW__TEXT_FIT,
 	SW__ROUNDED_L,
 	SW__ROUNDED_R,
 	SW__ROUNDED_T,
@@ -1438,6 +1445,7 @@ static const struct sw__styles sw_s SW__UNUSED = {
 		  ._8xl = SW__IS(SW__TEXT_SIZE, 96),
 		  ._9xl = SW__IS(SW__TEXT_SIZE, 128),
 		  .px = sw__text_px,
+		  .fit = SW__IS(SW__TEXT_FIT, 1),
 		  .left = SW__IS(SW__TEXT_ALIGN, 1),
 		  .center = SW__IS(SW__TEXT_ALIGN, 2),
 		  .right = SW__IS(SW__TEXT_ALIGN, 3),

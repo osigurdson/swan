@@ -108,6 +108,8 @@ struct node {
 	unsigned char bg_alpha; /* from sw_s.bg_opacity */
 	bool bold, has_bg, text_px_set, has_text, disabled;
 	bool one_line, truncate; /* a label that doesn't wrap */
+	bool fit; /* and gets smaller, from full_px */
+	unsigned char full_px;
 	bool hidden; /* by sw_s.invisible, here or around it */
 	/* A sw_textarea is a div that scrolls, with field, around an input as
 	 * tall as its text, with many. */
@@ -714,6 +716,11 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call)
 			       "sw_s.truncate is for labels; put it on the sw_label with the long text");
 		n->one_line = n->truncate = true;
 		break;
+	case SW__TEXT_FIT:
+		if (n->kind != K_LABEL)
+			misuse(call, "sw_s.text.fit is for labels");
+		n->one_line = n->truncate = n->fit = true;
+		break;
 	case SW__NOWRAP:
 		if (n->kind != K_LABEL && !n->field)
 			misuse(call,
@@ -1169,6 +1176,32 @@ static void arrange(sw_ui *ui)
 	arrange_once(ui);
 }
 
+enum { LEAST_FIT_PX = 12 }; /* the smallest that is easy to read */
+
+static int least_px(int px)
+{
+	return px < LEAST_FIT_PX ? px : LEAST_FIT_PX;
+}
+
+/* Once the labels have their widths, the text size of those with sw_s.text.fit.
+ * Their height is that of the full size, so this doesn't move anything. */
+static void fit_text(sw_ui *ui)
+{
+	for (int id = 1; id < ui->count; id++) {
+		struct node *n = &ui->nodes[id];
+		if (!n->fit)
+			continue;
+		const char *text = text_at(ui, n->text_at);
+		/* As in paint_truncated, a pixel may be lost to rounding. */
+		float room = (float)(label_room(ui, id) + (n->bold ? 1 : 0));
+		int px = n->full_px, least = least_px(px);
+		while (px > least &&
+		       scaled(ui, text_width(ui, text, px, n->bold)) > room + 1)
+			px--;
+		n->text_px = (unsigned char)px;
+	}
+}
+
 void sw_label_with(sw_ui *ui, const char *text, const sw_style *styles,
 		   int count)
 {
@@ -1181,6 +1214,7 @@ void sw_label_with(sw_ui *ui, const char *text, const sw_style *styles,
 	struct layout_node *l = &ui->layout[id];
 	float across = l->pad[LAYOUT_LEFT] + l->pad[LAYOUT_RIGHT];
 	n->text_at = at;
+	n->full_px = n->text_px;
 	if (n->one_line) {
 		/* As a browser has it, a line break is then a space. */
 		for (char *c = ui->arena + at; *c; c++)
@@ -1188,6 +1222,9 @@ void sw_label_with(sw_ui *ui, const char *text, const sw_style *styles,
 		n->full_w = across + text_width(ui, text_at(ui, at), n->text_px,
 						n->bold);
 		n->least_w = n->truncate ? across : n->full_w;
+		if (n->fit)
+			n->least_w += text_width(ui, text_at(ui, at),
+						 least_px(n->text_px), n->bold);
 		n->full_h = label_height(ui, id, 1);
 	} else {
 		int widest, lines = count_lines(ui, id, INT_MAX, &widest);
@@ -3190,6 +3227,10 @@ static void paint_node(sw_ui *ui, int id)
 			l->height - l->pad[LAYOUT_TOP] - l->pad[LAYOUT_BOTTOM]);
 		const char *text = text_at(ui, n->text_at);
 		int x = inner.x;
+		if (n->fit) /* it still stands on the same line */
+			inner.y += iround(scaled(
+				ui, text_ascent(ui, n->full_px) -
+					    text_ascent(ui, n->text_px)));
 		if (!n->one_line) {
 			paint_lines(ui, id, inner);
 			break;
@@ -4167,6 +4208,7 @@ static void prepare_frame(sw_ui *ui, uint32_t *pixels, int width, int height)
 		}
 		v->shown_id = v->current_id;
 	}
+	fit_text(ui);
 	keep_sizes(ui);
 	if (ui->debug_layout) {
 		dump_layout(ui);

@@ -1334,6 +1334,71 @@ static void test_invisible(void)
 	ui_free(&ui);
 }
 
+struct fit {
+	const char *text;
+	float width; /* of a bold 24 px label, with 4 px on each side */
+	bool right;
+};
+
+static void fit_draw(sw_ui *ui, void *data)
+{
+	const struct fit *f = data;
+	sw_div(ui, sw_s.w_px(f->width), sw_s.items.start) {
+		sw_label(ui, f->text, sw_s.text._2xl, sw_s.text.fit,
+			 sw_s.font.bold, sw_s.px(1),
+			 f->right ? sw_s.text.right : sw_s.text.left);
+		sw_label(ui, "below");
+	}
+}
+
+/* Ten letters are 6 times as wide as the text is tall, nearly. */
+static void test_fit(void)
+{
+	enum { W = 300, H = 100 };
+	static uint32_t pixels[2 * W * 2 * H];
+	static const struct {
+		float width, px;
+	} cases[] = { { 280, 24 }, { 154, 24 }, { 120, 18 }, { 81, 12 } };
+	struct fit f = { .text = "HHHHHHHHHH", .right = true };
+	sw_app app = { .draw = fit_draw, .state = &f };
+	sw_ui ui;
+
+	for (int scale = 1; scale <= 2; scale++) {
+		CHECK(ui_init(&ui, &app));
+		ui.width = W;
+		ui.height = H;
+		ui_set_scale(&ui, (unsigned)scale * 120);
+		int w = W * scale, h = H * scale, feet = 0;
+		for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+			f.width = cases[i].width;
+			ui_render_settled(&ui, pixels, w, h, NULL);
+			const struct layout_node *l = &ui.layout[2];
+			uint32_t back = ui.theme->colors[SW_BASE_100];
+			int low = 0, from = w, to = 0;
+			for (int y = 0; y < (int)(l->y + l->height) * scale;
+			     y++)
+				for (int x = 0; x < w; x++)
+					if (pixels[y * w + x] != back) {
+						low = y;
+						from = x < from ? x : from;
+						to = x > to ? x : to;
+					}
+			float px = (float)(to - from) / (float)scale / 5.85f;
+			CHECK(fabsf(px - cases[i].px) < 1.2f);
+			CHECK(to <= (int)(l->x + l->width - 4) * scale);
+			CHECK(to >= (int)(l->x + l->width - 8) * scale);
+			/* Its feet stay, and so does what is below it. */
+			feet = i ? feet : low;
+			CHECK(abs(low - feet) <= 1);
+			CHECK(NEAR(l->height, ui.layout[3].y - 16) &&
+			      l->height > 30);
+		}
+		/* It can get as narrow as it is in 12 px, and no further. */
+		CHECK(ui.layout[2].min_w > 78 && ui.layout[2].min_w < 86);
+		ui_free(&ui);
+	}
+}
+
 /* Everything that can have text, in sizes of its own. It all has an H, whose
  * feet are where the text stands. */
 static void baseline_draw(sw_ui *ui, void *data)
@@ -4578,6 +4643,7 @@ int main(int argc, char **argv)
 	test_room();
 	test_baseline();
 	test_invisible();
+	test_fit();
 	const char *slash = strrchr(argv[0], '/');
 	test_default_draw(slash ? slash + 1 : argv[0]);
 	test_theme_switch();

@@ -476,6 +476,10 @@ Now put it together. Every file needs the same row, so the row goes in a functio
 \drawfn{tutorial/src/layout-truncate.c}{layout-truncate}{4}{18}
 \shot[0.3]{layout-truncate}{\code{layout-truncate.c}: the second name is cut, and the sizes line up}
 
+A number shouldn't be cut, as nobody could tell what is missing. For the one large number on a clock or a
+calculator, use \code{sw\_s.text.fit} instead. It makes the text smaller until it fits, and keeps the label as
+tall as it was, so nothing around it moves.
+
 As an aside, notice that \code{file} is an ordinary C function that draws one row, and \code{draw} calls
 it once for each file. This is how you build reusable components in Swan: write a function that takes
 \code{ui} and whatever it needs to show, and call it wherever you want one.
@@ -1968,6 +1972,7 @@ Width, height, limits on them, padding, gaps and insets use Tailwind 4 units of 
 \code{scroll\_into\_view(on)}       & scroll the list to this item when \code{on} turns true \\
 \code{truncate}                     & keep a label on one line, ending with an ellipsis when it doesn't fit \\
 \code{whitespace\_nowrap}           & keep a label on one line, at its full width \\
+\code{text.fit}                     & keep a label on one line, in smaller text when it doesn't fit \\
 \code{invisible(on)}                & hide a widget or a div, but keep its place \\
 \code{bg.}                          & background, by color role \\
 \code{bg\_opacity(percent)}          & how solid that background is \\

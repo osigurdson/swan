@@ -15,7 +15,7 @@ void swc_stat_with(sw_ui *ui, const char *title, const char *value,
 
 	sw_div(ui, sw_s.gap(0), style) {
 		sw_label(ui, title, small, sw_s.text.muted);
-		sw_label(ui, value, sw_s.font.bold,
+		sw_label(ui, value, sw_s.font.bold, sw_s.text.fit,
 			 look.text_px ? sw_s.text.px((float)look.text_px) :
 			 look.sm      ? sw_s.text.lg :
 			 look.lg      ? sw_s.text.px(32) :
