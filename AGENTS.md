@@ -15,7 +15,8 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
   Wayland surfaces of their own, below the window and seen through holes in it; only apps with
   shaders link it.
 - `src/system/`: optional Linux metrics under `swansys_*`. One public function per source file, so
-  archive users only link the readers they call.
+  archive users only link the readers they call; only the volume's four share one. libpulse and
+  libsystemd are loaded with `dlopen` when first used, so no app has to link them.
 - `src/components/`: the shipped controls and drawings, such as `sw_btn` and `swc_graph`.
   Built with only `include/` visible, like an app. If a control needs something new, make it
   public in `swan.h`, so that an app's own controls can have it too. Labels, divs and text fields

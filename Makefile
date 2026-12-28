@@ -352,6 +352,9 @@ check-gc: dist
 		|| exit 1; done
 	@echo "check: apps link only the readers and components they use"
 
+# One reader with a connection, so all of its functions are in one archive member.
+VOLUME_FNS := swansys_open_volume swansys_read_volume swansys_set_muted swansys_set_volume
+
 # Exported symbols must be exactly the functions swan.h declares.
 check: $(LIB) check-gc
 	@set -e; for fn in $$(grep -oE 'swansys_[a-z0-9_]+\(' include/swan-system.h | tr -d '('); do \
@@ -360,6 +363,8 @@ check: $(LIB) check-gc
 			printf '#include "swan-system.h"\nvoid (*volatile keep)(void) = (void (*)(void)) %s;\nint main(void){return !keep;}\n' "$$fn" | \
 				$(CC) -std=c11 -I$(DIST) -x c - -x none $$obj $$flags -o $(BUILD)/gc-system; \
 			actual=$$($(NM) --defined-only $(BUILD)/gc-system | awk '$$3 ~ /^sw(ansys)?_/ {print $$3}'); \
+			case "$(LIB)  $(VOLUME_FNS) " in "$$obj "*" $$fn "*) \
+				[ "$$actual" != "$$(printf '%s\n' $(VOLUME_FNS))" ] || actual=$$fn ;; esac; \
 			[ "$$actual" = "$$fn" ] || { echo "$$obj: expected $$fn, got $$actual"; exit 1; }; \
 		done; \
 	done
@@ -429,8 +434,11 @@ $(TEST_BIN)/theme-test: tests/theme-test.c $(UI_SOURCES) $(HEADERS) tests/golden
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -Isrc/core -Ithird_party/stb -o $@ tests/theme-test.c $(UI_SOURCES) \
 		$(TEST_BIN)/stb.o -lm
 
-$(TEST_BIN)/system-test: tests/system-test.c $(SYSTEM_SOURCES) $(SYSTEM_HEADERS) | $(TEST_BIN)
-	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -DSWAN_PROC_ROOT='"proc"' -DSWAN_BLOCK_ROOT='"block"' -DSWAN_POWER_ROOT='"power"' \
+# Stands in for libpulse and libsystemd, which the readers load by name.
+$(TEST_BIN)/fake-libs.so: tests/fake-libs.c tests/fake-libs.h src/system/pulse.h | $(TEST_BIN)
+	$(CC) $(CFLAGS) -shared -fPIC -o $@ $<
+$(TEST_BIN)/system-test: tests/system-test.c tests/fake-libs.h $(SYSTEM_SOURCES) $(SYSTEM_HEADERS) $(TEST_BIN)/fake-libs.so | $(TEST_BIN)
+	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -DSWAN_PULSE_LIBRARY='"./fake.so"' -DSWAN_SYSTEMD_LIBRARY='"./fake.so"' -DSWAN_PROC_ROOT='"proc"' -DSWAN_BLOCK_ROOT='"block"' -DSWAN_POWER_ROOT='"power"' \
 		-DSWAN_HWMON_ROOT='"hwmon"' -DSWAN_BACKLIGHT_ROOT='"backlight"' -o $@ tests/system-test.c $(SYSTEM_SOURCES)
 
 test: $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/keep-test $(TEST_BIN)/compose-test $(TEST_BIN)/theme-test $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/shot-test $(EXAMPLE_TEST_BINS)
@@ -440,7 +448,7 @@ test: $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/keep-test $(TEST_B
 	@sh tests/cli-project.sh
 	@sh tests/swan-themes.sh
 	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; $(abspath $(TEST_BIN))/theme-test "$$dir"
-	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; cd "$$dir" && $(abspath $(TEST_BIN))/system-test
+	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; cd "$$dir" && $(abspath $(TEST_BIN))/system-test $(abspath $(TEST_BIN))/fake-libs.so
 	$(TEST_BIN)/io-test
 	$(TEST_BIN)/keep-test
 	$(TEST_BIN)/compose-test

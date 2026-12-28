@@ -5,7 +5,8 @@
 #include <limits.h>
 #include <time.h>
 
-/* Synchronous Linux readers. Zero-initialize state and reuse it across calls.
+/* Synchronous Linux readers, except that the volume has a thread of its own.
+ * Zero-initialize state and reuse it across calls.
  * All percentages are 0..100 unless noted. Memory sizes are in KiB. */
 struct swansys_cpu {
 	float percent;
@@ -70,6 +71,9 @@ bool swansys_find_cpu_temperature(char *path, size_t size);
 /* The brightness of a laptop's screen. False if there is no backlight, as on a
  * desktop. sw_watch_devices(io, "backlight", fn) tells of changes. */
 bool swansys_read_brightness(float *percent);
+/* Ask systemd to change it, without waiting for an answer. At least 1, as 0
+ * turns some screens off. False if it couldn't ask. */
+bool swansys_set_brightness(float percent);
 
 struct swansys_battery_info {
 	int percent; /* -1 if unavailable */
@@ -83,6 +87,41 @@ struct swansys_battery_info {
 };
 /* First readable system battery. False without one, but plugged is still set. */
 bool swansys_read_battery(struct swansys_battery_info *battery);
+
+/* The volume of the default output, from PulseAudio or PipeWire. Open it once,
+ * in start, and read it each time the descriptor says that it changed:
+ *
+ *     static bool volume_changed(sw_io *io, void *data, ptrdiff_t n)
+ *     {
+ *       struct state *s = data;
+ *       if (n <= 0)
+ *         return false;
+ *       swansys_read_volume(&s->volume);
+ *       sw_read(io, s->sound, &s->news, sizeof s->news, volume_changed);
+ *       return true;
+ *     }
+ *
+ *     s->sound = swansys_open_volume();
+ *     if (s->sound >= 0)
+ *       sw_read(io, s->sound, &s->news, sizeof s->news, volume_changed);
+ *
+ * news is a uint64_t: the descriptor is an eventfd, and several changes come
+ * as one. It stays open until the program ends, so don't close it. */
+struct swansys_volume {
+	int percent; /* of the loudest channel; over 100 is amplified */
+	bool muted;
+	bool headphones; /* as far as the names of the output tell */
+};
+/* -1 if libpulse isn't installed. It is only loaded here, so apps don't link
+ * it. A sound server can start later, or restart. */
+int swansys_open_volume(void);
+/* As last heard, without waiting. False if there is no output, or not yet: the
+ * first change comes a moment after opening. */
+bool swansys_read_volume(struct swansys_volume *volume);
+/* From 0 to 100. Channels keep their balance. swansys_read_volume gives it at
+ * once, so several steps in a row add up. */
+void swansys_set_volume(int percent);
+void swansys_set_muted(bool muted);
 
 struct swansys_host {
 	char hostname[256];

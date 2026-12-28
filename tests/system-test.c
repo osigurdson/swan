@@ -1,10 +1,40 @@
+#define _POSIX_C_SOURCE 200809L
 #include "swan-system.h"
+#include "fake-libs.h"
 #include <assert.h>
+#include <dlfcn.h>
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#if __has_include(<pulse/pulseaudio.h>)
+#include <pulse/pulseaudio.h>
+#define SAME(ours, a, theirs, b)                                          \
+	_Static_assert(offsetof(struct ours, a) == offsetof(theirs, b) && \
+			       sizeof((struct ours *)0)->a ==             \
+				       sizeof((theirs *)0)->b,            \
+		       #b)
+SAME(pulse_sink, name, pa_sink_info, name);
+SAME(pulse_sink, volume, pa_sink_info, volume);
+SAME(pulse_sink, volume.values, pa_sink_info, volume.values);
+SAME(pulse_sink, mute, pa_sink_info, mute);
+SAME(pulse_sink, active_port, pa_sink_info, active_port);
+SAME(pulse_port, name, pa_sink_port_info, name);
+SAME(pulse_server, default_sink, pa_server_info, default_sink_name);
+#define EQUAL(ours, theirs) \
+	_Static_assert((int)(ours) == (int)(theirs), #theirs)
+EQUAL(PULSE_CHANNELS, PA_CHANNELS_MAX);
+EQUAL(PULSE_NORM, PA_VOLUME_NORM);
+EQUAL(PULSE_NOAUTOSPAWN, PA_CONTEXT_NOAUTOSPAWN);
+EQUAL(PULSE_READY, PA_CONTEXT_READY);
+EQUAL(PULSE_FAILED, PA_CONTEXT_FAILED);
+EQUAL(PULSE_TERMINATED, PA_CONTEXT_TERMINATED);
+EQUAL(PULSE_MASK_SINK, PA_SUBSCRIPTION_MASK_SINK);
+EQUAL(PULSE_MASK_SERVER, PA_SUBSCRIPTION_MASK_SERVER);
+EQUAL(PULSE_EVENT_FACILITY, PA_SUBSCRIPTION_EVENT_FACILITY_MASK);
+EQUAL(PULSE_EVENT_SINK, PA_SUBSCRIPTION_EVENT_SINK);
+#endif
 
 static void put(const char *path, const char *text)
 {
@@ -182,6 +212,133 @@ static void sensor_test(void)
 	assert(!swansys_read_brightness(&value));
 }
 
+static bool changed(int fd)
+{
+	uint64_t times;
+	return read(fd, &times, sizeof times) == sizeof times;
+}
+
+/* library is fake-libs.so, copied to where the readers look for the real ones. */
+static void library_test(const char *library)
+{
+	struct swansys_volume v = { .percent = 5 };
+	/* Neither is installed. */
+	assert(swansys_open_volume() == -1);
+	assert(!swansys_read_volume(&v) && !v.percent);
+	swansys_set_volume(50);
+	swansys_set_muted(true);
+	assert(!swansys_set_brightness(50));
+
+	assert(!symlink(library, "fake.so"));
+	void *so = dlopen("./fake.so", RTLD_NOW);
+	assert(so);
+	struct fake *f = dlsym(so, "fake");
+	void (*up)(bool), (*retry)(void), (*event)(int);
+	*(void **)&up = dlsym(so, "fake_up");
+	*(void **)&retry = dlsym(so, "fake_retry");
+	*(void **)&event = dlsym(so, "fake_event");
+
+	/* No sound server yet. */
+	int fd = swansys_open_volume();
+	assert(fd >= 0 && f->timer_set && f->contexts == 1);
+	assert(!swansys_read_volume(&v));
+	retry();
+	assert(f->timer_set && f->contexts == 2 && f->contexts_freed == 1);
+	assert(!changed(fd));
+
+	struct pulse_port port = { .name = "analog-output-speaker" };
+	f->sink = (struct pulse_sink){
+		.name = "laptop",
+		.volume = { 2, { PULSE_NORM / 2, PULSE_NORM / 4 } },
+		.active_port = &port,
+	};
+	up(true);
+	retry();
+	assert(!f->timer_set && changed(fd) && !changed(fd));
+	assert(swansys_read_volume(&v) && v.percent == 50 && !v.muted &&
+	       !v.headphones);
+	/* Someone else changes it, and an event says nothing new. */
+	f->sink.volume.values[0] = PULSE_NORM * 6 / 5;
+	port.name = "analog-output-headphones";
+	event(PULSE_EVENT_SINK);
+	assert(changed(fd) && swansys_read_volume(&v) && v.percent == 120 &&
+	       v.headphones);
+	event(PULSE_EVENT_SINK);
+	assert(!changed(fd));
+
+	/* The channels keep their balance, and steps add up at once. */
+	f->sink.volume.values[0] = PULSE_NORM / 2;
+	event(PULSE_EVENT_SINK);
+	assert(changed(fd));
+	swansys_set_volume(100);
+	assert(changed(fd));
+	assert(f->sink.volume.values[0] == PULSE_NORM &&
+	       f->sink.volume.values[1] == PULSE_NORM / 2);
+	assert(swansys_read_volume(&v) && v.percent == 100);
+	swansys_set_volume(1000);
+	assert(f->sink.volume.values[0] == PULSE_NORM);
+	swansys_set_volume(-5);
+	assert(!f->sink.volume.values[0] && !f->sink.volume.values[1]);
+	swansys_set_volume(25);
+	assert(f->sink.volume.values[0] == PULSE_NORM / 4 &&
+	       f->sink.volume.values[1] == PULSE_NORM / 4);
+	swansys_set_muted(true);
+	assert(f->sink.mute && swansys_read_volume(&v) && v.muted &&
+	       v.percent == 25);
+	event(PULSE_EVENT_SINK);
+
+	/* Another default output, then none. */
+	f->sink.name = "tv";
+	f->sink.active_port = NULL;
+	event(7);
+	assert(swansys_read_volume(&v) && !v.headphones);
+	changed(fd);
+	f->sink.name = NULL;
+	event(PULSE_EVENT_SINK);
+	assert(changed(fd) && !swansys_read_volume(&v) && !v.percent);
+	event(7);
+	assert(!swansys_read_volume(&v));
+
+	/* The sound server restarts. */
+	f->sink.name = "laptop";
+	event(7);
+	assert(changed(fd) && swansys_read_volume(&v));
+	up(false);
+	assert(changed(fd) && !swansys_read_volume(&v) && f->timer_set);
+	swansys_set_volume(75);
+	retry();
+	assert(f->timer_set);
+	up(true);
+	retry();
+	assert(changed(fd) && swansys_read_volume(&v) && v.percent == 25);
+	/* A second reader gets the same, and hears about it. */
+	assert(swansys_open_volume() == fd && changed(fd));
+
+	/* panel0 has a maximum of 1200. */
+	const char *call = "org.freedesktop.login1 "
+			   "/org/freedesktop/login1/session/auto "
+			   "org.freedesktop.login1.Session.SetBrightness "
+			   "backlight panel0 ";
+	size_t len = strlen(call);
+	assert(!swansys_set_brightness(50) && !f->bus_opened);
+	put("backlight/panel0/max_brightness", "1200\n");
+	f->no_bus = true;
+	assert(!swansys_set_brightness(50));
+	f->no_bus = false;
+	f->bus_opened = 0;
+	assert(swansys_set_brightness(50) && !strncmp(f->call, call, len) &&
+	       !strcmp(f->call + len, "600"));
+	assert(swansys_set_brightness(-3) && !strcmp(f->call + len, "12"));
+	assert(swansys_set_brightness(1000) && !strcmp(f->call + len, "1200"));
+	assert(f->bus_opened == 1);
+	/* The bus restarted. */
+	f->bus_lost = 1;
+	assert(swansys_set_brightness(25) && !strcmp(f->call + len, "300") &&
+	       f->bus_opened == 2);
+	f->bus_lost = 2;
+	assert(!swansys_set_brightness(25));
+}
+
 static struct swansys_battery_info battery(const char *status,
 					   const char *fields)
 {
@@ -228,13 +385,15 @@ static void battery_time_test(void)
 	assert(b.watts == 0 && b.minutes == -1);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+	assert(argc == 2);
 	assert(!mkdir("proc", 0700));
 	cpu_test();
 	io_test();
 	interface_test();
 	sensor_test();
+	library_test(argv[1]);
 	process_test();
 	struct swansys_memory m;
 	put("proc/meminfo", "MemTotal: 100 kB\n");
