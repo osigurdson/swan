@@ -4,286 +4,288 @@
 #ifndef SWAN_UI_H
 #define SWAN_UI_H
 
-#include "swan.h"
 #include "canvas.h"
 #include "layout.h"
+#include "swan.h"
 #include "tiny-font.h"
 #include <stddef.h>
 
 enum { UI_NO_WIDGET = 0, UI_MAX_DEPTH = 64 };
 
-struct node; /* what to paint for a node, alongside its layout_node */
+struct node;  /* what to paint for a node, alongside its layout_node */
 struct paint; /* one step of painting: a node, or a custom drawing call */
 
 /* A clickable area from the last frame, for hit testing. */
 struct hit {
-	int node;
-	uint64_t id;
-	float x, y, w, h;
-	float advance, inset; /* advance > 0 for editable text */
-	/* A sw_textarea: the height of a line, where the first starts, and in
-	 * buffer pixels how wide they are. page is how many lines are shown. */
-	bool many, indents;
-	int tab;
-	float line, top;
-	int room, page;
-	unsigned char text_px;
-	bool takes; /* the mouse; false if it only has sw_s.hover */
-	bool pointer; /* has sw_s.pointer */
-	bool drags; /* needs a frame when dragged */
-	bool follows; /* and when the pointer moves over it: a drawing */
-	bool over, told; /* set for the next frame; what it was last told */
+    int node;
+    uint64_t id;
+    float x, y, w, h;
+    float advance, inset; /* advance > 0 for editable text */
+    /* A sw_textarea: the height of a line, where the first starts, and in
+     * buffer pixels how wide they are. page is how many lines are shown. */
+    bool many, indents;
+    int tab;
+    float line, top;
+    int room, page;
+    unsigned char text_px;
+    bool takes;      /* the mouse; false if it only has sw_s.hover */
+    bool pointer;    /* has sw_s.pointer */
+    bool drags;      /* needs a frame when dragged */
+    bool follows;    /* and when the pointer moves over it: a drawing */
+    bool over, told; /* set for the next frame; what it was last told */
 };
 
 /* Each retained pixel buffer has its own history. */
 enum { MAX_DAMAGE = 32 };
 struct frame_cache {
-	struct snapshot *nodes;
-	int count, capacity;
-	unsigned scale;
-	int width, height;
-	sw_theme theme;
-	struct rect damage[MAX_DAMAGE];
-	int damage_count;
-	bool title; /* sw_s.title was shown */
+    struct snapshot *nodes;
+    int count, capacity;
+    unsigned scale;
+    int width, height;
+    sw_theme theme;
+    struct rect damage[MAX_DAMAGE];
+    int damage_count;
+    bool title; /* sw_s.title was shown */
 };
 
 enum edit_op {
-	EDIT_INSERT,
-	EDIT_BACKSPACE,
-	EDIT_DELETE,
-	EDIT_LEFT,
-	EDIT_RIGHT,
-	EDIT_UP,
-	EDIT_DOWN,
-	EDIT_HOME,
-	EDIT_END,
-	EDIT_ALL,
-	EDIT_POINT,
-	EDIT_COPY,
-	EDIT_CUT,
-	EDIT_TAB,
-	EDIT_UNDO,
-	EDIT_REDO,
-	EDIT_SELECT,
-	EDIT_SUBMIT
+    EDIT_INSERT,
+    EDIT_BACKSPACE,
+    EDIT_DELETE,
+    EDIT_LEFT,
+    EDIT_RIGHT,
+    EDIT_UP,
+    EDIT_DOWN,
+    EDIT_HOME,
+    EDIT_END,
+    EDIT_ALL,
+    EDIT_POINT,
+    EDIT_COPY,
+    EDIT_CUT,
+    EDIT_TAB,
+    EDIT_UNDO,
+    EDIT_REDO,
+    EDIT_SELECT,
+    EDIT_SUBMIT
 };
 struct edit_event {
-	uint64_t target;
-	enum edit_op op;
-	bool shift;
-	/* With Ctrl: by a word, to an end of the whole text, or submit from a
-	 * sw_textarea. With up and down, a page. */
-	bool far;
-	int column, line; /* EDIT_POINT */
-	size_t from, to; /* EDIT_SELECT */
-	uint32_t serial;
-	char text[8];
-	char *paste; /* owned by the queue until the next draw */
-	bool typed; /* undo paste as if it had been typed */
+    uint64_t target;
+    enum edit_op op;
+    bool shift;
+    /* With Ctrl: by a word, to an end of the whole text, or submit from a
+     * sw_textarea. With up and down, a page. */
+    bool far;
+    int column, line; /* EDIT_POINT */
+    size_t from, to;  /* EDIT_SELECT */
+    uint32_t serial;
+    char text[8];
+    char *paste; /* owned by the queue until the next draw */
+    bool typed;  /* undo paste as if it had been typed */
 };
 struct editor {
-	uint64_t id;
-	size_t cursor, anchor;
-	int scroll;
-	int goal; /* the column that up and down aim for, plus 1; or 0 */
-	bool moved; /* so bring the caret into view */
+    uint64_t id;
+    size_t cursor, anchor;
+    int scroll;
+    int goal;   /* the column that up and down aim for, plus 1; or 0 */
+    bool moved; /* so bring the caret into view */
 };
 
 /* What was at a place in the text, and what replaced it. */
 struct change {
-	size_t at, old_len, new_len;
-	size_t cursor, anchor; /* before it */
-	char *old, *new;
-	bool typed; /* so more typing can join it */
+    size_t at, old_len, new_len;
+    size_t cursor, anchor; /* before it */
+    char *old, *new;
+    bool typed; /* so more typing can join it */
 };
 /* What outlives the focus: the caret, and what can be undone. */
 struct field {
-	uint64_t id;
-	unsigned used;
-	struct editor editor;
-	struct change *changes;
-	int count, capacity;
-	int at; /* changes from here on are undone */
-	size_t bytes;
-	uint64_t hash; /* of the text after the last change */
-	/* What sw_input_select asked for in the last frame, if it did. */
-	bool asked;
-	size_t from, to;
+    uint64_t id;
+    unsigned used;
+    struct editor editor;
+    struct change *changes;
+    int count, capacity;
+    int at; /* changes from here on are undone */
+    size_t bytes;
+    uint64_t hash; /* of the text after the last change */
+    /* What sw_input_select asked for in the last frame, if it did. */
+    bool asked;
+    size_t from, to;
 };
 /* A colour for part of a sw_textarea. */
 struct mark {
-	size_t from, to;
-	uint32_t argb;
+    size_t from, to;
+    uint32_t argb;
 };
 struct key {
-	unsigned mods;
-	char name[12];
+    unsigned mods;
+    char name[12];
 };
-/* A key that is down, by its code: Shift can change the name it goes up with. */
+/* A key that is down, by its code: Shift can change the name it goes up with.
+ */
 struct held_key {
-	unsigned code;
-	char name[12];
+    unsigned code;
+    char name[12];
 };
 
 /* What a child surface needs from the window. Its code is linked only by apps
  * that call sw_surface_with. Empty in screenshots. */
 struct surface_host {
-	struct wl_surface *parent;
-	int top;
+    struct wl_surface *parent;
+    int top;
 };
 
 /* The desktop's theme, which apps without one of their own follow. */
 struct theme_watch {
-	int folder, theme;
-	char missing[256]; /* next component if watching an ancestor */
+    int folder, theme;
+    char missing[256]; /* next component if watching an ancestor */
 };
 struct system_theme {
-	struct theme_watch watches[3];
-	sw_theme theme;
-	char name[64];
-	int fd; /* readable when it may have changed; -1 if it isn't watched */
-	int source; /* where it is from, or -1 for the default */
+    struct theme_watch watches[3];
+    sw_theme theme;
+    char name[64];
+    int fd;     /* readable when it may have changed; -1 if it isn't watched */
+    int source; /* where it is from, or -1 for the default */
 };
 
 /* What belongs to the app, and is the same for all its windows. There is no
  * connection in screenshots. */
 struct ui_shared {
-	struct wl_display *display;
-	struct wl_registry *registry;
-	uint32_t subcompositor_name;
-	struct wl_compositor *compositor;
-	struct wp_viewporter *viewporter;
-	/* Workspaces and the active window (desktop.c), linked and set up only
-	 * if the app asks for them. */
-	struct desktop *desktop;
-	void (*close_desktop)(struct ui_shared *);
-	void (*changed)(void *app); /* they did, so draw again */
-	void *app;
-	/* The app's clock, from its first frame. */
-	bool clock_started;
-	double clock_start;
-	struct system_theme system;
+    struct wl_display *display;
+    struct wl_registry *registry;
+    uint32_t subcompositor_name;
+    struct wl_compositor *compositor;
+    struct wp_viewporter *viewporter;
+    /* Workspaces and the active window (desktop.c), linked and set up only
+     * if the app asks for them. */
+    struct desktop *desktop;
+    void (*close_desktop)(struct ui_shared *);
+    void (*changed)(void *app); /* they did, so draw again */
+    void *app;
+    /* The app's clock, from its first frame. */
+    bool clock_started;
+    double clock_start;
+    struct system_theme system;
 };
 
 /* Sequential by default. Index previous entries only after a frame's
  * worth of searching out of order. */
 struct lookup {
-	int next, scanned;
-	int *slots, capacity, mask;
+    int next, scanned;
+    int *slots, capacity, mask;
 };
 
 struct sw_ui {
-	struct ui_shared *shared; /* NULL in tests */
-	struct surface_host host;
-	struct surface_pool *surfaces;
-	/* Set by sw_surface_with, so other apps don't link what is behind it. */
-	void (*update_surfaces)(sw_ui *, bool closing);
-	bool surface_lost; /* one couldn't be shown again, so draw */
-	float time; /* by the app's clock; the window sets it before each frame */
-	const sw_app *app;
-	const char *name;
-	const sw_theme *theme;
-	const sw_theme *next_theme; /* from sw_set_theme */
-	struct system_theme system; /* used instead of shared's without one */
-	struct tiny_font *font;
-	unsigned scale120; /* 120 is 1x, 180 is 1.5x */
-	int width, height; /* the window, in logical pixels */
-	int fitted_width, fitted_height; /* from sw__fit; 0 if the app chose */
-	bool clear; /* the window has sw_s.bg.transparent */
-	/* Then where it takes the mouse, in logical pixels, with the title
-	 * bar's height added. shaped: the compositor has been told of one,
-	 * for the surface that is open. */
-	bool shaped;
-	struct rect *shape;
-	int shape_count, shape_capacity;
+    struct ui_shared *shared; /* NULL in tests */
+    struct surface_host host;
+    struct surface_pool *surfaces;
+    /* Set by sw_surface_with, so other apps don't link what is behind it. */
+    void (*update_surfaces)(sw_ui *, bool closing);
+    bool surface_lost; /* one couldn't be shown again, so draw */
+    float time; /* by the app's clock; the window sets it before each frame */
+    const sw_app *app;
+    const char *name;
+    const sw_theme *theme;
+    const sw_theme *next_theme; /* from sw_set_theme */
+    struct system_theme system; /* used instead of shared's without one */
+    struct tiny_font *font;
+    unsigned scale120;               /* 120 is 1x, 180 is 1.5x */
+    int width, height;               /* the window, in logical pixels */
+    int fitted_width, fitted_height; /* from sw__fit; 0 if the app chose */
+    bool clear;                      /* the window has sw_s.bg.transparent */
+    /* Then where it takes the mouse, in logical pixels, with the title
+     * bar's height added. shaped: the compositor has been told of one,
+     * for the surface that is open. */
+    bool shaped;
+    struct rect *shape;
+    int shape_count, shape_capacity;
 
-	/* Input, set by the window. */
-	bool pointer_inside;
-	int pointer_x, pointer_y;
-	uint64_t pressed; /* widget the left button went down on, or UI_NO_WIDGET */
-	uint64_t released; /* widget clicked since the last frame, or UI_NO_WIDGET */
-	uint64_t let_go; /* the same, but let go anywhere: a drag's last frame */
-	uint64_t top; /* from ui_hover_at in the last frame */
-	bool stirred; /* the pointer did something since the last frame */
-	float exact_x, exact_y; /* the pointer, with its fraction */
-	/* Right and middle: as pressed, released and let_go. */
-	uint64_t side_pressed[2], side_clicked[2], side_let_go[2];
-	uint64_t click_id; /* the last click, to tell a double one */
-	uint32_t click_time;
-	float press_x, press_y; /* where a button last went down */
-	bool dragged, double_clicked;
-	float drag_x, drag_y; /* a drag's movement since the last frame */
-	uint64_t wheel_on;
-	float wheel_x, wheel_y; /* notches turned over wheel_on */
-	bool wants_mods; /* sw_s.pointer is in use, so Shift and such matter */
-	unsigned mods; /* UI_SHIFT and so on, held now */
-	unsigned click_mods; /* and at a click or a turn of the wheel, */
-	bool clicked_mods; /* if there was one since the last frame */
+    /* Input, set by the window. */
+    bool pointer_inside;
+    int pointer_x, pointer_y;
+    uint64_t pressed; /* widget the left button went down on, or UI_NO_WIDGET */
+    uint64_t
+        released;    /* widget clicked since the last frame, or UI_NO_WIDGET */
+    uint64_t let_go; /* the same, but let go anywhere: a drag's last frame */
+    uint64_t top;    /* from ui_hover_at in the last frame */
+    bool stirred;    /* the pointer did something since the last frame */
+    float exact_x, exact_y; /* the pointer, with its fraction */
+    /* Right and middle: as pressed, released and let_go. */
+    uint64_t side_pressed[2], side_clicked[2], side_let_go[2];
+    uint64_t click_id; /* the last click, to tell a double one */
+    uint32_t click_time;
+    float press_x, press_y; /* where a button last went down */
+    bool dragged, double_clicked;
+    float drag_x, drag_y; /* a drag's movement since the last frame */
+    uint64_t wheel_on;
+    float wheel_x, wheel_y; /* notches turned over wheel_on */
+    bool wants_mods;     /* sw_s.pointer is in use, so Shift and such matter */
+    unsigned mods;       /* UI_SHIFT and so on, held now */
+    unsigned click_mods; /* and at a click or a turn of the wheel, */
+    bool clicked_mods;   /* if there was one since the last frame */
 
-	/* Scroll positions survive rebuilding the node array by identity. */
-	struct viewport *views, *old_views;
-	uint64_t drag_view;
-	float drag_inset;
+    /* Scroll positions survive rebuilding the node array by identity. */
+    struct viewport *views, *old_views;
+    uint64_t drag_view;
+    float drag_inset;
 
-	uint64_t focus;
-	int autofocus; /* 0 waiting, positive node index, -1 after first paint */
-	struct editor editor, previous_editor;
-	struct field fields[16]; /* the ones used last */
-	unsigned field_clock;
-	int last_field; /* the node of the most recent one, or 0 */
-	struct mark *marks;
-	int mark_count, mark_capacity;
-	struct key keys[8]; /* pressed since the last frame */
-	int key_count;
-	bool wants_keys; /* the app has asked for a sw_shortcut */
-	struct held_key held[8];
-	int held_count;
-	bool wants_held; /* and for a sw_key_held */
-	bool held_news; /* one went down or up since the last frame */
-	struct edit_event *events;
-	int event_count, event_capacity;
-	int old_events; /* from before this frame; the rest are for the next */
-	bool submitted, caret_hidden, has_inputs;
-	bool (*copy_selection)(void *, uint32_t, const char *, size_t);
-	void *clipboard;
-	uint32_t input_serial; /* the last click or key, for sw_copy; or 0 */
+    uint64_t focus;
+    int autofocus; /* 0 waiting, positive node index, -1 after first paint */
+    struct editor editor, previous_editor;
+    struct field fields[16]; /* the ones used last */
+    unsigned field_clock;
+    int last_field; /* the node of the most recent one, or 0 */
+    struct mark *marks;
+    int mark_count, mark_capacity;
+    struct key keys[8]; /* pressed since the last frame */
+    int key_count;
+    bool wants_keys; /* the app has asked for a sw_shortcut */
+    struct held_key held[8];
+    int held_count;
+    bool wants_held; /* and for a sw_key_held */
+    bool held_news;  /* one went down or up since the last frame */
+    struct edit_event *events;
+    int event_count, event_capacity;
+    int old_events; /* from before this frame; the rest are for the next */
+    bool submitted, caret_hidden, has_inputs;
+    bool (*copy_selection)(void *, uint32_t, const char *, size_t);
+    void *clipboard;
+    uint32_t input_serial; /* the last click or key, for sw_copy; or 0 */
 
-	/* The frame being built. Arrays grow as needed and are reused. */
-	bool in_frame;
+    /* The frame being built. Arrays grow as needed and are reused. */
+    bool in_frame;
 #ifdef SWAN_BACKDROP
-	bool input_blocked;
+    bool input_blocked;
 #endif
-	bool has_cache;
-	/* Spaces that styles gave another size, as the last frame had them. */
-	struct space_size *sizes;
-	int size_count, size_capacity;
-	struct lookup size_lookup, hit_lookup;
-	struct memory *memory; /* sw_remember */
-	int memory_count, memory_capacity, next_memory;
-	int resizes; /* frames in a row that were drawn again for a size */
-	int resized_width, resized_height; /* and the window's size then */
-	bool acted; /* a widget reported an action this frame */
-	struct canvas canvas;
-	struct layout_node *layout;
-	struct node *nodes;
-	int count, capacity;
-	struct paint *paint;
-	int paint_count, paint_capacity;
-	char *arena; /* text and component data copied from the app */
-	size_t arena_used, arena_capacity;
-	int stack[UI_MAX_DEPTH];
-	uint64_t scope[UI_MAX_DEPTH];
-	bool keyed[UI_MAX_DEPTH];
-	int depth;
-	struct occurrence *sites;
-	int site_count, site_capacity;
-	int draw_node; /* node that sw_fill and friends draw relative to */
-	bool clip_open;
-	int titled; /* the node whose sw_s.title is shown, or 0 */
-	bool debug_layout; /* SWAN_DEBUG=layout prints the tree each frame */
-	struct hit *hits, *last_hits;
-	int hit_count, last_hit_count, hit_capacity, last_hit_capacity;
+    bool has_cache;
+    /* Spaces that styles gave another size, as the last frame had them. */
+    struct space_size *sizes;
+    int size_count, size_capacity;
+    struct lookup size_lookup, hit_lookup;
+    struct memory *memory; /* sw_remember */
+    int memory_count, memory_capacity, next_memory;
+    int resizes; /* frames in a row that were drawn again for a size */
+    int resized_width, resized_height; /* and the window's size then */
+    bool acted; /* a widget reported an action this frame */
+    struct canvas canvas;
+    struct layout_node *layout;
+    struct node *nodes;
+    int count, capacity;
+    struct paint *paint;
+    int paint_count, paint_capacity;
+    char *arena; /* text and component data copied from the app */
+    size_t arena_used, arena_capacity;
+    int stack[UI_MAX_DEPTH];
+    uint64_t scope[UI_MAX_DEPTH];
+    bool keyed[UI_MAX_DEPTH];
+    int depth;
+    struct occurrence *sites;
+    int site_count, site_capacity;
+    int draw_node; /* node that sw_fill and friends draw relative to */
+    bool clip_open;
+    int titled;        /* the node whose sw_s.title is shown, or 0 */
+    bool debug_layout; /* SWAN_DEBUG=layout prints the tree each frame */
+    struct hit *hits, *last_hits;
+    int hit_count, last_hit_count, hit_capacity, last_hit_capacity;
 };
 
 bool sw__scroll(sw_ui *ui, float delta);
@@ -331,32 +333,31 @@ bool ui_hold(sw_ui *ui, unsigned code, const char *name);
 /* The caret of a field, if it has had one. */
 struct editor *ui_editor(sw_ui *ui, uint64_t id);
 void ui_select(sw_ui *ui, uint64_t id, const char *text, size_t start,
-	       size_t end);
+               size_t end);
 void ui_free_fields(sw_ui *ui);
 bool ui_edit_buffer(sw_ui *ui, uint64_t id, char *text, size_t capacity);
 
-/* Pick the theme (SWAN_THEME, the app's, the desktop's) and open the font. Prints why
- * and returns false if it can't. To follow the desktop's theme, ui->theme points
- * into shared. */
+/* Pick the theme (SWAN_THEME, the app's, the desktop's) and open the font.
+ * Prints why and returns false if it can't. To follow the desktop's theme,
+ * ui->theme points into shared. */
 bool ui_open(sw_ui *ui, const sw_app *app, struct ui_shared *shared);
 /* A ui on its own, as in the tests. */
-static inline bool ui_init(sw_ui *ui, const sw_app *app)
-{
-	return ui_open(ui, app, NULL);
+static inline bool ui_init(sw_ui *ui, const sw_app *app) {
+    return ui_open(ui, app, NULL);
 }
 void sw__fit(sw_ui *ui);
 bool sw__fit_again(sw_ui *ui);
 struct io_loop;
 /* What only sw_run_shot links. */
 struct shot_tools {
-	/* Do what SWAN_SHOT_INPUT says, then false if it couldn't. */
-	bool (*act)(sw_ui *ui, uint32_t *pixels, int width, int height,
-		    const char *script);
-	void (*report)(sw_ui *ui);
+    /* Do what SWAN_SHOT_INPUT says, then false if it couldn't. */
+    bool (*act)(sw_ui *ui, uint32_t *pixels, int width, int height,
+                const char *script);
+    void (*report)(sw_ui *ui);
 };
 extern const struct shot_tools sw__shot_tools;
 bool sw__shot(sw_ui *ui, struct io_loop *loop, const char *path,
-	      const struct shot_tools *tools); /* or NULL */
+              const struct shot_tools *tools); /* or NULL */
 void ui_free(sw_ui *ui);
 void ui_set_scale(sw_ui *ui, unsigned scale120);
 
@@ -364,18 +365,18 @@ void ui_set_scale(sw_ui *ui, unsigned scale120);
 void ui_render(sw_ui *ui, uint32_t *pixels, int width, int height);
 
 void ui_render_cached(sw_ui *ui, uint32_t *pixels, int width, int height,
-		      struct frame_cache *cache);
+                      struct frame_cache *cache);
 /* The same, but if a widget acted or got another size, build the frame again
  * first, so that what is painted is never out of date. */
 /* What must happen next frame for the drawings that move by themselves. */
 enum ui_motion {
-	UI_STILL,
-	UI_SURFACES_MOVE, /* only show the child surfaces again */
-	UI_CANVAS_MOVES, /* draw the window again */
+    UI_STILL,
+    UI_SURFACES_MOVE, /* only show the child surfaces again */
+    UI_CANVAS_MOVES,  /* draw the window again */
 };
 enum ui_motion ui_motion(const sw_ui *ui);
 void ui_render_settled(sw_ui *ui, uint32_t *pixels, int width, int height,
-		       struct frame_cache *cache);
+                       struct frame_cache *cache);
 /* The same, without painting. */
 void ui_settle(sw_ui *ui, uint32_t *pixels, int width, int height);
 
@@ -388,7 +389,7 @@ bool ui_see_through(const sw_ui *ui);
 /* For screenshots, about the last frame. Where is this text, in the middle? If
  * clicks, it is on something to click. */
 bool ui_find_text(const sw_ui *ui, const char *text, bool clicks, float *x,
-		  float *y);
+                  float *y);
 /* Print what doesn't fit in what is around it, and text that is cut off. */
 void ui_report_overflow(sw_ui *ui);
 
@@ -399,13 +400,13 @@ void sw__surface_node(sw_ui *ui);
 void sw__moving_node(sw_ui *ui);
 /* Where a drawing's child surface goes, below the window. */
 struct surface_place {
-	struct rect box; /* the drawing, in whole logical pixels */
-	struct rect crop; /* the part to show; empty if none */
-	int width, height; /* the whole drawing in physical pixels */
-	uint32_t background;
+    struct rect box;   /* the drawing, in whole logical pixels */
+    struct rect crop;  /* the part to show; empty if none */
+    int width, height; /* the whole drawing in physical pixels */
+    uint32_t background;
 };
 typedef bool (*surface_place_fn)(sw_ui *, const struct surface_place *,
-				 const void *, size_t);
+                                 const void *, size_t);
 void sw__place_surfaces(sw_ui *ui, surface_place_fn place);
 
 /* The clickable widget at (x, y) in the last frame, or UI_NO_WIDGET. */
@@ -423,12 +424,12 @@ const char *theme_names(void);
  * theme is left alone. */
 enum palette_status { PALETTE_READ, PALETTE_MISSING, PALETTE_BROKEN };
 enum palette_status sw__palette_read(sw_theme *theme, const char *path,
-				     char *why, size_t size);
+                                     char *why, size_t size);
 /* WCAG contrast between two opaque colours: 1 (none) to 21. */
 float sw__contrast(uint32_t a, uint32_t b);
 
 bool system_theme_changed(const struct system_theme *s, const char *events,
-			  size_t len);
+                          size_t len);
 void system_theme_open(struct system_theme *s);
 void system_theme_close(struct system_theme *s);
 /* Read it again. Did it change? Call it between frames, with no read of fd

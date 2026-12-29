@@ -18,25 +18,22 @@ cat >copy.c <<'END'
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-static void draw(sw_ui *ui, void *data)
-{
-	char *huge = data, text[32];
-	static int copies;
-	bool click = sw_btn(ui, "Copy", sw_s.w_px(100));
-	if (click || sw_shortcut(ui, "right")) {
-		snprintf(text, sizeof text, "%s %d", click ? "click" : "key",
-			 ++copies);
-		printf("%s: %d, empty %d, huge %d\n", text, sw_copy(ui, text),
-		       sw_copy(ui, ""), sw_copy(ui, huge));
-	}
-	printf("ready\n");
-	fflush(stdout);
+static void draw(sw_ui *ui, void *data) {
+    char *huge = data, text[32];
+    static int copies;
+    bool click = sw_btn(ui, "Copy", sw_s.w_px(100));
+    if (click || sw_shortcut(ui, "right")) {
+        snprintf(text, sizeof text, "%s %d", click ? "click" : "key", ++copies);
+        printf("%s: %d, empty %d, huge %d\n", text, sw_copy(ui, text),
+               sw_copy(ui, ""), sw_copy(ui, huge));
+    }
+    printf("ready\n");
+    fflush(stdout);
 }
-int main(void)
-{
-	char *huge = calloc((1 << 20) + 2, 1);
-	memset(huge, 'x', (1 << 20) + 1);
-	return sw_run(&(sw_app){ .name = "copy", .draw = draw, .state = huge });
+int main(void) {
+    char *huge = calloc((1 << 20) + 2, 1);
+    memset(huge, 'x', (1 << 20) + 1);
+    return sw_run(&(sw_app){ .name = "copy", .draw = draw, .state = huge });
 }
 END
 "$root/cli/swan" build copy

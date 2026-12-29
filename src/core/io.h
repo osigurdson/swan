@@ -6,46 +6,47 @@
 #ifndef SWAN_IO_H
 #define SWAN_IO_H
 
-#include "swan.h"
 #include "liburing.h"
+#include "swan.h"
 
 struct io_loop;
 struct io_op;
 struct keep;
 
 struct sw_io {
-	struct io_loop *loop;
-	void *state; /* passed to every callback */
-	/* Optional: runs run(arg) somewhere else, such as another thread. */
-	void (*call)(void *data, void (*run)(void *arg), void *arg);
-	void *data;
-	sw_io *next; /* scopes from sw_io_open, freed with the loop */
+    struct io_loop *loop;
+    void *state; /* passed to every callback */
+    /* Optional: runs run(arg) somewhere else, such as another thread. */
+    void (*call)(void *data, void (*run)(void *arg), void *arg);
+    void *data;
+    sw_io *next; /* scopes from sw_io_open, freed with the loop */
 };
 
 /* Zero-initialize. Timers work without a ring, which is how screenshots run
  * where io_uring is blocked. Reads only start once the ring is open. */
 struct io_loop {
-	struct io_uring ring;
-	bool open;
-	struct io_op *ops;
-	sw_io *scopes;
-	int last_id;
-	bool display_armed, display_ready;
+    struct io_uring ring;
+    bool open;
+    struct io_op *ops;
+    sw_io *scopes;
+    int last_id;
+    bool display_armed, display_ready;
 
-	/* Settings (keep.c). Function pointers, so apps that keep none don't
-	 * link it. */
-	struct keep *keeps;
-	int64_t keep_at; /* when to save them, or 0 */
-	void (*keep_check)(struct io_loop *loop);
-	/* Save, then forget those of io, or all if it is NULL. */
-	void (*keep_close)(struct io_loop *loop, const sw_io *io);
+    /* Settings (keep.c). Function pointers, so apps that keep none don't
+     * link it. */
+    struct keep *keeps;
+    int64_t keep_at; /* when to save them, or 0 */
+    void (*keep_check)(struct io_loop *loop);
+    /* Save, then forget those of io, or all if it is NULL. */
+    void (*keep_close)(struct io_loop *loop, const sw_io *io);
 };
 
 int64_t io_now(void); /* monotonic ms */
 
 /* 0, or a negative errno. */
 int io_loop_open(struct io_loop *loop);
-/* Saves settings and cancels everything. No buffer passed to sw_read is used afterwards. */
+/* Saves settings and cancels everything. No buffer passed to sw_read is used
+ * afterwards. */
 void io_loop_close(struct io_loop *loop);
 
 /* Submit reads, then wait until something is ready or wake ms pass (-1 for no

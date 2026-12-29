@@ -10,42 +10,42 @@ if [ "${1:-}" != inside ]; then
 	trap 'rm -rf "$dir"' EXIT
 	cat >"$dir/volume.c" <<'END'
 #include "swan-system.h"
+#include <poll.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <poll.h>
 #include <unistd.h>
 /* Prints the volume whenever it changes, and does what it is told on stdin. */
-int main(void)
-{
-	char line[64];
-	struct pollfd p[] = { { swansys_open_volume(), POLLIN, 0 }, { 0, POLLIN, 0 } };
-	if (p[0].fd < 0)
-		return 1;
-	for (;;) {
-		poll(p, 2, -1);
-		if (p[0].revents) {
-			uint64_t news;
-			struct swansys_volume v;
-			if (read(p[0].fd, &news, sizeof news) != sizeof news)
-				return 2;
-			if (swansys_read_volume(&v))
-				printf("%d%s%s\n", v.percent, v.muted ? " muted" : "",
-				       v.headphones ? " headphones" : "");
-			else
-				printf("none\n");
-			fflush(stdout);
-		}
-		if (p[1].revents) {
-			if (!fgets(line, sizeof line, stdin))
-				return 0;
-			if (!strncmp(line, "mute", 4))
-				swansys_set_muted(atoi(line + 5));
-			else
-				swansys_set_volume(atoi(line));
-		}
-	}
+int main(void) {
+    char line[64];
+    struct pollfd p[] = { { swansys_open_volume(), POLLIN, 0 },
+                          { 0, POLLIN, 0 } };
+    if (p[0].fd < 0)
+        return 1;
+    for (;;) {
+        poll(p, 2, -1);
+        if (p[0].revents) {
+            uint64_t news;
+            struct swansys_volume v;
+            if (read(p[0].fd, &news, sizeof news) != sizeof news)
+                return 2;
+            if (swansys_read_volume(&v))
+                printf("%d%s%s\n", v.percent, v.muted ? " muted" : "",
+                       v.headphones ? " headphones" : "");
+            else
+                printf("none\n");
+            fflush(stdout);
+        }
+        if (p[1].revents) {
+            if (!fgets(line, sizeof line, stdin))
+                return 0;
+            if (!strncmp(line, "mute", 4))
+                swansys_set_muted(atoi(line + 5));
+            else
+                swansys_set_volume(atoi(line));
+        }
+    }
 }
 END
 	# shellcheck disable=SC2046

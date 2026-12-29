@@ -1,244 +1,228 @@
 #define _POSIX_C_SOURCE 200809L
-#include "ui.h"
 #include "stb_image.h"
+#include "ui.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
-static bool tick(sw_io *io, void *state)
-{
-	(void)io;
-	++*(int *)state;
-	return false;
+static bool tick(sw_io *io, void *state) {
+    (void)io;
+    ++*(int *)state;
+    return false;
 }
 
-static void start(sw_io *io, void *state)
-{
-	(void)state;
-	assert(sw_every(io, 1000, tick));
+static void start(sw_io *io, void *state) {
+    (void)state;
+    assert(sw_every(io, 1000, tick));
 }
 
-static void draw(sw_ui *ui, void *state)
-{
-	int ticks = *(int *)state;
-	/* There is no desktop or clipboard here. */
-	const sw_workspace *list;
-	assert(sw_workspaces(ui, &list) == -1);
-	assert(!*sw_active_title(ui) && !sw_copy(ui, "text"));
-	sw_go_to_workspace(ui, 1);
-	sw_div(ui, sw_s.flex_row, sw_s.p(1), sw_s.bg.primary, sw_s.rounded.md) {
-		sw_space(ui, 30 + ticks, 17);
-	}
-	sw_space(ui, 10, 5);
+static void draw(sw_ui *ui, void *state) {
+    int ticks = *(int *)state;
+    /* There is no desktop or clipboard here. */
+    const sw_workspace *list;
+    assert(sw_workspaces(ui, &list) == -1);
+    assert(!*sw_active_title(ui) && !sw_copy(ui, "text"));
+    sw_go_to_workspace(ui, 1);
+    sw_div(ui, sw_s.flex_row, sw_s.p(1), sw_s.bg.primary, sw_s.rounded.md) {
+        sw_space(ui, 30 + ticks, 17);
+    }
+    sw_space(ui, 10, 5);
 }
 
 static void check_shot(const char *path, int width, int height, int scale,
-		       int ticks)
-{
-	int state = 0;
-	sw_app app = {
-		.width = width,
-		.height = height,
-		.draw = draw,
-		.state = &state,
-		.start = start,
-	};
-	assert(sw_run(&app) == 0);
-	assert(state == ticks);
-	int w, h, channels;
-	unsigned char *rgb = stbi_load(path, &w, &h, &channels, 3);
-	assert(rgb);
-	/* Root padding (16), row padding (8), root gap (8) and two spaces. */
-	int logical_w = width ? width : 54 + ticks;
-	int logical_h = height ? height : 54;
-	assert(w == logical_w * scale && h == logical_h * scale);
+                       int ticks) {
+    int state = 0;
+    sw_app app = {
+        .width = width,
+        .height = height,
+        .draw = draw,
+        .state = &state,
+        .start = start,
+    };
+    assert(sw_run(&app) == 0);
+    assert(state == ticks);
+    int w, h, channels;
+    unsigned char *rgb = stbi_load(path, &w, &h, &channels, 3);
+    assert(rgb);
+    /* Root padding (16), row padding (8), root gap (8) and two spaces. */
+    int logical_w = width ? width : 54 + ticks;
+    int logical_h = height ? height : 54;
+    assert(w == logical_w * scale && h == logical_h * scale);
 
-	sw_ui ui;
-	assert(ui_init(&ui, &app));
-	ui.width = logical_w;
-	ui.height = logical_h;
-	ui_set_scale(&ui, scale * 120);
-	uint32_t *pixels = malloc((size_t)w * h * sizeof *pixels);
-	assert(pixels);
-	ui_render(&ui, pixels, w, h);
-	for (int i = 0; i < w * h; i++) {
-		assert(rgb[3 * i] == (unsigned char)(pixels[i] >> 16));
-		assert(rgb[3 * i + 1] == (unsigned char)(pixels[i] >> 8));
-		assert(rgb[3 * i + 2] == (unsigned char)pixels[i]);
-	}
-	free(pixels);
-	ui_free(&ui);
-	stbi_image_free(rgb);
+    sw_ui ui;
+    assert(ui_init(&ui, &app));
+    ui.width = logical_w;
+    ui.height = logical_h;
+    ui_set_scale(&ui, scale * 120);
+    uint32_t *pixels = malloc((size_t)w * h * sizeof *pixels);
+    assert(pixels);
+    ui_render(&ui, pixels, w, h);
+    for (int i = 0; i < w * h; i++) {
+        assert(rgb[3 * i] == (unsigned char)(pixels[i] >> 16));
+        assert(rgb[3 * i + 1] == (unsigned char)(pixels[i] >> 8));
+        assert(rgb[3 * i + 2] == (unsigned char)pixels[i]);
+    }
+    free(pixels);
+    ui_free(&ui);
+    stbi_image_free(rgb);
 }
 
-static void draw_glass(sw_ui *ui, void *state)
-{
-	(void)state;
-	sw_space(ui, 20, 20, sw_s.bg.error, sw_s.bg_opacity(40));
+static void draw_glass(sw_ui *ui, void *state) {
+    (void)state;
+    sw_space(ui, 20, 20, sw_s.bg.error, sw_s.bg_opacity(40));
 }
 
 /* The picture of a transparent window has straight alpha. */
-static void check_clear(const char *path)
-{
-	assert(sw_run(&(sw_app){ .width = 36,
-				 .height = 36,
-				 .theme = "light",
-				 .draw = draw_glass,
-				 .style = sw_s.bg.transparent }) == 0);
-	int w, h, channels;
-	unsigned char *rgba = stbi_load(path, &w, &h, &channels, 4);
-	assert(rgba && w == 36 && h == 36 && channels == 4);
-	uint32_t color = sw_theme_find("light")->colors[SW_ERROR];
-	const unsigned char *middle = rgba + 4 * (18 * 36 + 18);
-	assert(!rgba[3] && middle[3] == 102);
-	for (int i = 0; i < 3; i++)
-		assert(abs(middle[i] - (int)(color >> (16 - 8 * i) & 255)) <=
-		       2);
-	stbi_image_free(rgba);
+static void check_clear(const char *path) {
+    assert(sw_run(&(sw_app){ .width = 36,
+                             .height = 36,
+                             .theme = "light",
+                             .draw = draw_glass,
+                             .style = sw_s.bg.transparent }) == 0);
+    int w, h, channels;
+    unsigned char *rgba = stbi_load(path, &w, &h, &channels, 4);
+    assert(rgba && w == 36 && h == 36 && channels == 4);
+    uint32_t color = sw_theme_find("light")->colors[SW_ERROR];
+    const unsigned char *middle = rgba + 4 * (18 * 36 + 18);
+    assert(!rgba[3] && middle[3] == 102);
+    for (int i = 0; i < 3; i++)
+        assert(abs(middle[i] - (int)(color >> (16 - 8 * i) & 255)) <= 2);
+    stbi_image_free(rgba);
 }
 
-static bool step(void *state)
-{
-	return ++*(int *)state < 40;
+static bool step(void *state) {
+    return ++*(int *)state < 40;
 }
 
-static void draw_time(sw_ui *ui, void *state)
-{
-	(void)state;
-	assert(sw_time(ui) == 0.5f);
-	sw_space(ui, 10, 10);
+static void draw_time(sw_ui *ui, void *state) {
+    (void)state;
+    assert(sw_time(ui) == 0.5f);
+    sw_space(ui, 10, 10);
 }
 
 /* A shot after some seconds has done their steps, until one said to stop. */
-static void check_steps(int rate, int expected)
-{
-	int steps = 0;
-	setenv("SWAN_SHOT_TIME", "0.5", 1);
-	assert(sw_run(&(sw_app){ .draw = draw_time,
-				 .state = &steps,
-				 .step = step,
-				 .steps_per_second = rate }) == 0);
-	assert(steps == expected);
-	unsetenv("SWAN_SHOT_TIME");
+static void check_steps(int rate, int expected) {
+    int steps = 0;
+    setenv("SWAN_SHOT_TIME", "0.5", 1);
+    assert(sw_run(&(sw_app){ .draw = draw_time,
+                             .state = &steps,
+                             .step = step,
+                             .steps_per_second = rate }) == 0);
+    assert(steps == expected);
+    unsetenv("SWAN_SHOT_TIME");
 }
 
 struct form {
-	char name[16], note[32];
-	int clicks, saves, width;
-	bool over, moved;
+    char name[16], note[32];
+    int clicks, saves, width;
+    bool over, moved;
 };
 
-static void draw_form(sw_ui *ui, void *state)
-{
-	struct form *f = state;
-	sw_pointer p;
-	f->width = sw_window_rect(ui).w;
-	sw_input(ui, f->name, sizeof f->name);
-	sw_textarea(ui, f->note, sizeof f->note);
-	f->clicks += sw_btn(ui, "Add");
-	f->saves += sw_shortcut(ui, "ctrl+s");
-	f->moved |= sw_key_held(ui, "right");
-	sw_label(ui, "Here", sw_s.pointer(&p));
-	f->over = p.over;
-	sw_btn(ui, "Too long for it", sw_s.w(10));
-	sw_div(ui, sw_s.overflow_y_auto, sw_s.h(5)) {
-		sw_space(ui, 10, 50); /* it scrolls, so this is fine */
-	}
-	sw_space(ui, 10, 10, sw_s.absolute, sw_s.right(-1));
+static void draw_form(sw_ui *ui, void *state) {
+    struct form *f = state;
+    sw_pointer p;
+    f->width = sw_window_rect(ui).w;
+    sw_input(ui, f->name, sizeof f->name);
+    sw_textarea(ui, f->note, sizeof f->note);
+    f->clicks += sw_btn(ui, "Add");
+    f->saves += sw_shortcut(ui, "ctrl+s");
+    f->moved |= sw_key_held(ui, "right");
+    sw_label(ui, "Here", sw_s.pointer(&p));
+    f->over = p.over;
+    sw_btn(ui, "Too long for it", sw_s.w(10));
+    sw_div(ui, sw_s.overflow_y_auto, sw_s.h(5)) {
+        sw_space(ui, 10, 50); /* it scrolls, so this is fine */
+    }
+    sw_space(ui, 10, 10, sw_s.absolute, sw_s.right(-1));
 }
 
 /* The state after this input, and what swan said about it. */
 static struct form check_input(const char *input, bool ok, char *said,
-			       size_t size)
-{
-	struct form f = { 0 };
-	FILE *log = tmpfile();
-	int saved = dup(2);
-	assert(log && saved >= 0);
-	fflush(stderr);
-	dup2(fileno(log), 2);
-	setenv("SWAN_SHOT_INPUT", input, 1);
-	int status = sw_run_shot(&(sw_app){
-		.width = 300, .height = 300, .draw = draw_form, .state = &f });
-	unsetenv("SWAN_SHOT_INPUT");
-	fflush(stderr);
-	dup2(saved, 2);
-	close(saved);
-	rewind(log);
-	said[fread(said, 1, size - 1, log)] = 0;
-	fclose(log);
-	assert((status == 0) == ok);
-	return f;
+                               size_t size) {
+    struct form f = { 0 };
+    FILE *log = tmpfile();
+    int saved = dup(2);
+    assert(log && saved >= 0);
+    fflush(stderr);
+    dup2(fileno(log), 2);
+    setenv("SWAN_SHOT_INPUT", input, 1);
+    int status = sw_run_shot(&(sw_app){
+        .width = 300, .height = 300, .draw = draw_form, .state = &f });
+    unsetenv("SWAN_SHOT_INPUT");
+    fflush(stderr);
+    dup2(saved, 2);
+    close(saved);
+    rewind(log);
+    said[fread(said, 1, size - 1, log)] = 0;
+    fclose(log);
+    assert((status == 0) == ok);
+    return f;
 }
 
-static void check_inputs(void)
-{
-	char said[1024];
-	struct form f =
-		check_input("key tab\ntype a\u00e9b\nkey left\nkey delete\n"
-			    "key tab\ntype one\nkey enter\nkey space\n"
-			    "type x y\nkey shift+home\nkey backspace\n"
-			    "key ctrl+z\nkey ctrl+s\nclick Add\nclick Add\n"
-			    "hover Here",
-			    true, said, sizeof said);
-	assert(!strcmp(f.name, "a\u00e9"));
-	assert(!strcmp(f.note, "one\n x y"));
-	assert(f.clicks == 2 && f.saves == 1 && f.over && !f.moved);
-	/* The one warning. */
-	assert(strstr(said, "\"Too long for it\" is cut off: it needs "));
-	assert(strstr(said, "shot-test.c:"));
-	assert(strchr(said, '\n') == strrchr(said, '\n'));
+static void check_inputs(void) {
+    char said[1024];
+    struct form f = check_input("key tab\ntype a\u00e9b\nkey left\nkey delete\n"
+                                "key tab\ntype one\nkey enter\nkey space\n"
+                                "type x y\nkey shift+home\nkey backspace\n"
+                                "key ctrl+z\nkey ctrl+s\nclick Add\nclick Add\n"
+                                "hover Here",
+                                true, said, sizeof said);
+    assert(!strcmp(f.name, "a\u00e9"));
+    assert(!strcmp(f.note, "one\n x y"));
+    assert(f.clicks == 2 && f.saves == 1 && f.over && !f.moved);
+    /* The one warning. */
+    assert(strstr(said, "\"Too long for it\" is cut off: it needs "));
+    assert(strstr(said, "shot-test.c:"));
+    assert(strchr(said, '\n') == strrchr(said, '\n'));
 
-	/* Without a field, letters are keys. */
-	setenv("SWAN_SHOT_SIZE", "200x310", 1);
-	f = check_input(
-		"key right\nclick 20,20\ntype z\nkey escape\nkey ctrl+s", true,
-		said, sizeof said);
-	assert(f.moved && f.saves == 1 && f.width == 200);
-	assert(!strcmp(f.name, "z"));
-	unsetenv("SWAN_SHOT_SIZE");
+    /* Without a field, letters are keys. */
+    setenv("SWAN_SHOT_SIZE", "200x310", 1);
+    f = check_input("key right\nclick 20,20\ntype z\nkey escape\nkey ctrl+s",
+                    true, said, sizeof said);
+    assert(f.moved && f.saves == 1 && f.width == 200);
+    assert(!strcmp(f.name, "z"));
+    unsetenv("SWAN_SHOT_SIZE");
 
-	check_input("click Subtract", false, said, sizeof said);
-	assert(strstr(said, "nothing to click says \"Subtract\""));
-	check_input("click Here\nkey hyper", false, said, sizeof said);
-	assert(strstr(said, "no key is called \"hyper\""));
-	check_input("press x", false, said, sizeof said);
-	assert(strstr(said, "can't do \"press\""));
-	setenv("SWAN_SHOT_SIZE", "200x310px", 1);
-	check_input("", false, said, sizeof said);
-	assert(strstr(said, "SWAN_SHOT_SIZE must be"));
-	unsetenv("SWAN_SHOT_SIZE");
+    check_input("click Subtract", false, said, sizeof said);
+    assert(strstr(said, "nothing to click says \"Subtract\""));
+    check_input("click Here\nkey hyper", false, said, sizeof said);
+    assert(strstr(said, "no key is called \"hyper\""));
+    check_input("press x", false, said, sizeof said);
+    assert(strstr(said, "can't do \"press\""));
+    setenv("SWAN_SHOT_SIZE", "200x310px", 1);
+    check_input("", false, said, sizeof said);
+    assert(strstr(said, "SWAN_SHOT_SIZE must be"));
+    unsetenv("SWAN_SHOT_SIZE");
 }
 
-int main(int argc, char **argv)
-{
-	assert(sw_run(&(sw_app){ .draw = draw, .max_fps = -1 }) != 0);
-	assert(sw_run(&(sw_app){ .draw = draw, .steps_per_second = 60 }) != 0);
-	assert(argc == 2);
-	setenv("WAYLAND_DISPLAY", "/nonexistent/swan-test", 1);
-	setenv("SWAN_SHOT", argv[1], 1);
-	unsetenv("SWAN_SHOT_SCALE");
-	unsetenv("SWAN_SHOT_TICKS");
-	unsetenv("SWAN_THEME");
-	setenv("HOME", "/nonexistent", 1); /* nor the desktop's theme */
-	unsetenv("XDG_STATE_HOME");
-	unsetenv("SWAN_SHOT_TIME");
-	unsetenv("SWAN_SHOT_SIZE");
-	unsetenv("SWAN_SHOT_INPUT");
-	check_inputs();
-	check_steps(0, 30);
-	check_steps(20, 10);
-	check_steps(200, 40);
-	check_clear(argv[1]);
-	check_shot(argv[1], 0, 0, 1, 1);
-	check_shot(argv[1], 100, 0, 1, 1);
-	setenv("SWAN_THEME", "light", 1);
-	setenv("SWAN_SHOT_SCALE", "2", 1);
-	setenv("SWAN_SHOT_TICKS", "3", 1);
-	check_shot(argv[1], 0, 70, 2, 3);
-	check_shot(argv[1], 120, 80, 2, 3);
-	puts("shot-test: ok");
-	return 0;
+int main(int argc, char **argv) {
+    assert(sw_run(&(sw_app){ .draw = draw, .max_fps = -1 }) != 0);
+    assert(sw_run(&(sw_app){ .draw = draw, .steps_per_second = 60 }) != 0);
+    assert(argc == 2);
+    setenv("WAYLAND_DISPLAY", "/nonexistent/swan-test", 1);
+    setenv("SWAN_SHOT", argv[1], 1);
+    unsetenv("SWAN_SHOT_SCALE");
+    unsetenv("SWAN_SHOT_TICKS");
+    unsetenv("SWAN_THEME");
+    setenv("HOME", "/nonexistent", 1); /* nor the desktop's theme */
+    unsetenv("XDG_STATE_HOME");
+    unsetenv("SWAN_SHOT_TIME");
+    unsetenv("SWAN_SHOT_SIZE");
+    unsetenv("SWAN_SHOT_INPUT");
+    check_inputs();
+    check_steps(0, 30);
+    check_steps(20, 10);
+    check_steps(200, 40);
+    check_clear(argv[1]);
+    check_shot(argv[1], 0, 0, 1, 1);
+    check_shot(argv[1], 100, 0, 1, 1);
+    setenv("SWAN_THEME", "light", 1);
+    setenv("SWAN_SHOT_SCALE", "2", 1);
+    setenv("SWAN_SHOT_TICKS", "3", 1);
+    check_shot(argv[1], 0, 70, 2, 3);
+    check_shot(argv[1], 120, 80, 2, 3);
+    puts("shot-test: ok");
+    return 0;
 }

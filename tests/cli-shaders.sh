@@ -37,18 +37,16 @@ SW_SHADER(strip,
         return float4(color, 1);
     }
 );
-static void draw(sw_ui *ui, void *state)
-{
+static void draw(sw_ui *ui, void *state) {
     (void)state;
     sw_shader(ui, strip, sw_s.w_px(100), sw_s.h_px(16));
-    sw_color roles[] = {SW_BASE_100, SW_PRIMARY, SW_ACCENT,
-                               SW_WARNING_CONTENT, SW_MUTED};
+    sw_color roles[] = { SW_BASE_100, SW_PRIMARY, SW_ACCENT, SW_WARNING_CONTENT,
+                         SW_MUTED };
     sw_space(ui, 100, 16);
     for (int i = 0; i < 5; ++i)
-        sw_fill(ui, (sw_rect){20*i, 0, 20, 16}, 0, roles[i]);
+        sw_fill(ui, (sw_rect){ 20 * i, 0, 20, 16 }, 0, roles[i]);
 }
-int main(void)
-{
+int main(void) {
     sw_app app = { .draw = draw };
     return sw_run(&app);
 }
@@ -66,7 +64,7 @@ cat >data.c <<'EOF'
 #include "swan.h"
 struct probe {
     float a, b[2]; // comments; are skipped
-    int c; /* so { are } these */
+    int c;         /* so { are } these */
     unsigned d;
     uint32_t e[3];
 };
@@ -84,17 +82,16 @@ SW_SHADER(data,
         return float4(ok ? f.theme.success : f.theme.error, 1);
     }
 );
-static void draw(sw_ui *ui, void *state)
-{
+static void draw(sw_ui *ui, void *state) {
     (void)state;
-    struct probe p = {0.5f, {-2, 3}, -7, 4000000000u, {1, 2, 3}};
+    struct probe p = { 0.5f, { -2, 3 }, -7, 4000000000u, { 1, 2, 3 } };
     sw_div(ui, sw_s.flex_row, sw_s.w_px(100), sw_s.h_px(50)) {
         sw_shader(ui, data, &p, sw_s.grow(1));
     }
-    sw_div(ui, sw_s.flex_row, sw_s.w_px(100), sw_s.h_px(50), sw_s.bg.success) { }
+    sw_div(ui, sw_s.flex_row, sw_s.w_px(100), sw_s.h_px(50), sw_s.bg.success) {
+    }
 }
-int main(void)
-{
+int main(void) {
     sw_app app = { .draw = draw };
     return sw_run(&app);
 }
@@ -110,15 +107,24 @@ done
 cat >sizes.c <<'EOF'
 #include "swan.h"
 SW_SHADER(plain, float4 main(SwanFragment f) { return float4(f.primary, 1); });
-static void draw(sw_ui *ui, void *state)
-{
+static void draw(sw_ui *ui, void *state) {
     (void)state;
-    sw_div(ui, sw_s.w_px(400)) { sw_shader(ui, plain); }
-    sw_div(ui, sw_s.w_px(400), sw_s.items.start) { sw_shader(ui, plain); }
-    sw_div(ui, sw_s.w_px(200), sw_s.flex_row) { sw_shader(ui, plain); }
-    sw_div(ui, sw_s.h_px(40)) { sw_shader(ui, plain, sw_s.grow(1)); }
+    sw_div(ui, sw_s.w_px(400)) {
+        sw_shader(ui, plain);
+    }
+    sw_div(ui, sw_s.w_px(400), sw_s.items.start) {
+        sw_shader(ui, plain);
+    }
+    sw_div(ui, sw_s.w_px(200), sw_s.flex_row) {
+        sw_shader(ui, plain);
+    }
+    sw_div(ui, sw_s.h_px(40)) {
+        sw_shader(ui, plain, sw_s.grow(1));
+    }
 }
-int main(void) { return sw_run(&(sw_app){ .draw = draw }); }
+int main(void) {
+    return sw_run(&(sw_app){ .draw = draw });
+}
 EOF
 "$swan" build sizes
 SWAN_DEBUG=layout SWAN_SHOT=sizes.png ./sizes 2>&1 | sed -n 's/.*custom at .* size //p' >sizes.txt
@@ -127,10 +133,10 @@ printf '%s\n' '400 x 150' '300 x 150' '200 x 150' '400 x 40' | diff - sizes.txt
 # A second drawing of the shader keeps its own.
 sed 's/e\[3\];/e[3], more[16376];/
 s/p.d == 4000000000u/& \&\& p.more[16375] == 9 \&\& p.more[8000] == 0/
-s/{1, 2, 3}}/{1, 2, 3}, {0}}/
+s/{ 1, 2, 3 } }/{ 1, 2, 3 }, { 0 } }/
 s/^    struct probe p = .*/&\
     p.more[16375] = 9;/
-s/^    sw_div.*sw_s.bg.success.*/&\
+/^    sw_div.*sw_s.bg.success/,/^    }/s/^    }$/&\
     p.more[16375] = 8;\
     sw_shader(ui, data, \&p, sw_s.w_px(100), sw_s.h_px(50));/' data.c >large.c
 "$swan" build large
@@ -157,12 +163,15 @@ if SWAN_SHOT=no.png ./undrawn 2>log; then exit 1; fi
 grep -F 'shader data takes a struct of 32 bytes, but was given 0' log
 cat >unasked.c <<'EOF'
 #include "swan.h"
-struct probe { float a; };
+struct probe {
+    float a;
+};
 SW_SHADER(plain, float4 main(SwanFragment f) { return float4(f.primary, 1); });
-static void draw(sw_ui *ui, void *state) { sw_shader(ui, plain, (struct probe *)state); }
-int main(void)
-{
-    struct probe p = {1};
+static void draw(sw_ui *ui, void *state) {
+    sw_shader(ui, plain, (struct probe *)state);
+}
+int main(void) {
+    struct probe p = { 1 };
     return sw_run(&(sw_app){ .draw = draw, .state = &p });
 }
 EOF
@@ -172,13 +181,14 @@ grep -F 'shader plain was given a struct, but its main takes none' log
 # f.time is the app's clock, with a struct or without. sw_shader_at has its own.
 cat >clock.c <<'EOF'
 #include "swan.h"
-struct when { float then; };
+struct when {
+    float then;
+};
 SW_SHADER(alone, float4 main(SwanFragment f) {
     return float4(f.time == 2.5 ? f.theme.success : f.theme.error, 1); });
 SW_SHADER(since, float4 main(SwanFragment f, when w) {
     return float4(f.time - w.then == 2.0 ? f.theme.success : f.theme.error, 1); });
-static void draw(sw_ui *ui, void *state)
-{
+static void draw(sw_ui *ui, void *state) {
     (void)state;
     struct when w = { sw_time(ui) - 2 }, other = { 5 };
     sw_div(ui, sw_s.gap(0)) {
@@ -186,10 +196,13 @@ static void draw(sw_ui *ui, void *state)
         sw_shader(ui, since, &w, sw_s.h_px(10));
         sw_shader_at(ui, since, 7, &other, sw_s.h_px(10));
         sw_shader_at(ui, alone, 2.5f, sw_s.h_px(10));
-        sw_div(ui, sw_s.h_px(10), sw_s.bg.success) { }
+        sw_div(ui, sw_s.h_px(10), sw_s.bg.success) {
+        }
     }
 }
-int main(void) { return sw_run(&(sw_app){ .width = 66, .height = 66, .draw = draw }); }
+int main(void) {
+    return sw_run(&(sw_app){ .width = 66, .height = 66, .draw = draw });
+}
 EOF
 "$swan" build clock
 SWAN_SHOT_TIME=2.5 SWAN_SHOT=clock.png ./clock
@@ -209,7 +222,9 @@ cmp cpu.rgb shader.rgb
 # Particles: two start apart and move right by an exact amount each step.
 cat >dots.c <<'EOF'
 #include "swan.h"
-struct push { float by; };
+struct push {
+    float by;
+};
 SW_SHADER_PARTICLES(dots, 2,
     struct Particle { float2 at; float mark; }; // 12 bytes, padded to 16
     Particle start(SwanStep s) {
@@ -224,10 +239,16 @@ SW_SHADER_PARTICLES(dots, 2,
         return float4(f.tint > 0.5 ? f.theme.success : f.theme.error, 1);
     }
 );
-static bool tick(sw_io *io, void *state) { (void)io; ++*(uint32_t *)state; return true; }
-static void start(sw_io *io, void *data) { (void)data; sw_every(io, 10, tick); }
-static void draw(sw_ui *ui, void *state)
-{
+static bool tick(sw_io *io, void *state) {
+    (void)io;
+    ++*(uint32_t *)state;
+    return true;
+}
+static void start(sw_io *io, void *data) {
+    (void)data;
+    sw_every(io, 10, tick);
+}
+static void draw(sw_ui *ui, void *state) {
     struct push push = { 0.25f };
     uint32_t steps = *(uint32_t *)state;
     sw_shader_particles(ui, dots, steps, &push, sw_s.w_px(80), sw_s.h_px(80));
@@ -235,11 +256,13 @@ static void draw(sw_ui *ui, void *state)
     sw_fill(ui, (sw_rect){ 8, 100, 8, 8 }, 0, SW_SUCCESS);
     sw_fill(ui, (sw_rect){ 16, 100, 8, 8 }, 0, SW_BASE_100);
 }
-int main(void)
-{
+int main(void) {
     uint32_t steps = 0;
-    sw_app app = { .width = 96, .height = 130, .draw = draw,
-                            .start = start, .state = &steps };
+    sw_app app = { .width = 96,
+                   .height = 130,
+                   .draw = draw,
+                   .start = start,
+                   .state = &steps };
     return sw_run(&app);
 }
 EOF
@@ -287,13 +310,14 @@ SW_SHADER(left,
 SW_SHADER(right,
     float4 main(SwanFragment f) { int odd = 1; return float4(0, 0, odd ? 1.0 : 0.5, 1); }
 );
-static void draw(sw_ui *ui, void *state)
-{
+static void draw(sw_ui *ui, void *state) {
     (void)state;
     sw_shader(ui, left, sw_s.w_px(20), sw_s.h_px(20));
     sw_shader(ui, right, sw_s.w_px(20), sw_s.h_px(20));
 }
-int main(void) { return sw_run(&(sw_app){ .draw = draw }); }
+int main(void) {
+    return sw_run(&(sw_app){ .draw = draw });
+}
 EOF
 color() { magick two.png -format "%[pixel:p{12,$1}]" info:; }
 compiled 2

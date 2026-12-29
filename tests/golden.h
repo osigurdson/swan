@@ -6,6 +6,6 @@
 /* pixels is width x height opaque ARGB. Returns 1 if it differs from the
  * golden image (and says why), 0 if it matches or was rewritten. */
 int golden(const uint32_t *pixels, int width, int height, const char *name,
-	   const char *golden_dir, const char *out_dir);
+           const char *golden_dir, const char *out_dir);
 
 #endif

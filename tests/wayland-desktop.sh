@@ -16,47 +16,42 @@ cat >bar.c <<'END'
 #include "swan.h"
 #include <stdio.h>
 #include <string.h>
-static bool told(sw_io *io, void *data, ptrdiff_t n)
-{
-	char *to = data;
-	(void)io;
-	to[n > 0 ? n - 1 : 0] = 0;
-	return true;
+static bool told(sw_io *io, void *data, ptrdiff_t n) {
+    char *to = data;
+    (void)io;
+    to[n > 0 ? n - 1 : 0] = 0;
+    return true;
 }
-static void start(sw_io *io, void *data)
-{
-	sw_read(io, 0, data, 16, told);
+static void start(sw_io *io, void *data) {
+    sw_read(io, 0, data, 16, told);
 }
-static void draw(sw_ui *ui, void *data)
-{
-	const sw_workspace *w;
-	char *to = data;
-	int count = sw_workspaces(ui, &w);
-	printf("%d:", count);
-	for (int i = 0; i < count; i++) {
-		printf(" %s%s%s", w[i].name, w[i].active ? "*" : "",
-		       w[i].urgent ? "!" : "");
-		if (*to && !strcmp(to, w[i].name)) {
-			sw_go_to_workspace(ui, w[i].id);
-			*to = 0;
-		}
-	}
-	printf(" [%s]\n", sw_active_title(ui));
-	fflush(stdout);
-	sw_label(ui, "bar");
+static void draw(sw_ui *ui, void *data) {
+    const sw_workspace *w;
+    char *to = data;
+    int count = sw_workspaces(ui, &w);
+    printf("%d:", count);
+    for (int i = 0; i < count; i++) {
+        printf(" %s%s%s", w[i].name, w[i].active ? "*" : "",
+               w[i].urgent ? "!" : "");
+        if (*to && !strcmp(to, w[i].name)) {
+            sw_go_to_workspace(ui, w[i].id);
+            *to = 0;
+        }
+    }
+    printf(" [%s]\n", sw_active_title(ui));
+    fflush(stdout);
+    sw_label(ui, "bar");
 }
-int main(void)
-{
-	char to[16] = "";
-	return sw_run(&(sw_app){
-		.name = "bar", .start = start, .draw = draw, .state = to });
+int main(void) {
+    char to[16] = "";
+    return sw_run(
+        &(sw_app){ .name = "bar", .start = start, .draw = draw, .state = to });
 }
 END
 cat >other.c <<'END'
 #include "swan.h"
-int main(void)
-{
-	return sw_run(&(sw_app){ .name = "other window" });
+int main(void) {
+    return sw_run(&(sw_app){ .name = "other window" });
 }
 END
 "$root/cli/swan" build bar

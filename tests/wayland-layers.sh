@@ -20,57 +20,57 @@ cat >layers.c <<'END'
 #include <stdio.h>
 /* Smooth, so the comparison forgives a pixel of rounding at 1.5x. */
 SW_SHADER(tall,
-	float4 main(SwanFragment f) {
-		return float4(lerp(f.primary, f.theme.error, f.uv.y), 0.3 + 0.7 * f.uv.x);
-	}
+    float4 main(SwanFragment f) {
+        return float4(lerp(f.primary, f.theme.error, f.uv.y), 0.3 + 0.7 * f.uv.x);
+    }
 );
 SW_SHADER(under,
-	float4 main(SwanFragment f) { return float4(lerp(f.accent, f.primary, f.uv.x), 1); }
+    float4 main(SwanFragment f) { return float4(lerp(f.accent, f.primary, f.uv.x), 1); }
 );
 SW_SHADER(mixed,
-	float4 main(SwanFragment f) { return float4(f.primary, 0.5); }
+    float4 main(SwanFragment f) { return float4(f.primary, 0.5); }
 );
-static void draw(sw_ui *ui, void *data)
-{
-	(void)data;
-	/* Behind a panel and text. */
-	sw_shader_at(ui, under, 0, sw_s.w(60), sw_s.h(20));
-	sw_space(ui, 0, 0);
-	sw_fill(ui, (sw_rect){ 20, -60, 120, 40 }, 12, sw_c.base_200);
-	sw_text(ui, 30, -50, "On top", sw_c.base_content);
-	/* A see-through one, laid over both. */
-	sw_div(ui, sw_s.absolute, sw_s.left_px(120), sw_s.top_px(20), sw_s.p(2),
-		 sw_s.bg.base_100, sw_s.bg_opacity(50), sw_s.rounded.lg)
-		sw_label(ui, "Glass");
-	/* Scrolled, on a rounded card, partly out of view. */
-	sw_div(ui, sw_s.w(60), sw_s.h(40), sw_s.p(2), sw_s.bg.base_200,
-		 sw_s.rounded.lg, sw_s.overflow_y_auto) {
-		sw_shader_at(ui, tall, 0, sw_s.w(40), sw_s.h(50));
-		sw_label(ui, "Between");
-		sw_shader_at(ui, tall, 0, sw_s.w(40), sw_s.h(50));
-	}
-	/* Rounded, on the window and filling a card that is as round. */
-	sw_div(ui, sw_s.flex_row) {
-		sw_shader_at(ui, under, 0, sw_s.w(30), sw_s.h(20), sw_s.rounded.xl);
-		sw_div(ui, sw_s.bg.base_300, sw_s.rounded.xl)
-			sw_shader_at(ui, under, 0, sw_s.w(30), sw_s.h(20), sw_s.rounded.xl);
-	}
+static void draw(sw_ui *ui, void *data) {
+    (void)data;
+    /* Behind a panel and text. */
+    sw_shader_at(ui, under, 0, sw_s.w(60), sw_s.h(20));
+    sw_space(ui, 0, 0);
+    sw_fill(ui, (sw_rect){ 20, -60, 120, 40 }, 12, sw_c.base_200);
+    sw_text(ui, 30, -50, "On top", sw_c.base_content);
+    /* A see-through one, laid over both. */
+    sw_div(ui, sw_s.absolute, sw_s.left_px(120), sw_s.top_px(20), sw_s.p(2),
+           sw_s.bg.base_100, sw_s.bg_opacity(50), sw_s.rounded.lg)
+        sw_label(ui, "Glass");
+    /* Scrolled, on a rounded card, partly out of view. */
+    sw_div(ui, sw_s.w(60), sw_s.h(40), sw_s.p(2), sw_s.bg.base_200,
+           sw_s.rounded.lg, sw_s.overflow_y_auto) {
+        sw_shader_at(ui, tall, 0, sw_s.w(40), sw_s.h(50));
+        sw_label(ui, "Between");
+        sw_shader_at(ui, tall, 0, sw_s.w(40), sw_s.h(50));
+    }
+    /* Rounded, on the window and filling a card that is as round. */
+    sw_div(ui, sw_s.flex_row) {
+        sw_shader_at(ui, under, 0, sw_s.w(30), sw_s.h(20), sw_s.rounded.xl);
+        sw_div(ui, sw_s.bg.base_300, sw_s.rounded.xl)
+            sw_shader_at(ui, under, 0, sw_s.w(30), sw_s.h(20), sw_s.rounded.xl);
+    }
 #ifdef MIXED
-	/* See-through over two colours: only a copy gets this right. */
-	sw_space(ui, 80, 20);
-	sw_fill(ui, (sw_rect){ 0, 0, 40, 60 }, 0, sw_c.error);
-	sw_shader_at(ui, mixed, 0, sw_s.w(20), sw_s.h(5));
+    /* See-through over two colours: only a copy gets this right. */
+    sw_space(ui, 80, 20);
+    sw_fill(ui, (sw_rect){ 0, 0, 40, 60 }, 0, sw_c.error);
+    sw_shader_at(ui, mixed, 0, sw_s.w(20), sw_s.h(5));
 #else
-	(void)sw_shader_mixed_draw;
+    (void)sw_shader_mixed_draw;
 #endif
 }
-int main(void)
-{
-	return sw_run(&(sw_app){ .name = "layers", .draw = draw,
+int main(void) {
+    return sw_run(&(sw_app){
+        .name = "layers",
+        .draw = draw,
 #ifdef CLEAR
-		.style = sw_s.bg.transparent,
+        .style = sw_s.bg.transparent,
 #endif
-	});
+    });
 }
 END
 "$root/cli/swan" build layers

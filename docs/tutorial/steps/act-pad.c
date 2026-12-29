@@ -15,7 +15,7 @@ static void pad(sw_ui *ui, float *x, float *y) {
         *x = unit((p.x - 8) / across);
         *y = 1 - unit((p.y - 8) / down);
     }
-    sw_rect dot = {*x * across, (1 - *y) * down,
-                   16, 16};
+    sw_rect dot = { *x * across, (1 - *y) * down,
+                    16, 16 };
     sw_fill(ui, dot, 8, sw_c.secondary);
 }

@@ -31,22 +31,22 @@
  * and it has an 8 px gap between children unless a style says otherwise.
  *
  * w, h, min_w, max_h and so on, p, px, py, gap and inset use Tailwind 4 units
- * (4 logical pixels each), so sw_s.px(1.5) pads both sides by 6 px. Append _px for logical pixels, as in
- * sw_s.w_px(70). Window and drawing coordinates stay in logical pixels.
- * Text uses the built-in font (JetBrains Mono Nerd Font). */
+ * (4 logical pixels each), so sw_s.px(1.5) pads both sides by 6 px. Append _px
+ * for logical pixels, as in sw_s.w_px(70). Window and drawing coordinates stay
+ * in logical pixels. Text uses the built-in font (JetBrains Mono Nerd Font). */
 #ifndef SWAN_SWAN_H
 #define SWAN_SWAN_H
 
 #include <stdbool.h>
-#include <stdint.h>
 #include <stddef.h>
+#include <stdint.h>
 
 typedef struct sw_ui sw_ui;
 typedef struct sw_io sw_io; /* where events are set up; see Events below */
 
 /* A rectangle in logical pixels. */
 typedef struct sw_rect {
-	int x, y, w, h;
+    int x, y, w, h;
 } sw_rect;
 
 /* The height of a default button, so custom components can line up. */
@@ -60,49 +60,49 @@ typedef struct sw_rect {
  * are the same values, for where C needs a constant: static initializers,
  * case labels and the colours of a custom theme. */
 typedef enum sw_color {
-	SW_PRIMARY,
-	SW_PRIMARY_CONTENT,
-	SW_SECONDARY,
-	SW_SECONDARY_CONTENT,
-	SW_ACCENT,
-	SW_ACCENT_CONTENT,
-	SW_NEUTRAL,
-	SW_NEUTRAL_CONTENT,
-	SW_BASE_100, /* the window */
-	SW_BASE_200, /* raised: cards, panels */
-	SW_BASE_300, /* raised further, wells, borders */
-	SW_BASE_CONTENT,
-	SW_INFO,
-	SW_INFO_CONTENT,
-	SW_SUCCESS,
-	SW_SUCCESS_CONTENT,
-	SW_WARNING,
-	SW_WARNING_CONTENT,
-	SW_ERROR,
-	SW_ERROR_CONTENT,
-	SW_MUTED, /* theme colour for secondary text, akin to text-base-content/60 */
-	SW_COLOR_COUNT
+    SW_PRIMARY,
+    SW_PRIMARY_CONTENT,
+    SW_SECONDARY,
+    SW_SECONDARY_CONTENT,
+    SW_ACCENT,
+    SW_ACCENT_CONTENT,
+    SW_NEUTRAL,
+    SW_NEUTRAL_CONTENT,
+    SW_BASE_100, /* the window */
+    SW_BASE_200, /* raised: cards, panels */
+    SW_BASE_300, /* raised further, wells, borders */
+    SW_BASE_CONTENT,
+    SW_INFO,
+    SW_INFO_CONTENT,
+    SW_SUCCESS,
+    SW_SUCCESS_CONTENT,
+    SW_WARNING,
+    SW_WARNING_CONTENT,
+    SW_ERROR,
+    SW_ERROR_CONTENT,
+    SW_MUTED, /* theme colour for secondary text, akin to text-base-content/60
+               */
+    SW_COLOR_COUNT
 } sw_color;
 
 #define SW__UNUSED __attribute__((unused))
 /* The names of the theme colours, for sw_c and for the style groups. */
-#define SW__ROLES                                                             \
-	primary, primary_content, secondary, secondary_content, accent,       \
-		accent_content, neutral, neutral_content, base_100, base_200, \
-		base_300, base_content, info, info_content, success,          \
-		success_content, warning, warning_content, error,             \
-		error_content, muted
+#define SW__ROLES                                                              \
+    primary, primary_content, secondary, secondary_content, accent,            \
+        accent_content, neutral, neutral_content, base_100, base_200,          \
+        base_300, base_content, info, info_content, success, success_content,  \
+        warning, warning_content, error, error_content, muted
 
 /* The theme colours by name: sw_c.primary, sw_c.base_200, sw_c.muted. */
 static const struct {
-	sw_color SW__ROLES;
+    sw_color SW__ROLES;
 } sw_c SW__UNUSED = {
-	SW_PRIMARY,  SW_PRIMARY_CONTENT, SW_SECONDARY, SW_SECONDARY_CONTENT,
-	SW_ACCENT,   SW_ACCENT_CONTENT,	 SW_NEUTRAL,   SW_NEUTRAL_CONTENT,
-	SW_BASE_100, SW_BASE_200,	 SW_BASE_300,  SW_BASE_CONTENT,
-	SW_INFO,     SW_INFO_CONTENT,	 SW_SUCCESS,   SW_SUCCESS_CONTENT,
-	SW_WARNING,  SW_WARNING_CONTENT, SW_ERROR,     SW_ERROR_CONTENT,
-	SW_MUTED,
+    SW_PRIMARY,  SW_PRIMARY_CONTENT, SW_SECONDARY, SW_SECONDARY_CONTENT,
+    SW_ACCENT,   SW_ACCENT_CONTENT,  SW_NEUTRAL,   SW_NEUTRAL_CONTENT,
+    SW_BASE_100, SW_BASE_200,        SW_BASE_300,  SW_BASE_CONTENT,
+    SW_INFO,     SW_INFO_CONTENT,    SW_SUCCESS,   SW_SUCCESS_CONTENT,
+    SW_WARNING,  SW_WARNING_CONTENT, SW_ERROR,     SW_ERROR_CONTENT,
+    SW_MUTED,
 };
 
 /* A theme: a colour for each sw_color (0xAARRGGBB) and the corner
@@ -116,84 +116,84 @@ static const struct {
  * lets what is behind it show through. Under the inside of an outline or a
  * border is the colour of its line, so give those a solid one. */
 typedef struct sw_theme {
-	const char *name;
-	uint32_t colors[SW_COLOR_COUNT];
-	int radius;
+    const char *name;
+    uint32_t colors[SW_COLOR_COUNT];
+    int radius;
 } sw_theme;
 
 /* One style. Apps get them from sw_s, below. */
 typedef struct sw_style sw_style;
 struct sw_style {
-	unsigned short kind, count;
-	float value;
-	union {
-		uint32_t version;
-		const sw_style *list;
-		struct sw_pointer *pointer;
-		const char *id;
-	};
+    unsigned short kind, count;
+    float value;
+    union {
+        uint32_t version;
+        const sw_style *list;
+        struct sw_pointer *pointer;
+        const char *id;
+    };
 };
 
 /* What swan runs: the app's state and functions, and its window. */
 typedef struct sw_app {
-	const char *
-		name; /* window title and app id; defaults to the executable name */
-	/* Logical pixels. Each zero dimension fits the initial content after
-	 * start. Set a size for content that grows later. Tiling compositors
-	 * may choose another size. */
-	int width, height;
-	void *state; /* passed to start, draw and callbacks; may be NULL */
-	void (*draw)(sw_ui *ui, void *state); /* NULL shows the name in a box */
+    const char
+        *name; /* window title and app id; defaults to the executable name */
+    /* Logical pixels. Each zero dimension fits the initial content after
+     * start. Set a size for content that grows later. Tiling compositors
+     * may choose another size. */
+    int width, height;
+    void *state; /* passed to start, draw and callbacks; may be NULL */
+    void (*draw)(sw_ui *ui, void *state); /* NULL shows the name in a box */
 
-	/* Optional. Called once, before the first draw, to set up timers and
-	 * other events; see Events below. io is valid until sw_run returns,
-	 * so keep it in the state to add or cancel events from draw. */
-	void (*start)(sw_io *io, void *state);
+    /* Optional. Called once, before the first draw, to set up timers and
+     * other events; see Events below. io is valid until sw_run returns,
+     * so keep it in the state to add or cancel events from draw. */
+    void (*start)(sw_io *io, void *state);
 
-	/* Optional, for motion that the app works out, such as springs. Move
-	 * everything by one small step of the same size each time, and return
-	 * true while anything still moves. swan calls it steps_per_second times
-	 * a second (0 means 60) however often it draws, then draws. After false
-	 * it stops, until input or an event makes swan draw again. It also stops
-	 * while the window is hidden. */
-	bool (*step)(void *state);
-	int steps_per_second;
+    /* Optional, for motion that the app works out, such as springs. Move
+     * everything by one small step of the same size each time, and return
+     * true while anything still moves. swan calls it steps_per_second times
+     * a second (0 means 60) however often it draws, then draws. After false
+     * it stops, until input or an event makes swan draw again. It also stops
+     * while the window is hidden. */
+    bool (*step)(void *state);
+    int steps_per_second;
 
-	/* Optional. The most frames a second to draw, never more than the
-	 * display shows. 0 means 30, plenty for panels. For smooth motion set
-	 * 60. swan still draws only when something changes. */
-	int max_fps;
+    /* Optional. The most frames a second to draw, never more than the
+     * display shows. 0 means 30, plenty for panels. For smooth motion set
+     * 60. swan still draws only when something changes. */
+    int max_fps;
 
-	/* Optional: a built-in theme by name, or your own theme. Without
-	 * either, the app follows the desktop's theme as it changes: the one
-	 * chosen with swan-themes, or else Omarchy's, or else "dark". The
-	 * SWAN_THEME environment variable overrides all of these, so users can
-	 * pick a theme without rebuilding. */
-	const char *theme;
-	const sw_theme *custom_theme;
+    /* Optional: a built-in theme by name, or your own theme. Without
+     * either, the app follows the desktop's theme as it changes: the one
+     * chosen with swan-themes, or else Omarchy's, or else "dark". The
+     * SWAN_THEME environment variable overrides all of these, so users can
+     * pick a theme without rebuilding. */
+    const char *theme;
+    const sw_theme *custom_theme;
 
-	/* Optional: styles for the window itself, which is a div that stacks,
-	 * with 8 px padding and an 8 px gap. For a bar without a margin:
-	 *
-	 *     .style = sw_s.p(0),
-	 *
-	 * It takes padding, gap, flex_row, justify, items, bg and text, and
-	 * several in an SW_STYLE. sw_s.p(0) is a function call, so C doesn't
-	 * allow it in a static or global sw_app: make yours in main.
-	 *
-	 * sw_s.bg.transparent shows only what is in the window, such as a round
-	 * pill, with nothing around it. The mouse goes to what is behind the
-	 * window, except on
-	 *   - what has a background, and what sw_fill and sw_border draw
-	 *   - buttons and other controls, text fields and shaders
-	 *   - divs that scroll, and widgets with sw_s.pointer, press, hover or
-	 *     title
-	 * up to their round corners, from sw_s.rounded. So padding and gaps let
-	 * it through, and so do text, lines and drawings without one of those.
-	 * For a gap that keeps the mouse, as from a button to the menu it opens,
-	 * put an empty sw_div with sw_s.pointer there. Edges are to the nearest
-	 * logical pixel, as in all of Wayland. */
-	sw_style style;
+    /* Optional: styles for the window itself, which is a div that stacks,
+     * with 8 px padding and an 8 px gap. For a bar without a margin:
+     *
+     *     .style = sw_s.p(0),
+     *
+     * It takes padding, gap, flex_row, justify, items, bg and text, and
+     * several in an SW_STYLE. sw_s.p(0) is a function call, so C doesn't
+     * allow it in a static or global sw_app: make yours in main.
+     *
+     * sw_s.bg.transparent shows only what is in the window, such as a round
+     * pill, with nothing around it. The mouse goes to what is behind the
+     * window, except on
+     *   - what has a background, and what sw_fill and sw_border draw
+     *   - buttons and other controls, text fields and shaders
+     *   - divs that scroll, and widgets with sw_s.pointer, press, hover or
+     *     title
+     * up to their round corners, from sw_s.rounded. So padding and gaps let
+     * it through, and so do text, lines and drawings without one of those.
+     * For a gap that keeps the mouse, as from a button to the menu it opens,
+     * put an empty sw_div with sw_s.pointer there. Edges are to the nearest
+     * logical pixel, as in all of Wayland. */
+    sw_style style;
 } sw_app;
 
 /* Open the window and run until it is closed. Returns 0 on a clean exit, or
@@ -209,9 +209,9 @@ typedef struct sw_app {
  * "key ctrl+s", "click OK" or "hover 40,120". Keys have the names that
  * sw_shortcut has for them. A click or the mouse goes to a place in the window,
  * or to the first text that says just that. It prints a warning about what is
- * outside the div or window around it, and about text that is cut off. The input
- * and the warnings are only in debug builds and those of swan shot. A window
- * that isn't solid gives a picture with an alpha channel. */
+ * outside the div or window around it, and about text that is cut off. The
+ * input and the warnings are only in debug builds and those of swan shot. A
+ * window that isn't solid gives a picture with an alpha channel. */
 int sw_run(const sw_app *app);
 /* What sw_run is in those builds, by -Dsw_run=sw_run_shot. Apps don't call it,
  * so that others leave out the code. */
@@ -219,14 +219,14 @@ int sw_run_shot(const sw_app *app);
 
 /* Docking: a bar at an edge of the screen, or something small in a corner. */
 typedef enum sw_dock_place {
-	SW_DOCK_TOP = 1,
-	SW_DOCK_BOTTOM,
-	SW_DOCK_LEFT,
-	SW_DOCK_RIGHT,
-	SW_DOCK_TOP_LEFT,
-	SW_DOCK_TOP_RIGHT,
-	SW_DOCK_BOTTOM_LEFT,
-	SW_DOCK_BOTTOM_RIGHT,
+    SW_DOCK_TOP = 1,
+    SW_DOCK_BOTTOM,
+    SW_DOCK_LEFT,
+    SW_DOCK_RIGHT,
+    SW_DOCK_TOP_LEFT,
+    SW_DOCK_TOP_RIGHT,
+    SW_DOCK_BOTTOM_LEFT,
+    SW_DOCK_BOTTOM_RIGHT,
 } sw_dock_place;
 
 /* Make the app's window a dock. Call it from start:
@@ -269,7 +269,7 @@ int sw_every(sw_io *io, int ms, bool (*fn)(sw_io *io, void *state));
  * Call sw_read again from fn for more. Keep fd open and buf in place until
  * fn runs or sw_cancel returns. */
 int sw_read(sw_io *io, int fd, void *buf, size_t len,
-	    bool (*fn)(sw_io *io, void *state, ptrdiff_t n));
+            bool (*fn)(sw_io *io, void *state, ptrdiff_t n));
 
 /* Call fn each time the file at path is written, created, replaced or
  * deleted, or when an entry of the folder at path is. It isn't called for the
@@ -286,7 +286,7 @@ int sw_watch(sw_io *io, const char *path, bool (*fn)(sw_io *io, void *state));
  * doesn't report every change, such as battery percent: add a slow sw_every
  * for those. */
 int sw_watch_devices(sw_io *io, const char *subsystem,
-		     bool (*fn)(sw_io *io, void *state));
+                     bool (*fn)(sw_io *io, void *state));
 
 /* Stop a timer, read or watch. Its callback isn't called again. Does nothing
  * if it already finished. */
@@ -320,7 +320,7 @@ void sw_keep_text(sw_io *io, const char *name, char *text, size_t capacity);
  * choices can be added and reordered. If their labels may be translated or
  * reworded, pass other names here that stay the same. */
 void sw_keep_choice(sw_io *io, const char *name, const char *const *choices,
-		    int count, int *current);
+                    int count, int *current);
 
 /* Current window bounds in logical pixels, including root padding.
  * During initial measurement, dimensions that fit the content are zero.
@@ -333,10 +333,10 @@ sw_rect sw_window_rect(sw_ui *ui);
  * SWAN_SHOT, there may be neither. */
 
 typedef struct sw_workspace {
-	uint64_t id; /* for sw_key and sw_go_to_workspace; not used again */
-	const char *name;
-	bool active; /* shown now; with several monitors, one is on each */
-	bool urgent; /* a window there wants attention */
+    uint64_t id; /* for sw_key and sw_go_to_workspace; not used again */
+    const char *name;
+    bool active; /* shown now; with several monitors, one is on each */
+    bool urgent; /* a window there wants attention */
 } sw_workspace;
 
 /* The workspaces of all monitors, in order. Returns how many, or -1 if the
@@ -389,7 +389,8 @@ sw_rect sw_div_rect(sw_ui *ui);
 bool sw_tiny(sw_ui *ui);
 
 #ifdef SWAN_BACKDROP
-/* Drop what the app's code owns on the GPU, before the watch host unloads it. */
+/* Drop what the app's code owns on the GPU, before the watch host unloads it.
+ */
 void sw_release_surfaces(sw_ui *ui);
 /* Draw the window contents behind a non-interactive overlay. Call first in
  * draw. Input is blocked for this frame. Subsequent sw_fill and sw_text
@@ -400,8 +401,8 @@ void sw_backdrop(sw_ui *ui, void (*draw)(sw_ui *, void *), void *state);
  * sw_io_close. call must run run(arg), and can do it on another thread as
  * long as it waits for it to finish. */
 sw_io *sw_io_open(sw_io *parent, void *state,
-		  void (*call)(void *data, void (*run)(void *arg), void *arg),
-		  void *data);
+                  void (*call)(void *data, void (*run)(void *arg), void *arg),
+                  void *data);
 void sw_io_close(sw_io *io);
 #endif
 
@@ -415,29 +416,29 @@ void sw_io_close(sw_io *io);
  *     if (p.down) s->volume = p.x * 100 / r.w; (keep it in range)
  *
  * It works on a div, a label, a button or a drawing: sw_space and sw_custom.
- * To colour a div under the mouse, use sw_s.hover. For anything else that depends
- * on p.over, keep p in your state, as the div's own styles are chosen before p
- * is filled in. */
+ * To colour a div under the mouse, use sw_s.hover. For anything else that
+ * depends on p.over, keep p in your state, as the div's own styles are chosen
+ * before p is filled in. */
 typedef struct sw_pointer {
-	bool over; /* the mouse is on it, or on something in it */
-	/* A button is held, having gone down on it, wherever the mouse is now;
-	 * and once more as it is let go. */
-	bool down, right_down, middle_down;
-	/* Pressed and let go on it; true once per click. Clicks on a button in a
-	 * div are the button's, not the div's. A right or middle click goes to
-	 * the nearest one that has sw_s.pointer. */
-	bool clicked, right_clicked, middle_clicked;
-	bool double_clicked; /* the second of two quick clicks, also clicked */
-	bool dragged; /* the mouse moved while a button was down */
-	bool shift, ctrl, alt; /* held, or were at the click */
-	/* Notches of the wheel turned over it; right and down are positive. In a
-	 * div that scrolls, wheel_y stays 0 and the div scrolls. */
-	float wheel_x, wheel_y;
-	/* Where, from its top left; past its edges in a drag. Follows every
-	 * movement over a drawing, and elsewhere only in a drag. */
-	float x, y;
-	float dx, dy; /* how far the drag moved since the last frame */
-	float w, h; /* its size on screen; 0 on the first frame */
+    bool over; /* the mouse is on it, or on something in it */
+    /* A button is held, having gone down on it, wherever the mouse is now;
+     * and once more as it is let go. */
+    bool down, right_down, middle_down;
+    /* Pressed and let go on it; true once per click. Clicks on a button in a
+     * div are the button's, not the div's. A right or middle click goes to
+     * the nearest one that has sw_s.pointer. */
+    bool clicked, right_clicked, middle_clicked;
+    bool double_clicked;   /* the second of two quick clicks, also clicked */
+    bool dragged;          /* the mouse moved while a button was down */
+    bool shift, ctrl, alt; /* held, or were at the click */
+    /* Notches of the wheel turned over it; right and down are positive. In a
+     * div that scrolls, wheel_y stays 0 and the div scrolls. */
+    float wheel_x, wheel_y;
+    /* Where, from its top left; past its edges in a drag. Follows every
+     * movement over a drawing, and elsewhere only in a drag. */
+    float x, y;
+    float dx, dy; /* how far the drag moved since the last frame */
+    float w, h;   /* its size on screen; 0 on the first frame */
 } sw_pointer;
 
 /* Several styles under one name, to use wherever a style can go:
@@ -461,252 +462,251 @@ typedef struct sw_pointer {
  * In pad, pass style on to sw_space or sw_div, after your defaults, because
  * the last value wins. */
 #define SW_STYLE(...)                                                          \
-	((sw_style){ .kind = SW__BUNDLE,                                       \
-		     .count = sizeof((const sw_style[]){                       \
-				      { .kind = SW__BUNDLE_START },            \
-				      __VA_ARGS__ }) /                         \
-				      sizeof(sw_style) -                       \
-			      1,                                               \
-		     .list = (const sw_style[]){ { .kind = SW__BUNDLE_START }, \
-						 __VA_ARGS__ } })
+    ((sw_style){ .kind = SW__BUNDLE,                                           \
+                 .count = sizeof((const sw_style[]){                           \
+                              { .kind = SW__BUNDLE_START }, __VA_ARGS__ }) /   \
+                              sizeof(sw_style) -                               \
+                          1,                                                   \
+                 .list = (const sw_style[]){ { .kind = SW__BUNDLE_START },     \
+                                             __VA_ARGS__ } })
 
 struct sw__bg_styles {
-	sw_style SW__ROLES;
-	sw_style transparent; /* no background, whatever came before */
+    sw_style SW__ROLES;
+    sw_style transparent; /* no background, whatever came before */
 };
 struct sw__rounded_styles {
-	sw_style none, xs, sm, md, lg, xl, _2xl, _3xl, _4xl, full;
-	sw_style (*px)(float n);
+    sw_style none, xs, sm, md, lg, xl, _2xl, _3xl, _4xl, full;
+    sw_style (*px)(float n);
 };
 
 /* Every style, as sw_s.NAME. */
 struct sw__styles {
-	/* Layout, on a div. It stacks its children, as flex-col does, unless
-	 * one of these says otherwise. grid_cols(n) puts them in n equal
-	 * columns, filled row by row. The last of the three given wins, so a
-	 * window's width can choose:
-	 *
-	 *     sw_div(ui, wide ? sw_s.flex_row : sw_s.flex_col)
-	 *
-	 * A grid that is taller than its rows need shares the rest between them,
-	 * so with grow(1) a grid of buttons fills the window. */
-	sw_style flex_row, flex_col;
-	sw_style (*grid_cols)(int n);
-	/* On a child of a grid: how many columns or rows it covers. In a narrow
-	 * grid, no more columns than there are. */
-	sw_style (*col_span)(int n), (*row_span)(int n);
-	/* With flex_row: what doesn't fit goes on to another line. */
-	sw_style flex_wrap;
+    /* Layout, on a div. It stacks its children, as flex-col does, unless
+     * one of these says otherwise. grid_cols(n) puts them in n equal
+     * columns, filled row by row. The last of the three given wins, so a
+     * window's width can choose:
+     *
+     *     sw_div(ui, wide ? sw_s.flex_row : sw_s.flex_col)
+     *
+     * A grid that is taller than its rows need shares the rest between them,
+     * so with grow(1) a grid of buttons fills the window. */
+    sw_style flex_row, flex_col;
+    sw_style (*grid_cols)(int n);
+    /* On a child of a grid: how many columns or rows it covers. In a narrow
+     * grid, no more columns than there are. */
+    sw_style (*col_span)(int n), (*row_span)(int n);
+    /* With flex_row: what doesn't fit goes on to another line. */
+    sw_style flex_wrap;
 
-	/* Size. Without these, things take their natural size. */
-	sw_style (*w)(float n), (*h)(float n);
-	sw_style (*w_px)(float n), (*h_px)(float n);
-	sw_style w_full, h_full; /* all the parent has */
-	/* For a sw_space whose w and h are what it holds, as a button's are:
-	 * it stretches as a div does, and isn't squeezed below them. */
-	sw_style w_auto, h_auto;
-	/* Limits on the width, whatever else sets it. The room that a growing
-	 * child can't use goes to its siblings. If the two conflict, min_w wins.
-	 * As in CSS, min_w also replaces what the contents need, so that with
-	 * min_w(0) flex_1 siblings are equal however much is in them. */
-	sw_style (*min_w)(float n), (*max_w)(float n);
-	sw_style (*min_w_px)(float n), (*max_w_px)(float n);
-	/* The same for the height. With overflow_y_auto, max_h makes a list as
-	 * tall as what is in it, up to where it scrolls. */
-	sw_style (*min_h)(float n), (*max_h)(float n);
-	sw_style (*min_h_px)(float n), (*max_h_px)(float n);
+    /* Size. Without these, things take their natural size. */
+    sw_style (*w)(float n), (*h)(float n);
+    sw_style (*w_px)(float n), (*h_px)(float n);
+    sw_style w_full, h_full; /* all the parent has */
+    /* For a sw_space whose w and h are what it holds, as a button's are:
+     * it stretches as a div does, and isn't squeezed below them. */
+    sw_style w_auto, h_auto;
+    /* Limits on the width, whatever else sets it. The room that a growing
+     * child can't use goes to its siblings. If the two conflict, min_w wins.
+     * As in CSS, min_w also replaces what the contents need, so that with
+     * min_w(0) flex_1 siblings are equal however much is in them. */
+    sw_style (*min_w)(float n), (*max_w)(float n);
+    sw_style (*min_w_px)(float n), (*max_w_px)(float n);
+    /* The same for the height. With overflow_y_auto, max_h makes a list as
+     * tall as what is in it, up to where it scrolls. */
+    sw_style (*min_h)(float n), (*max_h)(float n);
+    sw_style (*min_h_px)(float n), (*max_h_px)(float n);
 
-	/* Space inside: all round, left and right, top and bottom. */
-	sw_style (*p)(float n), (*px)(float n), (*py)(float n);
-	sw_style (*p_px)(float n), (*px_px)(float n), (*py_px)(float n);
-	/* Space between a div's children, 8 px by default; gap(0) for none. */
-	sw_style (*gap)(float n), (*gap_px)(float n);
+    /* Space inside: all round, left and right, top and bottom. */
+    sw_style (*p)(float n), (*px)(float n), (*py)(float n);
+    sw_style (*p_px)(float n), (*px_px)(float n), (*py_px)(float n);
+    /* Space between a div's children, 8 px by default; gap(0) for none. */
+    sw_style (*gap)(float n), (*gap_px)(float n);
 
-	/* grow shares a div's spare room in proportion to n. flex_1 starts
-	 * from zero and grows by 1, so flex_1 siblings get equal sizes, unless
-	 * one needs more for its contents. A child that scrolls never does. A div
-	 * only has spare room when it is bigger than its contents: give it a
-	 * size, w_full or grow in its own parent. */
-	sw_style (*grow)(float n);
-	sw_style flex_1;
+    /* grow shares a div's spare room in proportion to n. flex_1 starts
+     * from zero and grows by 1, so flex_1 siblings get equal sizes, unless
+     * one needs more for its contents. A child that scrolls never does. A div
+     * only has spare room when it is bigger than its contents: give it a
+     * size, w_full or grow in its own parent. */
+    sw_style (*grow)(float n);
+    sw_style flex_1;
 
-	/* Alignment, on a div. justify works along the direction (left to
-	 * right with flex_row), items across it. As in Tailwind, items
-	 * stretch across by default: with flex_row, children are as tall as
-	 * the row, with text at the top; stacked, as wide. Bars, graphs and
-	 * custom spaces keep their own size. Use items.center to line up a
-	 * row of mixed heights, such as a label next to a button, and
-	 * items.baseline for text of different sizes, so that it all stands on
-	 * one line. */
-	struct {
-		sw_style start, center, end, between;
-	} justify;
-	struct {
-		sw_style start, center, end, stretch, baseline;
-	} items;
+    /* Alignment, on a div. justify works along the direction (left to
+     * right with flex_row), items across it. As in Tailwind, items
+     * stretch across by default: with flex_row, children are as tall as
+     * the row, with text at the top; stacked, as wide. Bars, graphs and
+     * custom spaces keep their own size. Use items.center to line up a
+     * row of mixed heights, such as a label next to a button, and
+     * items.baseline for text of different sizes, so that it all stands on
+     * one line. */
+    struct {
+        sw_style start, center, end, between;
+    } justify;
+    struct {
+        sw_style start, center, end, stretch, baseline;
+    } items;
 
-	/* Lay a widget over what came before it in its div, which is laid out as
-	 * if it weren't there. inset, top, right, bottom and left are how far
-	 * its edges are from the div's, whose padding doesn't count. inset
-	 * sets all four. Opposite edges stretch a div, so inset(0) covers it:
-	 *
-	 *     sw_div(ui, sw_s.flex_1) {
-	 *       sw_shader(ui, lake, sw_s.flex_1);
-	 *       sw_div(ui, sw_s.absolute, sw_s.inset(0), sw_s.p(3)) { ... }
-	 *     }
-	 *
-	 * A minus moves an edge outside. There is no "relative" to write: it is
-	 * always the div around it. Later widgets are on top, so put these last.
-	 * A background, control or drawing keeps the mouse from what it covers,
-	 * unless that is a div around it. Plain divs and labels let it through. */
-	sw_style absolute;
-	sw_style (*inset)(float n), (*inset_px)(float n);
-	sw_style (*top)(float n), (*right)(float n);
-	sw_style (*bottom)(float n), (*left)(float n);
-	sw_style (*top_px)(float n), (*right_px)(float n);
-	sw_style (*bottom_px)(float n), (*left_px)(float n);
+    /* Lay a widget over what came before it in its div, which is laid out as
+     * if it weren't there. inset, top, right, bottom and left are how far
+     * its edges are from the div's, whose padding doesn't count. inset
+     * sets all four. Opposite edges stretch a div, so inset(0) covers it:
+     *
+     *     sw_div(ui, sw_s.flex_1) {
+     *       sw_shader(ui, lake, sw_s.flex_1);
+     *       sw_div(ui, sw_s.absolute, sw_s.inset(0), sw_s.p(3)) { ... }
+     *     }
+     *
+     * A minus moves an edge outside. There is no "relative" to write: it is
+     * always the div around it. Later widgets are on top, so put these last.
+     * A background, control or drawing keeps the mouse from what it covers,
+     * unless that is a div around it. Plain divs and labels let it through. */
+    sw_style absolute;
+    sw_style (*inset)(float n), (*inset_px)(float n);
+    sw_style (*top)(float n), (*right)(float n);
+    sw_style (*bottom)(float n), (*left)(float n);
+    sw_style (*top_px)(float n), (*right_px)(float n);
+    sw_style (*bottom_px)(float n), (*left_px)(float n);
 
-	/* Scroll a div that stacks its children, or a grid, when they don't
-	 * fit. Give it a height, flex_1 or grow in a bounded parent. Wheel and
-	 * touchpad input follow the pointer. Drag the thumb or click its track
-	 * to page. The offset follows the div's identity. Change its sw_key to
-	 * start at the top. */
-	sw_style overflow_y_auto;
-	/* Keep a list's current item in sight: scroll the div around this
-	 * widget, no further than needed, when the condition turns true, like
-	 * scrollIntoView({ block: "nearest" }) in a browser. Then the user can
-	 * scroll away. Put it on every item, true for one of them:
-	 *
-	 *     sw_btn(ui, name[i], sw_s.scroll_into_view(i == current)); */
-	sw_style (*scroll_into_view)(bool condition);
-	/* Ask what the mouse is doing to this widget; see sw_pointer. */
-	sw_style (*pointer)(sw_pointer *p);
-	/* The same for a control that is only pressed or dragged, such as a
-	 * button: it isn't drawn again as the mouse moves over it, so x and y
-	 * are where the last change was. Only the left button counts; the
-	 * others and the wheel go to what is around it. */
-	sw_style (*press)(sw_pointer *p);
-	/* Tells a control from others like it, when the line that draws it is
-	 * the same for all of them; see SW_HERE. Put it before the caller's
-	 * styles. A div with one is a control too, and takes sw_s.primary and
-	 * so on without complaint, for you to read with sw_look_of. */
-	sw_style (*id)(const char *id);
+    /* Scroll a div that stacks its children, or a grid, when they don't
+     * fit. Give it a height, flex_1 or grow in a bounded parent. Wheel and
+     * touchpad input follow the pointer. Drag the thumb or click its track
+     * to page. The offset follows the div's identity. Change its sw_key to
+     * start at the top. */
+    sw_style overflow_y_auto;
+    /* Keep a list's current item in sight: scroll the div around this
+     * widget, no further than needed, when the condition turns true, like
+     * scrollIntoView({ block: "nearest" }) in a browser. Then the user can
+     * scroll away. Put it on every item, true for one of them:
+     *
+     *     sw_btn(ui, name[i], sw_s.scroll_into_view(i == current)); */
+    sw_style (*scroll_into_view)(bool condition);
+    /* Ask what the mouse is doing to this widget; see sw_pointer. */
+    sw_style (*pointer)(sw_pointer *p);
+    /* The same for a control that is only pressed or dragged, such as a
+     * button: it isn't drawn again as the mouse moves over it, so x and y
+     * are where the last change was. Only the left button counts; the
+     * others and the wheel go to what is around it. */
+    sw_style (*press)(sw_pointer *p);
+    /* Tells a control from others like it, when the line that draws it is
+     * the same for all of them; see SW_HERE. Put it before the caller's
+     * styles. A div with one is a control too, and takes sw_s.primary and
+     * so on without complaint, for you to read with sw_look_of. */
+    sw_style (*id)(const char *id);
 
-	/* Background and text colour. Text inside a background uses that
-	 * background's _content colour unless sw_s.text says otherwise;
-	 * sw_s.text on a div applies to everything inside it. For a colour in
-	 * a variable, use bg_color(sw_c.primary) and text_color. */
-	struct sw__bg_styles bg;
-	sw_style (*bg_color)(sw_color color), (*text_color)(sw_color color);
-	/* How solid the background of a div, label or sw_space is, from 0 to
-	 * 100 percent: bg-base-100/50 is sw_s.bg.base_100, sw_s.bg_opacity(50).
-	 * What is inside stays solid. */
-	sw_style (*bg_opacity)(float percent);
+    /* Background and text colour. Text inside a background uses that
+     * background's _content colour unless sw_s.text says otherwise;
+     * sw_s.text on a div applies to everything inside it. For a colour in
+     * a variable, use bg_color(sw_c.primary) and text_color. */
+    struct sw__bg_styles bg;
+    sw_style (*bg_color)(sw_color color), (*text_color)(sw_color color);
+    /* How solid the background of a div, label or sw_space is, from 0 to
+     * 100 percent: bg-base-100/50 is sw_s.bg.base_100, sw_s.bg_opacity(50).
+     * What is inside stays solid. */
+    sw_style (*bg_opacity)(float percent);
 
-	struct {
-		/* 12, 14 (the default), 16, 18, 20, 24, 30, 36, 48, 60, 72, 96
-		 * and 128 px. A C name can't start with a digit, hence _2xl. */
-		sw_style xs, sm, base, lg, xl, _2xl, _3xl, _4xl, _5xl, _6xl,
-			_7xl, _8xl, _9xl;
-		sw_style (*px)(float n); /* any size, 1 to 255 px */
-		/* Keep a label on one line, in smaller text when it doesn't
-		 * fit, as text-fit does in CSS: for the number on a calculator
-		 * or a clock. Its height stays the same. From 12 px on, it
-		 * ends with an ellipsis instead. */
-		sw_style fit;
-		/* Where text sits in its box: labels default to the left,
-		 * buttons to the centre. Labels only show a difference when
-		 * they're wider than their text (w_full, a fixed w, or
-		 * stretched in a column). */
-		sw_style left, center, right;
-		sw_style SW__ROLES; /* text colours: sw_s.text.muted */
-	} text;
-	struct {
-		sw_style bold;
-	} font;
-	/* Keep a label on one line, and end it with an ellipsis when it doesn't
-	 * fit. It gives up width when its row is too narrow, even without
-	 * flex_1. Labels only. */
-	sw_style truncate;
-	/* Keep a label on one line, at its full width. In a sw_textarea, long
-	 * lines don't wrap, and it scrolls sideways. */
-	sw_style whitespace_nowrap;
+    struct {
+        /* 12, 14 (the default), 16, 18, 20, 24, 30, 36, 48, 60, 72, 96
+         * and 128 px. A C name can't start with a digit, hence _2xl. */
+        sw_style xs, sm, base, lg, xl, _2xl, _3xl, _4xl, _5xl, _6xl, _7xl, _8xl,
+            _9xl;
+        sw_style (*px)(float n); /* any size, 1 to 255 px */
+        /* Keep a label on one line, in smaller text when it doesn't
+         * fit, as text-fit does in CSS: for the number on a calculator
+         * or a clock. Its height stays the same. From 12 px on, it
+         * ends with an ellipsis instead. */
+        sw_style fit;
+        /* Where text sits in its box: labels default to the left,
+         * buttons to the centre. Labels only show a difference when
+         * they're wider than their text (w_full, a fixed w, or
+         * stretched in a column). */
+        sw_style left, center, right;
+        sw_style SW__ROLES; /* text colours: sw_s.text.muted */
+    } text;
+    struct {
+        sw_style bold;
+    } font;
+    /* Keep a label on one line, and end it with an ellipsis when it doesn't
+     * fit. It gives up width when its row is too narrow, even without
+     * flex_1. Labels only. */
+    sw_style truncate;
+    /* Keep a label on one line, at its full width. In a sw_textarea, long
+     * lines don't wrap, and it scrolls sideways. */
+    sw_style whitespace_nowrap;
 
-	/* Colours while the mouse is on a div, label or sw_space, or on
-	 * something in it, as hover:bg-base-300 in Tailwind:
-	 *
-	 *     sw_div(ui, sw_s.bg.base_200, sw_s.hover.bg.base_300) { ... }
-	 *
-	 * They win over sw_s.bg and sw_s.text wherever they are in the list.
-	 * Clicks still go to what is around it; add sw_s.pointer to take them.
-	 * Buttons and other controls have a hover look of their own. */
-	struct {
-		struct sw__bg_styles bg;
-		struct {
-			sw_style SW__ROLES;
-		} text;
-	} hover;
+    /* Colours while the mouse is on a div, label or sw_space, or on
+     * something in it, as hover:bg-base-300 in Tailwind:
+     *
+     *     sw_div(ui, sw_s.bg.base_200, sw_s.hover.bg.base_300) { ... }
+     *
+     * They win over sw_s.bg and sw_s.text wherever they are in the list.
+     * Clicks still go to what is around it; add sw_s.pointer to take them.
+     * Buttons and other controls have a hover look of their own. */
+    struct {
+        struct sw__bg_styles bg;
+        struct {
+            sw_style SW__ROLES;
+        } text;
+    } hover;
 
-	/* Corners: Tailwind 4 radii, 2 to 32 px, or px(n). full is a pill. */
-	struct sw__rounded_styles rounded;
-	/* Only the two on the left, right, top or bottom. The last one given for
-	 * a corner wins, so rounded.xl, rounded_l.none has them on the right.
-	 * Controls that draw their own box, such as buttons, take only rounded. */
-	struct sw__rounded_styles rounded_l, rounded_r, rounded_t, rounded_b;
+    /* Corners: Tailwind 4 radii, 2 to 32 px, or px(n). full is a pill. */
+    struct sw__rounded_styles rounded;
+    /* Only the two on the left, right, top or bottom. The last one given for
+     * a corner wins, so rounded.xl, rounded_l.none has them on the right.
+     * Controls that draw their own box, such as buttons, take only rounded. */
+    struct sw__rounded_styles rounded_l, rounded_r, rounded_t, rounded_b;
 
-	/* Colours for buttons and other controls, like DaisyUI's btn-primary.
-	 * On a div or a label, use sw_s.bg.primary or sw_s.text.primary. */
-	sw_style primary, secondary, accent, info, success, warning, error;
-	/* Button and badge variants: a line in the colour, and only text until
-	 * hovered. A ghost text field has no box at all. On a div, outline draws the edge of its sw_s.bg, and text
-	 * inside is in that colour. */
-	sw_style outline, ghost;
-	/* A button with an icon from swan-icons.h before its text. With "" as
-	 * its text it is square, with only the icon. */
-	sw_style (*icon)(const char *icon);
-	/* What a widget is for, in a few words, shown while the mouse is on it,
-	 * as an HTML title is. For a button with only an icon or a short name:
-	 *
-	 *     sw_btn(ui, "", sw_s.icon(swc_icon_save), sw_s.title("Save"))
-	 *
-	 * It is above the widget, or below if there is no room, and never leaves
-	 * the window. On a div it is for all in it that has none of its own. */
-	sw_style (*title)(const char *title);
-	/* A disabled button, range or sw_space keeps its size and ignores the
-	 * mouse. Buttons and ranges look muted. */
-	sw_style (*disabled)(bool condition);
-	/* Keep the place of a widget, or of a div and all in it, but don't show
-	 * it: a line that comes and goes then doesn't move the rest. The mouse
-	 * and the Tab key pass it by. */
-	sw_style (*invisible)(bool condition);
+    /* Colours for buttons and other controls, like DaisyUI's btn-primary.
+     * On a div or a label, use sw_s.bg.primary or sw_s.text.primary. */
+    sw_style primary, secondary, accent, info, success, warning, error;
+    /* Button and badge variants: a line in the colour, and only text until
+     * hovered. A ghost text field has no box at all. On a div, outline draws
+     * the edge of its sw_s.bg, and text inside is in that colour. */
+    sw_style outline, ghost;
+    /* A button with an icon from swan-icons.h before its text. With "" as
+     * its text it is square, with only the icon. */
+    sw_style (*icon)(const char *icon);
+    /* What a widget is for, in a few words, shown while the mouse is on it,
+     * as an HTML title is. For a button with only an icon or a short name:
+     *
+     *     sw_btn(ui, "", sw_s.icon(swc_icon_save), sw_s.title("Save"))
+     *
+     * It is above the widget, or below if there is no room, and never leaves
+     * the window. On a div it is for all in it that has none of its own. */
+    sw_style (*title)(const char *title);
+    /* A disabled button, range or sw_space keeps its size and ignores the
+     * mouse. Buttons and ranges look muted. */
+    sw_style (*disabled)(bool condition);
+    /* Keep the place of a widget, or of a div and all in it, but don't show
+     * it: a line that comes and goes then doesn't move the rest. The mouse
+     * and the Tab key pass it by. */
+    sw_style (*invisible)(bool condition);
 
-	/* Sizes for buttons, inputs and progress bars; not text, which has
-	 * sw_s.text.sm. A size sets height, padding and text size together.
-	 * Heights in px (small/default/large): buttons and inputs 24/32/40,
-	 * progress 6/8/12, ranges 16/20/24. */
-	sw_style sm, lg;
+    /* Sizes for buttons, inputs and progress bars; not text, which has
+     * sw_s.text.sm. A size sets height, padding and text size together.
+     * Heights in px (small/default/large): buttons and inputs 24/32/40,
+     * progress 6/8/12, ranges 16/20/24. */
+    sw_style sm, lg;
 
-	/* Focus the first marked input on the initial frame. Later frames
-	 * leave focus to the user, even after Escape clears it. */
-	sw_style autofocus;
+    /* Focus the first marked input on the initial frame. Later frames
+     * leave focus to the user, even after Escape clears it. */
+    sw_style autofocus;
 
-	/* For a sw_textarea. field_sizing_content: as tall as its text, to
-	 * scroll along with what is beside it in a sw_div. tab_size(n): the Tab
-	 * key indents, with the tabs or spaces the text has already, and a tab
-	 * is n letters wide instead of 8. Enter keeps the indent. Escape, then
-	 * Tab, leaves the field. */
-	sw_style field_sizing_content;
-	sw_style (*tab_size)(int n);
+    /* For a sw_textarea. field_sizing_content: as tall as its text, to
+     * scroll along with what is beside it in a sw_div. tab_size(n): the Tab
+     * key indents, with the tabs or spaces the text has already, and a tab
+     * is n letters wide instead of 8. Enter keeps the indent. Escape, then
+     * Tab, leaves the field. */
+    sw_style field_sizing_content;
+    sw_style (*tab_size)(int n);
 
-	/* Graphs and waveforms: draw a grid of dots. For waveforms, filled
-	 * mirrors each column's peak about zero. Combine them for a dotted
-	 * peak envelope. */
-	sw_style dotted, filled;
+    /* Graphs and waveforms: draw a grid of dots. For waveforms, filled
+     * mirrors each column's peak about zero. Combine them for a dotted
+     * peak envelope. */
+    sw_style dotted, filled;
 
-	/* Reuse a div's pixels until its version changes. Keep drawing inside
-	 * its bounds. Nested versions invalidate independently. draw, layout
-	 * and button handling still run every frame. */
-	sw_style (*cache)(uint32_t version);
+    /* Reuse a div's pixels until its version changes. Keep drawing inside
+     * its bounds. Nested versions invalidate independently. draw, layout
+     * and button handling still run every frame. */
+    sw_style (*cache)(uint32_t version);
 };
 
 /* Layout: a div holds other widgets. It stacks them unless a style such as
@@ -731,9 +731,9 @@ struct sw__styles {
  *
  * swan stops at the end of draw if a div is left open. */
 #define sw_div(...)                                                            \
-	for (int SW__ONCE =                                                    \
-		     (SW__CALL2(sw_div_begin_at, SW__SITE, __VA_ARGS__, ), 0); \
-	     SW__ONCE < 1; SW__ONCE = 1, sw_div_end(SW__FIRST(__VA_ARGS__, )))
+    for (int SW__ONCE =                                                        \
+             (SW__CALL2(sw_div_begin_at, SW__SITE, __VA_ARGS__, ), 0);         \
+         SW__ONCE < 1; SW__ONCE = 1, sw_div_end(SW__FIRST(__VA_ARGS__, )))
 
 /* Close the open div: only to leave a block early (see above). */
 void sw_div_end(sw_ui *ui);
@@ -741,9 +741,9 @@ void sw_div_end(sw_ui *ui);
 /* Give a repeated item a stable uint64_t key, unique within its parent.
  * This groups its widgets without affecting layout. Like a div, close it
  * with sw_key_end(ui) before leaving early via return, break or goto. */
-#define sw_key(ui, key)                                                   \
-	for (int SW__ONCE = (sw_key_begin((ui), (key)), 0); SW__ONCE < 1; \
-	     SW__ONCE = 1, sw_key_end(ui))
+#define sw_key(ui, key)                                                        \
+    for (int SW__ONCE = (sw_key_begin((ui), (key)), 0); SW__ONCE < 1;          \
+         SW__ONCE = 1, sw_key_end(ui))
 void sw_key_begin(sw_ui *ui, uint64_t key);
 void sw_key_end(sw_ui *ui);
 
@@ -754,8 +754,8 @@ void sw_spacer(sw_ui *ui);
 /* Widgets. */
 
 /* UTF-8 text. When it doesn't fit it goes on to the next line, at a space or a
- * hyphen; sw_s.truncate and sw_s.whitespace_nowrap keep it on one. "\n" starts a
- * new line. */
+ * hyphen; sw_s.truncate and sw_s.whitespace_nowrap keep it on one. "\n" starts
+ * a new line. */
 #define sw_label(...) SW__CALL2(sw_label_with, __VA_ARGS__, )
 
 /* A button labelled with text. Returns true on the frame after it was clicked.
@@ -784,8 +784,8 @@ bool sw_input_submitted(sw_ui *ui);
 /* What is selected in the most recent text field, in bytes from the start of
  * its text. caret is where typing goes: at start or at end. */
 typedef struct sw_selection {
-	size_t start, end, caret;
-	bool focused;
+    size_t start, end, caret;
+    bool focused;
 } sw_selection;
 sw_selection sw_input_selection(sw_ui *ui);
 /* Select from start to end in the most recent text field, and scroll there.
@@ -829,9 +829,9 @@ bool sw_shortcut(sw_ui *ui, const char *keys);
  * False without a clipboard, as in SWAN_SHOT, or if text is empty or over
  * 1 MiB. Unless a clipboard manager keeps it, it goes when the app closes. */
 bool sw_copy(sw_ui *ui, const char *text);
-/* Is this key down now? For moving while it is held: one key, by the same names,
- * whatever Shift, Ctrl and Alt do. None are while a text field has the focus.
- * Keep the answer in your state, and move in a timer:
+/* Is this key down now? For moving while it is held: one key, by the same
+ * names, whatever Shift, Ctrl and Alt do. None are while a text field has the
+ * focus. Keep the answer in your state, and move in a timer:
  *
  *     s->move = sw_key_held(ui, "d") - sw_key_held(ui, "a"); */
 bool sw_key_held(sw_ui *ui, const char *key);
@@ -916,8 +916,8 @@ bool sw_key_held(sw_ui *ui, const char *key);
 
 /* sw_progress as a ring, with the percentage in it. Unless sized, 64 x 64;
  * 40 with sw_s.sm, which leaves out the text, and 96 with sw_s.lg. */
-#define swc_radial_progress(...) \
-	SW__CALL2(swc_radial_progress_with, __VA_ARGS__, )
+#define swc_radial_progress(...)                                               \
+    SW__CALL2(swc_radial_progress_with, __VA_ARGS__, )
 
 /* A bar graph of count values (0 to 100), oldest first, sw_s.bg for the
  * bars. sw_s.dotted draws levels on a grid of dots, using the peak when
@@ -961,10 +961,10 @@ int sw_text_height(sw_ui *ui);
  *     sw_clip(ui, r, r.h / 2) {
  *       sw_fill(ui, level, 0, sw_c.primary);
  *     } */
-#define sw_clip(...)                                                        \
-	for (sw_ui *SW__ONCE =                                              \
-		     sw__clip_open((struct sw__clip){ .ui = __VA_ARGS__ }); \
-	     SW__ONCE; sw_clip_end(SW__ONCE), SW__ONCE = NULL)
+#define sw_clip(...)                                                           \
+    for (sw_ui *SW__ONCE =                                                     \
+             sw__clip_open((struct sw__clip){ .ui = __VA_ARGS__ });            \
+         SW__ONCE; sw_clip_end(SW__ONCE), SW__ONCE = NULL)
 void sw_clip_begin(sw_ui *ui, sw_rect r, int radius);
 void sw_clip_end(sw_ui *ui);
 
@@ -984,27 +984,27 @@ uint32_t sw_argb(sw_ui *ui, sw_color color);
 
 /* Fill r with a line around it, as thin as the screen allows from 1 px. */
 void sw_border_argb(sw_ui *ui, sw_rect r, int radius, uint32_t line,
-		    uint32_t fill);
+                    uint32_t fill);
 /* A line of any slant, with round ends. */
 void sw_line(sw_ui *ui, float x1, float y1, float x2, float y2, float width,
-	     sw_color color);
+             sw_color color);
 void sw_line_argb(sw_ui *ui, float x1, float y1, float x2, float y2,
-		  float width, uint32_t argb);
+                  float width, uint32_t argb);
 /* Part of the ring that just fits in r, with round ends. from and to are in
  * turns, clockwise from the top: 0 to 0.25 is the top right quarter. */
 void sw_arc(sw_ui *ui, sw_rect r, float width, float from, float to,
-	    sw_color color);
+            sw_color color);
 void sw_arc_argb(sw_ui *ui, sw_rect r, float width, float from, float to,
-		 uint32_t argb);
+                 uint32_t argb);
 /* Lines along a path in SVG's notation, the d of its <path>, with round ends
  * and corners. The path is on a grid of grid x grid, which is made to fit r;
  * width is in pixels. For a tick in a box of 20 x 20:
  *
  *     sw_path(ui, r, "M5 12l5 5L20 7", 24, 2, sw_c.primary); */
 void sw_path(sw_ui *ui, sw_rect r, const char *path, float grid, float width,
-	     sw_color color);
+             sw_color color);
 void sw_path_argb(sw_ui *ui, sw_rect r, const char *path, float grid,
-		  float width, uint32_t argb);
+                  float width, uint32_t argb);
 /* a with some of b: 0 is a and 1 is b. For shades such as a hover. */
 uint32_t sw_mix(uint32_t a, uint32_t b, float amount);
 
@@ -1019,17 +1019,17 @@ uint32_t sw_mix(uint32_t a, uint32_t b, float amount);
  *
  * Colours are 0xAARRGGBB. */
 typedef struct sw_look {
-	/* The colours around it: its parent's background and text. */
-	uint32_t surface, content;
-	bool has_bg, has_text; /* were these given? If not, they are 0. */
-	uint32_t bg, bg_content; /* bg_content: for text on bg */
-	uint32_t text;
-	int radius; /* from sw_s.rounded, or -1; not rounded_l and so on */
-	int theme_radius; /* the theme's own, as buttons use */
-	int text_px; /* or 0 */
-	bool sm, lg, outline, ghost, bold, disabled;
-	bool left, centre, right; /* where text sits, if given */
-	const char *icon; /* or NULL */
+    /* The colours around it: its parent's background and text. */
+    uint32_t surface, content;
+    bool has_bg, has_text;   /* were these given? If not, they are 0. */
+    uint32_t bg, bg_content; /* bg_content: for text on bg */
+    uint32_t text;
+    int radius;       /* from sw_s.rounded, or -1; not rounded_l and so on */
+    int theme_radius; /* the theme's own, as buttons use */
+    int text_px;      /* or 0 */
+    bool sm, lg, outline, ghost, bold, disabled;
+    bool left, centre, right; /* where text sits, if given */
+    const char *icon;         /* or NULL */
 } sw_look;
 sw_look sw_look_of(sw_ui *ui, sw_style style);
 
@@ -1044,8 +1044,8 @@ sw_look sw_look_of(sw_ui *ui, sw_style style);
  * struct. swan stops if a second is asked for in a frame, which also catches
  * two controls that would share one, or if there is only the window to own it:
  * give each control its own sw_div. */
-#define sw_remember(ui, type) \
-	((type *)sw_remember_bytes((ui), #type, sizeof(type)))
+#define sw_remember(ui, type)                                                  \
+    ((type *)sw_remember_bytes((ui), #type, sizeof(type)))
 void *sw_remember_bytes(sw_ui *ui, const char *type, size_t size);
 
 /* This line of the source, for sw_s.id. swan tells controls apart by the line
@@ -1058,25 +1058,26 @@ void *sw_remember_bytes(sw_ui *ui, const char *type, size_t size);
 #define SW_HERE SW__SITE
 
 /* For components that need their final size. Width and height on the
- * drawing are natural logical sizes, or 0 to stretch. The paint callback gets a temporary
- * canvas in physical pixels, with the origin at the component's top left.
- * color is sw_s.bg (default primary), content the parent's text colour,
+ * drawing are natural logical sizes, or 0 to stretch. The paint callback gets a
+ * temporary canvas in physical pixels, with the origin at the component's top
+ * left. color is sw_s.bg (default primary), content the parent's text colour,
  * and track the theme's sw_c.base_300. */
 typedef struct sw_canvas {
-	int width, height;
-	uint32_t color, content, track;
+    int width, height;
+    uint32_t color, content, track;
 } sw_canvas;
 
 typedef struct sw_drawing {
-	int width, height;
-	void (*paint)(const sw_canvas *, const void *data, size_t bytes);
-	const void *data;
-	size_t bytes;
+    int width, height;
+    void (*paint)(const sw_canvas *, const void *data, size_t bytes);
+    const void *data;
+    size_t bytes;
 } sw_drawing;
 
 /* Pass a pointer to a drawing, then optional styles. Swan copies bytes of
  * data immediately (not objects reached through pointers). Paint only with
- * sw_canvas_fill and sw_canvas_blit. sw_s.rounded clips it. A cached frame may call paint zero or several times. */
+ * sw_canvas_fill and sw_canvas_blit. sw_s.rounded clips it. A cached frame may
+ * call paint zero or several times. */
 #define sw_custom(...) SW__CALL2(sw_custom_with, __VA_ARGS__, )
 
 /* Fill a local rectangle in physical pixels, clipped to the canvas. */
@@ -1097,10 +1098,10 @@ void sw_canvas_blit(const sw_canvas *canvas, const uint32_t *pixels);
  *     );
  *     sw_shader(ui, glow, sw_s.grow(1));
  *
- * It takes styles as any drawing does: a size, sw_s.pointer and so on. Without a
- * size it is 300 by 150, as a canvas is in a browser, and stretches like other
- * items. sw_s.flex_1 fills the room that is left, and sw_s.rounded.xl rounds
- * its corners. Names must be unique within the app.
+ * It takes styles as any drawing does: a size, sw_s.pointer and so on. Without
+ * a size it is 300 by 150, as a canvas is in a browser, and stretches like
+ * other items. sw_s.flex_1 fills the room that is left, and sw_s.rounded.xl
+ * rounds its corners. Names must be unique within the app.
  *
  * f.uv runs from top left to bottom right, and f.size is the size in physical
  * pixels. f.at is the position with (0, 0) in the centre and y from -1 at the
@@ -1133,13 +1134,14 @@ void sw_canvas_blit(const sw_canvas *canvas, const uint32_t *pixels);
  *     sw_shader(ui, map, &view, sw_s.grow(1));
  * Fields are float, int or uint32_t, or arrays of them, up to 64 KB; up to 112
  * bytes costs the least. A plain number that the file defines, as in
- * #define COUNT 8, can be an array's size, and works in the shader too. Swan copies the struct, and runs the shader again when
- * it changes. If the picture follows from how long ago something happened, send
- * the sw_time(ui) it did. If the app has to work out each move from the last,
- * do that in the app's step. */
-#define SW_SHADER(name, ...)                                                 \
-	void sw_shader_##name##_draw(sw_ui *, float, uint32_t, const void *, \
-				     size_t, const sw_style *, int)
+ * #define COUNT 8, can be an array's size, and works in the shader too. Swan
+ * copies the struct, and runs the shader again when it changes. If the picture
+ * follows from how long ago something happened, send the sw_time(ui) it did. If
+ * the app has to work out each move from the last, do that in the app's step.
+ */
+#define SW_SHADER(name, ...)                                                   \
+    void sw_shader_##name##_draw(sw_ui *, float, uint32_t, const void *,       \
+                                 size_t, const sw_style *, int)
 /* The same from a file of its own: SW_SHADER_FILE(glow, "glow.slang"); */
 #define SW_SHADER_FILE(name, path) SW_SHADER(name, path)
 #define sw_shader(...) SW__DRAW_SHADER(__VA_ARGS__, SW__NO_STYLE, )
@@ -1161,9 +1163,9 @@ void sw_canvas_blit(const sw_canvas *canvas, const uint32_t *pixels);
  * tint from 0 to 1. s has index, count, step and aspect, the largest x.
  * random(a, b) is 0 to 1 and depends only on a and b.
  *
- * steps is how many ticks there have been: count them in the app's step. Swan runs the
- * ones the GPU hasn't done, so drawing again moves nothing. Set it back to
- * 0 to start again. Each SW_SHADER_PARTICLES is one set of particles,
+ * steps is how many ticks there have been: count them in the app's step. Swan
+ * runs the ones the GPU hasn't done, so drawing again moves nothing. Set it
+ * back to 0 to start again. Each SW_SHADER_PARTICLES is one set of particles,
  * wherever it is drawn. */
 #define SW_SHADER_PARTICLES(name, count, ...) SW_SHADER(name, __VA_ARGS__)
 #define sw_shader_particles(...) SW__DRAW_PARTICLES(__VA_ARGS__, )
@@ -1210,86 +1212,84 @@ const char *sw_prev_theme(sw_ui *ui);
  * that can't use C macros; sw_div_begin_with pairs with sw_div_end. */
 
 enum sw__style_kind {
-	SW__END,
-	SW__BUNDLE, /* count styles at list[1] */
-	SW__BUNDLE_START, /* list[0], to catch a list that is gone */
-	SW__DIR,
-	SW__GRID,
-	SW__W,
-	SW__H,
-	SW__W_FULL,
-	SW__H_FULL,
-	SW__P,
-	SW__PX,
-	SW__PY,
-	SW__GAP,
-	SW__GROW,
-	SW__FLEX_1,
-	SW__JUSTIFY,
-	SW__ITEMS,
-	SW__BG,
-	SW__TEXT,
-	SW__INTENT,
-	SW__ROUNDED,
-	SW__BOLD,
-	SW__TEXT_SIZE,
-	SW__SIZE,
-	SW__VARIANT,
-	SW__TEXT_ALIGN,
-	SW__CACHE,
-	SW__DOTTED,
-	SW__FILLED,
-	SW__DISABLED,
-	SW__OVERFLOW_Y_AUTO,
-	SW__AUTOFOCUS,
-	SW__TRUNCATE,
-	SW__NOWRAP,
-	SW__FIELD_SIZING,
-	SW__TAB_SIZE,
-	SW__SCROLL_INTO_VIEW,
-	SW__POINTER,
-	SW__PRESS,
-	SW__ID,
-	SW__W_AUTO,
-	SW__H_AUTO,
-	SW__ICON, /* id is the path */
-	SW__ARRAY, /* count styles at list[0] */
-	SW__ABSOLUTE,
-	SW__LEFT, /* these four in the order of LAYOUT_LEFT */
-	SW__TOP,
-	SW__RIGHT,
-	SW__BOTTOM,
-	SW__INSET,
-	SW__BG_OPACITY,
-	SW__MIN_W,
-	SW__MAX_W,
-	SW__MIN_H,
-	SW__MAX_H,
-	SW__FLEX_WRAP,
-	SW__COL_SPAN,
-	SW__ROW_SPAN,
-	SW__INVISIBLE,
-	SW__TEXT_FIT,
-	SW__TITLE,
-	SW__ROUNDED_L,
-	SW__ROUNDED_R,
-	SW__ROUNDED_T,
-	SW__ROUNDED_B,
-	SW__HOVER_BG,
-	SW__HOVER_TEXT,
+    SW__END,
+    SW__BUNDLE,       /* count styles at list[1] */
+    SW__BUNDLE_START, /* list[0], to catch a list that is gone */
+    SW__DIR,
+    SW__GRID,
+    SW__W,
+    SW__H,
+    SW__W_FULL,
+    SW__H_FULL,
+    SW__P,
+    SW__PX,
+    SW__PY,
+    SW__GAP,
+    SW__GROW,
+    SW__FLEX_1,
+    SW__JUSTIFY,
+    SW__ITEMS,
+    SW__BG,
+    SW__TEXT,
+    SW__INTENT,
+    SW__ROUNDED,
+    SW__BOLD,
+    SW__TEXT_SIZE,
+    SW__SIZE,
+    SW__VARIANT,
+    SW__TEXT_ALIGN,
+    SW__CACHE,
+    SW__DOTTED,
+    SW__FILLED,
+    SW__DISABLED,
+    SW__OVERFLOW_Y_AUTO,
+    SW__AUTOFOCUS,
+    SW__TRUNCATE,
+    SW__NOWRAP,
+    SW__FIELD_SIZING,
+    SW__TAB_SIZE,
+    SW__SCROLL_INTO_VIEW,
+    SW__POINTER,
+    SW__PRESS,
+    SW__ID,
+    SW__W_AUTO,
+    SW__H_AUTO,
+    SW__ICON,  /* id is the path */
+    SW__ARRAY, /* count styles at list[0] */
+    SW__ABSOLUTE,
+    SW__LEFT, /* these four in the order of LAYOUT_LEFT */
+    SW__TOP,
+    SW__RIGHT,
+    SW__BOTTOM,
+    SW__INSET,
+    SW__BG_OPACITY,
+    SW__MIN_W,
+    SW__MAX_W,
+    SW__MIN_H,
+    SW__MAX_H,
+    SW__FLEX_WRAP,
+    SW__COL_SPAN,
+    SW__ROW_SPAN,
+    SW__INVISIBLE,
+    SW__TEXT_FIT,
+    SW__TITLE,
+    SW__ROUNDED_L,
+    SW__ROUNDED_R,
+    SW__ROUNDED_T,
+    SW__ROUNDED_B,
+    SW__HOVER_BG,
+    SW__HOVER_TEXT,
 };
 
-static inline sw_style sw__style(enum sw__style_kind kind, float value)
-{
-	return (sw_style){ .kind = (unsigned short)kind, .value = value };
+static inline sw_style sw__style(enum sw__style_kind kind, float value) {
+    return (sw_style){ .kind = (unsigned short)kind, .value = value };
 }
 
 /* name takes a number: name(n) is n times unit in pixels. */
-#define SW__NUMBER(name, k, unit)                  \
-	static inline sw_style sw__##name(float n) \
-	{                                          \
-		return sw__style(k, (unit) * n);   \
-	}
+#define SW__NUMBER(name, k, unit)                                              \
+    static inline sw_style sw__##name(float n) {                               \
+        return sw__style(k, (unit) * n);                                       \
+    }
 SW__NUMBER(w, SW__W, 4)
 SW__NUMBER(h, SW__H, 4)
 SW__NUMBER(min_w, SW__MIN_W, 4)
@@ -1329,258 +1329,240 @@ SW__NUMBER(bottom_px, SW__BOTTOM, 1)
 SW__NUMBER(inset_px, SW__INSET, 1)
 SW__NUMBER(bg_opacity, SW__BG_OPACITY, 1)
 
-static inline sw_style sw__grid_cols(int n)
-{
-	return sw__style(SW__GRID, (float)n);
+static inline sw_style sw__grid_cols(int n) {
+    return sw__style(SW__GRID, (float)n);
 }
-static inline sw_style sw__col_span(int n)
-{
-	return sw__style(SW__COL_SPAN, (float)n);
+static inline sw_style sw__col_span(int n) {
+    return sw__style(SW__COL_SPAN, (float)n);
 }
-static inline sw_style sw__row_span(int n)
-{
-	return sw__style(SW__ROW_SPAN, (float)n);
+static inline sw_style sw__row_span(int n) {
+    return sw__style(SW__ROW_SPAN, (float)n);
 }
-static inline sw_style sw__bg_color(sw_color color)
-{
-	return sw__style(SW__BG, (float)color);
+static inline sw_style sw__bg_color(sw_color color) {
+    return sw__style(SW__BG, (float)color);
 }
-static inline sw_style sw__text_color(sw_color color)
-{
-	return sw__style(SW__TEXT, (float)color);
+static inline sw_style sw__text_color(sw_color color) {
+    return sw__style(SW__TEXT, (float)color);
 }
-static inline sw_style sw__disabled(bool condition)
-{
-	return sw__style(SW__DISABLED, condition ? 1 : 0);
+static inline sw_style sw__disabled(bool condition) {
+    return sw__style(SW__DISABLED, condition ? 1 : 0);
 }
-static inline sw_style sw__invisible(bool condition)
-{
-	return sw__style(SW__INVISIBLE, condition ? 1 : 0);
+static inline sw_style sw__invisible(bool condition) {
+    return sw__style(SW__INVISIBLE, condition ? 1 : 0);
 }
-static inline sw_style sw__scroll_into_view(bool condition)
-{
-	return sw__style(SW__SCROLL_INTO_VIEW, condition ? 1 : 0);
+static inline sw_style sw__scroll_into_view(bool condition) {
+    return sw__style(SW__SCROLL_INTO_VIEW, condition ? 1 : 0);
 }
-static inline sw_style sw__pointer(sw_pointer *p)
-{
-	return (sw_style){ .kind = SW__POINTER, .pointer = p };
+static inline sw_style sw__pointer(sw_pointer *p) {
+    return (sw_style){ .kind = SW__POINTER, .pointer = p };
 }
-static inline sw_style sw__press(sw_pointer *p)
-{
-	return (sw_style){ .kind = SW__PRESS, .pointer = p };
+static inline sw_style sw__press(sw_pointer *p) {
+    return (sw_style){ .kind = SW__PRESS, .pointer = p };
 }
-static inline sw_style sw__tab_size(int n)
-{
-	return sw__style(SW__TAB_SIZE, (float)n);
+static inline sw_style sw__tab_size(int n) {
+    return sw__style(SW__TAB_SIZE, (float)n);
 }
-static inline sw_style sw__id(const char *id)
-{
-	return (sw_style){ .kind = SW__ID, .id = id };
+static inline sw_style sw__id(const char *id) {
+    return (sw_style){ .kind = SW__ID, .id = id };
 }
-static inline sw_style sw__title(const char *title)
-{
-	return (sw_style){ .kind = SW__TITLE, .id = title };
+static inline sw_style sw__title(const char *title) {
+    return (sw_style){ .kind = SW__TITLE, .id = title };
 }
-static inline sw_style sw__icon(const char *icon)
-{
-	return (sw_style){ .kind = SW__ICON, .id = icon };
+static inline sw_style sw__icon(const char *icon) {
+    return (sw_style){ .kind = SW__ICON, .id = icon };
 }
-static inline sw_style sw__array(const sw_style *styles, int count)
-{
-	return (sw_style){ .kind = SW__ARRAY,
-			   .count = (unsigned short)count,
-			   .list = styles };
+static inline sw_style sw__array(const sw_style *styles, int count) {
+    return (sw_style){ .kind = SW__ARRAY,
+                       .count = (unsigned short)count,
+                       .list = styles };
 }
-static inline sw_style sw__cache(uint32_t version)
-{
-	return (sw_style){ .kind = SW__CACHE, .version = version };
+static inline sw_style sw__cache(uint32_t version) {
+    return (sw_style){ .kind = SW__CACHE, .version = version };
 }
 
 /* A fixed style, as an initializer. */
 #define SW__IS(k, v) { .kind = (k), .value = (v) }
-#define SW__ROLE_STYLES(k)                                    \
-	.primary = SW__IS(k, SW_PRIMARY),                     \
-	.primary_content = SW__IS(k, SW_PRIMARY_CONTENT),     \
-	.secondary = SW__IS(k, SW_SECONDARY),                 \
-	.secondary_content = SW__IS(k, SW_SECONDARY_CONTENT), \
-	.accent = SW__IS(k, SW_ACCENT),                       \
-	.accent_content = SW__IS(k, SW_ACCENT_CONTENT),       \
-	.neutral = SW__IS(k, SW_NEUTRAL),                     \
-	.neutral_content = SW__IS(k, SW_NEUTRAL_CONTENT),     \
-	.base_100 = SW__IS(k, SW_BASE_100),                   \
-	.base_200 = SW__IS(k, SW_BASE_200),                   \
-	.base_300 = SW__IS(k, SW_BASE_300),                   \
-	.base_content = SW__IS(k, SW_BASE_CONTENT),           \
-	.info = SW__IS(k, SW_INFO),                           \
-	.info_content = SW__IS(k, SW_INFO_CONTENT),           \
-	.success = SW__IS(k, SW_SUCCESS),                     \
-	.success_content = SW__IS(k, SW_SUCCESS_CONTENT),     \
-	.warning = SW__IS(k, SW_WARNING),                     \
-	.warning_content = SW__IS(k, SW_WARNING_CONTENT),     \
-	.error = SW__IS(k, SW_ERROR),                         \
-	.error_content = SW__IS(k, SW_ERROR_CONTENT),         \
-	.muted = SW__IS(k, SW_MUTED)
+#define SW__ROLE_STYLES(k)                                                     \
+    .primary = SW__IS(k, SW_PRIMARY),                                          \
+    .primary_content = SW__IS(k, SW_PRIMARY_CONTENT),                          \
+    .secondary = SW__IS(k, SW_SECONDARY),                                      \
+    .secondary_content = SW__IS(k, SW_SECONDARY_CONTENT),                      \
+    .accent = SW__IS(k, SW_ACCENT),                                            \
+    .accent_content = SW__IS(k, SW_ACCENT_CONTENT),                            \
+    .neutral = SW__IS(k, SW_NEUTRAL),                                          \
+    .neutral_content = SW__IS(k, SW_NEUTRAL_CONTENT),                          \
+    .base_100 = SW__IS(k, SW_BASE_100), .base_200 = SW__IS(k, SW_BASE_200),    \
+    .base_300 = SW__IS(k, SW_BASE_300),                                        \
+    .base_content = SW__IS(k, SW_BASE_CONTENT), .info = SW__IS(k, SW_INFO),    \
+    .info_content = SW__IS(k, SW_INFO_CONTENT),                                \
+    .success = SW__IS(k, SW_SUCCESS),                                          \
+    .success_content = SW__IS(k, SW_SUCCESS_CONTENT),                          \
+    .warning = SW__IS(k, SW_WARNING),                                          \
+    .warning_content = SW__IS(k, SW_WARNING_CONTENT),                          \
+    .error = SW__IS(k, SW_ERROR),                                              \
+    .error_content = SW__IS(k, SW_ERROR_CONTENT), .muted = SW__IS(k, SW_MUTED)
 
-#define SW__ROUNDED_STYLES(k, px_fn) \
-	{ .none = SW__IS(k, 0),      \
-	  .xs = SW__IS(k, 2),        \
-	  .sm = SW__IS(k, 4),        \
-	  .md = SW__IS(k, 6),        \
-	  .lg = SW__IS(k, 8),        \
-	  .xl = SW__IS(k, 12),       \
-	  ._2xl = SW__IS(k, 16),     \
-	  ._3xl = SW__IS(k, 24),     \
-	  ._4xl = SW__IS(k, 32),     \
-	  .full = SW__IS(k, 9999),   \
-	  .px = px_fn }
+#define SW__ROUNDED_STYLES(k, px_fn)                                           \
+    { .none = SW__IS(k, 0),                                                    \
+      .xs = SW__IS(k, 2),                                                      \
+      .sm = SW__IS(k, 4),                                                      \
+      .md = SW__IS(k, 6),                                                      \
+      .lg = SW__IS(k, 8),                                                      \
+      .xl = SW__IS(k, 12),                                                     \
+      ._2xl = SW__IS(k, 16),                                                   \
+      ._3xl = SW__IS(k, 24),                                                   \
+      ._4xl = SW__IS(k, 32),                                                   \
+      .full = SW__IS(k, 9999),                                                 \
+      .px = px_fn }
 
 static const struct sw__styles sw_s SW__UNUSED = {
-	.flex_row = SW__IS(SW__DIR, 1),
-	.flex_col = SW__IS(SW__DIR, 0),
-	.flex_wrap = SW__IS(SW__FLEX_WRAP, 1),
-	.grid_cols = sw__grid_cols,
-	.col_span = sw__col_span,
-	.row_span = sw__row_span,
-	.w = sw__w,
-	.h = sw__h,
-	.w_px = sw__w_px,
-	.h_px = sw__h_px,
-	.w_full = SW__IS(SW__W_FULL, 0),
-	.h_full = SW__IS(SW__H_FULL, 0),
-	.w_auto = SW__IS(SW__W_AUTO, 0),
-	.h_auto = SW__IS(SW__H_AUTO, 0),
-	.min_w = sw__min_w,
-	.max_w = sw__max_w,
-	.min_w_px = sw__min_w_px,
-	.max_w_px = sw__max_w_px,
-	.min_h = sw__min_h,
-	.max_h = sw__max_h,
-	.min_h_px = sw__min_h_px,
-	.max_h_px = sw__max_h_px,
-	.p = sw__p,
-	.px = sw__px,
-	.py = sw__py,
-	.p_px = sw__p_px,
-	.px_px = sw__px_px,
-	.py_px = sw__py_px,
-	.gap = sw__gap,
-	.gap_px = sw__gap_px,
-	.grow = sw__grow,
-	.flex_1 = SW__IS(SW__FLEX_1, 1),
-	.justify = { .start = SW__IS(SW__JUSTIFY, 0),
-		     .center = SW__IS(SW__JUSTIFY, 1),
-		     .end = SW__IS(SW__JUSTIFY, 2),
-		     .between = SW__IS(SW__JUSTIFY, 3) },
-	.items = { .start = SW__IS(SW__ITEMS, 0),
-		   .center = SW__IS(SW__ITEMS, 1),
-		   .end = SW__IS(SW__ITEMS, 2),
-		   .stretch = SW__IS(SW__ITEMS, 4),
-		   .baseline = SW__IS(SW__ITEMS, 5) },
-	.absolute = SW__IS(SW__ABSOLUTE, 1),
-	.inset = sw__inset,
-	.inset_px = sw__inset_px,
-	.top = sw__top,
-	.top_px = sw__top_px,
-	.right = sw__right,
-	.right_px = sw__right_px,
-	.bottom = sw__bottom,
-	.bottom_px = sw__bottom_px,
-	.left = sw__left,
-	.left_px = sw__left_px,
-	.overflow_y_auto = SW__IS(SW__OVERFLOW_Y_AUTO, 1),
-	.scroll_into_view = sw__scroll_into_view,
-	.pointer = sw__pointer,
-	.press = sw__press,
-	.id = sw__id,
-	.icon = sw__icon,
-	.title = sw__title,
-	.bg = { SW__ROLE_STYLES(SW__BG), .transparent = SW__IS(SW__BG, -1) },
-	.bg_color = sw__bg_color,
-	.bg_opacity = sw__bg_opacity,
-	.text_color = sw__text_color,
-	.text = { .xs = SW__IS(SW__TEXT_SIZE, 12),
-		  .sm = SW__IS(SW__TEXT_SIZE, 14),
-		  .base = SW__IS(SW__TEXT_SIZE, 16),
-		  .lg = SW__IS(SW__TEXT_SIZE, 18),
-		  .xl = SW__IS(SW__TEXT_SIZE, 20),
-		  ._2xl = SW__IS(SW__TEXT_SIZE, 24),
-		  ._3xl = SW__IS(SW__TEXT_SIZE, 30),
-		  ._4xl = SW__IS(SW__TEXT_SIZE, 36),
-		  ._5xl = SW__IS(SW__TEXT_SIZE, 48),
-		  ._6xl = SW__IS(SW__TEXT_SIZE, 60),
-		  ._7xl = SW__IS(SW__TEXT_SIZE, 72),
-		  ._8xl = SW__IS(SW__TEXT_SIZE, 96),
-		  ._9xl = SW__IS(SW__TEXT_SIZE, 128),
-		  .px = sw__text_px,
-		  .fit = SW__IS(SW__TEXT_FIT, 1),
-		  .left = SW__IS(SW__TEXT_ALIGN, 1),
-		  .center = SW__IS(SW__TEXT_ALIGN, 2),
-		  .right = SW__IS(SW__TEXT_ALIGN, 3),
-		  SW__ROLE_STYLES(SW__TEXT) },
-	.font = { .bold = SW__IS(SW__BOLD, 1) },
-	.hover = { .bg = { SW__ROLE_STYLES(SW__HOVER_BG),
-			   .transparent = SW__IS(SW__HOVER_BG, -1) },
-		   .text = { SW__ROLE_STYLES(SW__HOVER_TEXT) } },
-	.rounded = SW__ROUNDED_STYLES(SW__ROUNDED, sw__rounded_px),
-	.rounded_l = SW__ROUNDED_STYLES(SW__ROUNDED_L, sw__rounded_l_px),
-	.rounded_r = SW__ROUNDED_STYLES(SW__ROUNDED_R, sw__rounded_r_px),
-	.rounded_t = SW__ROUNDED_STYLES(SW__ROUNDED_T, sw__rounded_t_px),
-	.rounded_b = SW__ROUNDED_STYLES(SW__ROUNDED_B, sw__rounded_b_px),
-	.primary = SW__IS(SW__INTENT, SW_PRIMARY),
-	.secondary = SW__IS(SW__INTENT, SW_SECONDARY),
-	.accent = SW__IS(SW__INTENT, SW_ACCENT),
-	.info = SW__IS(SW__INTENT, SW_INFO),
-	.success = SW__IS(SW__INTENT, SW_SUCCESS),
-	.warning = SW__IS(SW__INTENT, SW_WARNING),
-	.error = SW__IS(SW__INTENT, SW_ERROR),
-	.outline = SW__IS(SW__VARIANT, 1),
-	.ghost = SW__IS(SW__VARIANT, 2),
-	.disabled = sw__disabled,
-	.invisible = sw__invisible,
-	.sm = SW__IS(SW__SIZE, 0),
-	.lg = SW__IS(SW__SIZE, 2),
-	.truncate = SW__IS(SW__TRUNCATE, 1),
-	.whitespace_nowrap = SW__IS(SW__NOWRAP, 1),
-	.autofocus = SW__IS(SW__AUTOFOCUS, 1),
-	.field_sizing_content = SW__IS(SW__FIELD_SIZING, 1),
-	.tab_size = sw__tab_size,
-	.dotted = SW__IS(SW__DOTTED, 1),
-	.filled = SW__IS(SW__FILLED, 1),
-	.cache = sw__cache,
+    .flex_row = SW__IS(SW__DIR, 1),
+    .flex_col = SW__IS(SW__DIR, 0),
+    .flex_wrap = SW__IS(SW__FLEX_WRAP, 1),
+    .grid_cols = sw__grid_cols,
+    .col_span = sw__col_span,
+    .row_span = sw__row_span,
+    .w = sw__w,
+    .h = sw__h,
+    .w_px = sw__w_px,
+    .h_px = sw__h_px,
+    .w_full = SW__IS(SW__W_FULL, 0),
+    .h_full = SW__IS(SW__H_FULL, 0),
+    .w_auto = SW__IS(SW__W_AUTO, 0),
+    .h_auto = SW__IS(SW__H_AUTO, 0),
+    .min_w = sw__min_w,
+    .max_w = sw__max_w,
+    .min_w_px = sw__min_w_px,
+    .max_w_px = sw__max_w_px,
+    .min_h = sw__min_h,
+    .max_h = sw__max_h,
+    .min_h_px = sw__min_h_px,
+    .max_h_px = sw__max_h_px,
+    .p = sw__p,
+    .px = sw__px,
+    .py = sw__py,
+    .p_px = sw__p_px,
+    .px_px = sw__px_px,
+    .py_px = sw__py_px,
+    .gap = sw__gap,
+    .gap_px = sw__gap_px,
+    .grow = sw__grow,
+    .flex_1 = SW__IS(SW__FLEX_1, 1),
+    .justify = { .start = SW__IS(SW__JUSTIFY, 0),
+                 .center = SW__IS(SW__JUSTIFY, 1),
+                 .end = SW__IS(SW__JUSTIFY, 2),
+                 .between = SW__IS(SW__JUSTIFY, 3) },
+    .items = { .start = SW__IS(SW__ITEMS, 0),
+               .center = SW__IS(SW__ITEMS, 1),
+               .end = SW__IS(SW__ITEMS, 2),
+               .stretch = SW__IS(SW__ITEMS, 4),
+               .baseline = SW__IS(SW__ITEMS, 5) },
+    .absolute = SW__IS(SW__ABSOLUTE, 1),
+    .inset = sw__inset,
+    .inset_px = sw__inset_px,
+    .top = sw__top,
+    .top_px = sw__top_px,
+    .right = sw__right,
+    .right_px = sw__right_px,
+    .bottom = sw__bottom,
+    .bottom_px = sw__bottom_px,
+    .left = sw__left,
+    .left_px = sw__left_px,
+    .overflow_y_auto = SW__IS(SW__OVERFLOW_Y_AUTO, 1),
+    .scroll_into_view = sw__scroll_into_view,
+    .pointer = sw__pointer,
+    .press = sw__press,
+    .id = sw__id,
+    .icon = sw__icon,
+    .title = sw__title,
+    .bg = { SW__ROLE_STYLES(SW__BG), .transparent = SW__IS(SW__BG, -1) },
+    .bg_color = sw__bg_color,
+    .bg_opacity = sw__bg_opacity,
+    .text_color = sw__text_color,
+    .text = { .xs = SW__IS(SW__TEXT_SIZE, 12),
+              .sm = SW__IS(SW__TEXT_SIZE, 14),
+              .base = SW__IS(SW__TEXT_SIZE, 16),
+              .lg = SW__IS(SW__TEXT_SIZE, 18),
+              .xl = SW__IS(SW__TEXT_SIZE, 20),
+              ._2xl = SW__IS(SW__TEXT_SIZE, 24),
+              ._3xl = SW__IS(SW__TEXT_SIZE, 30),
+              ._4xl = SW__IS(SW__TEXT_SIZE, 36),
+              ._5xl = SW__IS(SW__TEXT_SIZE, 48),
+              ._6xl = SW__IS(SW__TEXT_SIZE, 60),
+              ._7xl = SW__IS(SW__TEXT_SIZE, 72),
+              ._8xl = SW__IS(SW__TEXT_SIZE, 96),
+              ._9xl = SW__IS(SW__TEXT_SIZE, 128),
+              .px = sw__text_px,
+              .fit = SW__IS(SW__TEXT_FIT, 1),
+              .left = SW__IS(SW__TEXT_ALIGN, 1),
+              .center = SW__IS(SW__TEXT_ALIGN, 2),
+              .right = SW__IS(SW__TEXT_ALIGN, 3),
+              SW__ROLE_STYLES(SW__TEXT) },
+    .font = { .bold = SW__IS(SW__BOLD, 1) },
+    .hover = { .bg = { SW__ROLE_STYLES(SW__HOVER_BG),
+                       .transparent = SW__IS(SW__HOVER_BG, -1) },
+               .text = { SW__ROLE_STYLES(SW__HOVER_TEXT) } },
+    .rounded = SW__ROUNDED_STYLES(SW__ROUNDED, sw__rounded_px),
+    .rounded_l = SW__ROUNDED_STYLES(SW__ROUNDED_L, sw__rounded_l_px),
+    .rounded_r = SW__ROUNDED_STYLES(SW__ROUNDED_R, sw__rounded_r_px),
+    .rounded_t = SW__ROUNDED_STYLES(SW__ROUNDED_T, sw__rounded_t_px),
+    .rounded_b = SW__ROUNDED_STYLES(SW__ROUNDED_B, sw__rounded_b_px),
+    .primary = SW__IS(SW__INTENT, SW_PRIMARY),
+    .secondary = SW__IS(SW__INTENT, SW_SECONDARY),
+    .accent = SW__IS(SW__INTENT, SW_ACCENT),
+    .info = SW__IS(SW__INTENT, SW_INFO),
+    .success = SW__IS(SW__INTENT, SW_SUCCESS),
+    .warning = SW__IS(SW__INTENT, SW_WARNING),
+    .error = SW__IS(SW__INTENT, SW_ERROR),
+    .outline = SW__IS(SW__VARIANT, 1),
+    .ghost = SW__IS(SW__VARIANT, 2),
+    .disabled = sw__disabled,
+    .invisible = sw__invisible,
+    .sm = SW__IS(SW__SIZE, 0),
+    .lg = SW__IS(SW__SIZE, 2),
+    .truncate = SW__IS(SW__TRUNCATE, 1),
+    .whitespace_nowrap = SW__IS(SW__NOWRAP, 1),
+    .autofocus = SW__IS(SW__AUTOFOCUS, 1),
+    .field_sizing_content = SW__IS(SW__FIELD_SIZING, 1),
+    .tab_size = sw__tab_size,
+    .dotted = SW__IS(SW__DOTTED, 1),
+    .filled = SW__IS(SW__FILLED, 1),
+    .cache = sw__cache,
 };
 
 #define SW__STRINGIFY2(x) #x
 #define SW__STRINGIFY(x) SW__STRINGIFY2(x)
 #define SW__SITE __FILE__ ":" SW__STRINGIFY(__LINE__)
 bool sw_input_at(const char *site, sw_ui *ui, char *text, size_t capacity,
-		 const sw_style *styles, int count);
+                 const sw_style *styles, int count);
 bool sw_textarea_at(const char *site, sw_ui *ui, char *text, size_t capacity,
-		    const sw_style *styles, int count);
+                    const sw_style *styles, int count);
 bool sw_input_with(sw_ui *ui, char *text, size_t capacity,
-		   const sw_style *styles, int count);
+                   const sw_style *styles, int count);
 void sw_div_begin_at(const char *site, sw_ui *ui, const sw_style *styles,
-		     int count);
+                     int count);
 bool sw_btn_at(const char *site, sw_ui *ui, const char *text,
-	       const sw_style *styles, int count);
+               const sw_style *styles, int count);
 
-/* Direct _with calls share one site per kind. Use key scopes for dynamic items. */
+/* Direct _with calls share one site per kind. Use key scopes for dynamic items.
+ */
 void sw_div_begin_with(sw_ui *ui, const sw_style *styles, int count);
 void sw_label_with(sw_ui *ui, const char *text, const sw_style *styles,
-		   int count);
+                   int count);
 bool sw_range_at(const char *site, sw_ui *ui, int *value,
-		 const sw_style *styles, int count);
+                 const sw_style *styles, int count);
 sw_rect sw_space_at(const char *site, sw_ui *ui, int w, int h,
-		    const sw_style *styles, int count);
+                    const sw_style *styles, int count);
 bool sw_btn_with(sw_ui *ui, const char *text, const sw_style *styles,
-		 int count);
+                 int count);
 void sw_text_in_with(sw_ui *ui, sw_rect r, const char *text,
-		     const uint32_t *argb, const sw_style *styles, int count);
+                     const uint32_t *argb, const sw_style *styles, int count);
 sw_rect sw_text_size_with(sw_ui *ui, const char *text, const sw_style *styles,
-			  int count);
+                          int count);
 void sw_progress_with(sw_ui *ui, float percent, const sw_style *styles,
-		      int count);
+                      int count);
 void sw_custom_with(sw_ui *ui, const sw_drawing *drawing,
-		    const sw_style *styles, int count);
+                    const sw_style *styles, int count);
 
 /* How shaders reach the screen: a custom drawing on a Wayland surface of its
  * own, below the window and seen through a hole in it, so scroll views clip it
@@ -1594,107 +1576,105 @@ void sw_custom_with(sw_ui *ui, const sw_drawing *drawing,
  * too. */
 typedef struct sw_surface sw_surface;
 struct sw_surface {
-	struct wl_display *display;
-	struct wl_surface *surface;
-	int width, height;
-	uint32_t background; /* 0xffRRGGBB */
-	float seconds; /* sw_time for this frame */
-	void *state;
-	void (*release)(sw_surface *);
+    struct wl_display *display;
+    struct wl_surface *surface;
+    int width, height;
+    uint32_t background; /* 0xffRRGGBB */
+    float seconds;       /* sw_time for this frame */
+    void *state;
+    void (*release)(sw_surface *);
 };
 typedef struct sw_surface_backend {
-	bool (*available)(struct wl_display *);
-	bool (*present)(sw_surface *, const void *data, size_t bytes);
-	void (*shutdown)(void);
-	/* Optional: whether this drawing changes with time, so it is shown
-	 * again every frame while it is in view. */
-	bool (*moves)(const void *data);
+    bool (*available)(struct wl_display *);
+    bool (*present)(sw_surface *, const void *data, size_t bytes);
+    void (*shutdown)(void);
+    /* Optional: whether this drawing changes with time, so it is shown
+     * again every frame while it is in view. */
+    bool (*moves)(const void *data);
 } sw_surface_backend;
 void sw_surface_with(sw_ui *ui, const sw_drawing *drawing,
-		     const sw_surface_backend *backend, const sw_style *styles,
-		     int count);
+                     const sw_surface_backend *backend, const sw_style *styles,
+                     int count);
 
 bool sw_checkbox_at(const char *site, sw_ui *ui, const char *text, bool *on,
-		    const sw_style *styles, int count);
+                    const sw_style *styles, int count);
 bool sw_radio_at(const char *site, sw_ui *ui, const char *text, int *value,
-		 int choice, const sw_style *styles, int count);
+                 int choice, const sw_style *styles, int count);
 bool swc_toggle_at(const char *site, sw_ui *ui, const char *text, bool *on,
-		   const sw_style *styles, int count);
+                   const sw_style *styles, int count);
 bool swc_tabs_at(const char *site, sw_ui *ui, const char *const *names,
-		 int count, int *current, const sw_style *styles,
-		 int style_count);
+                 int count, int *current, const sw_style *styles,
+                 int style_count);
 bool swc_collapse_at(const char *site, sw_ui *ui, const char *text, bool *open,
-		     const sw_style *styles, int count);
+                     const sw_style *styles, int count);
 bool swc_stepper_at(const char *site, sw_ui *ui, int *value, int min, int max,
-		    int step, const sw_style *styles, int count);
+                    int step, const sw_style *styles, int count);
 bool swc_pad_at(const char *site, sw_ui *ui, float *x, float *y,
-		const sw_style *styles, int count);
+                const sw_style *styles, int count);
 void swc_icon_with(sw_ui *ui, const char *icon, const sw_style *styles,
-		   int count);
+                   int count);
 void swc_badge_with(sw_ui *ui, const char *text, const sw_style *styles,
-		    int count);
+                    int count);
 void swc_alert_with(sw_ui *ui, const char *text, const sw_style *styles,
-		    int count);
+                    int count);
 void swc_divider_with(sw_ui *ui, const char *text, const sw_style *styles,
-		      int count);
+                      int count);
 void swc_stat_with(sw_ui *ui, const char *title, const char *value,
-		   const char *more, const sw_style *styles, int count);
+                   const char *more, const sw_style *styles, int count);
 void swc_radial_progress_with(sw_ui *ui, float percent, const sw_style *styles,
-			      int count);
+                              int count);
 void swc_graph_with(sw_ui *ui, const float *values, int count,
-		    const sw_style *styles, int style_count);
+                    const sw_style *styles, int style_count);
 void swc_waveform_with(sw_ui *ui, const float *samples, int count,
-		       const sw_style *styles, int style_count);
+                       const sw_style *styles, int style_count);
 
 /* The styles as an array and a count. The leading { .kind = SW__END } lets
  * the list be empty in strict C11; the extra comma from SW__CALL is fine
  * in an initializer. sizeof doesn't evaluate, so each style runs once. */
-#define SW__LIST(...)                                                 \
-	(const sw_style[]){ { .kind = SW__END }, __VA_ARGS__ } + 1,   \
-		(int)(sizeof((const sw_style[]){ { .kind = SW__END }, \
-						 __VA_ARGS__ }) /     \
-		      sizeof(sw_style)) -                             \
-			1
-#define SW__INPUT(site, ui, text, cap, ...) \
-	sw_input_at((site), (ui), (text), (cap), SW__LIST(__VA_ARGS__))
-#define SW__TEXTAREA(site, ui, text, cap, ...) \
-	sw_textarea_at((site), (ui), (text), (cap), SW__LIST(__VA_ARGS__))
-#define SW__SPACE(site, ui, w, h, ...) \
-	sw_space_at((site), (ui), (w), (h), SW__LIST(__VA_ARGS__))
-#define SW__TEXT_IN(ui, r, text, ...) \
-	sw_text_in_with((ui), (r), (text), NULL, SW__LIST(__VA_ARGS__))
-#define SW__TEXT_IN_ARGB(ui, r, text, argb, ...)                        \
-	sw_text_in_with((ui), (r), (text), &(const uint32_t){ (argb) }, \
-			SW__LIST(__VA_ARGS__))
+#define SW__LIST(...)                                                          \
+    (const sw_style[]){ { .kind = SW__END }, __VA_ARGS__ } + 1,                \
+        (int)(sizeof((const sw_style[]){ { .kind = SW__END }, __VA_ARGS__ }) / \
+              sizeof(sw_style)) -                                              \
+            1
+#define SW__INPUT(site, ui, text, cap, ...)                                    \
+    sw_input_at((site), (ui), (text), (cap), SW__LIST(__VA_ARGS__))
+#define SW__TEXTAREA(site, ui, text, cap, ...)                                 \
+    sw_textarea_at((site), (ui), (text), (cap), SW__LIST(__VA_ARGS__))
+#define SW__SPACE(site, ui, w, h, ...)                                         \
+    sw_space_at((site), (ui), (w), (h), SW__LIST(__VA_ARGS__))
+#define SW__TEXT_IN(ui, r, text, ...)                                          \
+    sw_text_in_with((ui), (r), (text), NULL, SW__LIST(__VA_ARGS__))
+#define SW__TEXT_IN_ARGB(ui, r, text, argb, ...)                               \
+    sw_text_in_with((ui), (r), (text), &(const uint32_t){ (argb) },            \
+                    SW__LIST(__VA_ARGS__))
 /* What follows a shader's name may be a pointer to its struct, or already a
  * style. sw_shader adds SW__NO_STYLE to the end, so there is always one. */
 #define SW__NO_STYLE SW_STYLE()
 #define SW__DATA(x) _Generic((x), sw_style: NULL, default: (x))
-#define SW__DATA_SIZE(x)     \
-	_Generic((x),        \
-		sw_style: 0, \
-		default: sizeof *_Generic((x), sw_style: "", default: (x)))
+#define SW__DATA_SIZE(x)                                                       \
+    _Generic((x),                                                              \
+        sw_style: 0,                                                           \
+        default: sizeof *_Generic((x), sw_style: "", default: (x)))
 #define SW__DATA_STYLE(x) _Generic((x), sw_style: (x), default: SW__NO_STYLE)
-#define SW__DRAW_SHADER(ui, program, x, ...)                    \
-	sw_shader_##program##_draw((ui), -1.0f, 0, SW__DATA(x), \
-				   SW__DATA_SIZE(x),            \
-				   SW__LIST(SW__DATA_STYLE(x), __VA_ARGS__))
-#define SW__DRAW_SHADER_AT(ui, program, seconds, x, ...)            \
-	sw_shader_##program##_draw((ui), (seconds), 0, SW__DATA(x), \
-				   SW__DATA_SIZE(x),                \
-				   SW__LIST(SW__DATA_STYLE(x), __VA_ARGS__))
-#define SW__DRAW_PARTICLES(ui, program, steps, data, ...)        \
-	sw_shader_##program##_draw((ui), -1.0f, (steps), (data), \
-				   sizeof *(data), SW__LIST(__VA_ARGS__))
+#define SW__DRAW_SHADER(ui, program, x, ...)                                   \
+    sw_shader_##program##_draw((ui), -1.0f, 0, SW__DATA(x), SW__DATA_SIZE(x),  \
+                               SW__LIST(SW__DATA_STYLE(x), __VA_ARGS__))
+#define SW__DRAW_SHADER_AT(ui, program, seconds, x, ...)                       \
+    sw_shader_##program##_draw((ui), (seconds), 0, SW__DATA(x),                \
+                               SW__DATA_SIZE(x),                               \
+                               SW__LIST(SW__DATA_STYLE(x), __VA_ARGS__))
+#define SW__DRAW_PARTICLES(ui, program, steps, data, ...)                      \
+    sw_shader_##program##_draw((ui), -1.0f, (steps), (data), sizeof *(data),   \
+                               SW__LIST(__VA_ARGS__))
 #define SW__FIRST(first, ...) first
 #define SW__CALL2(fn, ui, a, ...) fn((ui), (a), SW__LIST(__VA_ARGS__))
 #define SW__CALL3(fn, ui, a, b, ...) fn((ui), (a), (b), SW__LIST(__VA_ARGS__))
-#define SW__CALL4(fn, ui, a, b, c, ...) \
-	fn((ui), (a), (b), (c), SW__LIST(__VA_ARGS__))
-#define SW__CALL5(fn, ui, a, b, c, d, ...) \
-	fn((ui), (a), (b), (c), (d), SW__LIST(__VA_ARGS__))
-#define SW__CALL6(fn, ui, a, b, c, d, e, ...) \
-	fn((ui), (a), (b), (c), (d), (e), SW__LIST(__VA_ARGS__))
+#define SW__CALL4(fn, ui, a, b, c, ...)                                        \
+    fn((ui), (a), (b), (c), SW__LIST(__VA_ARGS__))
+#define SW__CALL5(fn, ui, a, b, c, d, ...)                                     \
+    fn((ui), (a), (b), (c), (d), SW__LIST(__VA_ARGS__))
+#define SW__CALL6(fn, ui, a, b, c, d, e, ...)                                  \
+    fn((ui), (a), (b), (c), (d), (e), SW__LIST(__VA_ARGS__))
 /* The once variable is named after the line, so nested blocks don't shadow
  * each other. */
 #define SW__JOIN2(a, b) a##b
@@ -1704,14 +1684,13 @@ void swc_waveform_with(sw_ui *ui, const float *samples, int count,
 /* sw_clip's arguments. As a struct, the radius can be left out, and a
  * rectangle can be written in place: commas would split a macro's arguments. */
 struct sw__clip {
-	sw_ui *ui;
-	sw_rect r;
-	int radius;
+    sw_ui *ui;
+    sw_rect r;
+    int radius;
 };
-static inline sw_ui *sw__clip_open(struct sw__clip clip)
-{
-	sw_clip_begin(clip.ui, clip.r, clip.radius);
-	return clip.ui;
+static inline sw_ui *sw__clip_open(struct sw__clip clip) {
+    sw_clip_begin(clip.ui, clip.r, clip.radius);
+    return clip.ui;
 }
 
 #endif

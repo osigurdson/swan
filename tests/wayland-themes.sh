@@ -17,12 +17,13 @@ echo "$root" >.swan-local
 unset SWAN_SHOT SWAN_SHOT_SCALE SWAN_THEME XDG_CONFIG_HOME
 cat >follows.c <<'END'
 #include "swan.h"
-static void draw(sw_ui *ui, void *data)
-{
-	(void)data;
-	sw_label(ui, sw_theme_name(ui));
+static void draw(sw_ui *ui, void *data) {
+    (void)data;
+    sw_label(ui, sw_theme_name(ui));
 }
-int main(void) { return sw_run(&(sw_app){ .draw = draw }); }
+int main(void) {
+    return sw_run(&(sw_app){ .draw = draw });
+}
 END
 sed 's/\.draw = draw/.draw = draw, .theme = "dracula"/' follows.c >own.c
 # It follows the desktop until its first frame.

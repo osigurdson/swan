@@ -20,68 +20,82 @@ cat >dock.c <<'END'
 #include <stdlib.h>
 #include <string.h>
 /* dock PLACE WHAT WIDTH HEIGHT. It moves to the place that it reads. */
-struct dock { int place; const char *what; char line[8], text[32]; int clicks; sw_io *io; };
-static bool told(sw_io *io, void *data, ptrdiff_t n)
-{
-	struct dock *d = data;
-	if (n <= 0)
-		return false;
-	d->line[n] = 0;
-	sw_dock(io, atoi(d->line));
-	sw_read(io, 0, d->line, sizeof d->line - 1, told);
-	return false;
+struct dock {
+    int place;
+    const char *what;
+    char line[8], text[32];
+    int clicks;
+    sw_io *io;
+};
+static bool told(sw_io *io, void *data, ptrdiff_t n) {
+    struct dock *d = data;
+    if (n <= 0)
+        return false;
+    d->line[n] = 0;
+    sw_dock(io, atoi(d->line));
+    sw_read(io, 0, d->line, sizeof d->line - 1, told);
+    return false;
 }
-static void start(sw_io *io, void *data)
-{
-	struct dock *d = data;
-	sw_dock(io, d->place);
-	sw_read(io, 0, d->line, sizeof d->line - 1, told);
+static void start(sw_io *io, void *data) {
+    struct dock *d = data;
+    sw_dock(io, d->place);
+    sw_read(io, 0, d->line, sizeof d->line - 1, told);
 }
-static void draw(sw_ui *ui, void *data)
-{
-	struct dock *d = data;
-	sw_pointer p;
-	if (!strcmp(d->what, "field")) {
-		sw_input(ui, d->text, sizeof d->text, sw_s.w_px(100));
-		if (*d->text)
-			printf("typed %s\n", d->text);
-	} else if (!strcmp(d->what, "wrap")) {
-		/* 100 px of it for each 400 px of width, wrapped. */
-		sw_rect r = sw_window_rect(ui);
-		sw_space(ui, 10, r.w < 700 ? 60 : 30);
-	} else {
-		sw_div(ui, sw_s.w_px(100), sw_s.h_px(20), sw_s.rounded.full, sw_s.bg.primary, sw_s.pointer(&p)) { }
-		if (p.clicked)
-			printf("dock click\n");
-	}
-	fflush(stdout);
+static void draw(sw_ui *ui, void *data) {
+    struct dock *d = data;
+    sw_pointer p;
+    if (!strcmp(d->what, "field")) {
+        sw_input(ui, d->text, sizeof d->text, sw_s.w_px(100));
+        if (*d->text)
+            printf("typed %s\n", d->text);
+    } else if (!strcmp(d->what, "wrap")) {
+        /* 100 px of it for each 400 px of width, wrapped. */
+        sw_rect r = sw_window_rect(ui);
+        sw_space(ui, 10, r.w < 700 ? 60 : 30);
+    } else {
+        sw_div(ui, sw_s.w_px(100), sw_s.h_px(20), sw_s.rounded.full,
+               sw_s.bg.primary, sw_s.pointer(&p)) {
+        }
+        if (p.clicked)
+            printf("dock click\n");
+    }
+    fflush(stdout);
 }
-int main(int argc, char **argv)
-{
-	struct dock d = { .place = atoi(argv[1]), .what = argv[2] };
-	(void)argc;
-	return sw_run(&(sw_app){ .name = "dock", .start = start, .draw = draw, .state = &d,
-		.width = atoi(argv[3]), .height = atoi(argv[4]),
-		.style = !strcmp(d.what, "pill") ? SW_STYLE(sw_s.p_px(10), sw_s.bg.transparent) : sw_s.p_px(10) });
+int main(int argc, char **argv) {
+    struct dock d = { .place = atoi(argv[1]), .what = argv[2] };
+    (void)argc;
+    return sw_run(
+        &(sw_app){ .name = "dock",
+                   .start = start,
+                   .draw = draw,
+                   .state = &d,
+                   .width = atoi(argv[3]),
+                   .height = atoi(argv[4]),
+                   .style = !strcmp(d.what, "pill")
+                                ? SW_STYLE(sw_s.p_px(10), sw_s.bg.transparent)
+                                : sw_s.p_px(10) });
 }
 END
 cat >behind.c <<'END'
 #include "swan.h"
 #include <stdio.h>
-static void draw(sw_ui *ui, void *data)
-{
-	sw_pointer p;
-	(void)data;
-	sw_div(ui, sw_s.pointer(&p), sw_s.flex_1) { }
-	if (p.clicked)
-		printf("behind click\n");
-	if (sw_shortcut(ui, "k"))
-		printf("behind key\n");
-	fflush(stdout);
+static void draw(sw_ui *ui, void *data) {
+    sw_pointer p;
+    (void)data;
+    sw_div(ui, sw_s.pointer(&p), sw_s.flex_1) {
+    }
+    if (p.clicked)
+        printf("behind click\n");
+    if (sw_shortcut(ui, "k"))
+        printf("behind key\n");
+    fflush(stdout);
 }
-int main(void)
-{
-	return sw_run(&(sw_app){ .name = "behind", .width = 90, .height = 60, .draw = draw, .style = sw_s.p(0) });
+int main(void) {
+    return sw_run(&(sw_app){ .name = "behind",
+                             .width = 90,
+                             .height = 60,
+                             .draw = draw,
+                             .style = sw_s.p(0) });
 }
 END
 "$root/cli/swan" build --debug dock

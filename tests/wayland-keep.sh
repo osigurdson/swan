@@ -24,25 +24,24 @@ cat >count.c <<'END'
 #include "swan.h"
 #include <stdio.h>
 #include <stdlib.h>
-struct state { int opened; };
-static void start(sw_io *io, void *data)
-{
-	struct state *s = data;
-	sw_keep_int(io, "opened", &s->opened, 0, 1000);
-	fprintf(stderr, "version 1 opened %d\n", s->opened);
-	s->opened++;
+struct state {
+    int opened;
+};
+static void start(sw_io *io, void *data) {
+    struct state *s = data;
+    sw_keep_int(io, "opened", &s->opened, 0, 1000);
+    fprintf(stderr, "version 1 opened %d\n", s->opened);
+    s->opened++;
 }
-static void draw(sw_ui *ui, void *data)
-{
-	(void)data;
-	sw_label(ui, "count");
-	if (!getenv("STAY") && sw_window_rect(ui).w > 0)
-		exit(0);
+static void draw(sw_ui *ui, void *data) {
+    (void)data;
+    sw_label(ui, "count");
+    if (!getenv("STAY") && sw_window_rect(ui).w > 0)
+        exit(0);
 }
-int main(void)
-{
-	struct state state = { 0 };
-	return sw_run(&(sw_app){ .state = &state, .start = start, .draw = draw });
+int main(void) {
+    struct state state = { 0 };
+    return sw_run(&(sw_app){ .state = &state, .start = start, .draw = draw });
 }
 END
 echo 'output * mode 900x300' >"$dir/config"

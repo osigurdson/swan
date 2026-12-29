@@ -20,23 +20,21 @@ printf '%s\n' "$repo" >.swan-local
 cat >clock.c <<'C'
 #include "swan.h"
 
-int main(void)
-{
-	sw_app app = {
-		.name = "Clock Test",
-		.width = 120,
-		.height = 60,
-	};
-	return sw_run(&app);
+int main(void) {
+    sw_app app = {
+        .name = "Clock Test",
+        .width = 120,
+        .height = 60,
+    };
+    return sw_run(&app);
 }
 C
 cat >plain.c <<'C'
 #include "swan.h"
 
-int main(void)
-{
-	sw_app app = {.width = 120, .height = 60};
-	return sw_run(&app);
+int main(void) {
+    sw_app app = { .width = 120, .height = 60 };
+    return sw_run(&app);
 }
 C
 cat >clock.svg <<'SVG'

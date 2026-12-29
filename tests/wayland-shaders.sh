@@ -16,59 +16,60 @@ unset SWAN_SHOT SWAN_SHOT_SCALE SWAN_THEME SWAN_SHADER_PRESENT
 cat >pair.c <<'END'
 #include "swan.h"
 SW_SHADER(tile,
-	float4 main(SwanFragment f) {
-		return float4(lerp(f.primary, f.theme.error, f.time), f.uv.x);
-	}
+    float4 main(SwanFragment f) { return float4(lerp(f.primary, f.theme.error, f.time), f.uv.x);
+    }
 );
-struct fade { float mix; };
+struct fade {
+    float mix;
+};
 SW_SHADER(faded,
-	float4 main(SwanFragment f, fade d) {
-		return float4(lerp(f.primary, f.theme.error, d.mix), f.uv.x);
-	}
+    float4 main(SwanFragment f, fade d) { return float4(lerp(f.primary, f.theme.error, d.mix), f.uv.x);
+    }
 );
 /* Stepped frame by frame here, but all at once for the reference. */
 SW_SHADER_PARTICLES(sparks, 500,
-	struct Particle { float2 at; float2 velocity; };
-	Particle start(SwanStep s) {
-		return { float2(random(s.index, 0), random(s.index, 1)) - 0.5,
-			 float2(random(s.index, 2), random(s.index, 3)) - 0.5 };
-	}
-	void step(inout Particle p, SwanStep s) {
-		p.velocity -= 0.1 * p.at;
-		p.at += 0.1 * p.velocity;
-	}
-	SwanSpot spot(Particle p) { return { p.at, 0.1, 0.5, 0.0 }; }
-	float4 main(SwanFragment f, fade d) {
-		return float4(lerp(f.theme.base100, f.primary, saturate(f.light)), 1);
-	}
+    struct Particle { float2 at; float2 velocity; };
+    Particle start(SwanStep s) {
+        return { float2(random(s.index, 0), random(s.index, 1)) - 0.5,
+             float2(random(s.index, 2), random(s.index, 3)) - 0.5 };
+    }
+    void step(inout Particle p, SwanStep s) {
+        p.velocity -= 0.1 * p.at;
+        p.at += 0.1 * p.velocity;
+    }
+    SwanSpot spot(Particle p) { return { p.at, 0.1, 0.5, 0.0 }; }
+    float4 main(SwanFragment f, fade d) {
+        return float4(lerp(f.theme.base100, f.primary, saturate(f.light)), 1);
+    }
 );
 /* Ends on the reference frame only if changed data runs the shader again. */
-static bool tick(sw_io *io, void *data)
-{
-	(void)io;
-	float *mix = data;
-	if (*mix >= 1)
-		return false;
-	*mix += 0.25f;
-	return true;
+static bool tick(sw_io *io, void *data) {
+    (void)io;
+    float *mix = data;
+    if (*mix >= 1)
+        return false;
+    *mix += 0.25f;
+    return true;
 }
-static void start(sw_io *io, void *data) { (void)data; sw_every(io, 50, tick); }
-static void draw(sw_ui *ui, void *data)
-{
-	struct fade fade = { *(float *)data };
-	sw_div(ui, sw_s.flex_row) {
-		sw_shader_at(ui, tile, 0, sw_s.w(20), sw_s.h(16));
-		sw_shader(ui, faded, &fade, sw_s.w(20), sw_s.h(16));
-		sw_shader_particles(ui, sparks, (uint32_t)(fade.mix * 4), &fade,
-				      sw_s.w(20), sw_s.h(16));
-	}
+static void start(sw_io *io, void *data) {
+    (void)data;
+    sw_every(io, 50, tick);
 }
-int main(void)
-{
-	float mix = 0;
-	sw_app app = { .name = "pair", .draw = draw, .start = start,
-				 .state = &mix };
-	return sw_run(&app);
+static void draw(sw_ui *ui, void *data) {
+    struct fade fade = { *(float *)data };
+    sw_div(ui, sw_s.flex_row) {
+        sw_shader_at(ui, tile, 0, sw_s.w(20), sw_s.h(16));
+        sw_shader(ui, faded, &fade, sw_s.w(20), sw_s.h(16));
+        sw_shader_particles(ui, sparks, (uint32_t)(fade.mix * 4), &fade,
+                            sw_s.w(20), sw_s.h(16));
+    }
+}
+int main(void) {
+    float mix = 0;
+    sw_app app = {
+        .name = "pair", .draw = draw, .start = start, .state = &mix
+    };
+    return sw_run(&app);
 }
 END
 "$root/cli/swan" build pair
@@ -120,31 +121,28 @@ cat >motion.c <<'END'
 #include "swan.h"
 #include <stdio.h>
 SW_SHADER(clock,
-	float4 main(SwanFragment f) {
-		return float4(lerp(f.theme.base100, f.primary, frac(f.time)), 1);
-	}
+    float4 main(SwanFragment f) {
+        return float4(lerp(f.theme.base100, f.primary, frac(f.time)), 1);
+    }
 );
 SW_SHADER(still, float4 main(SwanFragment f) { return float4(f.primary, 1); });
-static bool step(void *data)
-{
-	int *steps = data;
-	fprintf(stderr, "step %d\n", ++*steps);
-	return *steps < 30;
+static bool step(void *data) {
+    int *steps = data;
+    fprintf(stderr, "step %d\n", ++*steps);
+    return *steps < 30;
 }
-static void draw(sw_ui *ui, void *data)
-{
-	(void)data;
+static void draw(sw_ui *ui, void *data) {
+    (void)data;
 #ifdef STILL
-	sw_shader(ui, still, sw_s.w(20), sw_s.h(16));
+    sw_shader(ui, still, sw_s.w(20), sw_s.h(16));
 #else
-	sw_shader(ui, clock, sw_s.w(20), sw_s.h(16));
+    sw_shader(ui, clock, sw_s.w(20), sw_s.h(16));
 #endif
 }
-int main(void)
-{
-	int steps = 0;
-	return sw_run(&(sw_app){ .name = "motion", .draw = draw,
-				 .state = &steps, .step = step });
+int main(void) {
+    int steps = 0;
+    return sw_run(&(sw_app){
+        .name = "motion", .draw = draw, .state = &steps, .step = step });
 }
 END
 sed 's/^#include "swan.h"/#define STILL\n&/; s/(clock,/(clock_unused,/' motion.c >still.c

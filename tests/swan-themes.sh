@@ -59,8 +59,7 @@ rm -r "$current/theme.name"
 # Simulate a filesystem without RENAME_EXCHANGE on first use and replacement.
 cc -shared -fPIC -x c -o "$dir/fallback.so" - <<'EOF'
 #include <errno.h>
-int renameat2(int a, const char *b, int c, const char *d, unsigned flags)
-{
+int renameat2(int a, const char *b, int c, const char *d, unsigned flags) {
     errno = EOPNOTSUPP;
     return -1;
 }

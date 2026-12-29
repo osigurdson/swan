@@ -17,107 +17,114 @@ cat >front.c <<'END'
 #include "swan.h"
 #include <stdio.h>
 #include <string.h>
-/* As the user's clock: only the pill, the bridge and the menu ask for the mouse.
- * The menu is there "never", "always" or as the mouse is on them. */
-struct clock { const char *when; bool open, over; };
-static bool told(const char *what, const sw_pointer *p, int x, int y)
-{
-	x += (int)p->x;
-	y += (int)p->y;
-	if (p->clicked)
-		printf("front click %d,%d %s\n", x, y, what);
-	if (p->wheel_y != 0)
-		printf("front wheel %d,%d %s\n", x, y, what);
-	return p->over;
+/* As the user's clock: only the pill, the bridge and the menu ask for the
+ * mouse. The menu is there "never", "always" or as the mouse is on them. */
+struct clock {
+    const char *when;
+    bool open, over;
+};
+static bool told(const char *what, const sw_pointer *p, int x, int y) {
+    x += (int)p->x;
+    y += (int)p->y;
+    if (p->clicked)
+        printf("front click %d,%d %s\n", x, y, what);
+    if (p->wheel_y != 0)
+        printf("front wheel %d,%d %s\n", x, y, what);
+    return p->over;
 }
-static void draw(sw_ui *ui, void *data)
-{
-	struct clock *c = data;
-	sw_pointer pill, bridge = { 0 }, menu = { 0 };
-	sw_div(ui, sw_s.items.end, sw_s.gap(0)) {
-		sw_div(ui, sw_s.pointer(&pill), sw_s.rounded.full, sw_s.p(0)) {
-			sw_space(ui, 91, 27);
-			sw_clip(ui, (sw_rect){ 0, 0, 91, 27 }, 13)
-				sw_fill_argb(ui, (sw_rect){ 0, 0, 91, 27 }, 0, 0xb3404040);
-			sw_text(ui, 20, 5, "12:30", sw_c.base_content);
-		}
-		if (c->open) {
-			sw_div(ui, sw_s.pointer(&bridge), sw_s.w_px(186), sw_s.h_px(4)) { }
-			sw_div(ui, sw_s.pointer(&menu), sw_s.bg.base_200, sw_s.bg_opacity(92),
-			       sw_s.rounded.xl, sw_s.w_px(186), sw_s.h_px(60))
-				sw_label(ui, "Menu");
-		}
-	}
-	bool over = told("pill", &pill, 103, 8) | told("bridge", &bridge, 8, 35) |
-		    told("menu", &menu, 8, 39);
-	if (over != c->over)
-		printf(over ? "front over\n" : "front left\n");
-	c->over = over;
-	if (!strcmp(c->when, "over"))
-		c->open = over;
-	fflush(stdout);
+static void draw(sw_ui *ui, void *data) {
+    struct clock *c = data;
+    sw_pointer pill, bridge = { 0 }, menu = { 0 };
+    sw_div(ui, sw_s.items.end, sw_s.gap(0)) {
+        sw_div(ui, sw_s.pointer(&pill), sw_s.rounded.full, sw_s.p(0)) {
+            sw_space(ui, 91, 27);
+            sw_clip(ui, (sw_rect){ 0, 0, 91, 27 }, 13)
+                sw_fill_argb(ui, (sw_rect){ 0, 0, 91, 27 }, 0, 0xb3404040);
+            sw_text(ui, 20, 5, "12:30", sw_c.base_content);
+        }
+        if (c->open) {
+            sw_div(ui, sw_s.pointer(&bridge), sw_s.w_px(186), sw_s.h_px(4)) {
+            }
+            sw_div(ui, sw_s.pointer(&menu), sw_s.bg.base_200,
+                   sw_s.bg_opacity(92), sw_s.rounded.xl, sw_s.w_px(186),
+                   sw_s.h_px(60))
+                sw_label(ui, "Menu");
+        }
+    }
+    bool over = told("pill", &pill, 103, 8) | told("bridge", &bridge, 8, 35) |
+                told("menu", &menu, 8, 39);
+    if (over != c->over)
+        printf(over ? "front over\n" : "front left\n");
+    c->over = over;
+    if (!strcmp(c->when, "over"))
+        c->open = over;
+    fflush(stdout);
 }
 #ifdef REOPEN
-/* Take the window down and open it again, as when a monitor goes and comes back.
- * Nothing it draws changes. */
+/* Take the window down and open it again, as when a monitor goes and comes
+ * back. Nothing it draws changes. */
 static struct window *shown;
-static bool reopen(sw_io *io, void *data)
-{
-	static bool done;
-	(void)io;
-	(void)data;
-	if (done)
-		return false;
-	done = true;
-	close_window(shown);
-	open_window(shown);
-	printf("reopened\n");
-	fflush(stdout);
-	return false;
+static bool reopen(sw_io *io, void *data) {
+    static bool done;
+    (void)io;
+    (void)data;
+    if (done)
+        return false;
+    done = true;
+    close_window(shown);
+    open_window(shown);
+    printf("reopened\n");
+    fflush(stdout);
+    return false;
 }
-static void draw_once(sw_ui *ui, void *data)
-{
-	if (!shown) {
-		shown = (struct window *)((char *)ui - offsetof(struct window, ui));
-		sw_every(&shown->run->app_io, 400, reopen);
-	}
-	draw(ui, data);
+static void draw_once(sw_ui *ui, void *data) {
+    if (!shown) {
+        shown = (struct window *)((char *)ui - offsetof(struct window, ui));
+        sw_every(&shown->run->app_io, 400, reopen);
+    }
+    draw(ui, data);
 }
 #define DRAW draw_once
 #else
 #define DRAW draw
 #endif
-int main(int argc, char **argv)
-{
-	struct clock c = { .when = argc > 1 ? argv[1] : "never" };
-	c.open = !strcmp(c.when, "always");
-	return sw_run(&(sw_app){ .name = "front", .width = 202, .height = 120, .draw = DRAW,
-		.state = &c, .style = sw_s.bg.transparent });
+int main(int argc, char **argv) {
+    struct clock c = { .when = argc > 1 ? argv[1] : "never" };
+    c.open = !strcmp(c.when, "always");
+    return sw_run(&(sw_app){ .name = "front",
+                             .width = 202,
+                             .height = 120,
+                             .draw = DRAW,
+                             .state = &c,
+                             .style = sw_s.bg.transparent });
 }
 END
 cat >behind.c <<'END'
 #include "swan.h"
 #include <stdio.h>
-static void draw(sw_ui *ui, void *data)
-{
-	static bool over;
-	sw_pointer p;
-	(void)data;
-	sw_div(ui, sw_s.pointer(&p), sw_s.bg.primary, sw_s.flex_1) { }
-	/* In the clock's own pixels: it is at 200,50. */
-	int x = (int)p.x - 200, y = (int)p.y - 50;
-	if (p.clicked)
-		printf("behind click %d,%d\n", x, y);
-	if (p.wheel_y != 0)
-		printf("behind wheel %d,%d\n", x, y);
-	if (p.over != over)
-		printf(p.over ? "behind over\n" : "behind left\n");
-	over = p.over;
-	fflush(stdout);
+static void draw(sw_ui *ui, void *data) {
+    static bool over;
+    sw_pointer p;
+    (void)data;
+    sw_div(ui, sw_s.pointer(&p), sw_s.bg.primary, sw_s.flex_1) {
+    }
+    /* In the clock's own pixels: it is at 200,50. */
+    int x = (int)p.x - 200, y = (int)p.y - 50;
+    if (p.clicked)
+        printf("behind click %d,%d\n", x, y);
+    if (p.wheel_y != 0)
+        printf("behind wheel %d,%d\n", x, y);
+    if (p.over != over)
+        printf(p.over ? "behind over\n" : "behind left\n");
+    over = p.over;
+    fflush(stdout);
 }
-int main(void)
-{
-	return sw_run(&(sw_app){ .name = "behind", .width = 90, .height = 60, .draw = draw, .style = sw_s.p(0) });
+int main(void) {
+    return sw_run(&(sw_app){ .name = "behind",
+                             .width = 90,
+                             .height = 60,
+                             .draw = draw,
+                             .style = sw_s.p(0) });
 }
 END
 "$root/cli/swan" build front

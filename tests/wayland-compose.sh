@@ -16,21 +16,21 @@ unset SWAN_SHOT SWAN_SHOT_SCALE SWAN_THEME XCOMPOSEFILE XDG_CONFIG_HOME
 cat >fields.c <<'END'
 #include "swan.h"
 #include <stdio.h>
-struct state { char one[32], two[32]; int escapes; };
-static void draw(sw_ui *ui, void *data)
-{
-	struct state *s = data;
-	sw_input(ui, s->one, sizeof s->one);
-	sw_input(ui, s->two, sizeof s->two);
-	s->escapes += sw_shortcut(ui, "escape");
-	printf("[%s] [%s] escapes %d\n", s->one, s->two,
-	       s->escapes);
-	fflush(stdout);
+struct state {
+    char one[32], two[32];
+    int escapes;
+};
+static void draw(sw_ui *ui, void *data) {
+    struct state *s = data;
+    sw_input(ui, s->one, sizeof s->one);
+    sw_input(ui, s->two, sizeof s->two);
+    s->escapes += sw_shortcut(ui, "escape");
+    printf("[%s] [%s] escapes %d\n", s->one, s->two, s->escapes);
+    fflush(stdout);
 }
-int main(void)
-{
-	struct state s = { 0 };
-	return sw_run(&(sw_app){ .name = "fields", .draw = draw, .state = &s });
+int main(void) {
+    struct state s = { 0 };
+    return sw_run(&(sw_app){ .name = "fields", .draw = draw, .state = &s });
 }
 END
 "$root/cli/swan" build fields

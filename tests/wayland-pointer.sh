@@ -17,37 +17,39 @@ unset SWAN_SHOT SWAN_SHOT_SCALE SWAN_THEME SWAN_SHADER_PRESENT
 cat >pad.c <<'END'
 #include "swan.h"
 #include <stdio.h>
-struct view { float x; };
+struct view {
+    float x;
+};
 SW_SHADER(pad,
-	float4 main(SwanFragment f, view v) {
-		return float4(lerp(f.primary, f.accent, v.x), 1);
-	}
+    float4 main(SwanFragment f, view v) { return float4(lerp(f.primary, f.accent, v.x), 1);
+    }
 );
 /* Totals, so the result doesn't depend on how events fall into frames. */
-struct totals { float dx, dy, wheel; int clicks, presses; };
-static void draw(sw_ui *ui, void *data)
-{
-	struct totals *t = data;
-	struct view view = { 0.5f };
-	sw_pointer p;
-	sw_shader(ui, pad, &view, sw_s.w_px(100), sw_s.h_px(100),
-		       sw_s.pointer(&p));
-	t->dx += p.dx;
-	t->dy += p.dy;
-	t->wheel += p.wheel_y;
-	t->clicks += p.clicked;
-	if (sw_btn(ui, "Press", sw_s.w_px(100)))
-		t->presses++;
-	printf("at %g,%g of %gx%g over %d down %d; drag %g,%g wheel %g clicks %d presses %d\n",
-	       p.x, p.y, p.w, p.h, p.over, p.down, t->dx, t->dy,
-	       t->wheel, t->clicks, t->presses);
-	fflush(stdout);
+struct totals {
+    float dx, dy, wheel;
+    int clicks, presses;
+};
+static void draw(sw_ui *ui, void *data) {
+    struct totals *t = data;
+    struct view view = { 0.5f };
+    sw_pointer p;
+    sw_shader(ui, pad, &view, sw_s.w_px(100), sw_s.h_px(100), sw_s.pointer(&p));
+    t->dx += p.dx;
+    t->dy += p.dy;
+    t->wheel += p.wheel_y;
+    t->clicks += p.clicked;
+    if (sw_btn(ui, "Press", sw_s.w_px(100)))
+        t->presses++;
+    printf("at %g,%g of %gx%g over %d down %d; drag %g,%g wheel %g clicks %d "
+           "presses %d\n",
+           p.x, p.y, p.w, p.h, p.over, p.down, t->dx, t->dy, t->wheel,
+           t->clicks, t->presses);
+    fflush(stdout);
 }
-int main(void)
-{
-	struct totals totals = { 0 };
-	sw_app app = { .name = "pad", .draw = draw, .state = &totals };
-	return sw_run(&app);
+int main(void) {
+    struct totals totals = { 0 };
+    sw_app app = { .name = "pad", .draw = draw, .state = &totals };
+    return sw_run(&app);
 }
 END
 "$root/cli/swan" build pad
@@ -98,19 +100,17 @@ sleep .3
 cat >keys.c <<'END'
 #include "swan.h"
 #include <stdio.h>
-static void draw(sw_ui *ui, void *data)
-{
-	int *taps = data;
-	taps[0] += sw_shortcut(ui, "w");
-	taps[1] += sw_shortcut(ui, "left");
-	printf("w %d held %d, left %d held %d\n", taps[0], sw_key_held(ui, "w"),
-	       taps[1], sw_key_held(ui, "left"));
-	fflush(stdout);
+static void draw(sw_ui *ui, void *data) {
+    int *taps = data;
+    taps[0] += sw_shortcut(ui, "w");
+    taps[1] += sw_shortcut(ui, "left");
+    printf("w %d held %d, left %d held %d\n", taps[0], sw_key_held(ui, "w"),
+           taps[1], sw_key_held(ui, "left"));
+    fflush(stdout);
 }
-int main(void)
-{
-	int taps[2] = { 0 };
-	return sw_run(&(sw_app){ .name = "keys", .draw = draw, .state = taps });
+int main(void) {
+    int taps[2] = { 0 };
+    return sw_run(&(sw_app){ .name = "keys", .draw = draw, .state = taps });
 }
 END
 "$root/cli/swan" build keys

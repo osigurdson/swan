@@ -1,6 +1,6 @@
 /* 240x128@picked=1 */
 static const char *const towns[] =
-    {"Banff", "Calgary", "Jasper"};
+    { "Banff", "Calgary", "Jasper" };
 struct counter *c = data;
 
 for (int i = 0; i < 3; i++)

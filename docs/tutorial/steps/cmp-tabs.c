@@ -1,5 +1,5 @@
 /* 240x80@tab=1 */
-static const char *const names[] = {"Day", "Week"};
+static const char *const names[] = { "Day", "Week" };
 struct counter *c = data;
 
 swc_tabs(ui, names, 2, &c->tab);

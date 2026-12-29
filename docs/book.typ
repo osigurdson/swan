@@ -104,7 +104,7 @@ static void draw(sw_ui *ui, void *data) {
 }
 
 int main(void) {
-    struct counter counter = {.clicks = 0};
+    struct counter counter = { .clicks = 0 };
     sw_app app = {
         .width = 240,
         .height = 160,
@@ -130,7 +130,7 @@ app below:
 
 ```c
 int main(void) {
-    struct counter counter = {.clicks = 0};
+    struct counter counter = { .clicks = 0 };
     sw_app app = {
         ...
         .state = &counter, /* State passed to Swan here */
@@ -191,14 +191,14 @@ the `draw` function, one line at a time. The line to edit is highlighted.
 
 #lead[Give the label a new message and save the file. The window updates right away.]
 
-#edit("tutorial/src/hello-edit.c", 14, 19, 15, 720, "hello-edit")
+#edit("tutorial/src/hello-edit.c", 13, 18, 14, 720, "hello-edit")
 
 #heading(level: 3, numbering: none)[2\. Move everything to the left]
 
 #lead[Change `center` to `start` and save. The label and the button move to the left (more on
 layout in the next chapter).]
 
-#edit("tutorial/src/hello-start.c", 14, 19, 14, 720, "hello-start")
+#edit("tutorial/src/hello-start.c", 13, 18, 13, 720, "hello-start")
 
 #heading(level: 3, numbering: none)[3\. Dealing with errors]
 
@@ -208,9 +208,9 @@ compile, the compiler's message appears right in the app's window.
 #lead[To see this for yourself, break the app on purpose. Add the highlighted line, which tries to store
 text in a number, and save.]
 
-#edit("tutorial/hello-error.c", 14, 20, 16, 720, "hello-error")
+#edit("tutorial/hello-error.c", 13, 19, 15, 720, "hello-error")
 
-The message starts with the place to look, line 16 of helloswan.c, and then says what is wrong. The
+The message starts with the place to look, line 15 of helloswan.c, and then says what is wrong. The
 last version that worked is still there behind it. Delete the line and save again, and the message
 goes away.
 
@@ -387,7 +387,7 @@ as the window.
 
 Now put it together. Every file needs the same row, so the row goes in a function of its own:
 
-#listing("tutorial/src/layout-truncate.c", lines: (4, 18), "layout-truncate")
+#listing("tutorial/src/layout-truncate.c", lines: (4, 16), "layout-truncate")
 
 #shot("layout-truncate", 720, scale: 0.3)[`layout-truncate.c`: the second name is cut, and the sizes line up]
 
@@ -458,7 +458,7 @@ instead, so that they are the same width. Then what is between them has to be in
 `sw_s.text.right` puts the text at the right of its label. The same idea works when the outer
 parts are divs with several things in them. Here is a real panel:
 
-#listing("tutorial/src/layout.c", lines: (8, 24), "layout")
+#listing("tutorial/src/layout.c", lines: (7, 22), "layout")
 
 #shot("layout", 1320)[`layout.c`: the clock stays centered]
 
@@ -904,7 +904,7 @@ struct counter {
 };
 
 /* ...and in main: */
-struct counter counter = {.volume = 40};
+struct counter counter = { .volume = 40 };
 ```
 
 == Was it clicked?
@@ -1133,7 +1133,7 @@ These examples need a few more things in the struct:
     float x, y;
 
 /* ...and in main: */
-struct counter counter = {.volume = 40, .guests = 2};
+struct counter counter = { .volume = 40, .guests = 2 };
 ```
 
 == Toggle
@@ -1224,7 +1224,7 @@ A stat is one number that matters, with a title above it and a note below. `swc_
 - `swc_waveform` draws audio samples from −1 to 1. Add `sw_s.dotted` for a
   grid of dots and `sw_s.filled` to mirror each column around zero.
 
-#listing("tutorial/src/widgets-components.c", lines: (18, 30), "widgets-components")
+#listing("tutorial/src/widgets-components.c", lines: (17, 29), "widgets-components")
 
 #shot("widgets-components", 1320)[`widgets-components.c`: icons, a graph and two waveforms]
 
@@ -1285,9 +1285,9 @@ the app draw again.
 #lead[The clock builds a _candidate_ state, compares it with the current one, and copies it over only if
 they differ. Its timer runs four times a second, but it redraws only when the time or date changes.]
 
-#listing("tutorial/src/clock.c", lines: (11, 26), "clock")
+#listing("tutorial/src/clock.c", lines: (11, 25), "clock")
 
-#listing("tutorial/src/clock.c", lines: (39, 43), "clock-start")
+#listing("tutorial/src/clock.c", lines: (37, 40), "clock-start")
 
 #shot("clock", 720)[`clock.c`]
 
@@ -1300,9 +1300,9 @@ This example reads RAM with one function, `swansys_read_memory`.
 #lead[The callback compares only the whole percentage the window shows, so the window redraws when that
 number changes and not on every read. Until the first successful read, `draw` shows dashes.]
 
-#listing("tutorial/src/memory.c", lines: (11, 25), "memory-tick")
+#listing("tutorial/src/memory.c", lines: (11, 24), "memory-tick")
 
-#listing("tutorial/src/memory.c", lines: (27, 39), "memory-draw")
+#listing("tutorial/src/memory.c", lines: (26, 37), "memory-draw")
 
 #shot("memory", 720, scale: 0.4)[`memory.c`: RAM as a percentage and a bar]
 
@@ -1313,7 +1313,7 @@ counters with `swansys_read_cpu`. On the second, it can say how much of the inte
 spent busy. Until `ready` is true there is no percentage to show, and drawing zero would claim the
 CPU was idle. The window shows dashes until then.]
 
-#listing("listings/readings.c", lines: (11, 18), "readings-tick")
+#listing("listings/readings.c", lines: (11, 17), "readings-tick")
 
 #shot("readings", 540, scale: 0.4)[`readings.c` after the second reading: CPU and RAM]
 
@@ -1375,7 +1375,7 @@ function calls and don't use the ring.
 This app shows what `ping` prints, as it prints it. `popen` starts the command and gives us a pipe
 to read from:
 
-#listing("listings/ping.c", lines: (7, 32), "ping")
+#listing("listings/ping.c", lines: (7, 30), "ping")
 
 There is no timer. The app sleeps until `ping` prints something. Two rules follow from how the ring works:
 
@@ -1413,13 +1413,12 @@ rest:
 ```c
 static const char *const formats[] = { "STD", "FIX", "SCI" };
 
-static void start(sw_io *io, void *data)
-{
-	struct calc *c = data;
+static void start(sw_io *io, void *data) {
+    struct calc *c = data;
 
-	sw_keep_choice(io, "format", formats, 3, &c->prefs.format);
-	sw_keep_int(io, "places", &c->prefs.places, 0, 11);
-	sw_keep_bool(io, "radians", &c->prefs.radians);
+    sw_keep_choice(io, "format", formats, 3, &c->prefs.format);
+    sw_keep_int(io, "places", &c->prefs.places, 0, 11);
+    sw_keep_bool(io, "radians", &c->prefs.radians);
 }
 ```
 
@@ -2017,8 +2016,12 @@ struct counter {
 };
 
 /* ...and in main: */
-struct counter counter = {.volume = 40, .bass = 70,
-                          .x = 0.3, .y = 0.6};
+struct counter counter = {
+    .volume = 40,
+    .bass = 70,
+    .x = 0.3,
+    .y = 0.6,
+};
 ```
 
 == A control made of controls

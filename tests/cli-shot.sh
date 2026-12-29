@@ -17,26 +17,24 @@ cat >pad.c <<'C'
 
 static char text[32];
 
-static void draw(sw_ui *ui, void *state)
-{
-	(void)state;
-	sw_input(ui, text, sizeof text, sw_s.autofocus);
-	if (sw_input_submitted(ui))
-		printf("entered %s\n", text);
-	sw_div(ui, sw_s.flex_row) {
-		if (sw_btn(ui, "Clear", sw_s.w_px(100)))
-			text[0] = 0;
-		if (sw_btn(ui, "Pi", sw_s.w_px(100)))
-			sw_input_insert(ui, "3.14");
-	}
-	if (sw_shortcut(ui, "ctrl+s"))
-		printf("saved %s in %d x %d\n", text, sw_window_rect(ui).w,
-		       sw_window_rect(ui).h);
+static void draw(sw_ui *ui, void *state) {
+    (void)state;
+    sw_input(ui, text, sizeof text, sw_s.autofocus);
+    if (sw_input_submitted(ui))
+        printf("entered %s\n", text);
+    sw_div(ui, sw_s.flex_row) {
+        if (sw_btn(ui, "Clear", sw_s.w_px(100)))
+            text[0] = 0;
+        if (sw_btn(ui, "Pi", sw_s.w_px(100)))
+            sw_input_insert(ui, "3.14");
+    }
+    if (sw_shortcut(ui, "ctrl+s"))
+        printf("saved %s in %d x %d\n", text, sw_window_rect(ui).w,
+               sw_window_rect(ui).h);
 }
 
-int main(void)
-{
-	return sw_run(&(sw_app){.width = 300, .height = 100, .draw = draw});
+int main(void) {
+    return sw_run(&(sw_app){ .width = 300, .height = 100, .draw = draw });
 }
 C
 
@@ -50,7 +48,7 @@ if grep '^swan: pad' err; then exit 1; fi
 
 # "Pi" ends at 8 + 100 + 8 + 100, and the window's padding is at 192.
 "$swan" shot pad --size 200x90 >out 2>err
-grep -q 'pad.c:15: "Pi" is 24 px past the right of the div around it$' err
+grep -q 'pad.c:14: "Pi" is 24 px past the right of the div around it$' err
 
 for wrong in '--click Nothing' '--key nokey' '--size 20'; do
 	# shellcheck disable=SC2086

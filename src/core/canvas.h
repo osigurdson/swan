@@ -13,26 +13,26 @@
 
 /* Premultiplied ARGB8888, as wl_shm expects; stride is width * 4. */
 struct rect {
-	int x, y, w, h;
+    int x, y, w, h;
 };
 
 /* How round each corner is, in pixels. */
 enum { TOP_LEFT, TOP_RIGHT, BOTTOM_RIGHT, BOTTOM_LEFT };
 struct corners {
-	float at[4];
+    float at[4];
 };
 
 struct canvas {
-	uint32_t *pixels;
-	int width, height;
-	bool limited; /* restrict writes to the damaged rectangle */
-	struct rect limit;
-	/* While clipped, drawing only shows inside clip, a rectangle with
-	 * corners rounded to clip_corners, with antialiased edges. Those must
-	 * fit, as canvas_fit makes them. */
-	bool clipped;
-	struct rect clip;
-	struct corners clip_corners;
+    uint32_t *pixels;
+    int width, height;
+    bool limited; /* restrict writes to the damaged rectangle */
+    struct rect limit;
+    /* While clipped, drawing only shows inside clip, a rectangle with
+     * corners rounded to clip_corners, with antialiased edges. Those must
+     * fit, as canvas_fit makes them. */
+    bool clipped;
+    struct rect clip;
+    struct corners clip_corners;
 };
 
 /* Scale is in 120ths, as wp_fractional_scale_v1 reports it: 120 is 1x, 180 is
@@ -45,7 +45,7 @@ struct rect scale_rect(struct rect r, unsigned scale120);
 struct rect canvas_bounds(const struct canvas *canvas, struct rect r);
 /* Paint one pixel, covered from 0 to 1. It must be inside canvas_bounds. */
 void canvas_blend(struct canvas *canvas, int x, int y, uint32_t argb,
-		  float coverage);
+                  float coverage);
 
 /* Colours passed in are straight (not premultiplied) 0xAARRGGBB. */
 void canvas_clear(struct canvas *canvas, uint32_t argb);
@@ -65,20 +65,20 @@ struct rect canvas_row(struct rect r, struct corners corners, int y);
 /* A filled rectangle with rounded corners that fit, or are a little less round
  * than those of a box around it. Edges are antialiased. */
 void canvas_fill_corners(struct canvas *canvas, struct rect r,
-			 struct corners corners, uint32_t argb);
+                         struct corners corners, uint32_t argb);
 /* The same radius for all, as far as it fits. */
 void canvas_fill_rounded(struct canvas *canvas, struct rect r, float radius,
-			 uint32_t argb);
+                         uint32_t argb);
 /* An outline drawn inside r, thickness pixels wide. */
 void canvas_outline(struct canvas *canvas, struct rect r, int thickness,
-		    uint32_t argb);
+                    uint32_t argb);
 
 /* A line with round ends, and part of the ring that just fits in r, from and to
  * in turns clockwise from the top. thickness is in pixels. Antialiased. */
 void canvas_line(struct canvas *canvas, float x1, float y1, float x2, float y2,
-		 float thickness, uint32_t argb);
+                 float thickness, uint32_t argb);
 void canvas_arc(struct canvas *canvas, struct rect r, float thickness,
-		float from, float to, uint32_t argb);
+                float from, float to, uint32_t argb);
 
 /* Decode one UTF-8 character from *text and advance past it. Invalid bytes
  * decode as U+FFFD, one byte at a time. Returns 0 at the end of the string. */
@@ -86,8 +86,8 @@ uint32_t utf8_next(const char **text);
 
 /* One line of text that has to fit in room pixels. */
 struct text_line {
-	const char *start, *end; /* without the spaces it broke at */
-	int width;
+    const char *start, *end; /* without the spaces it broke at */
+    int width;
 };
 /* Take a line off text. It ends at a \n, or as in a browser after a space or a
  * hyphen inside a word. A word too long for the room sticks out. text becomes
@@ -95,13 +95,13 @@ struct text_line {
  * to put the caret: a long word is broken, and a \n at the end starts a line.
  * That is when tab isn't 0: how many columns apart its tab stops are. */
 struct text_line canvas_next_line(const struct tiny_font *font,
-				  const char **text, int room, int tab);
+                                  const char **text, int room, int tab);
 /* The column after the character c at this one. */
 int canvas_next_column(uint32_t c, int column, int tab);
 
 /* Text at the font's current size. y is the baseline. */
 int canvas_text_width(const struct tiny_font *font, const char *text);
 void canvas_text(struct canvas *canvas, struct tiny_font *font, int x, int y,
-		 const char *text, uint32_t argb);
+                 const char *text, uint32_t argb);
 
 #endif

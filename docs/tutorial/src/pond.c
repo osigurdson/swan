@@ -19,8 +19,7 @@ SW_SHADER(pond,
 static void draw(sw_ui *ui, void *data) {
     struct pond *s = data;
     sw_pointer p;
-    sw_shader(ui, pond, s, sw_s.flex_1, sw_s.rounded.xl,
-              sw_s.pointer(&p));
+    sw_shader(ui, pond, s, sw_s.flex_1, sw_s.rounded.xl, sw_s.pointer(&p));
     if (p.clicked) {
         s->x = (2 * p.x - p.w) / p.h;
         s->y = (2 * p.y - p.h) / p.h;
@@ -35,7 +34,7 @@ static void draw(sw_ui *ui, void *data) {
 }
 
 int main(void) {
-    struct pond pond = {.dropped = -9, .rings = 30}; /* calm at first */
+    struct pond pond = { .dropped = -9, .rings = 30 }; /* calm at first */
     sw_app app = {
         .name = "pond",
         .width = 480,

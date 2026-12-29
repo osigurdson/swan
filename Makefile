@@ -487,8 +487,11 @@ compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(SYSTEM_SOURCES) $(wildcard
 	printf '\n]\n'; } > $@
 	@echo "wrote $@"
 
-# tiny-font.c keeps mib's formatting so it stays easy to compare with mib.
-FORMAT_FILES := $(SYSTEM_SOURCES) $(wildcard src/system/*.h) include/swan-system.h src/core/swan.c src/core/dock.c src/core/io.c src/core/keep.c src/core/surface.c src/core/desktop.c src/core/clipboard.c src/core/compose.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c cli/templates/starter.c cli/templates/hot-host.c cli/templates/shader-runtime.c cli/templates/shader-runtime.h cli/templates/shader-present.h $(wildcard src/components/*.c) $(COMPONENT_HEADERS) $(filter-out src/core/tiny-font.h,$(wildcard src/core/*.h)) include/swan.h $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c) $(wildcard tests/*-test.c) tests/golden.c tests/golden.h
+# tiny-font.c keeps mib's formatting so it stays easy to compare with mib. The book's
+# pond-start.c is a shader that clang-format would join up. swan-icons.h is generated.
+FORMAT_FILES := $(filter-out src/core/tiny-font.% include/swan-icons.h docs/tutorial/src/pond-start.c, \
+	$(wildcard include/*.h src/*/*.c src/*/*.h cli/templates/*.c cli/templates/*.h tests/*.c tests/*.h \
+	docs/listings/*.c docs/tutorial/*.c docs/tutorial/src/*.c) $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c))
 format:
 	$(CLANG_FORMAT) -i $(FORMAT_FILES)
 format-check:
