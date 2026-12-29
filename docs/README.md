@@ -5,14 +5,16 @@
 ## Rebuild
 
 Run these commands from the repository root with the normal Swan build
-dependencies, Python 3, Pillow and pdfLaTeX installed.
+dependencies, Python 3, Pillow and [Typst](https://typst.app) installed.
 
 ```sh
 python3 docs/figures.py
 cd docs
-pdflatex -halt-on-error book.tex
-pdflatex -halt-on-error book.tex
+typst compile --root .. --font-path fonts book.typ
 ```
+
+`book.typ` is the text and `book-style.typ` the look. The fonts that Typst doesn’t have
+built in are in `fonts/`, with their licenses.
 
 The figure script compiles the examples in `tutorial/src/` and `listings/`
 with Swan’s headless frame code in `tutorial/shot.c`. It also draws the short
