@@ -40,7 +40,7 @@ PROTOCOL_HEADERS := $(PROTOCOLS:%=$(GEN)/%-client-protocol.h)
 PROTOCOL_OBJECTS := $(PROTOCOLS:%=$(OBJ)/%-protocol.o)
 
 LIB := $(BUILD)/libswan.a
-SOURCES := src/core/swan.c src/core/dock.c src/core/io.c src/core/keep.c src/core/surface.c src/core/desktop.c src/core/shot.c src/core/clipboard.c src/core/compose.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
+SOURCES := src/core/swan.c src/core/dock.c src/core/io.c src/core/keep.c src/core/surface.c src/core/img.c src/core/picture.c src/core/desktop.c src/core/shot.c src/core/clipboard.c src/core/compose.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
 # The part of liburing that src/core/io.c uses, compiled in (third_party/liburing).
 URING := third_party/liburing
 URING_SOURCES := $(URING)/setup.c $(URING)/queue.c $(URING)/register.c
@@ -52,7 +52,8 @@ COMPONENTS := $(wildcard src/components/*.c)
 SYSTEM_SOURCES := $(wildcard src/system/*.c)
 SYSTEM_OBJECTS := $(SYSTEM_SOURCES:src/system/%.c=$(OBJ)/system-%.o)
 PUBLIC_HEADERS := include/swan.h include/swan-system.h include/swan-icons.h
-HEADERS := include/swan.h $(wildcard src/core/*.h) $(COMPONENT_HEADERS) $(URING_HEADERS)
+STB := third_party/stb
+HEADERS := include/swan.h $(wildcard src/core/*.h) $(COMPONENT_HEADERS) $(URING_HEADERS) $(STB)/stb_image.h
 SYSTEM_HEADERS := include/swan-system.h $(wildcard src/system/*.h)
 FONT_SOURCE := $(GEN)/font-default.c
 LIB_OBJECTS := $(SOURCES:src/core/%.c=$(OBJ)/%.o) $(COMPONENTS:src/components/%.c=$(OBJ)/component-%.o) \
@@ -62,7 +63,7 @@ LIB_OBJECTS := $(SOURCES:src/core/%.c=$(OBJ)/%.o) $(COMPONENTS:src/components/%.
 $(LIB_OBJECTS) $(SYSTEM_OBJECTS): CFLAGS += -ffunction-sections -fdata-sections
 # Keep the installed CLI templates independent of the checkout galleries.
 CLI_EXAMPLES := blink battery cpu monitor dashboard search
-EXAMPLES := $(CLI_EXAMPLES) counter cards departures swatches packing controls components player bar
+EXAMPLES := $(CLI_EXAMPLES) counter cards departures swatches packing controls components player bar pictures
 SHOWCASE := dashboard processes daw editor glow fractal nebula sparks shaders swan swan-monitor swan-themes
 SWAN_CLI := cli/swan
 
@@ -90,7 +91,7 @@ $(OBJ)/canvas.o: private CFLAGS += -ftree-vectorize
 $(OBJ)/canvas.o: Makefile
 
 $(OBJ)/%.o: src/core/%.c $(HEADERS) $(PROTOCOL_HEADERS) | $(OBJ)
-	$(CC) $(CFLAGS) -Iinclude -Isrc/core -I$(GEN) $(URING_CFLAGS) $(WAYLAND_CFLAGS) -c -o $@ $<
+	$(CC) $(CFLAGS) -Iinclude -Isrc/core -I$(GEN) -I$(STB) $(URING_CFLAGS) $(WAYLAND_CFLAGS) -c -o $@ $<
 
 # Vendored code, so its warnings aren't ours to fix.
 $(OBJ)/uring-%.o: $(URING)/%.c $(URING_HEADERS) | $(OBJ)
@@ -135,7 +136,7 @@ examples-release:
 # These need slangc and a working Vulkan device, unlike the CPU test suite, and
 # test-presentation needs sway too. Try make -j4 test-presentation.
 SHADER_TESTS := cli-shaders cli-project-shaders
-WAYLAND_TESTS := wayland-shaders wayland-layers wayland-pointer wayland-fps wayland-themes wayland-keep wayland-compose wayland-desktop wayland-copy wayland-transparent wayland-dock wayland-max-size
+WAYLAND_TESTS := wayland-shaders wayland-layers wayland-pointer wayland-fps wayland-themes wayland-keep wayland-compose wayland-desktop wayland-copy wayland-transparent wayland-dock wayland-max-size wayland-img
 .PHONY: $(SHADER_TESTS) $(WAYLAND_TESTS) test-volume
 test-shaders: $(SHADER_TESTS)
 test-presentation: $(WAYLAND_TESTS)
@@ -200,7 +201,7 @@ DIST_FILES := $(DIST)/lib/libswan.a $(DIST)/swan.h $(DIST)/swan-system.h $(DIST)
 	$(CLI_EXAMPLES:%=$(DIST)/examples/%.c) \
 	$(DIST)/licenses/LICENSE $(DIST)/licenses/OFL.txt $(DIST)/licenses/NERD-FONTS-LICENSE.txt \
 	$(DIST)/licenses/THEMES-LICENSES.txt $(DIST)/licenses/LUCIDE-LICENSE.txt \
-	$(DIST)/licenses/LIBURING-LICENSE.txt \
+	$(DIST)/licenses/LIBURING-LICENSE.txt $(DIST)/licenses/STB-LICENSE.txt \
 	$(DIST)/VERSION
 dist:
 	@$(MAKE) --no-print-directory BUILD=$(BUILD)/dist-build DIST=$(DIST) OPT="$(DIST_OPT)" dist-files
@@ -219,12 +220,12 @@ $(DIST)/%.h: include/%.h
 # The objects tell it which internal names to make static: everything global
 # but sw_*, the same rule libswan.a enforces with objcopy.
 AMALGAMATION_SOURCES := $(PROTOCOLS:%=$(GEN)/%-protocol.c) $(FONT_SOURCE) $(SOURCES) $(COMPONENTS) $(SYSTEM_SOURCES) $(URING_SOURCES)
-SWAN_LICENSES := LICENSE fonts/OFL.txt fonts/NERD-FONTS-LICENSE.txt third_party/themes/THEMES-LICENSES.txt $(URING)/LICENSE
+SWAN_LICENSES := LICENSE fonts/OFL.txt fonts/NERD-FONTS-LICENSE.txt third_party/themes/THEMES-LICENSES.txt $(URING)/LICENSE $(STB)/LICENSE
 $(DIST)/swan.c: tools/amalgamate.py $(AMALGAMATION_SOURCES) $(HEADERS) $(SYSTEM_HEADERS) $(PROTOCOL_HEADERS) \
 		$(LIB_OBJECTS) $(SYSTEM_OBJECTS) $(SWAN_LICENSES) $(DIST)/VERSION
 	@mkdir -p $(@D)
 	$(PYTHON) tools/amalgamate.py $@.tmp $(SWAN_VERSION) "$$(sed -n 's/^commit=//p' $(DIST)/VERSION)" \
-		--include src/core src/system src/components $(GEN) $(URING) $(URING)/include --hide $(LIB_OBJECTS) $(SYSTEM_OBJECTS) --license $(SWAN_LICENSES) \
+		--include src/core src/system src/components $(GEN) $(STB) $(URING) $(URING)/include --hide $(LIB_OBJECTS) $(SYSTEM_OBJECTS) --license $(SWAN_LICENSES) \
 		--sources $(AMALGAMATION_SOURCES)
 	mv $@.tmp $@
 
@@ -246,6 +247,8 @@ $(DIST)/licenses/THEMES-LICENSES.txt: third_party/themes/THEMES-LICENSES.txt
 $(DIST)/licenses/LUCIDE-LICENSE.txt: third_party/lucide/LICENSE
 	install -Dm644 $< $@
 $(DIST)/licenses/LIBURING-LICENSE.txt: $(URING)/LICENSE
+	install -Dm644 $< $@
+$(DIST)/licenses/STB-LICENSE.txt: $(STB)/LICENSE
 	install -Dm644 $< $@
 $(DIST)/licenses/%: fonts/%
 	install -Dm644 $< $@
@@ -353,7 +356,7 @@ check-gc: dist
 		$(CC) -std=c11 -O2 -I$(DIST) -o $(BUILD)/gc-$$e $$source $(AMALGAMATION_O) \
 			$(WAYLAND_LIBS) -lm -Wl,--gc-sections; \
 		found=$$($(NM) --defined-only $(BUILD)/gc-$$e | \
-			awk '$$3 ~ /^(children_update|sw_(graph_with|waveform_with)|sw_sys_.*|(sw_)?keep_.*|desk_.*|(sw_)?dock_.*|act|act_.*|ui_report_overflow|ui_find_text|sw__shot_tools)$$/ {print $$3}' | sort | paste -sd ' ' -); \
+			awk '$$3 ~ /^(children_update|sw_(graph_with|waveform_with)|sw_sys_.*|(sw_)?keep_.*|desk_.*|(sw_)?dock_.*|act|act_.*|ui_report_overflow|ui_find_text|sw__shot_tools|(sw_)?img_.*|picture_.*|stbi_.*)$$/ {print $$3}' | sort | paste -sd ' ' -); \
 		if [ "$$found" != "$$expected" ]; then \
 			echo "check: $$e linked [$$found], expected [$$expected]"; exit 1; \
 		fi; \
@@ -381,7 +384,7 @@ check: $(LIB) check-gc
 	done
 	@echo "check: system readers link independently in both builds"
 	@NM='$(NM)' CC='$(CC)' bash tests/components-link.sh $(BUILD)/components '$(WAYLAND_LIBS)' $(LIB) $(AMALGAMATION_O) \
-		-- $(COMPONENTS:src/components/%.c=$(OBJ)/component-%.o)
+		-- $(COMPONENTS:src/components/%.c=$(OBJ)/component-%.o) $(OBJ)/img.o
 	@# sw_waveform's copy of sw_s and the app's, and none from other components.
 	@$(CC) -std=c11 -O2 -ffunction-sections -fdata-sections -Iinclude -o $(BUILD)/gc-archive \
 		tests/gc-waveform.c $(LIB) $(WAYLAND_LIBS) -lm -Wl,--gc-sections
@@ -401,8 +404,9 @@ check: $(LIB) check-gc
 TEST_SOURCES := tests/text-test.c src/core/canvas.c src/core/tiny-font.c $(FONT_SOURCE)
 $(TEST_BIN)/text-test: $(TEST_SOURCES) $(HEADERS) $(TEST_BIN)/stb.o | $(TEST_BIN)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Isrc/core -Ithird_party/stb -o $@ $(TEST_SOURCES) $(TEST_BIN)/stb.o -lm
+# Its JPEG writer shifts bits out of an int on purpose.
 $(TEST_BIN)/stb.o: tests/stb.c | $(TEST_BIN)
-	$(CC) -O2 -w $(TEST_SANITIZE) -Ithird_party/stb -c -o $@ $<
+	$(CC) -O2 -w $(TEST_SANITIZE) -fno-sanitize=shift -Ithird_party/stb -c -o $@ $<
 
 # ui-test renders whole apps into memory: layout, themes and widgets.
 UI_SOURCES := $(COMPONENTS) src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c \
@@ -427,6 +431,13 @@ SHOT_SOURCES := tests/shot-test.c $(SOURCES) src/components/btn.c $(FONT_SOURCE)
 $(TEST_BIN)/shot-test: $(SHOT_SOURCES) $(HEADERS) $(PROTOCOL_HEADERS) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o | $(TEST_BIN)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -Isrc/core -I$(GEN) -Ithird_party/stb $(URING_CFLAGS) $(WAYLAND_CFLAGS) \
 		-o $@ $(SHOT_SOURCES) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o $(WAYLAND_LIBS) -lm
+
+# Pictures: what they look like, broken ones, and the thread that reads them.
+# It includes img.c. Its own picture is embedded from the root of the project.
+IMG_TEST_SOURCES := tests/img-test.c tests/golden.c $(filter-out src/core/img.c,$(SOURCES)) $(FONT_SOURCE)
+$(TEST_BIN)/img-test: $(IMG_TEST_SOURCES) src/core/img.c $(HEADERS) tests/golden.h $(PROTOCOL_HEADERS) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o | $(TEST_BIN)
+	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -Isrc/core -I$(GEN) -I$(STB) $(URING_CFLAGS) $(WAYLAND_CFLAGS) \
+		-o $@ $(IMG_TEST_SOURCES) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o $(WAYLAND_LIBS) -lm -pthread
 
 # Timers, reads and watches on a real ring, without a window.
 $(TEST_BIN)/io-test: tests/io-test.c src/core/io.c $(HEADERS) $(URING_OBJECTS) | $(TEST_BIN)
@@ -454,7 +465,7 @@ $(TEST_BIN)/system-test: tests/system-test.c tests/fake-libs.h $(SYSTEM_SOURCES)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -DSWAN_PULSE_LIBRARY='"./fake.so"' -DSWAN_SYSTEMD_LIBRARY='"./fake.so"' -DSWAN_PROC_ROOT='"proc"' -DSWAN_BLOCK_ROOT='"block"' -DSWAN_POWER_ROOT='"power"' \
 		-DSWAN_HWMON_ROOT='"hwmon"' -DSWAN_BACKLIGHT_ROOT='"backlight"' -o $@ tests/system-test.c $(SYSTEM_SOURCES)
 
-test: $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/keep-test $(TEST_BIN)/compose-test $(TEST_BIN)/theme-test $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/shot-test $(EXAMPLE_TEST_BINS)
+test: $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/keep-test $(TEST_BIN)/compose-test $(TEST_BIN)/theme-test $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/shot-test $(TEST_BIN)/img-test $(EXAMPLE_TEST_BINS)
 	@sh tests/cli-help.sh
 	@sh tests/hot-reload.sh
 	@sh tests/cli-install.sh
@@ -470,10 +481,12 @@ test: $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/keep-test $(TEST_B
 	$(TEST_BIN)/shot-test $(TEST_BIN)/shot.png
 	$(TEST_BIN)/text-test tests/golden $(TEST_BIN)
 	$(TEST_BIN)/ui-test tests/golden $(TEST_BIN)
+	$(TEST_BIN)/img-test tests/golden $(TEST_BIN)
 	@for t in $(EXAMPLE_TEST_BINS); do $(EXAMPLE_ENV) $$t || exit 1; done
-golden: $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(EXAMPLE_TEST_BINS)
+golden: $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/img-test $(EXAMPLE_TEST_BINS)
 	SWAN_UPDATE_GOLDEN=1 $(TEST_BIN)/text-test tests/golden $(TEST_BIN)
 	SWAN_UPDATE_GOLDEN=1 $(TEST_BIN)/ui-test tests/golden $(TEST_BIN)
+	SWAN_UPDATE_GOLDEN=1 $(TEST_BIN)/img-test tests/golden $(TEST_BIN)
 	@for t in $(EXAMPLE_TEST_BINS); do SWAN_UPDATE_GOLDEN=1 $(EXAMPLE_ENV) $$t; done
 
 # compile_commands.json tells clangd (and other editor tooling) the include paths and
@@ -483,7 +496,7 @@ compile-commands: compile_commands.json
 compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(SYSTEM_SOURCES) $(wildcard tests/*.c src/components/*.c)
 	@{ echo '['; sep=''; \
 	for f in $(SOURCES) $(SYSTEM_SOURCES); do \
-		printf '%b  {"directory": "%s", "file": "%s", "command": "%s %s -Iinclude -Isrc/core -I$(GEN) $(URING_CFLAGS) -c %s"}' \
+		printf '%b  {"directory": "%s", "file": "%s", "command": "%s %s -Iinclude -Isrc/core -I$(GEN) -I$(STB) $(URING_CFLAGS) -c %s"}' \
 			"$$sep" '$(CURDIR)' "$$f" '$(CC)' '$(COMPILE_CFLAGS)' "$$f"; sep=',\n'; \
 	done; \
 	for f in $(wildcard tests/*.c); do \

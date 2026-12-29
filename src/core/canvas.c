@@ -278,16 +278,40 @@ void canvas_blit(struct canvas *canvas, struct rect r, const uint32_t *pixels) {
     for (int y = area.y; y < area.y + area.h; y++) {
         const uint32_t *src = pixels + (size_t)(y - r.y) * r.w + (area.x - r.x);
         uint32_t *dst = canvas->pixels + (size_t)y * canvas->width + area.x;
-        if (canvas->clipped && canvas_rounded(canvas->clip_corners)) {
-            for (int x = 0; x < area.w; x++)
-                canvas_blend(canvas, area.x + x, y, src[x], 1);
-            continue;
-        }
+        /* Only near the corners does the clip need working out. */
+        int left = area.x, right = area.x + area.w;
+        if (canvas->clipped)
+            whole_run(canvas->clip, canvas->clip_corners, y, &left, &right);
+        left -= area.x;
+        right -= area.x;
         for (int x = 0; x < area.w; x++) {
             uint32_t color = src[x];
+            if (x < left || x >= right) {
+                canvas_blend(canvas, area.x + x, y, color, 1);
+                continue;
+            }
             dst[x] = (color >> 24) == 255
                          ? color
                          : over(premultiply(color, 255), dst[x]);
+        }
+    }
+}
+
+static int nearest(float at, int size) {
+    return at < 0 ? 0 : at >= (float)size ? size - 1 : (int)at;
+}
+
+void canvas_stretch(struct canvas *canvas, struct rect r,
+                    const uint32_t *pixels, struct stretch from) {
+    struct rect area = canvas_bounds(canvas, r);
+
+    for (int y = area.y; y < area.y + area.h; y++) {
+        float down = from.y + ((float)(y - r.y) + 0.5f) * from.step_y;
+        const uint32_t *row =
+            pixels + (size_t)nearest(down, from.h) * (size_t)from.w;
+        for (int x = area.x; x < area.x + area.w; x++) {
+            float across = from.x + ((float)(x - r.x) + 0.5f) * from.step_x;
+            canvas_blend(canvas, x, y, row[nearest(across, from.w)], 1);
         }
     }
 }

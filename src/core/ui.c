@@ -1701,6 +1701,112 @@ void sw_custom_with(sw_ui *ui, const sw_drawing *drawing,
     l->min_w = l->min_h = 0;
 }
 
+/* Pictures, for img.c. */
+
+int sw__add_image(sw_ui *ui, const struct image_node *image,
+                  const sw_style *styles, int count) {
+    check_frame(ui, "sw_img");
+    int id = add_node(ui, K_CUSTOM, "sw_img");
+    apply_styles(ui, id, styles, count, "sw_img");
+    struct node *n = &ui->nodes[id];
+    if (!n->identity)
+        n->identity = identity(ui, "sw_img", K_CUSTOM);
+    n->paint = image->paint;
+    n->bytes = image->bytes;
+    n->data_at = arena_push(ui, image->data, image->bytes);
+    n->fills = true;
+    return id;
+}
+
+/* How the width of an image is decided, or its height. */
+enum image_side {
+    IMAGE_OPEN,  /* by the picture */
+    IMAGE_GIVEN, /* by a style, in pixels */
+    IMAGE_FROM_LAYOUT,
+};
+
+static enum image_side image_side(sw_ui *ui, int id, bool across) {
+    struct layout_node *l = &ui->layout[id];
+    const struct layout_node *p = &ui->layout[l->parent];
+    unsigned char *mode = across ? &l->w_mode : &l->h_mode;
+    unsigned both = across ? 1 << LAYOUT_LEFT | 1 << LAYOUT_RIGHT
+                           : 1 << LAYOUT_TOP | 1 << LAYOUT_BOTTOM;
+
+    if (p->columns && across && *mode == LAYOUT_AUTO && !l->absolute)
+        *mode = LAYOUT_FULL; /* the cell */
+    if (l->absolute && *mode == LAYOUT_AUTO && (l->pin & both) == both)
+        return IMAGE_FROM_LAYOUT;
+    if (!l->absolute && !p->columns && l->grow > 0) {
+        if ((p->dir == LAYOUT_ROW) == across)
+            return IMAGE_FROM_LAYOUT;
+        /* One that fills a stack is as wide as the stack too. */
+        if (across && *mode == LAYOUT_AUTO && p->items == LAYOUT_STRETCH)
+            return IMAGE_FROM_LAYOUT;
+    }
+    if (*mode == LAYOUT_FIXED)
+        return IMAGE_GIVEN;
+    return *mode == LAYOUT_FULL ? IMAGE_FROM_LAYOUT : IMAGE_OPEN;
+}
+
+bool sw__image_is_sized(sw_ui *ui, int id) {
+    return image_side(ui, id, true) != IMAGE_OPEN &&
+           image_side(ui, id, false) != IMAGE_OPEN;
+}
+
+/* w and h are the picture's. What the layout decides is as it was in the last
+ * frame, and as with sw_space, swan draws again if that has changed. */
+void sw__size_image(sw_ui *ui, int id, float w, float h) {
+    struct layout_node *l = &ui->layout[id];
+    struct node *n = &ui->nodes[id];
+    enum image_side across = image_side(ui, id, true);
+    enum image_side down = image_side(ui, id, false);
+    float shape = h / w;
+
+    if (across == IMAGE_FROM_LAYOUT || down == IMAGE_FROM_LAYOUT) {
+        int at = previous(ui, &ui->size_lookup, ui->size_count, size_id,
+                          n->identity);
+        n->sized = true;
+        n->told_w = at >= 0 ? ui->sizes[at].w : 0;
+        n->told_h = at >= 0 ? ui->sizes[at].h : 0;
+    }
+    if (across == IMAGE_OPEN && down == IMAGE_OPEN) {
+        /* As it is, but no wider than its room: max-w-full. */
+        int room = l->absolute ? 0 : sw_div_rect(ui).w;
+        l = &ui->layout[id];
+        if (room > 0)
+            w = fminf(w, (float)room);
+        w = layout_limit_w(l, w);
+        h = w * shape;
+        if (layout_limit_h(l, h) < h) {
+            h = layout_limit_h(l, h);
+            w = h / shape;
+        }
+    } else if (down == IMAGE_OPEN) {
+        if (across == IMAGE_GIVEN)
+            w = layout_limit_w(l, l->w);
+        else if (n->told_w > 0)
+            w = (float)n->told_w;
+        h = w * shape;
+    } else if (across == IMAGE_OPEN) {
+        if (down == IMAGE_GIVEN)
+            h = layout_limit_h(l, l->h);
+        else if (n->told_h > 0)
+            h = (float)n->told_h;
+        w = h / shape;
+    }
+    l->natural_w = across == IMAGE_FROM_LAYOUT && l->grow > 0 ? 0 : w;
+    l->natural_h = down == IMAGE_FROM_LAYOUT && l->grow > 0 ? 0 : h;
+    if (across == IMAGE_OPEN) {
+        l->w_mode = LAYOUT_FIXED;
+        l->w = w;
+    }
+    if (down == IMAGE_OPEN) {
+        l->h_mode = LAYOUT_FIXED;
+        l->h = h;
+    }
+    l->shrinks = true;
+}
+
 /* Building blocks. */
 
 sw_rect sw_space_at(const char *site, sw_ui *ui, int w, int h,
@@ -2938,6 +3044,18 @@ void sw_canvas_blit(const sw_canvas *canvas, const uint32_t *pixels) {
         pixels);
 }
 
+void sw__canvas_image(const sw_canvas *canvas, struct rect r,
+                      const uint32_t *pixels, struct stretch from) {
+    const struct paint_target *target = (const struct paint_target *)canvas;
+    r.x += target->x;
+    r.y += target->y;
+    if (from.w == r.w && from.h == r.h && from.x == 0 && from.y == 0 &&
+        from.step_x == 1 && from.step_y == 1)
+        canvas_blit(target->dest, r, pixels);
+    else
+        canvas_stretch(target->dest, r, pixels, from);
+}
+
 /* A line one logical pixel wide along the inside of r, around inner. */
 static int edge_width(const sw_ui *ui) {
     int line = iround(scaled(ui, 1));
@@ -3273,6 +3391,26 @@ void sw__place_surfaces(sw_ui *ui, surface_place_fn place) {
         } else if (!n->paint) {
             ui->surface_lost = true;
         }
+    }
+}
+
+void sw__place_images(sw_ui *ui,
+                      void (*paint)(const sw_canvas *, const void *, size_t),
+                      image_place_fn place) {
+    for (int id = 1; id < ui->count; id++) {
+        struct node *n = &ui->nodes[id];
+        if (n->kind != K_CUSTOM || n->paint != paint)
+            continue;
+        struct rect r = node_rect(ui, id);
+        struct rect all = { 0, 0, ui->canvas.width, ui->canvas.height };
+        struct image_spot spot = {
+            .w = r.w,
+            .h = r.h,
+            .shown = !n->hidden && !empty(intersect(in_sight(ui, id, r), all)),
+            .has_bg = n->has_bg,
+        };
+        /* In a cached div it is painted again when this changes. */
+        n->drawing = place(ui, ui->arena + n->data_at, &spot);
     }
 }
 

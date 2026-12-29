@@ -1,4 +1,4 @@
-/* stb implementations for the tests only; libswan doesn't use them. Built
+/* stb for the tests. libswan has its own copy of stb_image, in picture.c. Built
  * without warnings, since this is third-party code. */
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG

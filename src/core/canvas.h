@@ -50,6 +50,16 @@ void canvas_blend(struct canvas *canvas, int x, int y, uint32_t argb,
 /* Colours passed in are straight (not premultiplied) 0xAARRGGBB. */
 void canvas_clear(struct canvas *canvas, uint32_t argb);
 void canvas_blit(struct canvas *canvas, struct rect r, const uint32_t *pixels);
+/* The same, scaled: pixel (0, 0) of r shows what is at (x, y) in pixels, w x h
+ * of them, and the next one what is step_x or step_y further on. It picks the
+ * nearest, which is quick, for a picture that will soon be there at its size.
+ */
+struct stretch {
+    int w, h;
+    float x, y, step_x, step_y;
+};
+void canvas_stretch(struct canvas *canvas, struct rect r,
+                    const uint32_t *pixels, struct stretch from);
 void canvas_fill(struct canvas *canvas, struct rect r, uint32_t argb);
 /* The same radius for every corner. */
 struct corners canvas_corners(float radius);

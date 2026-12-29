@@ -174,11 +174,16 @@ struct lookup {
     int *slots, capacity, mask;
 };
 
+struct image_store; /* the pictures that sw_img shows (img.c) */
+
 struct sw_ui {
     struct ui_shared *shared; /* NULL in tests */
     struct surface_host host;
     struct surface_pool *surfaces;
-    /* Set by sw_surface_with, so other apps don't link what is behind it. */
+    /* Run before each frame is painted, with its layout done, and to close
+     * down. Set by sw_surface_with and sw_img, so other apps don't link what is
+     * behind them. An app with both has a chain: each calls the one that was
+     * there before it. */
     void (*update_surfaces)(sw_ui *, bool closing);
     bool surface_lost; /* one couldn't be shown again, so draw */
     float time; /* by the app's clock; the window sets it before each frame */
@@ -288,6 +293,7 @@ struct sw_ui {
     bool debug_layout; /* SWAN_DEBUG=layout prints the tree each frame */
     struct hit *hits, *last_hits;
     int hit_count, last_hit_count, hit_capacity, last_hit_capacity;
+    struct image_store *images;
 };
 
 bool sw__scroll(sw_ui *ui, float delta);
@@ -412,6 +418,35 @@ struct surface_place {
 typedef bool (*surface_place_fn)(sw_ui *, const struct surface_place *,
                                  const void *, size_t);
 void sw__place_surfaces(sw_ui *ui, surface_place_fn place);
+
+/* For img.c. An image is a drawing whose data img.c may change once its place
+ * is known. */
+struct image_node {
+    void (*paint)(const sw_canvas *, const void *, size_t);
+    const void *data;
+    size_t bytes;
+};
+int sw__add_image(sw_ui *ui, const struct image_node *image,
+                  const sw_style *styles, int count);
+/* Do its styles decide both its width and its height? If not, sw__size_image
+ * does the rest, given the picture's. */
+bool sw__image_is_sized(sw_ui *ui, int id);
+void sw__size_image(sw_ui *ui, int id, float w, float h);
+struct image_spot {
+    int w, h;   /* in physical pixels */
+    bool shown; /* some of it is in sight */
+    bool has_bg;
+};
+/* Call place with the data of each image in the frame that has this paint. It
+ * returns a number that changes when the image looks different. */
+typedef uint32_t (*image_place_fn)(sw_ui *, void *data,
+                                   const struct image_spot *spot);
+void sw__place_images(sw_ui *ui,
+                      void (*paint)(const sw_canvas *, const void *, size_t),
+                      image_place_fn place);
+/* Paint pixels in r, in the canvas's own pixels. */
+void sw__canvas_image(const sw_canvas *canvas, struct rect r,
+                      const uint32_t *pixels, struct stretch from);
 
 /* The clickable widget at (x, y) in the last frame, or UI_NO_WIDGET. */
 uint64_t ui_widget_at(const sw_ui *ui, int x, int y);

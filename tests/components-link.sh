@@ -1,5 +1,6 @@
 #!/bin/bash
-# An app gets only the components it calls. For make check:
+# An app gets only the components it calls, and nothing for pictures unless it
+# calls sw_img. For make check:
 #   components-link.sh DIR LIBS OBJECT... -- COMPONENT-OBJECT...
 # Links each public function of the components into an app that does nothing
 # else, with each OBJECT, and looks at which of them are in the result.
@@ -39,9 +40,25 @@ try() {
 			echo "check: with only $fn, $object links [$found], expected [$expected]"
 			exit 1
 		fi
+		# What reads, keeps and paints pictures, by the names of its functions.
+		pictures=$(${NM:-nm} --defined-only "$DIR/$fn-$n" | awk '{ print $3 }' |
+			{ grep -E '^(img_|picture_|stbi|sw__picture_|sw__(add|size|place)_image|sw__(canvas_image|image_is)|canvas_stretch)' || true; } |
+			LC_ALL=C sort | paste -sd ' ' -)
+		if [ "$fn" = sw_img_with ]; then
+			# If these change, or the compiler inlines them, change them above too.
+			for name in img_thread picture_get stbi__zbuild_huffman stbi__process_marker; do
+				case $pictures in *$name*) ;; *)
+					echo "check: with sw_img, $object lacks $name; it links [$pictures]"
+					exit 1 ;;
+				esac
+			done
+		elif [ -n "$pictures" ]; then
+			echo "check: with only $fn, $object links [$pictures], which is for sw_img"
+			exit 1
+		fi
 		rm "$DIR/$fn-$n"
 	done
 }
 export -f try
 { echo sw_run && cat "$DIR/all"; } | xargs -P "$(nproc)" -I{} bash -euc 'try {}'
-echo "check: an app gets only the components it calls ($(wc -l <"$DIR/all") functions, in both builds)"
+echo "check: an app gets only the components it calls ($(wc -l <"$DIR/all") functions, in both builds), and only sw_img links what reads pictures"

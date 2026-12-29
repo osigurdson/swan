@@ -87,6 +87,14 @@ typedef enum sw_color {
 } sw_color;
 
 #define SW__UNUSED __attribute__((unused))
+#define SW__JOIN2(a, b) a##b
+#define SW__JOIN(a, b) SW__JOIN2(a, b)
+/* A build can put a folder before the names in SW_IMAGE, ending with a /. */
+#ifndef SW_IMAGE_FOLDER
+#define SW_IMAGE_FOLDER ""
+#endif
+/* swan run --watch compiles apps with -Dsw_run=sw_hot_run. */
+#define SW__WATCHED_sw_hot_run 1
 /* The names of the theme colours, for sw_c and for the style groups. */
 #define SW__ROLES                                                              \
     primary, primary_content, secondary, secondary_content, accent,            \
@@ -711,8 +719,19 @@ struct sw__styles {
 
     /* Graphs and waveforms: draw a grid of dots. For waveforms, filled
      * mirrors each column's peak about zero. Combine them for a dotted
-     * peak envelope. */
-    sw_style dotted, filled;
+     * peak envelope.
+     *
+     * On a sw_img of another shape than its box: object_cover, the default,
+     * fills the box and cuts off what sticks out. object_contain shows all of
+     * the picture, with the div or sw_s.bg beside it.
+     *
+     * Each pair is one style by two names, as every app has this list in it. */
+    union {
+        sw_style dotted, object_contain;
+    };
+    union {
+        sw_style filled, object_cover;
+    };
 
     /* Reuse a div's pixels until its version changes. Keep drawing inside
      * its bounds. Nested versions invalidate independently. draw, layout
@@ -961,6 +980,52 @@ bool sw_key_held(sw_ui *ui, const char *key);
  *
  *     sw_icon(ui, sw_icon_wifi, sw_s.text.success); */
 #define sw_icon(...) SW__CALL2(sw_icon_with, __VA_ARGS__, )
+
+/* A picture from a PNG or JPEG file:
+ *
+ *     sw_img(ui, "/home/me/cover.jpg", sw_s.w(40), sw_s.h(40),
+ *            sw_s.rounded.lg);
+ *
+ * With only a width or a height it keeps its shape. With neither it is as large
+ * as the picture, a logical pixel for each of its own, but no wider than the
+ * div around it. In a box of another shape see sw_s.object_cover.
+ *
+ * swan reads the file on a thread, only while it is in sight, so a large
+ * picture doesn't hold up the window. Until it is there, and if it can't be
+ * shown, its place is a quiet sw_c.base_300, or sw_s.bg. What is wrong with a
+ * file is printed once. The path "" is for no picture, and prints nothing.
+ *
+ * Each frame looks whether the file has changed. To have that frame when it
+ * does, sw_watch it. In memory is only what is shown, 4 bytes for each pixel on
+ * screen, and for 10 seconds after. Up to 64 million pixels and 128 MB. */
+#define sw_img(...) SW__IMG(__VA_ARGS__, )
+/* A PNG or JPEG file inside the executable, as an installed app has no folder
+ * of pictures with it. At the top of a C file, with a name for sw_img:
+ *
+ *     SW_IMAGE(logo, "logo.png");
+ *     sw_img(ui, logo, sw_s.w(12));
+ *
+ * The file is looked for where the compiler runs, such as your project's
+ * folder, and in its -I folders. swan run --watch reads the file itself, so a
+ * large one doesn't slow it down. */
+#if SW__JOIN(SW__WATCHED_, sw_run)
+#define SW_IMAGE(name, file)                                                   \
+    static const sw_image name SW__UNUSED = { .path = SW_IMAGE_FOLDER file }
+#else
+#define SW_IMAGE(name, file)                                                   \
+    __asm__(".section .rodata.sw_image_" #name ",\"a\",%progbits\n"            \
+            "sw_image_" #name ":\n"                                            \
+            ".incbin \"" SW_IMAGE_FOLDER file "\"\n"                           \
+            "sw_image_" #name "_end:\n"                                        \
+            ".byte 0\n"                                                        \
+            ".previous\n");                                                    \
+    extern const unsigned char sw_image_##name[],                              \
+        sw_image_##name##_end[] __attribute__((visibility("hidden")));         \
+    static const sw_image name SW__UNUSED = {                                  \
+        .data = sw_image_##name,                                               \
+        .end = sw_image_##name##_end,                                          \
+    }
+#endif
 
 /* sw_progress as a ring, with the percentage in it. Unless sized, 64 x 64;
  * 40 with sw_s.sm, which leaves out the text, and 96 with sw_s.lg. */
@@ -1647,6 +1712,13 @@ bool sw_pad_at(const char *site, sw_ui *ui, float *x, float *y,
                const sw_style *styles, int count);
 void sw_icon_with(sw_ui *ui, const char *icon, const sw_style *styles,
                   int count);
+/* What a sw_img shows: the file at path, or the one in memory from data to end,
+ * which must stay there. */
+typedef struct sw_image {
+    const char *path;
+    const unsigned char *data, *end;
+} sw_image;
+void sw_img_with(sw_ui *ui, sw_image image, const sw_style *styles, int count);
 void sw_badge_with(sw_ui *ui, const char *text, const sw_style *styles,
                    int count);
 void sw_alert_with(sw_ui *ui, const char *text, const sw_style *styles,
@@ -1681,6 +1753,17 @@ void sw_waveform_with(sw_ui *ui, const float *samples, int count,
 #define SW__TEXT_IN_ARGB(ui, r, text, argb, ...)                               \
     sw_text_in_with((ui), (r), (text), &(const uint32_t){ (argb) },            \
                     SW__LIST(__VA_ARGS__))
+/* A path, or the name in a SW_IMAGE. */
+#define SW__IMG(ui, x, ...)                                                    \
+    sw_img_with((ui),                                                          \
+                _Generic((x),                                                  \
+                    sw_image: (x),                                             \
+                    default: sw__path_image(                                   \
+                             _Generic((x), sw_image: "", default: (x)))),      \
+                SW__LIST(__VA_ARGS__))
+static inline sw_image sw__path_image(const char *path) {
+    return (sw_image){ .path = path };
+}
 /* What follows a shader's name may be a pointer to its struct, or already a
  * style. sw_shader adds SW__NO_STYLE to the end, so there is always one. */
 #define SW__NO_STYLE SW_STYLE()
@@ -1711,8 +1794,6 @@ void sw_waveform_with(sw_ui *ui, const float *samples, int count,
     fn((ui), (a), (b), (c), (d), (e), SW__LIST(__VA_ARGS__))
 /* The once variable is named after the line, so nested blocks don't shadow
  * each other. */
-#define SW__JOIN2(a, b) a##b
-#define SW__JOIN(a, b) SW__JOIN2(a, b)
 #define SW__ONCE SW__JOIN(sw__once_, __LINE__)
 
 /* sw_clip's arguments. As a struct, the radius can be left out, and a

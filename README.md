@@ -126,7 +126,8 @@ library and the app.
 Swan is [MIT licensed](LICENSE). Every app also contains third-party work: the
 [font](fonts/OFL.txt) and its [icons](fonts/NERD-FONTS-LICENSE.txt), the
 [theme colours](third_party/themes/THEMES-LICENSES.txt), and Wayland protocol code. Apps that use
-`swan-icons.h` contain [Lucide icons](third_party/lucide/LICENSE). If you give your app to
+`swan-icons.h` contain [Lucide icons](third_party/lucide/LICENSE), and those with a `sw_img` contain
+[stb_image](third_party/stb/LICENSE), which is in the public domain. If you give your app to
 other people, include their notices. The comment at the top of `swan.c` has the first three,
 `swan-icons.h` has the icons' own, and each protocol's notice is above its code in the same
 file, so shipping a copy of `swan.c` with the app covers all of them.

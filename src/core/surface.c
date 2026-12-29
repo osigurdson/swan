@@ -18,6 +18,7 @@ struct surface_pool {
     const sw_surface_backend *backend;
     struct wl_subcompositor *manager;
     struct child_surface *first, **cursor;
+    void (*also)(sw_ui *, bool closing); /* what else runs with this */
 };
 
 static void child_destroy(struct child_surface *child) {
@@ -144,6 +145,8 @@ static bool child_present(sw_ui *ui, const struct surface_place *at,
 
 static void children_update(sw_ui *ui, bool closing) {
     struct surface_pool *pool = ui->surfaces;
+    if (pool->also)
+        pool->also(ui, closing);
     pool->cursor = &pool->first;
     if (!closing && pool->manager &&
         pool->backend->available(ui->shared->display))
@@ -184,6 +187,7 @@ void sw_surface_with(sw_ui *ui, const sw_drawing *drawing,
         if (!pool)
             return;
         pool->backend = backend;
+        pool->also = ui->update_surfaces;
         ui->surfaces = pool;
         ui->update_surfaces = update_hook;
     }

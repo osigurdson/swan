@@ -38,6 +38,9 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
 - `fonts/`, `tools/embed-font.py`: the built-in font, compiled in as C data. `tools/subset-font.py`
   makes it, and says what is in it.
 - `include/swan-icons.h`: the Lucide icons, made by `tools/make-icons.py`. `src/core/path.c` draws them.
+- `src/core/img.c`: `sw_img`: which pictures are kept, and the thread that reads them. `src/core/picture.c`
+  decodes and scales them, with `third_party/stb`, and must stand any file. Only apps that call `sw_img` have
+  either; `tests/components-link.sh` checks that. `README.swan.md` in `third_party/stb` lists our change to it.
 
 ## Commands
 
@@ -50,6 +53,7 @@ make showcase      # builds the showcase apps, skipping those whose libraries ar
 make test-shaders test-presentation  # if you touched shaders; needs slangc, Vulkan and sway
 make wayland-desktop wayland-copy  # if you touched workspaces or the clipboard; needs sway
 make wayland-transparent  # if you touched transparent windows; needs sway
+make wayland-img   # if you touched pictures or surfaces; needs sway and grim
 make wayland-dock  # if you touched sw_dock or opening windows; needs sway and grim
 make wayland-max-size  # if you touched max_width or window sizes; needs slangc, Vulkan and sway
 make test-volume   # if you touched the volume; needs pipewire-pulse and bwrap
