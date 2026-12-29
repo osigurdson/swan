@@ -102,7 +102,7 @@ sw_stepper(ui, &guests, 1, 8, 1);  // min, max, step
 sw_pad(ui, &x, &y);
 sw_icon(ui, sw_icon_wifi);         // swan-icons.h
 sw_btn(ui, "", sw_s.icon(sw_icon_save));
-sw_img(ui, "me.jpg", sw_s.w(20));  // SW_IMAGE puts it in the app
+sw_img(ui, "me.jpg", sw_s.w(20));  // or a SW_IMAGE
 sw_badge(ui, "New", sw_s.success);
 sw_alert(ui, "Saved", sw_s.success);
 sw_divider(ui, "or");              // "" for only a line
