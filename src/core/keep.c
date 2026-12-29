@@ -167,8 +167,7 @@ static void keep_find(struct keep_file *file) {
     } else if (config && *config == '/') {
         keep_path(file->path, "%s/%s/%s.toml", config, name, name);
     } else if (home && *home == '/') {
-        keep_path(file->path, "%s/.config/%s/%s.toml", home, name,
-                  name);
+        keep_path(file->path, "%s/.config/%s/%s.toml", home, name, name);
     }
 }
 

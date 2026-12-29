@@ -12,7 +12,9 @@ mkdir -p "$HOME" "$XDG_DATA_HOME/swan"
 make -s -C "$repo" --no-print-directory dist
 lib=$XDG_DATA_HOME/swan/0.1
 cp -R "$repo/.build/dist" "$lib"
-version=$(sed -n 's/^version=//p' "$lib/VERSION")
+# A version of its own: a checkout without tags, as in CI, builds 0.0.0.
+version=0.1.7
+sed -i "s/^version=.*/version=$version/" "$lib/VERSION"
 
 # init and its first build need the library: don't compile it for each version here.
 mkdir -p "$XDG_CACHE_HOME/swan/$version"
