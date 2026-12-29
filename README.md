@@ -50,7 +50,8 @@ swan run helloswan --watch   # updates the window when you save helloswan.c
 Usually nothing is needed on Wayland desktops (Swan does not support X11). If something is missing, `swan doctor` gives you the
 command to install it.
 
-`swan init` also writes `AGENTS.md`, a short guide for coding agents.
+`swan init` also writes `AGENTS.md`, a short guide for coding agents, and `.clang-format`, Swan's code
+style, unless the folder already has one.
 
 ## Themes
 

@@ -196,7 +196,7 @@ AGENTS_GUIDES := $(DIST)/templates/agents-folder.md $(DIST)/templates/agents-pro
 DIST_FILES := $(DIST)/lib/libswan.a $(DIST)/swan.h $(DIST)/swan-system.h $(DIST)/swan-icons.h $(DIST)/swan.c \
 	$(DIST)/templates/gpu.mk $(DIST)/templates/shaders.py $(DIST)/templates/colors.slang \
 	$(DIST)/templates/shader-runtime.c $(DIST)/templates/shader-runtime.h $(DIST)/templates/shader-present.h \
-	$(DIST)/templates/starter.c $(DIST)/templates/hot-host.c $(AGENTS_GUIDES) \
+	$(DIST)/templates/starter.c $(DIST)/templates/hot-host.c $(DIST)/templates/clang-format $(AGENTS_GUIDES) \
 	$(CLI_EXAMPLES:%=$(DIST)/examples/%.c) \
 	$(DIST)/licenses/LICENSE $(DIST)/licenses/OFL.txt $(DIST)/licenses/NERD-FONTS-LICENSE.txt \
 	$(DIST)/licenses/THEMES-LICENSES.txt $(DIST)/licenses/LUCIDE-LICENSE.txt \
@@ -233,6 +233,8 @@ $(DIST)/swan.c: tools/amalgamate.py $(AMALGAMATION_SOURCES) $(HEADERS) $(SYSTEM_
 $(DIST)/templates/agents-%.md: cli/templates/AGENTS.md fonts/default.json tools/agents-guide.py
 	@mkdir -p $(@D)
 	$(PYTHON) tools/agents-guide.py $* cli/templates/AGENTS.md fonts/default.json $@
+$(DIST)/templates/clang-format: .clang-format
+	install -Dm644 $< $@
 $(DIST)/templates/%: cli/templates/%
 	install -Dm644 $< $@
 $(DIST)/examples/%: examples/%

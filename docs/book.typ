@@ -1623,7 +1623,8 @@ error[E30027]: member not found
 ```
 
 If you use clang-format, put `// clang-format off` above the shader and `// clang-format on` below it. It
-takes Slang for C, and makes a mess of it.
+takes Slang for C. The `.clang-format` that `swan init` writes tells it to leave shaders alone, but it still
+joins up a function that is a single statement.
 
 == Things to try
 
@@ -2296,7 +2297,7 @@ Makefile.
 
 ```console
 $ swan init myapp --project
-created in ~/myapp: .swan-version main.c AGENTS.md .gitignore swan.h swan.c swan-system.h Makefile compile_flags.txt .git/
+created in ~/myapp: .swan-version main.c AGENTS.md .clang-format .gitignore swan.h swan.c swan-system.h swan-icons.h Makefile .clang-format-ignore compile_flags.txt .git/
 $ cd myapp
 $ make myapp && ./myapp
 ```
@@ -2324,6 +2325,9 @@ command installed.
 / `main.c`: A starter app, added only when the folder has no apps yet. It builds an app
   named after the folder.
 / `compile_flags.txt`: Tells clangd how to compile, for completion in your editor.
+/ `.clang-format`: Swan's code style, which the starter app is in. Change it as you like.
+  A folder that has a style already, or is inside one that does, keeps it. `.clang-format-ignore`
+  keeps clang-format away from the library.
 / `.gitignore`: Ignores `.build/` and the app executables.
 / `AGENTS.md`: A guide for coding agents, in its project version. See
   Appendix~#num(<app:agents>).

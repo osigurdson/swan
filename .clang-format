@@ -1,4 +1,4 @@
-# The style of swan's own code, and of the apps that swan init makes.
+# Swan's style, for clang-format. swan init gives it to apps too.
 BasedOnStyle: LLVM
 IndentWidth: 4
 AllowShortFunctionsOnASingleLine: false

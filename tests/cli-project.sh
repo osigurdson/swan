@@ -34,6 +34,27 @@ make clean >/dev/null
 make >out 2>&1 || { cat out; exit 1; }
 if grep -q -e vulkan -e shaders.py out; then exit 1; fi
 
+# Swan's code style, which main.c is in. Formatting everything leaves the library alone.
+cmp "$repo/.clang-format" .clang-format
+if command -v clang-format >/dev/null && [ "$(clang-format --version | sed 's/.*version \([0-9]*\).*/\1/')" -ge 18 ]; then
+	clang-format --dry-run --Werror main.c
+	cksum ./*.h swan.c swan-gpu/* >before
+	clang-format -i ./*.c ./*.h swan-gpu/*.c swan-gpu/*.h
+	cksum ./*.h swan.c swan-gpu/* | cmp - before
+fi
+# A style of one's own is kept, here or in a folder above, and named only if it
+# doesn't know swan's blocks.
+mkdir -p ../styled/app ../plain
+echo 'BasedOnStyle: GNU' >../styled/.clang-format
+"$swan" init ../styled/app >out 2>&1
+[ ! -e ../styled/app/.clang-format ]
+grep -q 'kept your code style in .*styled/.clang-format' out
+"$swan" init ../plain >out 2>&1
+cmp "$repo/.clang-format" ../plain/.clang-format
+[ ! -e ../plain/.clang-format-ignore ]
+"$swan" init ../plain >out 2>&1
+if grep -q 'code style' out; then cat out; exit 1; fi
+
 # The runtime must match the project's swan.h.
 rm -r swan-gpu
 echo '/* older */' >>swan.h

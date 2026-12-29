@@ -1367,6 +1367,28 @@ add_agents_guide() {
 	fi
 }
 
+# .clang-format, swan's own style, which the starter and the examples are in.
+# A folder that has a style already, or gets one from a folder above, keeps it.
+# Adds to $created.
+add_format() {
+	src=$LIB/templates/clang-format
+	[ -f "$src" ] || return 0 # a version from before the style
+	up=$ROOT
+	while :; do
+		for style in "${up%/}/.clang-format" "${up%/}/_clang-format"; do
+			[ -e "$style" ] || continue
+			grep -qs sw_div "$style" ||
+				note "kept your code style in $(pretty "$style"). For swan's blocks and shaders, give it the ForEachMacros, SpaceBeforeParens and WhitespaceSensitiveMacros lines of $(pretty "$src")"
+			return 0
+		done
+		[ -n "$up" ] && [ "$up" != / ] || break
+		up=${up%/*}
+	done
+	cp "$src" "$ROOT/.clang-format.new"
+	mv "$ROOT/.clang-format.new" "$ROOT/.clang-format"
+	created="$created .clang-format"
+}
+
 # add_ui NAME [EXAMPLE]: write $ROOT/NAME.c from the starter template or from
 # a shipped example, with its window named NAME. Sets ADDED to its file name,
 # or leaves it empty if the file was already there. Needs LIB.
@@ -1453,6 +1475,7 @@ cmd_init() {
 	fi
 	[ -z "$ADDED" ] || created="$created $ADDED"
 	[ -n "$no_agents" ] || add_agents_guide "${project:+project}"
+	add_format
 
 	[ -f "$ROOT/.gitignore" ] || created="$created .gitignore"
 	ignore "$ROOT" .build/
@@ -1911,6 +1934,12 @@ init_project() {
 	else
 		write_project_makefile
 		created="$created Makefile"
+	fi
+	# Formatting every file must leave swan's own alone: --gpu compares swan.h.
+	if [ ! -e "$ROOT/.clang-format-ignore" ]; then
+		printf '%s\n' "# Swan's own files, not yours to format." swan.c swan.h swan-system.h swan-icons.h 'swan-gpu/*' \
+			>"$ROOT/.clang-format-ignore"
+		created="$created .clang-format-ignore"
 	fi
 	if [ -n "$gpu" ]; then
 		init_gpu
