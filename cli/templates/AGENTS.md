@@ -32,7 +32,7 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
 <!-- end -->
 - If `clang-format` is installed, run `clang-format -i` on the `.c` files you change. Around a shader
   with a function that is one statement, put `// clang-format off` and `// clang-format on`.
-- For Linux metrics, include `swan-system.h` and use the `swansys_` prefix for functions
+- For Linux metrics, include `swan-system.h` and use the `sw_sys_` prefix for functions
   and structs. Readers are synchronous. Keep slow ones off the UI thread. Only the volume tells
   you when it changes, through a descriptor for `sw_read`.
 - A bar at an edge of the screen, or something small in a corner, calls `sw_dock` in `start`. Keep what

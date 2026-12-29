@@ -65,7 +65,7 @@ struct orb {
 };
 
 struct nebula {
-    struct swansys_processes table;
+    struct sw_sys_processes table;
     struct orb orbs[MAX_ORBS];
     int count;
     int ticks;        /* two a second */
@@ -74,15 +74,15 @@ struct nebula {
     bool invented; /* for screenshots */
 
     /* Totals. */
-    struct swansys_cpu cpu, cores[MAX_CORES];
+    struct sw_sys_cpu cpu, cores[MAX_CORES];
     int core_count;
     unsigned char ribbon[MAX_CORES][RIBBON];
     bool new_cores; /* sampled since the last draw */
     float cores_at; /* sw_time of the last core sample */
     float cpu_percent;
-    struct swansys_memory memory;
-    struct swansys_uptime uptime;
-    struct swansys_host host;
+    struct sw_sys_memory memory;
+    struct sw_sys_uptime uptime;
+    struct sw_sys_host host;
 
     /* Selection. */
     int selected, hovered; /* PIDs, 0 for none */
@@ -206,13 +206,13 @@ static void invent(struct nebula *n) {
         { "systemd", 6, 14, 0 },      { "kworker", 60, 0, 0 },
         { "node", 3, 210, 15 },       { "foot", 5, 34, 1 },
     };
-    static struct swansys_process items[160];
+    static struct sw_sys_process items[160];
     size_t count = 0;
     for (size_t k = 0; k < sizeof kinds / sizeof *kinds; k++) {
         for (int i = 0; i < kinds[k].count; i++) {
             float vary = 0.6f + 0.4f * sinf((float)(7 * i + 1));
-            struct swansys_process *p = &items[count++];
-            *p = (struct swansys_process){ .has_pss = true };
+            struct sw_sys_process *p = &items[count++];
+            *p = (struct sw_sys_process){ .has_pss = true };
             snprintf(p->pid, sizeof p->pid, "%zu", 400 + 13 * count);
             snprintf(p->name, sizeof p->name, "%s", kinds[k].name);
             p->cpu = kinds[k].cpu * vary;
@@ -222,11 +222,11 @@ static void invent(struct nebula *n) {
     }
     n->table.items = items;
     n->table.count = count;
-    n->memory = (struct swansys_memory){ .percent = 41 };
+    n->memory = (struct sw_sys_memory){ .percent = 41 };
     n->memory.total_kib = 16 << 20;
     n->memory.used_kib = n->memory.total_kib * 41 / 100;
-    n->uptime = (struct swansys_uptime){ .seconds = 274320,
-                                         .load = { 1.9f, 1.4f, 1.1f } };
+    n->uptime = (struct sw_sys_uptime){ .seconds = 274320,
+                                        .load = { 1.9f, 1.4f, 1.1f } };
     n->cpu_percent = 27;
     strcpy(n->host.hostname, "my-laptop");
     strcpy(n->host.kernel, "");
@@ -248,12 +248,12 @@ static void sample_processes(struct nebula *n) {
     if (n->invented)
         invent(n);
     else
-        swansys_read_processes(&n->table);
+        sw_sys_read_processes(&n->table);
     for (int i = 0; i < n->count; i++)
         n->orbs[i].alive = false;
     float edge = extent(n, NULL, NULL) + 8;
     for (size_t i = 0; i < n->table.count; i++) {
-        const struct swansys_process *p = &n->table.items[i];
+        const struct sw_sys_process *p = &n->table.items[i];
         int pid = atoi(p->pid);
         struct orb *o = find(n, pid);
         if (!o && n->count < MAX_ORBS) {
@@ -274,11 +274,11 @@ static void sample_processes(struct nebula *n) {
          * each process once in PSS_INTERVAL samples, staggered by
          * PID, but new and selected processes straight away. The
          * table keeps readings from one sample to the next. */
-        struct swansys_process *row = &n->table.items[i];
+        struct sw_sys_process *row = &n->table.items[i];
         if (!n->invented && n->measure != BY_RSS &&
             (row->pss_age == UINT_MAX || pid == n->selected ||
              (unsigned)pid % PSS_INTERVAL == n->pss_phase))
-            swansys_read_pss(row);
+            sw_sys_read_pss(row);
         o->alive = true;
         o->rss_kib = p->rss_kib;
         o->pss_kib = row->pss_kib;
@@ -305,10 +305,10 @@ static void sample_processes(struct nebula *n) {
 
     if (n->invented)
         return;
-    if (swansys_read_cpu(&n->cpu) && n->cpu.ready)
+    if (sw_sys_read_cpu(&n->cpu) && n->cpu.ready)
         n->cpu_percent = n->cpu.percent;
-    swansys_read_memory(&n->memory);
-    swansys_read_uptime(&n->uptime);
+    sw_sys_read_memory(&n->memory);
+    sw_sys_read_uptime(&n->uptime);
 }
 
 static void sample_cores(struct nebula *n) {
@@ -316,7 +316,7 @@ static void sample_cores(struct nebula *n) {
         invent_cores(n);
         return;
     }
-    size_t count = swansys_read_cores(n->cores, MAX_CORES);
+    size_t count = sw_sys_read_cores(n->cores, MAX_CORES);
     n->core_count = count > MAX_CORES ? MAX_CORES : (int)count;
     for (int c = 0; c < n->core_count; c++) {
         memmove(n->ribbon[c], n->ribbon[c] + 1, RIBBON - 1);
@@ -1156,7 +1156,7 @@ int main(void) {
     if (nebula.invented) {
         nebula.selected = 413; /* the browser */
     } else {
-        swansys_read_host(&nebula.host);
+        sw_sys_read_host(&nebula.host);
     }
     sw_app app = {
         .name = "nebula",
@@ -1170,6 +1170,6 @@ int main(void) {
     };
     int status = sw_run(&app);
     if (!nebula.invented)
-        swansys_free_processes(&nebula.table);
+        sw_sys_free_processes(&nebula.table);
     return status;
 }

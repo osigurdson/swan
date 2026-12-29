@@ -1,7 +1,7 @@
 #include "swan-system.h"
 #include <sys/sysinfo.h>
 
-bool swansys_read_uptime(struct swansys_uptime *uptime) {
+bool sw_sys_read_uptime(struct sw_sys_uptime *uptime) {
     struct sysinfo info;
     if (sysinfo(&info))
         return false;

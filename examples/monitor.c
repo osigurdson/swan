@@ -13,7 +13,7 @@ struct monitor {
     float cpu, mem; /* percent */
     char cpu_text[16], mem_text[32];
     float history[HISTORY]; /* percent, oldest first */
-    struct swansys_cpu counters;
+    struct sw_sys_cpu counters;
     bool paused;
 };
 
@@ -22,15 +22,15 @@ static bool tick(sw_io *io, void *data) {
     struct monitor *m = data;
     if (m->paused)
         return false;
-    if (swansys_read_cpu(&m->counters) && m->counters.ready) {
+    if (sw_sys_read_cpu(&m->counters) && m->counters.ready) {
         m->cpu = m->counters.percent;
         snprintf(m->cpu_text, sizeof m->cpu_text, "%.0f%%", m->cpu);
     } else {
         m->cpu = 0;
         strcpy(m->cpu_text, "--");
     }
-    struct swansys_memory mem;
-    if (swansys_read_memory(&mem)) {
+    struct sw_sys_memory mem;
+    if (sw_sys_read_memory(&mem)) {
         m->mem = mem.percent;
         snprintf(m->mem_text, sizeof m->mem_text, "%.1f / %.1f GiB",
                  mem.used_kib / 1048576.0, mem.total_kib / 1048576.0);

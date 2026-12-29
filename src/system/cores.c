@@ -1,7 +1,7 @@
 #include "counters.h"
 #include <string.h>
 
-size_t swansys_read_cores(struct swansys_cpu *cores, size_t capacity) {
+size_t sw_sys_read_cores(struct sw_sys_cpu *cores, size_t capacity) {
     FILE *f = fopen(SWAN_PROC_ROOT "/stat", "r");
     char line[512];
     size_t next = 0;
@@ -16,14 +16,14 @@ size_t swansys_read_cores(struct swansys_cpu *cores, size_t capacity) {
             if (sscanf(line + 3, "%u %n", &id, &pos) != 1 || id < next)
                 break;
             while (next < id && next < capacity)
-                cores[next++] = (struct swansys_cpu){ 0 };
+                cores[next++] = (struct sw_sys_cpu){ 0 };
             if (id < capacity && !sys_counters(&cores[id], line + 3 + pos))
-                cores[id] = (struct swansys_cpu){ 0 };
+                cores[id] = (struct sw_sys_cpu){ 0 };
             next = (size_t)id + 1;
         }
         fclose(f);
     }
     for (size_t i = next; i < capacity; i++)
-        cores[i] = (struct swansys_cpu){ 0 };
+        cores[i] = (struct sw_sys_cpu){ 0 };
     return next;
 }

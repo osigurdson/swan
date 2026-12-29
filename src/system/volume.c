@@ -19,7 +19,7 @@ static struct {
     char sink[256];             /* the default output */
     struct pulse_volume volume; /* for each of its channels */
     bool present;
-    struct swansys_volume shown;
+    struct sw_sys_volume shown;
 
     /* From the library. Its objects are only ever passed back to it. */
     void *(*loop_new)(void);
@@ -111,7 +111,7 @@ static void pulse_tell(void) {
     }
 }
 
-static void pulse_show(bool present, struct swansys_volume shown) {
+static void pulse_show(bool present, struct sw_sys_volume shown) {
     if (present == pulse.present && shown.percent == pulse.shown.percent &&
         shown.muted == pulse.shown.muted &&
         shown.headphones == pulse.shown.headphones)
@@ -139,12 +139,12 @@ static void pulse_on_sink(void *context, const struct pulse_sink *sink, int end,
     if (context != pulse.context)
         return;
     if (end < 0) /* it has gone, and a new default hasn't come yet */
-        pulse_show(false, (struct swansys_volume){ 0 });
+        pulse_show(false, (struct sw_sys_volume){ 0 });
     if (end || !sink)
         return;
     const char *port = sink->active_port ? sink->active_port->name : "";
     pulse.volume = sink->volume;
-    pulse_show(true, (struct swansys_volume){
+    pulse_show(true, (struct sw_sys_volume){
                          .percent = (int)((pulse_loudest(&sink->volume) *
                                                UINT64_C(100) +
                                            PULSE_NORM / 2) /
@@ -170,7 +170,7 @@ static void pulse_on_server(void *context, const struct pulse_server *server,
     if (pulse.sink[0])
         pulse_read_sink(context);
     else
-        pulse_show(false, (struct swansys_volume){ 0 });
+        pulse_show(false, (struct sw_sys_volume){ 0 });
 }
 
 static void pulse_on_event(void *context, int type, uint32_t index,
@@ -208,7 +208,7 @@ static void pulse_on_state(void *context, void *data) {
         /* No sound server, or it went away. Look again soon. */
         uint64_t when = pulse.now() + PULSE_RETRY;
         pulse.sink[0] = 0;
-        pulse_show(false, (struct swansys_volume){ 0 });
+        pulse_show(false, (struct sw_sys_volume){ 0 });
         if (pulse.retry)
             pulse.timer_restart(context, pulse.retry, when);
         else
@@ -229,7 +229,7 @@ static void pulse_connect(void) {
     pulse.connect(pulse.context, NULL, PULSE_NOAUTOSPAWN, NULL);
 }
 
-int swansys_open_volume(void) {
+int sw_sys_open_volume(void) {
     if (pulse.open) {
         pulse_tell(); /* for the new reader */
         return pulse.fd;
@@ -255,8 +255,8 @@ int swansys_open_volume(void) {
     return -1;
 }
 
-bool swansys_read_volume(struct swansys_volume *volume) {
-    *volume = (struct swansys_volume){ 0 };
+bool sw_sys_read_volume(struct sw_sys_volume *volume) {
+    *volume = (struct sw_sys_volume){ 0 };
     if (!pulse.open)
         return false;
     pulse.lock(pulse.loop);
@@ -266,7 +266,7 @@ bool swansys_read_volume(struct swansys_volume *volume) {
     return present;
 }
 
-void swansys_set_volume(int percent) {
+void sw_sys_set_volume(int percent) {
     if (!pulse.open)
         return;
     percent = percent < 0 ? 0 : percent > 100 ? 100 : percent;
@@ -282,21 +282,21 @@ void swansys_set_volume(int percent) {
         pulse_done(pulse.set_volume(pulse.context, pulse.sink, &pulse.volume,
                                     NULL, NULL));
         /* Now, so that several steps in a row add up. */
-        struct swansys_volume next = pulse.shown;
+        struct sw_sys_volume next = pulse.shown;
         next.percent = percent;
         pulse_show(true, next);
     }
     pulse.unlock(pulse.loop);
 }
 
-void swansys_set_muted(bool muted) {
+void sw_sys_set_muted(bool muted) {
     if (!pulse.open)
         return;
     pulse.lock(pulse.loop);
     if (pulse.present) {
         pulse_done(
             pulse.set_mute(pulse.context, pulse.sink, muted, NULL, NULL));
-        struct swansys_volume next = pulse.shown;
+        struct sw_sys_volume next = pulse.shown;
         next.muted = muted;
         pulse_show(true, next);
     }

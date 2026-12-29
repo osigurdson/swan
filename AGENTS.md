@@ -14,7 +14,7 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
   `tiny-font.c` draw pixels and glyphs, `shot.c` makes headless PNGs. `surface.c` puts drawings on
   Wayland surfaces of their own, below the window and seen through holes in it; only apps with
   shaders link it. `desktop.c` has the workspaces and the active window's title, for apps that ask.
-- `src/system/`: optional Linux metrics under `swansys_*`. One public function per source file, so
+- `src/system/`: optional Linux metrics under `sw_sys_*`. One public function per source file, so
   archive users only link the readers they call; only the volume's four share one. libpulse and
   libsystemd are loaded with `dlopen` when first used, so no app has to link them.
 - `src/components/`: the shipped controls and drawings, such as `sw_btn` and `swc_graph`.
@@ -79,8 +79,8 @@ than here. If it says that it doesn't know something in the workflow, teach `too
 - **The browser draws the line between `sw_` and `swc_`.** What HTML gives you is `sw_`: divs,
   labels, buttons and form controls such as `sw_range`, plus what you need to make your own. What a
   component library adds, such as `swc_graph`, is `swc_`, with DaisyUI's name if it has one.
-- C names use `sw_`, `swc_` and `SW_`. Environment variables, build flags, `swan.h` and Swan Sys
-  (`swansys_`) keep the full name.
+- C names use `sw_`, `swc_` and `SW_`. Swan Sys, the readers in `swan-system.h`, has `sw_sys_`.
+  Environment variables, build flags and headers keep the full name.
 - Add to the core vocabulary only when an app needs it and can't be written well without it.
 - **Keep the library and the apps separate.** Apps include `swan.h` (and optionally
   `swan-system.h`) and link `libswan.a`. Don't put app-specific sizes, colours or behaviour in

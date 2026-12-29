@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
-bool swansys_read_pss(struct swansys_process *p) {
+bool sw_sys_read_pss(struct sw_sys_process *p) {
     p->has_pss = false;
     p->pss_kib = 0;
     p->pss_age = 0;

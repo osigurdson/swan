@@ -4,16 +4,16 @@
 #include <stdio.h>
 
 struct ram {
-    struct swansys_memory memory;
+    struct sw_sys_memory memory;
     bool ready;
 };
 
 static bool tick(sw_io *io, void *data) {
     (void)io;
     struct ram *r = data;
-    struct swansys_memory next;
+    struct sw_sys_memory next;
 
-    if (!swansys_read_memory(&next))
+    if (!sw_sys_read_memory(&next))
         return false;
     /* Only the whole percentage is shown, so only that can cause a redraw. */
     if (r->ready && (int)next.percent == (int)r->memory.percent)

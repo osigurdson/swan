@@ -17,7 +17,7 @@ enum { HISTORY = 120, MAX_CORES = 64, MAX_DISKS = 3, MAX_INTERFACES = 32 };
 
 struct interface {
     unsigned index;
-    struct swansys_network sample;
+    struct sw_sys_network sample;
 };
 
 struct disk {
@@ -30,8 +30,8 @@ struct state {
 
     /* CPU utilization for the whole machine and each logical CPU. */
     int cores_count, online, samples;
-    struct swansys_cpu cpu;
-    struct swansys_cpu cores[MAX_CORES];
+    struct sw_sys_cpu cpu;
+    struct sw_sys_cpu cores[MAX_CORES];
     float busy[HISTORY];
     float core[MAX_CORES];
 
@@ -63,8 +63,8 @@ static void push(float *history, float value) {
 }
 
 static void read_cpu(struct state *s, bool record) {
-    swansys_read_cpu(&s->cpu);
-    size_t count = swansys_read_cores(s->cores, MAX_CORES);
+    sw_sys_read_cpu(&s->cpu);
+    size_t count = sw_sys_read_cores(s->cores, MAX_CORES);
     s->cores_count = (int)(count < MAX_CORES ? count : MAX_CORES);
     if (record)
         push(s->busy, s->cpu.ready ? s->cpu.percent : 0);
@@ -73,8 +73,8 @@ static void read_cpu(struct state *s, bool record) {
 }
 
 static void read_memory(struct state *s) {
-    struct swansys_memory m;
-    if (!swansys_read_memory(&m))
+    struct sw_sys_memory m;
+    if (!sw_sys_read_memory(&m))
         return;
     s->mem_total = m.total_kib;
     s->mem_used = m.used_kib;
@@ -102,7 +102,7 @@ static void read_network(struct state *s, bool record) {
                 break;
             }
         }
-        if (swansys_read_network(&entry->sample, it->if_name) &&
+        if (sw_sys_read_network(&entry->sample, it->if_name) &&
             entry->sample.ready) {
             rx += entry->sample.rx_bytes_per_second;
             tx += entry->sample.tx_bytes_per_second;
@@ -136,10 +136,10 @@ static void read_disks(struct state *s) {
             supported |= !strcmp(types[i], entry.mnt_type);
         for (int i = 0; i < s->disk_count; i++)
             duplicate |= !strcmp(seen[i], entry.mnt_fsname);
-        struct swansys_disk disk;
+        struct sw_sys_disk disk;
         if (!supported || duplicate ||
             strlen(entry.mnt_fsname) >= sizeof seen[0] ||
-            !swansys_read_disk(&disk, entry.mnt_dir) || !disk.total_bytes)
+            !sw_sys_read_disk(&disk, entry.mnt_dir) || !disk.total_bytes)
             continue;
         strcpy(seen[s->disk_count], entry.mnt_fsname);
         struct disk *d = &s->disks[s->disk_count++];
@@ -188,8 +188,8 @@ static void find_sensor(struct state *s, const char *pattern,
 }
 
 static void read_misc(struct state *s) {
-    struct swansys_uptime u;
-    if (swansys_read_uptime(&u)) {
+    struct sw_sys_uptime u;
+    if (sw_sys_read_uptime(&u)) {
         s->load[0] = u.load[0];
         s->load[1] = u.load[1];
         s->load[2] = u.load[2];
@@ -205,7 +205,7 @@ static void read_misc(struct state *s) {
     if (localtime_r(&t, &tm))
         strftime(s->clock, sizeof s->clock, "%H:%M", &tm);
     float temp;
-    s->temp = s->sensor[0] && swansys_read_temperature(&temp, s->sensor)
+    s->temp = s->sensor[0] && sw_sys_read_temperature(&temp, s->sensor)
                   ? (int)temp
                   : -1;
 }
@@ -572,8 +572,8 @@ static void start(sw_io *io, void *data) {
 int main(void) {
     static struct state state = { .host = "System dashboard" };
 
-    struct swansys_host host = { 0 };
-    if (swansys_read_host(&host)) {
+    struct sw_sys_host host = { 0 };
+    if (sw_sys_read_host(&host)) {
         snprintf(state.host, sizeof state.host, "%.63s", host.hostname);
         snprintf(state.kernel, sizeof state.kernel, "%.63s", host.kernel);
     }

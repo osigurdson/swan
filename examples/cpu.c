@@ -8,7 +8,7 @@
 #define SAMPLES 64
 
 struct cpu {
-    struct swansys_cpu counters;
+    struct sw_sys_cpu counters;
     float history[SAMPLES]; /* 0..1, oldest first */
     unsigned long count;    /* samples taken */
 };
@@ -17,7 +17,7 @@ struct cpu {
 static bool tick(sw_io *io, void *data) {
     (void)io;
     struct cpu *cpu = data;
-    if (!swansys_read_cpu(&cpu->counters) || !cpu->counters.ready)
+    if (!sw_sys_read_cpu(&cpu->counters) || !cpu->counters.ready)
         return false;
     float usage = cpu->counters.percent / 100;
     memmove(cpu->history, cpu->history + 1,

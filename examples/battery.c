@@ -21,8 +21,8 @@ struct battery {
 static bool read_battery(sw_io *io, void *data) {
     (void)io;
     struct battery *b = data;
-    struct swansys_battery_info info;
-    swansys_read_battery(&info);
+    struct sw_sys_battery_info info;
+    sw_sys_read_battery(&info);
     bool charging = info.charging || info.full;
 
     const char *power = info.charging      ? "charging"

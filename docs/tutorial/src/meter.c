@@ -16,9 +16,9 @@ struct meter {
 static bool tick(sw_io *io, void *data) {
     (void)io;
     struct meter *m = data;
-    struct swansys_memory memory;
+    struct sw_sys_memory memory;
 
-    if (m->paused || !swansys_read_memory(&memory)) {
+    if (m->paused || !sw_sys_read_memory(&memory)) {
         return false;
     }
     m->used = memory.percent;

@@ -553,9 +553,9 @@ explain_link_errors() {
 		printf '%s\n' "$missing" | while read -r sym where; do
 			where=$(pretty "$where")
 			case $sym in
-			sw_*|swc_*|swan_*|swansys_*)
+			sw_*|swc_*|swan_*)
 				header=swan.h
-				case $sym in swansys_*) header=swan-system.h ;; esac
+				case $sym in sw_sys_*) header=swan-system.h ;; esac
 				error "$where: $sym isn't in swan $version."
 				say "  Check the spelling against $header: $(pretty "$INC/$header")"
 				;;

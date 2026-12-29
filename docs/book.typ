@@ -1382,7 +1382,7 @@ they differ. Its timer runs four times a second, but it redraws only when the ti
 
 Linux readings come from `swan-system.h`, which we call Swan Sys. A reader is a function that fills
 a struct you own. Call it from a timer, check the return value, and keep the result in your state.
-This example reads RAM with one function, `swansys_read_memory`.
+This example reads RAM with one function, `sw_sys_read_memory`.
 
 #lead[The callback compares only the whole percentage the window shows, so the window redraws when that
 number changes and not on every read. Until the first successful read, `draw` shows dashes.]
@@ -1396,7 +1396,7 @@ number changes and not on every read. Until the first successful read, `draw` sh
 == Two samples for CPU
 
 #lead[Memory use is a snapshot. CPU use measures change over time. On the first call, the reader saves the
-counters with `swansys_read_cpu`. On the second, it can say how much of the interval the CPU
+counters with `sw_sys_read_cpu`. On the second, it can say how much of the interval the CPU
 spent busy. Until `ready` is true there is no percentage to show, and drawing zero would claim the
 CPU was idle. The window shows dashes until then.]
 
@@ -2312,24 +2312,24 @@ Check the return value before you use a reading. A missing battery or sensor is 
   (auto, 1fr),
   heads: ([Reader], [What it fills, and what to know]),
   breakable: true,
-  [`swansys_read_cpu(&cpu)`], [Busy and total counters, and `percent`. `ready` after two reads.],
-  [`swansys_read_cores(cores, n)`], [One entry per logical CPU, in the same format. Call with `NULL, 0` to get the count.],
-  [`swansys_read_memory(&mem)`], [RAM and swap in KiB. `percent` is RAM in use.],
-  [`swansys_read_disk(&disk, path)`], [Bytes for the filesystem at `path`. Remote mounts can block.],
-  [`swansys_read_disk_io(&io, "nvme0n1")`], [Read and write rates in bytes per second, for one block device.],
-  [`swansys_read_network(&net, "eth0")`], [Receive and transmit rates in bytes per second, for one interface.],
-  [`swansys_default_interface(name, size)`], [The interface that the internet is reached through, such as `wlan0`. False when offline.],
-  [`swansys_read_wifi(&wifi, "wlan0")`], [The network's name, and the signal in dBm.],
-  [`swansys_find_cpu_temperature(path, size)`], [The path of the CPU's sensor, for the next reader. Look once, in `start`.],
-  [`swansys_read_temperature(&c, path)`], [Converts a millidegree sensor file, such as `/sys/class/hwmon/hwmon2/temp1_input`, to degrees Celsius.],
-  [`swansys_read_battery(&b)`], [The first system battery: `percent` (-1 if unknown), `charging`, `full`, `plugged`, `watts`, and `minutes` until it is empty or full.],
-  [`swansys_read_brightness(&percent)`], [The brightness of a laptop's screen. `swansys_set_brightness(50)` changes it.],
-  [`swansys_read_volume(&volume)`], [The volume, and whether the sound is muted. See below.],
-  [`swansys_read_host(&h)`], [Host name and kernel release.],
-  [`swansys_read_uptime(&u)`], [Seconds since boot, the CPU count and load averages over 1, 5 and 15 minutes.],
-  [`swansys_read_processes(&table)`], [CPU and resident memory (RSS) for every process. False if the scan was incomplete.],
-  [`swansys_read_pss(&process)`], [Proportional memory for one process. Expensive, so spread calls over time.],
-  [`swansys_free_processes(&table)`], [Frees the table. Call it when the app exits.],
+  [`sw_sys_read_cpu(&cpu)`], [Busy and total counters, and `percent`. `ready` after two reads.],
+  [`sw_sys_read_cores(cores, n)`], [One entry per logical CPU, in the same format. Call with `NULL, 0` to get the count.],
+  [`sw_sys_read_memory(&mem)`], [RAM and swap in KiB. `percent` is RAM in use.],
+  [`sw_sys_read_disk(&disk, path)`], [Bytes for the filesystem at `path`. Remote mounts can block.],
+  [`sw_sys_read_disk_io(&io, "nvme0n1")`], [Read and write rates in bytes per second, for one block device.],
+  [`sw_sys_read_network(&net, "eth0")`], [Receive and transmit rates in bytes per second, for one interface.],
+  [`sw_sys_default_interface(name, size)`], [The interface that the internet is reached through, such as `wlan0`. False when offline.],
+  [`sw_sys_read_wifi(&wifi, "wlan0")`], [The network's name, and the signal in dBm.],
+  [`sw_sys_find_cpu_temperature(path, size)`], [The path of the CPU's sensor, for the next reader. Look once, in `start`.],
+  [`sw_sys_read_temperature(&c, path)`], [Converts a millidegree sensor file, such as `/sys/class/hwmon/hwmon2/temp1_input`, to degrees Celsius.],
+  [`sw_sys_read_battery(&b)`], [The first system battery: `percent` (-1 if unknown), `charging`, `full`, `plugged`, `watts`, and `minutes` until it is empty or full.],
+  [`sw_sys_read_brightness(&percent)`], [The brightness of a laptop's screen. `sw_sys_set_brightness(50)` changes it.],
+  [`sw_sys_read_volume(&volume)`], [The volume, and whether the sound is muted. See below.],
+  [`sw_sys_read_host(&h)`], [Host name and kernel release.],
+  [`sw_sys_read_uptime(&u)`], [Seconds since boot, the CPU count and load averages over 1, 5 and 15 minutes.],
+  [`sw_sys_read_processes(&table)`], [CPU and resident memory (RSS) for every process. False if the scan was incomplete.],
+  [`sw_sys_read_pss(&process)`], [Proportional memory for one process. Expensive, so spread calls over time.],
+  [`sw_sys_free_processes(&table)`], [Frees the table. Call it when the app exits.],
 )
 
 == Rates and devices
@@ -2340,19 +2340,19 @@ If the name changes or a counter goes down, the reader starts again and `ready` 
 == Volume
 
 PulseAudio and PipeWire tell Swan Sys when the volume changes, so there is nothing to ask for on a timer.
-`swansys_open_volume` returns a descriptor for `sw_read`, which has something to read after
-each change. The callback then calls `swansys_read_volume`. The comment in `swan-system.h` has
-the code. `swansys_set_volume` and `swansys_set_muted` change it.
+`sw_sys_open_volume` returns a descriptor for `sw_read`, which has something to read after
+each change. The callback then calls `sw_sys_read_volume`. The comment in `swan-system.h` has
+the code. `sw_sys_set_volume` and `sw_sys_set_muted` change it.
 
 This uses a library called libpulse, and setting the brightness uses libsystemd. Both are loaded when they are first
 needed, so there is nothing to add to a build, and an app also runs where they are missing.
 
 == Processes
 
-`swansys_read_processes` skips processes that have vanished or that you cannot read. The table
+`sw_sys_read_processes` skips processes that have vanished or that you cannot read. The table
 is valid until the next read or free, so you can sort it, but do not copy a live table. PSS divides shared
 pages among the processes that use them. It costs more to collect, so the process monitor in
-`showcase/processes.c` spreads `swansys_read_pss` calls across samples, and reuses the table
+`showcase/processes.c` spreads `sw_sys_read_pss` calls across samples, and reuses the table
 between scans.
 
 == Keeping the window responsive
@@ -2366,7 +2366,7 @@ the waiting for you.
 
 An unused reader adds no code to your binary. To check, build a debug copy with `swan build --debug`
 and list the system functions in the binary with `nm --defined-only` and a grep for
-`swansys_`. If you compile the combined `swan.c` by hand, use `-ffunction-sections` and
+`sw_sys_`. If you compile the combined `swan.c` by hand, use `-ffunction-sections` and
 `-fdata-sections` when compiling it, and `-Wl,--gc-sections` when linking. Swan's build tools
 already set these flags.
 

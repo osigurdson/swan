@@ -8,7 +8,7 @@ static bool sys_usable(unsigned flags) {
     return flags & RTF_UP && !(flags & RTF_REJECT);
 }
 
-bool swansys_default_interface(char *name, size_t size) {
+bool sw_sys_default_interface(char *name, size_t size) {
     char line[512], device[64], best[64] = "";
     unsigned flags, metric, lowest = 0;
     unsigned long to, mask;

@@ -13,7 +13,7 @@ struct sys_charge {
     double current, charge, charge_full, voltage;
 };
 
-static void sys_rate(struct swansys_battery_info *b, struct sys_charge c) {
+static void sys_rate(struct sw_sys_battery_info *b, struct sys_charge c) {
     double volts = c.voltage / 1e6;
     double power = fabs(c.power ? c.power : c.current * volts);
     double now = c.energy, full = c.energy_full;
@@ -32,8 +32,8 @@ static void sys_rate(struct swansys_battery_info *b, struct sys_charge c) {
         b->minutes = (int)minutes;
 }
 
-bool swansys_read_battery(struct swansys_battery_info *battery) {
-    *battery = (struct swansys_battery_info){ .percent = -1, .minutes = -1 };
+bool sw_sys_read_battery(struct sw_sys_battery_info *battery) {
+    *battery = (struct sw_sys_battery_info){ .percent = -1, .minutes = -1 };
     DIR *dir = opendir(SWAN_POWER_ROOT);
     if (!dir)
         return false;
@@ -50,7 +50,7 @@ bool swansys_read_battery(struct swansys_battery_info *battery) {
             continue;
         bool is_battery = false, device = false;
         bool is_supply = false, online = false;
-        struct swansys_battery_info b = { .percent = -1 };
+        struct sw_sys_battery_info b = { .percent = -1 };
         struct sys_charge c = { 0 };
         while (fgets(line, sizeof line, f)) {
             line[strcspn(line, "\n")] = 0;

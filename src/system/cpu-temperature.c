@@ -5,7 +5,7 @@
 #include <string.h>
 #include <unistd.h>
 
-bool swansys_find_cpu_temperature(char *path, size_t size) {
+bool sw_sys_find_cpu_temperature(char *path, size_t size) {
     /* The best first. acpitz is often near the CPU, but not always. */
     static const char *const chips[] = { "coretemp", "k10temp", "zenpower",
                                          "cpu_thermal", "acpitz" };

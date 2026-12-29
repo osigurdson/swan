@@ -19,7 +19,7 @@ struct metric {
 enum order { SAVED_ORDER, PSS_FIRST, CPU_FIRST };
 struct state {
     enum order order, compare_order;
-    struct swansys_processes table;
+    struct sw_sys_processes table;
     unsigned pss_phase;
     size_t page;
     char query[64];
@@ -31,7 +31,7 @@ struct state {
     bool incomplete, divide_cpu;
     int cores;
     struct metric cpu, memory;
-    struct swansys_cpu counters;
+    struct sw_sys_cpu counters;
     char uptime[64], load[64];
     char sensor[256], temperature[24];
 };
@@ -44,7 +44,7 @@ static void record_sample(struct metric *m, float percent) {
 
 static void read_cpu(struct state *s) {
     struct metric *m = &s->cpu;
-    if (!swansys_read_cpu(&s->counters)) {
+    if (!sw_sys_read_cpu(&s->counters)) {
         strcpy(m->value, "--");
         strcpy(m->detail, "CPU counters unavailable");
         return;
@@ -59,8 +59,8 @@ static void read_cpu(struct state *s) {
 }
 
 static void read_memory(struct metric *m) {
-    struct swansys_memory mem;
-    if (!swansys_read_memory(&mem)) {
+    struct sw_sys_memory mem;
+    if (!sw_sys_read_memory(&mem)) {
         strcpy(m->value, "--");
         strcpy(m->detail, "Memory unavailable");
         return;
@@ -71,7 +71,7 @@ static void read_memory(struct metric *m) {
 }
 
 static int by_pss(const void *a, const void *b) {
-    const struct swansys_process *x = a, *y = b;
+    const struct sw_sys_process *x = a, *y = b;
     if (x->has_pss != y->has_pss)
         return x->has_pss ? -1 : 1;
     if (x->has_pss && x->pss_kib != y->pss_kib)
@@ -81,19 +81,19 @@ static int by_pss(const void *a, const void *b) {
 }
 
 static int by_cpu(const void *a, const void *b) {
-    const struct swansys_process *x = a, *y = b;
+    const struct sw_sys_process *x = a, *y = b;
     if (x->cpu != y->cpu)
         return x->cpu > y->cpu ? -1 : 1;
     return by_pss(a, b);
 }
 
-static void sort_rows(struct swansys_process *rows, size_t count,
+static void sort_rows(struct sw_sys_process *rows, size_t count,
                       enum order order) {
     if (count > 1 && order != SAVED_ORDER)
         qsort(rows, count, sizeof *rows, order == CPU_FIRST ? by_cpu : by_pss);
 }
 
-static bool matches(const struct swansys_process *p, const char *query) {
+static bool matches(const struct sw_sys_process *p, const char *query) {
     if (strstr(p->pid, query))
         return true;
     for (const char *c = p->name; *c; c++)
@@ -112,20 +112,20 @@ static size_t lookup(const struct state *s, const char *name) {
 // Walking a process's page tables dominates sampling time. Stagger full-list
 // reads by PID, but refresh focused results on every sample. Expire hidden
 // readings and never reuse a sample after PID reuse.
-static void update_pss(const struct state *s, struct swansys_process *p) {
+static void update_pss(const struct state *s, struct sw_sys_process *p) {
     bool focused = s->comparing || s->query[0];
     bool visible =
         s->comparing ? lookup(s, p->name) < s->saved : matches(p, s->query);
     bool cached = p->pss_age < PSS_INTERVAL;
     if (visible && (focused || !cached ||
                     strtoul(p->pid, NULL, 10) % PSS_INTERVAL == s->pss_phase)) {
-        swansys_read_pss(p);
+        sw_sys_read_pss(p);
     } else if (!cached)
         p->has_pss = false;
 }
 
 static void read_processes(struct state *s) {
-    s->incomplete = !swansys_read_processes(&s->table);
+    s->incomplete = !sw_sys_read_processes(&s->table);
     for (size_t i = 0; i < s->table.count; i++)
         update_pss(s, &s->table.items[i]);
     s->pss_phase = (s->pss_phase + 1) % PSS_INTERVAL;
@@ -210,13 +210,12 @@ static void save_names(struct state *s) {
 
 // Sum exact process-name matches. An incomplete CPU or PSS sum would
 // understate the total, so leave that column unavailable instead.
-static struct swansys_process combined(const struct state *s,
-                                       const char *name) {
-    struct swansys_process row = { .has_pss = true };
+static struct sw_sys_process combined(const struct state *s, const char *name) {
+    struct sw_sys_process row = { .has_pss = true };
     strcpy(row.name, name);
     size_t n = 0;
     for (size_t i = 0; i < s->table.count; i++) {
-        const struct swansys_process *p = &s->table.items[i];
+        const struct sw_sys_process *p = &s->table.items[i];
         if (strcmp(p->name, name))
             continue;
         n++;
@@ -252,7 +251,7 @@ static void sort_header(sw_ui *ui, struct state *s, enum order column,
 }
 
 static bool process_row(sw_ui *ui, struct state *s,
-                        const struct swansys_process *p) {
+                        const struct sw_sys_process *p) {
     bool narrow = sw_window_rect(ui).w < 500;
     int cpu_width = narrow ? 56 : 84, pss_width = narrow ? 80 : 102,
         action = narrow ? 38 : 72;
@@ -296,7 +295,7 @@ static bool process_row(sw_ui *ui, struct state *s,
 }
 
 // Key the button by app name in Compare and by PID in the live table.
-static uint64_t row_key(const struct swansys_process *p, bool comparing) {
+static uint64_t row_key(const struct sw_sys_process *p, bool comparing) {
     if (!comparing)
         return strtoull(p->pid, NULL, 10);
     uint64_t key = 1;
@@ -341,7 +340,7 @@ static void processes(sw_ui *ui, struct state *s, int per_page) {
         if (s->page > last)
             s->page = last;
         process_row(ui, s, NULL);
-        struct swansys_process *rows = s->table.items;
+        struct sw_sys_process *rows = s->table.items;
         if (s->comparing && count) {
             rows = calloc(count, sizeof *rows);
             if (rows) {
@@ -371,7 +370,7 @@ static void processes(sw_ui *ui, struct state *s, int per_page) {
                     skip--;
                     continue;
                 }
-                const struct swansys_process *p = &rows[i];
+                const struct sw_sys_process *p = &rows[i];
                 sw_key(ui, row_key(p, s->comparing)) {
                     if (process_row(ui, s, p))
                         strcpy(toggle, p->name);
@@ -462,15 +461,15 @@ static bool sample(sw_io *io, void *data) {
     save_names(s);
     read_cpu(s);
     float celsius;
-    if (s->sensor[0] && swansys_read_temperature(&celsius, s->sensor))
+    if (s->sensor[0] && sw_sys_read_temperature(&celsius, s->sensor))
         snprintf(s->temperature, sizeof s->temperature, "%.0f°C", celsius);
     else
         s->temperature[0] = 0;
     s->cores = 1;
     read_processes(s);
     read_memory(&s->memory);
-    struct swansys_uptime info;
-    if (swansys_read_uptime(&info)) {
+    struct sw_sys_uptime info;
+    if (sw_sys_read_uptime(&info)) {
         s->cores = info.cores;
         long minutes = info.seconds / 60;
         snprintf(s->uptime, sizeof s->uptime, "%ldd %ldh %ldm", minutes / 1440,
@@ -591,6 +590,6 @@ int main(void) {
     if (state.dirty)
         fprintf(stderr, "Could not save compare list\n");
     free(state.names);
-    swansys_free_processes(&state.table);
+    sw_sys_free_processes(&state.table);
     return result;
 }

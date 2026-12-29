@@ -217,7 +217,7 @@ $(DIST)/%.h: include/%.h
 
 # The amalgamation. Generated definitions (protocol tables, the font) come first.
 # The objects tell it which internal names to make static: everything global
-# but sw_*, swc_* and swansys_*, the same rule libswan.a enforces with objcopy.
+# but sw_* and swc_*, the same rule libswan.a enforces with objcopy.
 AMALGAMATION_SOURCES := $(PROTOCOLS:%=$(GEN)/%-protocol.c) $(FONT_SOURCE) $(SOURCES) $(COMPONENTS) $(SYSTEM_SOURCES) $(URING_SOURCES)
 SWAN_LICENSES := LICENSE fonts/OFL.txt fonts/NERD-FONTS-LICENSE.txt third_party/themes/THEMES-LICENSES.txt $(URING)/LICENSE
 $(DIST)/swan.c: tools/amalgamate.py $(AMALGAMATION_SOURCES) $(HEADERS) $(SYSTEM_HEADERS) $(PROTOCOL_HEADERS) \
@@ -332,7 +332,7 @@ check-gc: dist
 	fi
 	@echo "check: swan.c compiles with -Werror and exports only what the public headers declare"
 	@# The app guides may only name what the public headers have.
-	@missing=$$(cat $(AGENTS_GUIDES) | grep -oE '\b(sw|swc|swan|swansys|SW|SWAN)_[A-Za-z0-9_]+' | sort -u | \
+	@missing=$$(cat $(AGENTS_GUIDES) | grep -oE '\b(sw|swc|swan|SW|SWAN)_[A-Za-z0-9_]+' | grep -v '_$$' | sort -u | \
 		while read -r n; do grep -qw "$$n" $(PUBLIC_HEADERS) || echo "$$n"; done); \
 	if [ -n "$$missing" ]; then echo "check: AGENTS.md names what the public headers lack:" $$missing; exit 1; fi
 	@{ echo '#include "swan.h"'; echo 'int main(void) {'; \
@@ -343,14 +343,14 @@ check-gc: dist
 	@set -e; for e in blink battery monitor waveform; do \
 		source=examples/$$e.c; expected=; \
 		case $$e in \
-			battery) expected="swansys_read_battery" ;; \
-			monitor) expected="swansys_read_cpu swansys_read_memory swc_graph_with" ;; \
+			battery) expected="sw_sys_read_battery" ;; \
+			monitor) expected="sw_sys_read_cpu sw_sys_read_memory swc_graph_with" ;; \
 			waveform) source=tests/gc-waveform.c; expected=swc_waveform_with ;; \
 		esac; \
 		$(CC) -std=c11 -O2 -I$(DIST) -o $(BUILD)/gc-$$e $$source $(AMALGAMATION_O) \
 			$(WAYLAND_LIBS) -lm -Wl,--gc-sections; \
 		found=$$($(NM) --defined-only $(BUILD)/gc-$$e | \
-			awk '$$3 ~ /^(children_update|swc_(graph_with|waveform_with)|swansys_.*|(sw_)?keep_.*|desk_.*|(sw_)?dock_.*|act|act_.*|ui_report_overflow|ui_find_text|sw__shot_tools)$$/ {print $$3}' | sort | paste -sd ' ' -); \
+			awk '$$3 ~ /^(children_update|swc_(graph_with|waveform_with)|sw_sys_.*|(sw_)?keep_.*|desk_.*|(sw_)?dock_.*|act|act_.*|ui_report_overflow|ui_find_text|sw__shot_tools)$$/ {print $$3}' | sort | paste -sd ' ' -); \
 		if [ "$$found" != "$$expected" ]; then \
 			echo "check: $$e linked [$$found], expected [$$expected]"; exit 1; \
 		fi; \
@@ -361,16 +361,16 @@ check-gc: dist
 	@echo "check: apps link only the readers and components they use"
 
 # One reader with a connection, so all of its functions are in one archive member.
-VOLUME_FNS := swansys_open_volume swansys_read_volume swansys_set_muted swansys_set_volume
+VOLUME_FNS := sw_sys_open_volume sw_sys_read_volume sw_sys_set_muted sw_sys_set_volume
 
 # Exported symbols must be exactly the functions swan.h declares.
 check: $(LIB) check-gc
-	@set -e; for fn in $$(grep -oE 'swansys_[a-z0-9_]+\(' include/swan-system.h | tr -d '('); do \
+	@set -e; for fn in $$(grep -oE 'sw_sys_[a-z0-9_]+\(' include/swan-system.h | tr -d '('); do \
 		for obj in $(LIB) $(AMALGAMATION_O); do \
 			flags=; if [ "$$obj" = "$(AMALGAMATION_O)" ]; then flags=-Wl,--gc-sections; fi; \
 			printf '#include "swan-system.h"\nvoid (*volatile keep)(void) = (void (*)(void)) %s;\nint main(void){return !keep;}\n' "$$fn" | \
 				$(CC) -std=c11 -I$(DIST) -x c - -x none $$obj $$flags -o $(BUILD)/gc-system; \
-			actual=$$($(NM) --defined-only $(BUILD)/gc-system | awk '$$3 ~ /^sw(ansys)?_/ {print $$3}'); \
+			actual=$$($(NM) --defined-only $(BUILD)/gc-system | awk '$$3 ~ /^sw_/ {print $$3}'); \
 			case "$(LIB)  $(VOLUME_FNS) " in "$$obj "*" $$fn "*) \
 				[ "$$actual" != "$$(printf '%s\n' $(VOLUME_FNS))" ] || actual=$$fn ;; esac; \
 			[ "$$actual" = "$$fn" ] || { echo "$$obj: expected $$fn, got $$actual"; exit 1; }; \

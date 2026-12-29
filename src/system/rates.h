@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
-static bool sys_rates(struct swansys_io_sample *sample, const char *name,
+static bool sys_rates(struct sw_sys_io_sample *sample, const char *name,
                       unsigned long long in, unsigned long long out,
                       double *in_rate, double *out_rate, bool *ready) {
     struct timespec now;

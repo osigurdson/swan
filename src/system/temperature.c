@@ -1,7 +1,7 @@
 #include "swan-system.h"
 #include <stdio.h>
 
-bool swansys_read_temperature(float *celsius, const char *path) {
+bool sw_sys_read_temperature(float *celsius, const char *path) {
     FILE *f = fopen(path, "r");
     if (!f)
         return false;

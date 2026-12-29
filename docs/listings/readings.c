@@ -3,16 +3,16 @@
 #include <stdio.h>
 
 struct readings {
-    struct swansys_cpu cpu;
-    struct swansys_memory ram;
+    struct sw_sys_cpu cpu;
+    struct sw_sys_memory ram;
     bool have_ram;
 };
 
 static bool tick(sw_io *io, void *data) {
     (void)io;
     struct readings *r = data;
-    swansys_read_cpu(&r->cpu);
-    r->have_ram = swansys_read_memory(&r->ram);
+    sw_sys_read_cpu(&r->cpu);
+    r->have_ram = sw_sys_read_memory(&r->ram);
     return true;
 }
 

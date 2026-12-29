@@ -1,7 +1,7 @@
 #define _GNU_SOURCE
 #include "rates.h"
 
-bool swansys_read_disk_io(struct swansys_disk_io *io, const char *device) {
+bool sw_sys_read_disk_io(struct sw_sys_disk_io *io, const char *device) {
     char path[sizeof SWAN_BLOCK_ROOT + sizeof io->sample.name + 6];
     bool ok = false;
     if (*device && strlen(device) < sizeof io->sample.name &&
@@ -21,6 +21,6 @@ bool swansys_read_disk_io(struct swansys_disk_io *io, const char *device) {
         }
     }
     if (!ok)
-        *io = (struct swansys_disk_io){ 0 };
+        *io = (struct sw_sys_disk_io){ 0 };
     return ok;
 }

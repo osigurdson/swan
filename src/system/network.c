@@ -1,8 +1,8 @@
 #define _GNU_SOURCE
 #include "rates.h"
 
-bool swansys_read_network(struct swansys_network *network,
-                          const char *interface_name) {
+bool sw_sys_read_network(struct sw_sys_network *network,
+                         const char *interface_name) {
     FILE *f = fopen(SWAN_PROC_ROOT "/net/dev", "r");
     bool ok = false;
     if (f) {
@@ -21,6 +21,6 @@ bool swansys_read_network(struct swansys_network *network,
         fclose(f);
     }
     if (!ok)
-        *network = (struct swansys_network){ 0 };
+        *network = (struct sw_sys_network){ 0 };
     return ok;
 }

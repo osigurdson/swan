@@ -10,11 +10,11 @@
 #include <unistd.h>
 
 static int sys_by_pid(const void *a, const void *b) {
-    const struct swansys_process *x = a, *y = b;
+    const struct sw_sys_process *x = a, *y = b;
     return strcmp(x->pid, y->pid);
 }
 
-static bool sys_read_stat(struct swansys_process *p, long page_kib) {
+static bool sys_read_stat(struct sw_sys_process *p, long page_kib) {
     char path[512], buf[1024];
     snprintf(path, sizeof path, SWAN_PROC_ROOT "/%s/stat", p->pid);
     FILE *f = fopen(path, "r");
@@ -47,7 +47,7 @@ static bool sys_read_stat(struct swansys_process *p, long page_kib) {
     return true;
 }
 
-bool swansys_read_processes(struct swansys_processes *s) {
+bool sw_sys_read_processes(struct sw_sys_processes *s) {
     DIR *dir = opendir(SWAN_PROC_ROOT);
     // times() and /proc process counters use the same clock tick unit.
     struct tms unused;
@@ -56,7 +56,7 @@ bool swansys_read_processes(struct swansys_processes *s) {
         now == -1 || s->sampled == -1 ? 0 : (double)now - s->sampled;
     s->sampled = now;
     size_t count = s->count;
-    struct swansys_process *previous = s->items;
+    struct sw_sys_process *previous = s->items;
     if (count)
         qsort(previous, count, sizeof *previous, sys_by_pid);
     s->items = s->spare;
@@ -78,7 +78,7 @@ bool swansys_read_processes(struct swansys_processes *s) {
         }
         if (entry->d_name[0] < '0' || entry->d_name[0] > '9')
             continue;
-        struct swansys_process p = { 0 };
+        struct sw_sys_process p = { 0 };
         if (strlen(entry->d_name) >= sizeof p.pid)
             continue;
         strcpy(p.pid, entry->d_name);
@@ -86,7 +86,7 @@ bool swansys_read_processes(struct swansys_processes *s) {
             continue;
         p.pss_age = UINT_MAX;
         p.cpu = -1;
-        const struct swansys_process *old =
+        const struct sw_sys_process *old =
             count ? bsearch(&p, previous, count, sizeof p, sys_by_pid) : NULL;
         if (old && old->start == p.start) {
             if (p.ticks >= old->ticks && elapsed > 0)
@@ -98,7 +98,7 @@ bool swansys_read_processes(struct swansys_processes *s) {
         }
         if (s->count == s->capacity) {
             size_t cap = s->capacity ? 2 * s->capacity : 128;
-            struct swansys_process *next = realloc(s->items, cap * sizeof p);
+            struct sw_sys_process *next = realloc(s->items, cap * sizeof p);
             if (!next) {
                 complete = false;
                 break;

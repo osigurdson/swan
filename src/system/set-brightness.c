@@ -48,7 +48,7 @@ static bool logind_open(void) {
     return logind.bus;
 }
 
-bool swansys_set_brightness(float percent) {
+bool sw_sys_set_brightness(float percent) {
     struct sys_backlight b;
     if (!sys_find_backlight(&b))
         return false;

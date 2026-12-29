@@ -19,7 +19,7 @@ if [ "${1:-}" != inside ]; then
 /* Prints the volume whenever it changes, and does what it is told on stdin. */
 int main(void) {
     char line[64];
-    struct pollfd p[] = { { swansys_open_volume(), POLLIN, 0 },
+    struct pollfd p[] = { { sw_sys_open_volume(), POLLIN, 0 },
                           { 0, POLLIN, 0 } };
     if (p[0].fd < 0)
         return 1;
@@ -27,10 +27,10 @@ int main(void) {
         poll(p, 2, -1);
         if (p[0].revents) {
             uint64_t news;
-            struct swansys_volume v;
+            struct sw_sys_volume v;
             if (read(p[0].fd, &news, sizeof news) != sizeof news)
                 return 2;
-            if (swansys_read_volume(&v))
+            if (sw_sys_read_volume(&v))
                 printf("%d%s%s\n", v.percent, v.muted ? " muted" : "",
                        v.headphones ? " headphones" : "");
             else
@@ -41,9 +41,9 @@ int main(void) {
             if (!fgets(line, sizeof line, stdin))
                 return 0;
             if (!strncmp(line, "mute", 4))
-                swansys_set_muted(atoi(line + 5));
+                sw_sys_set_muted(atoi(line + 5));
             else
-                swansys_set_volume(atoi(line));
+                sw_sys_set_volume(atoi(line));
         }
     }
 }

@@ -2,12 +2,12 @@
 #include "swan-system.h"
 #include <stdio.h>
 
-bool swansys_read_memory(struct swansys_memory *memory) {
+bool sw_sys_read_memory(struct sw_sys_memory *memory) {
     FILE *f = fopen(SWAN_PROC_ROOT "/meminfo", "r");
     if (!f)
         return false;
     char line[256];
-    struct swansys_memory m = { 0 };
+    struct sw_sys_memory m = { 0 };
     bool available = false;
     unsigned long long swap_free = 0;
     while (fgets(line, sizeof line, f)) {

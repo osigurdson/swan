@@ -74,11 +74,11 @@ static struct wifi_attributes wifi_ask(int fd, int family, int command,
                                          GENL_HDRLEN };
 }
 
-bool swansys_read_wifi(struct swansys_wifi *wifi, const char *interface_name) {
+bool sw_sys_read_wifi(struct sw_sys_wifi *wifi, const char *interface_name) {
     char buffer[WIFI_BUFFER];
     unsigned index = if_nametoindex(interface_name);
     unsigned short family;
-    *wifi = (struct swansys_wifi){ 0 };
+    *wifi = (struct sw_sys_wifi){ 0 };
     if (!index)
         return false;
     int fd = socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_GENERIC);

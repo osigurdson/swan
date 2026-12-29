@@ -385,9 +385,9 @@ struct monitor {
     /* The system, read once a second. */
     bool invented; /* for screenshots, which shouldn't show yours */
     uint32_t samples;
-    struct swansys_cpu cpu, cores[MAX_CORES];
-    struct swansys_network network;
-    struct swansys_battery_info battery;
+    struct sw_sys_cpu cpu, cores[MAX_CORES];
+    struct sw_sys_network network;
+    struct sw_sys_battery_info battery;
     char sensor[256], interface[32], host[64], uptime[32], clock[16];
     float level[FACETS]; /* where the liquid is heading */
     int flies;
@@ -457,8 +457,8 @@ static void rate(char *text, size_t size, double bytes) {
 }
 
 static void read_cpu(struct monitor *m) {
-    swansys_read_cpu(&m->cpu);
-    size_t count = swansys_read_cores(m->cores, MAX_CORES);
+    sw_sys_read_cpu(&m->cpu);
+    size_t count = sw_sys_read_cores(m->cores, MAX_CORES);
     if (count > MAX_CORES)
         count = MAX_CORES;
     /* Past sixteen cores, neighbours share a firefly. */
@@ -484,8 +484,8 @@ static void read_cpu(struct monitor *m) {
 }
 
 static void read_memory(struct monitor *m) {
-    struct swansys_memory memory;
-    if (!swansys_read_memory(&memory))
+    struct sw_sys_memory memory;
+    if (!sw_sys_read_memory(&memory))
         return;
     const double gb = 1024 * 1024;
     set(m, MEMORY, memory.percent / 100, memory.percent > 90);
@@ -497,8 +497,8 @@ static void read_memory(struct monitor *m) {
 }
 
 static void read_disk(struct monitor *m) {
-    struct swansys_disk disk;
-    if (!swansys_read_disk(&disk, "/"))
+    struct sw_sys_disk disk;
+    if (!sw_sys_read_disk(&disk, "/"))
         return;
     set(m, DISK, disk.percent / 100, disk.percent > 90);
     snprintf(m->value[DISK], sizeof m->value[DISK], "%.0f%%", disk.percent);
@@ -510,7 +510,7 @@ static void read_disk(struct monitor *m) {
 /* The head fills from 30 to 100 degrees. */
 static void read_temperature(struct monitor *m) {
     float celsius;
-    if (!m->sensor[0] || !swansys_read_temperature(&celsius, m->sensor)) {
+    if (!m->sensor[0] || !sw_sys_read_temperature(&celsius, m->sensor)) {
         set(m, TEMPERATURE, 0, false);
         strcpy(m->value[TEMPERATURE], "-");
         strcpy(m->detail[TEMPERATURE], "No processor sensor found");
@@ -524,10 +524,10 @@ static void read_temperature(struct monitor *m) {
 
 /* Each step of ten in speed fills a fifth: 1 KB/s is empty, 100 MB/s full. */
 static void read_network(struct monitor *m) {
-    struct swansys_network *n = &m->network;
+    struct sw_sys_network *n = &m->network;
     double down = 0, up = 0;
     if (!find_interface(m->interface) ||
-        !swansys_read_network(n, m->interface)) {
+        !sw_sys_read_network(n, m->interface)) {
         set(m, NETWORK, 0, false);
         strcpy(m->value[NETWORK], "Offline");
         strcpy(m->detail[NETWORK], "No default route");
@@ -547,8 +547,8 @@ static void read_network(struct monitor *m) {
 }
 
 static void read_battery(struct monitor *m) {
-    struct swansys_battery_info *b = &m->battery;
-    if (!swansys_read_battery(b) || b->percent < 0) {
+    struct sw_sys_battery_info *b = &m->battery;
+    if (!sw_sys_read_battery(b) || b->percent < 0) {
         /* On mains: a full tail. */
         set(m, BATTERY, 1, false);
         strcpy(m->value[BATTERY], "Mains");
@@ -563,11 +563,11 @@ static void read_battery(struct monitor *m) {
 }
 
 static void read_host(struct monitor *m) {
-    struct swansys_host host;
-    struct swansys_uptime up;
-    if (swansys_read_host(&host))
+    struct sw_sys_host host;
+    struct sw_sys_uptime up;
+    if (sw_sys_read_host(&host))
         snprintf(m->host, sizeof m->host, "%.63s", host.hostname);
-    if (swansys_read_uptime(&up))
+    if (sw_sys_read_uptime(&up))
         snprintf(m->uptime, sizeof m->uptime, "up %ldd %ldh %ldm",
                  up.seconds / 86400, up.seconds / 3600 % 24,
                  up.seconds / 60 % 60);
