@@ -12,6 +12,9 @@ cleanup() {
 	rm -rf "$dir"
 }
 trap cleanup EXIT
+# swan-themes changes the desktop's settings too, but never the real ones.
+. "$root/tests/fake-gsettings.sh"
+fake_gsettings "$dir/gsettings"
 cd "$dir"
 echo "$root" >.swan-local
 unset SWAN_SHOT SWAN_SHOT_SCALE SWAN_THEME XDG_CONFIG_HOME

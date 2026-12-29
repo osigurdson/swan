@@ -9,6 +9,9 @@ export HOME="$dir/home" XDG_DATA_HOME="$dir/share" XDG_CACHE_HOME="$dir/cache"
 unset XDG_CONFIG_HOME XDG_STATE_HOME SWAN_THEME SWAN_SHOT
 mkdir -p "$HOME/.config/swan/themes/mine/backgrounds" "$dir/app"
 fail() { echo "swan-themes: $1" >&2; exit 1; }
+# Before anything else, so that the real settings are never reached.
+. "$root/tests/fake-gsettings.sh"
+fake_gsettings "$dir/gsettings"
 cd "$dir/app"
 echo "$root" >.swan-local
 cp "$root/showcase/swan-themes.c" .
