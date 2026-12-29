@@ -1941,6 +1941,8 @@ Hyprland, that is `exec-once = NAME`. Other compositors have a similar setting.
 
 = Next steps
 
+- Keep the last page of this book at hand. Appendix~#num(<app:field-guide>) is the Field Guide,
+  with all the basics on one page.
 - Read `include/swan.h`. It documents the UI functions where they are declared.
   For Linux readings, see `include/swan-system.h`.
 - Read and run the examples, which put everything in this book together:
@@ -2482,3 +2484,5 @@ end of the file, so leave that there. `.clang-format` works the same way.
 Pass `--no-agents` to `swan init`. If you delete the file instead, it stays gone only until
 the next `swan init`, which writes it again. Pass `--no-agents` each time you run
 `swan init` in that folder.
+
+#include "field-guide.typ"

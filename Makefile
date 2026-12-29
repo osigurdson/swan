@@ -340,6 +340,9 @@ check-gc: dist
 		echo '}'; } | $(CC) -std=c11 -fsyntax-only -Iinclude -x c - || \
 		{ echo "check: AGENTS.md names styles or colours that swan.h lacks"; exit 1; }
 	@echo "check: the AGENTS.md guides name only what the public headers have"
+	@$(PYTHON) tests/field-guide.py docs/field-guide.typ > $(BUILD)/field-guide.c
+	@$(CC) -std=c11 -Wall -Wextra -Werror -Wno-unused -fsyntax-only -Iinclude $(BUILD)/field-guide.c
+	@echo "check: the code in the book's field guide compiles"
 	@set -e; for e in blink battery monitor waveform; do \
 		source=examples/$$e.c; expected=; \
 		case $$e in \
