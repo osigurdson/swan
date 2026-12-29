@@ -414,16 +414,20 @@ int main(int argc, char **argv)
 {
 	if (argc < 3)
 		return 1;
-	struct hot_host h = { .manifest = argv[1],
-			      .argc = argc - 2,
-			      .argv = argv + 2 };
+	struct hot_host h = {
+		.manifest = argv[1],
+		.argc = argc - 2,
+		.argv = argv + 2,
+	};
 	if (!hot_update(&h)) {
 		free(h.seen);
 		return 1;
 	}
-	const sw_app error_window = { .name = "Swan build error",
-				      .width = 560,
-				      .height = 160 };
+	const sw_app error_window = {
+		.name = "Swan build error",
+		.width = 560,
+		.height = 160,
+	};
 	const sw_app *a = h.current ? h.current->app : &error_window;
 	/* The first module can be unloaded, so do not keep its strings. */
 	char *name = a->name ? strdup(a->name) : NULL;

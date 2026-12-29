@@ -38,11 +38,13 @@ static void check_shot(const char *path, int width, int height, int scale,
 		       int ticks)
 {
 	int state = 0;
-	sw_app app = { .width = width,
-		       .height = height,
-		       .draw = draw,
-		       .state = &state,
-		       .start = start };
+	sw_app app = {
+		.width = width,
+		.height = height,
+		.draw = draw,
+		.state = &state,
+		.start = start,
+	};
 	assert(sw_run(&app) == 0);
 	assert(state == ticks);
 	int w, h, channels;

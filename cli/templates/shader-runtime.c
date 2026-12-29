@@ -195,11 +195,13 @@ static bool find_queue(uint32_t *family, struct wl_display *display)
 
 static bool init_gpu(struct wl_display *display)
 {
-	VkApplicationInfo app = { .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
-				  .apiVersion = VK_API_VERSION_1_1 };
+	VkApplicationInfo app = {
+		.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
+		.apiVersion = VK_API_VERSION_1_1,
+	};
 	VkInstanceCreateInfo instance = {
 		.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
-		.pApplicationInfo = &app
+		.pApplicationInfo = &app,
 	};
 	const char *mode = getenv("SWAN_SHADER_PRESENT");
 	if (mode && !strcmp(mode, "canvas"))
@@ -232,12 +234,12 @@ static bool init_gpu(struct wl_display *display)
 		.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
 		.queueFamilyIndex = family,
 		.queueCount = 1,
-		.pQueuePriorities = &priority
+		.pQueuePriorities = &priority,
 	};
 	VkDeviceCreateInfo device = {
 		.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
 		.queueCreateInfoCount = 1,
-		.pQueueCreateInfos = &q
+		.pQueueCreateInfos = &q,
 	};
 	const char *swapchain = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
 	if (display) {
@@ -255,19 +257,20 @@ static bool init_gpu(struct wl_display *display)
 	gpu.wsi = display != NULL;
 	VkDevice d = gpu.device;
 	vkGetDeviceQueue(d, family, 0, &gpu.queue);
-	VkFenceCreateInfo fence = { .sType =
-					    VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
-				    .flags = VK_FENCE_CREATE_SIGNALED_BIT };
+	VkFenceCreateInfo fence = {
+		.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+		.flags = VK_FENCE_CREATE_SIGNALED_BIT,
+	};
 	VK_CHECK(vkCreateFence(d, &fence, NULL, &gpu.fence));
 	VkCommandPoolCreateInfo pool = {
 		.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
-		.queueFamilyIndex = family
+		.queueFamilyIndex = family,
 	};
 	VK_CHECK(vkCreateCommandPool(d, &pool, NULL, &gpu.pool));
 	VkCommandBufferAllocateInfo cmd = {
 		.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
 		.commandPool = gpu.pool,
-		.commandBufferCount = 1
+		.commandBufferCount = 1,
 	};
 	VK_CHECK(vkAllocateCommandBuffers(d, &cmd, &gpu.cmd));
 	VkDescriptorSetLayoutBinding bindings[] = {
@@ -285,7 +288,7 @@ static bool init_gpu(struct wl_display *display)
 	VkDescriptorSetLayoutCreateInfo layout = {
 		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
 		.bindingCount = 5,
-		.pBindings = bindings
+		.pBindings = bindings,
 	};
 	VK_CHECK(vkCreateDescriptorSetLayout(d, &layout, NULL, &gpu.layout));
 	VkDescriptorPoolSize sizes[] = {
@@ -296,7 +299,7 @@ static bool init_gpu(struct wl_display *display)
 		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
 		.maxSets = 1,
 		.poolSizeCount = 2,
-		.pPoolSizes = sizes
+		.pPoolSizes = sizes,
 	};
 	VK_CHECK(vkCreateDescriptorPool(d, &descriptors, NULL,
 					&gpu.descriptors));
@@ -304,7 +307,7 @@ static bool init_gpu(struct wl_display *display)
 		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
 		.descriptorPool = gpu.descriptors,
 		.descriptorSetCount = 1,
-		.pSetLayouts = &gpu.layout
+		.pSetLayouts = &gpu.layout,
 	};
 	VK_CHECK(vkAllocateDescriptorSets(d, &alloc, &gpu.set));
 	VkPushConstantRange range = { VK_SHADER_STAGE_COMPUTE_BIT, 0,
@@ -314,7 +317,7 @@ static bool init_gpu(struct wl_display *display)
 		.setLayoutCount = 1,
 		.pSetLayouts = &gpu.layout,
 		.pushConstantRangeCount = 1,
-		.pPushConstantRanges = &range
+		.pPushConstantRanges = &range,
 	};
 	VK_CHECK(vkCreatePipelineLayout(d, &info, NULL, &gpu.pipeline_layout));
 	return true;
@@ -331,7 +334,7 @@ static bool prepare_buffer(size_t bytes)
 		.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
 		.size = bytes,
 		.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-			 VK_BUFFER_USAGE_TRANSFER_SRC_BIT
+			 VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
 	};
 	VK_CHECK(vkCreateBuffer(gpu.device, &info, NULL, &gpu.buffer));
 	VkMemoryRequirements req;
@@ -350,7 +353,7 @@ static bool prepare_buffer(size_t bytes)
 	VkMemoryAllocateInfo alloc = {
 		.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
 		.allocationSize = req.size,
-		.memoryTypeIndex = i
+		.memoryTypeIndex = i,
 	};
 	VK_CHECK(vkAllocateMemory(gpu.device, &alloc, NULL, &gpu.memory));
 	VK_CHECK(vkBindBufferMemory(gpu.device, gpu.buffer, gpu.memory, 0));
@@ -373,7 +376,7 @@ static bool prepare_shader_buffer(struct shader_buffer *b, VkDeviceSize bytes)
 		.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
 		.size = bytes,
 		.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-			 VK_BUFFER_USAGE_TRANSFER_DST_BIT
+			 VK_BUFFER_USAGE_TRANSFER_DST_BIT,
 	};
 	VK_CHECK(vkCreateBuffer(gpu.device, &info, NULL, &b->buffer));
 	VkMemoryRequirements req;
@@ -391,7 +394,7 @@ static bool prepare_shader_buffer(struct shader_buffer *b, VkDeviceSize bytes)
 	VkMemoryAllocateInfo alloc = {
 		.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
 		.allocationSize = req.size,
-		.memoryTypeIndex = i
+		.memoryTypeIndex = i,
 	};
 	VK_CHECK(vkAllocateMemory(gpu.device, &alloc, NULL, &b->memory));
 	VK_CHECK(vkBindBufferMemory(gpu.device, b->buffer, b->memory, 0));
@@ -405,7 +408,7 @@ static bool prepare_pipeline(struct shader_program *program, bool direct)
 	VkShaderModuleCreateInfo info = {
 		.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
 		.codeSize = program->code->bytes,
-		.pCode = program->code->words
+		.pCode = program->code->words,
 	};
 	VK_CHECK(vkCreateShaderModule(gpu.device, &info, NULL, &module));
 	VkComputePipelineCreateInfo pipeline = {
@@ -415,7 +418,7 @@ static bool prepare_pipeline(struct shader_program *program, bool direct)
 				   VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
 			   .stage = VK_SHADER_STAGE_COMPUTE_BIT,
 			   .module = module,
-			   .pName = direct ? "swanImage" : "swanKernel" }
+			   .pName = direct ? "swanImage" : "swanKernel" },
 	};
 	VkResult result = vkCreateComputePipelines(gpu.device, VK_NULL_HANDLE,
 						   1, &pipeline, NULL,
@@ -446,12 +449,13 @@ static bool prepare_pipeline(struct shader_program *program, bool direct)
 
 static void sync_shader_writes(VkPipelineStageFlags stage, VkAccessFlags access)
 {
-	VkMemoryBarrier barrier = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
-				    .srcAccessMask = access,
-				    .dstAccessMask =
-					    VK_ACCESS_SHADER_READ_BIT |
-					    VK_ACCESS_SHADER_WRITE_BIT |
-					    VK_ACCESS_TRANSFER_WRITE_BIT };
+	VkMemoryBarrier barrier = {
+		.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+		.srcAccessMask = access,
+		.dstAccessMask = VK_ACCESS_SHADER_READ_BIT |
+				 VK_ACCESS_SHADER_WRITE_BIT |
+				 VK_ACCESS_TRANSFER_WRITE_BIT,
+	};
 	vkCmdPipelineBarrier(gpu.cmd, stage,
 			     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
 				     VK_PIPELINE_STAGE_TRANSFER_BIT,
@@ -570,13 +574,13 @@ static bool dispatch(const struct shader_frame *frame, const void *data,
 		.dstSet = gpu.set,
 		.descriptorCount = 1,
 		.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-		.pBufferInfo = &buffer
+		.pBufferInfo = &buffer,
 	};
 	vkUpdateDescriptorSets(gpu.device, 1, &write, 0, NULL);
 	if (direct) {
 		VkDescriptorImageInfo image = {
 			.imageView = window->views[window->index],
-			.imageLayout = VK_IMAGE_LAYOUT_GENERAL
+			.imageLayout = VK_IMAGE_LAYOUT_GENERAL,
 		};
 		write.dstBinding = 1;
 		write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
@@ -609,7 +613,7 @@ static bool dispatch(const struct shader_frame *frame, const void *data,
 	VkCommandBuffer cmd = gpu.cmd;
 	VkCommandBufferBeginInfo begin = {
 		.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-		.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT
+		.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
 	};
 	VK_CHECK(vkBeginCommandBuffer(cmd, &begin));
 	if (window)
@@ -634,7 +638,7 @@ static bool dispatch(const struct shader_frame *frame, const void *data,
 		VkMemoryBarrier ready = {
 			.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
 			.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
-			.dstAccessMask = VK_ACCESS_SHADER_READ_BIT
+			.dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
 		};
 		vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
 				     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1,
@@ -655,16 +659,18 @@ static bool dispatch(const struct shader_frame *frame, const void *data,
 		VkMemoryBarrier barrier = {
 			.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
 			.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
-			.dstAccessMask = VK_ACCESS_HOST_READ_BIT
+			.dstAccessMask = VK_ACCESS_HOST_READ_BIT,
 		};
 		vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
 				     VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier,
 				     0, NULL, 0, NULL);
 	}
 	VK_CHECK(vkEndCommandBuffer(cmd));
-	VkSubmitInfo submit = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-				.commandBufferCount = 1,
-				.pCommandBuffers = &cmd };
+	VkSubmitInfo submit = {
+		.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+		.commandBufferCount = 1,
+		.pCommandBuffers = &cmd,
+	};
 	VkPipelineStageFlags stage =
 		direct ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT :
 			 VK_PIPELINE_STAGE_TRANSFER_BIT;
@@ -710,12 +716,13 @@ static bool present_shader(sw_surface *target, const void *data, size_t bytes)
 	}
 	struct shader_frame frame;
 	memcpy(&frame, data, sizeof frame);
-	struct shader_inputs inputs = { target->width,
-					target->height,
-					frame.live ? target->seconds :
-						     frame.seconds,
-					target->background,
-					{ 0 } };
+	struct shader_inputs inputs = {
+		target->width,
+		target->height,
+		frame.live ? target->seconds : frame.seconds,
+		target->background,
+		{ 0 },
+	};
 	const unsigned char *app = (const unsigned char *)data + sizeof frame;
 	size_t app_bytes = frame.code->data_bytes;
 	struct shader_window *w = target->state;
@@ -805,7 +812,10 @@ void sw__draw_shader(sw_ui *ui, struct shader_code *code, float seconds,
 	if (seconds < 0)
 		seconds = live ? sw_time(ui) : 0;
 	struct shader_frame frame = {
-		.code = code, .seconds = seconds, .steps = steps, .live = live
+		.code = code,
+		.seconds = seconds,
+		.steps = steps,
+		.live = live,
 	};
 	for (int i = 0; i < SW_COLOR_COUNT; i++)
 		frame.colors[i] = sw_argb(ui, i);

@@ -620,7 +620,10 @@ static int command(struct picker *s, int argc, char **argv)
 int main(int argc, char **argv)
 {
 	struct picker state = {
-		.selected = -1, .volume = 60, .wifi = true, .text = "Some text"
+		.selected = -1,
+		.volume = 60,
+		.wifi = true,
+		.text = "Some text",
 	};
 	int status;
 	if (argc > 1) {

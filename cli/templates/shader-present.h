@@ -57,7 +57,7 @@ static bool open_surface(sw_surface *target)
 	VkWaylandSurfaceCreateInfoKHR info = {
 		.sType = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR,
 		.display = target->display,
-		.surface = target->surface
+		.surface = target->surface,
 	};
 	VK_CHECK(vkCreateWaylandSurfaceKHR(gpu.instance, &info, NULL,
 					   &w->surface));
@@ -89,7 +89,7 @@ static bool open_surface(sw_surface *target)
 	if (!w->rgba && !w->bgra)
 		return false;
 	VkSemaphoreCreateInfo semaphore = {
-		.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO
+		.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
 	};
 	VK_CHECK(vkCreateSemaphore(gpu.device, &semaphore, NULL, &w->acquire));
 	return true;
@@ -136,7 +136,7 @@ static bool create_chain(struct shader_window *w)
 		.preTransform = caps.currentTransform,
 		.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
 		.presentMode = VK_PRESENT_MODE_FIFO_KHR,
-		.clipped = VK_TRUE
+		.clipped = VK_TRUE,
 	};
 	VK_CHECK(vkCreateSwapchainKHR(gpu.device, &info, NULL, &w->chain));
 	w->extent = size;
@@ -160,7 +160,7 @@ static bool create_chain(struct shader_window *w)
 				.viewType = VK_IMAGE_VIEW_TYPE_2D,
 				.format = info.imageFormat,
 				.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT,
-						      0, 1, 0, 1 }
+						      0, 1, 0, 1 },
 			};
 			VK_CHECK(vkCreateImageView(gpu.device, &view, NULL,
 						   &w->views[i]));
@@ -168,7 +168,7 @@ static bool create_chain(struct shader_window *w)
 	}
 	/* Reacquiring an image also retires its previous presentation wait. */
 	VkSemaphoreCreateInfo semaphore = {
-		.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO
+		.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
 	};
 	for (uint32_t i = 0; i < w->count; i++)
 		VK_CHECK(vkCreateSemaphore(gpu.device, &semaphore, NULL,
@@ -216,7 +216,7 @@ static void transition_image(struct shader_window *w, bool begin)
 		.oldLayout = begin ? VK_IMAGE_LAYOUT_UNDEFINED : layout,
 		.newLayout = begin ? layout : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
 		.image = w->images[w->index],
-		.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 }
+		.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
 	};
 	vkCmdPipelineBarrier(gpu.cmd, stage,
 			     begin ? stage :
@@ -226,17 +226,18 @@ static void transition_image(struct shader_window *w, bool begin)
 
 static void copy_image(struct shader_window *w)
 {
-	VkMemoryBarrier ready = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
-				  .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
-				  .dstAccessMask =
-					  VK_ACCESS_TRANSFER_READ_BIT };
+	VkMemoryBarrier ready = {
+		.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+		.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
+		.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT,
+	};
 	vkCmdPipelineBarrier(gpu.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
 			     VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &ready, 0,
 			     NULL, 0, NULL);
 	VkBufferImageCopy copy = {
 		.bufferOffset = OUTPUT_AT * sizeof(uint32_t),
 		.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
-		.imageExtent = { w->extent.width, w->extent.height, 1 }
+		.imageExtent = { w->extent.width, w->extent.height, 1 },
 	};
 	vkCmdCopyBufferToImage(gpu.cmd, gpu.buffer, w->images[w->index],
 			       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
@@ -244,13 +245,14 @@ static void copy_image(struct shader_window *w)
 
 static bool present_image(struct shader_window *w)
 {
-	VkPresentInfoKHR present = { .sType =
-					     VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
-				     .waitSemaphoreCount = 1,
-				     .pWaitSemaphores = &w->finished[w->index],
-				     .swapchainCount = 1,
-				     .pSwapchains = &w->chain,
-				     .pImageIndices = &w->index };
+	VkPresentInfoKHR present = {
+		.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
+		.waitSemaphoreCount = 1,
+		.pWaitSemaphores = &w->finished[w->index],
+		.swapchainCount = 1,
+		.pSwapchains = &w->chain,
+		.pImageIndices = &w->index,
+	};
 	VkResult result = vkQueuePresentKHR(gpu.queue, &present);
 	return result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR;
 }

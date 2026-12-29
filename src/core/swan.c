@@ -81,7 +81,7 @@ static void buffer_release(void *data, struct wl_buffer *wl_buffer)
 }
 
 static const struct wl_buffer_listener buffer_listener = {
-	.release = buffer_release
+	.release = buffer_release,
 };
 
 static void buffer_destroy(struct buffer *buffer)
@@ -145,9 +145,11 @@ static void paint_title(struct window *win, struct buffer *buffer)
 {
 	sw_ui *ui = &win->ui;
 	unsigned scale = ui->scale120;
-	struct canvas c = { .pixels = buffer->pixels,
-			    .width = buffer->width,
-			    .height = bar_pixels(win) };
+	struct canvas c = {
+		.pixels = buffer->pixels,
+		.width = buffer->width,
+		.height = bar_pixels(win),
+	};
 	const uint32_t *colors = ui->theme->colors;
 	canvas_clear(&c, colors[SW_BASE_200]);
 	int w = title_button_width(ui->width);
@@ -474,7 +476,7 @@ static void wm_base_ping(void *data, struct xdg_wm_base *wm_base,
 }
 
 static const struct xdg_wm_base_listener wm_base_listener = {
-	.ping = wm_base_ping
+	.ping = wm_base_ping,
 };
 
 static void decoration_configure(void *data,
@@ -486,7 +488,7 @@ static void decoration_configure(void *data,
 		mode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE;
 }
 static const struct zxdg_toplevel_decoration_v1_listener decoration_listener = {
-	.configure = decoration_configure
+	.configure = decoration_configure,
 };
 
 static void refresh_title_pointer(struct window *win);
@@ -1306,7 +1308,7 @@ static const struct wl_keyboard_listener keyboard_listener = {
 	.leave = keyboard_leave,
 	.key = keyboard_key,
 	.modifiers = keyboard_modifiers,
-	.repeat_info = keyboard_repeat
+	.repeat_info = keyboard_repeat,
 };
 
 static void release_keyboard(struct app_run *run)
@@ -1819,9 +1821,9 @@ static bool theme_touched(sw_io *io, void *data, ptrdiff_t n)
 	if (!run->theme_at) {
 		run->theme_by = now + THEME_LATEST;
 	}
-	run->theme_at = now + THEME_SETTLES < run->theme_by ?
-				now + THEME_SETTLES :
-				run->theme_by;
+	run->theme_at = now + THEME_SETTLES;
+	if (run->theme_at > run->theme_by)
+		run->theme_at = run->theme_by;
 	watch_theme(run);
 	return false; /* follow_theme draws, if it did change */
 }

@@ -288,8 +288,10 @@ int io_wait(struct io_loop *loop, int display_fd, int64_t wake, bool *display)
 		}
 	}
 
-	struct __kernel_timespec ts = { .tv_sec = wake / 1000,
-					.tv_nsec = wake % 1000 * 1000000 };
+	struct __kernel_timespec ts = {
+		.tv_sec = wake / 1000,
+		.tv_nsec = wake % 1000 * 1000000,
+	};
 	struct io_uring_cqe *cqe;
 	int error = io_uring_submit_and_wait_timeout(
 		&loop->ring, &cqe, 1, wake < 0 ? NULL : &ts, NULL);

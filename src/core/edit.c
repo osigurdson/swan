@@ -124,11 +124,13 @@ static struct row find_row(sw_ui *ui, const struct hit *h, const char *text,
 	for (int i = 0;; i++) {
 		struct text_line line =
 			canvas_next_line(ui->font, &p, h->room, h->tab);
-		struct row row = { .start = (size_t)(line.start - text),
-				   .end = (size_t)(line.end - text),
-				   .next = p ? (size_t)(p - text) : 0,
-				   .index = i,
-				   .last = !p };
+		struct row row = {
+			.start = (size_t)(line.start - text),
+			.end = (size_t)(line.end - text),
+			.next = p ? (size_t)(p - text) : 0,
+			.index = i,
+			.last = !p,
+		};
 		if (row.last || at < row.next || i == index)
 			return row;
 	}
@@ -309,14 +311,16 @@ static bool replace(struct field *f, struct editor *e, char *text, size_t lo,
 		drop(f, 0, f->count);
 	if (!typed || !joins(f, text, lo, hi, insert, n)) {
 		drop(f, f->at, f->count);
-		struct change c = { .at = lo,
-				    .old_len = hi - lo,
-				    .new_len = n,
-				    .cursor = e->cursor,
-				    .anchor = e->anchor,
-				    .old = join(text + lo, hi - lo, "", 0),
-				    .new = join(insert, n, "", 0),
-				    .typed = typed };
+		struct change c = {
+			.at = lo,
+			.old_len = hi - lo,
+			.new_len = n,
+			.cursor = e->cursor,
+			.anchor = e->anchor,
+			.old = join(text + lo, hi - lo, "", 0),
+			.new = join(insert, n, "", 0),
+			.typed = typed,
+		};
 		if (f->count == f->capacity) {
 			int more = f->capacity ? f->capacity * 2 : 16;
 			struct change *grown = realloc(
@@ -587,9 +591,11 @@ bool ui_edit_buffer(sw_ui *ui, uint64_t id, char *text, size_t cap)
 {
 	struct field *f = ui->focus == id ? use_field(ui, id) :
 					    find_field(ui, id);
-	struct editor e = ui->previous_editor.id == id ? ui->previous_editor :
-			  f ? f->editor :
-			      (struct editor){ .id = id };
+	struct editor e = { .id = id };
+	if (ui->previous_editor.id == id)
+		e = ui->previous_editor;
+	else if (f)
+		e = f->editor;
 	size_t len = strlen(text);
 	e.cursor = boundary(text, e.cursor < len ? e.cursor : len);
 	e.anchor = boundary(text, e.anchor < len ? e.anchor : len);

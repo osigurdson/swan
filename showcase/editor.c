@@ -553,8 +553,8 @@ static void draw_files(sw_ui *ui, struct state *s)
 		}
 	}
 	if (s->file_count)
-		sw_div(ui, sw_s.h(2))
-			;
+		sw_div(ui, sw_s.h(2)) {
+		}
 
 	const char *folder = strrchr(s->folder, '/');
 	folder = folder && folder[1] ? folder + 1 : s->folder;

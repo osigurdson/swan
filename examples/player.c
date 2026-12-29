@@ -61,7 +61,10 @@ static void draw(sw_ui *ui, void *data)
 int main(void)
 {
 	struct player player = {
-		.position = 35, .volume = 70, .playing = true, .liked = { true }
+		.position = 35,
+		.volume = 70,
+		.playing = true,
+		.liked = { true },
 	};
 	sw_app app = {
 		.name = "player",

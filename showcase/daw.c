@@ -240,15 +240,19 @@ static void *audio_main(void *data)
 
 static void audio_start(struct daw *daw)
 {
-	pa_sample_spec spec = { .format = PA_SAMPLE_FLOAT32LE,
-				.rate = AUDIO_RATE,
-				.channels = 1 };
+	pa_sample_spec spec = {
+		.format = PA_SAMPLE_FLOAT32LE,
+		.rate = AUDIO_RATE,
+		.channels = 1,
+	};
 	/* About 40 ms buffered: low enough that clicks feel immediate. */
-	pa_buffer_attr buffer = { .maxlength = (uint32_t)-1,
-				  .tlength = AUDIO_RATE / 25 * sizeof(float),
-				  .prebuf = (uint32_t)-1,
-				  .minreq = (uint32_t)-1,
-				  .fragsize = (uint32_t)-1 };
+	pa_buffer_attr buffer = {
+		.maxlength = (uint32_t)-1,
+		.tlength = AUDIO_RATE / 25 * sizeof(float),
+		.prebuf = (uint32_t)-1,
+		.minreq = (uint32_t)-1,
+		.fragsize = (uint32_t)-1,
+	};
 	int error;
 
 	for (int k = 0; k < TRACKS; k++) {

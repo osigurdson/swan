@@ -101,16 +101,18 @@ static void draw(sw_ui *ui, void *data)
 
 int main(void)
 {
-	static struct state state = { .wifi = true,
-				      .dark = true,
-				      .more = true,
-				      .size = 1,
-				      .volume = 64,
-				      .guests = 2,
-				      .x = 0.3f,
-				      .y = 0.6f,
-				      .name = "Swan",
-				      .note = "Lines that are\ntoo long wrap." };
+	static struct state state = {
+		.wifi = true,
+		.dark = true,
+		.more = true,
+		.size = 1,
+		.volume = 64,
+		.guests = 2,
+		.x = 0.3f,
+		.y = 0.6f,
+		.name = "Swan",
+		.note = "Lines that are\ntoo long wrap.",
+	};
 	for (int i = 0; i < 24; i++)
 		state.load[i] = 50 + 40 * sinf((float)i / 3);
 	for (int i = 0; i < 400; i++)

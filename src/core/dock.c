@@ -76,9 +76,11 @@ static struct dock_request dock_wants(const struct window *win)
 {
 	const struct dock *d = win->run->dock;
 	const sw_app *app = win->run->app;
-	struct dock_request want = { .width = win->want_width,
-				     .height = win->want_height,
-				     .typing = win->ui.has_inputs };
+	struct dock_request want = {
+		.width = win->want_width,
+		.height = win->want_height,
+		.typing = win->ui.has_inputs,
+	};
 
 	if (dock_across(d)) {
 		want.space = want.height;

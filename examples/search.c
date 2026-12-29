@@ -61,10 +61,12 @@ static void draw(sw_ui *ui, void *data)
 int main(void)
 {
 	struct search state = { 0 };
-	sw_app app = { .name = "search",
-		       .width = 360,
-		       .height = 310,
-		       .state = &state,
-		       .draw = draw };
+	sw_app app = {
+		.name = "search",
+		.width = 360,
+		.height = 310,
+		.state = &state,
+		.draw = draw,
+	};
 	return sw_run(&app);
 }

@@ -36,7 +36,7 @@ void sw__draw_shader(sw_ui *ui, struct shader_code *code, float seconds,
 			.data_bytes = size,                                  \
 			.particles = count_,                                 \
 			.stride = stride_,                                   \
-			.moves = moves_                                      \
+			.moves = moves_,                                     \
 		};                                                           \
 		sw__draw_shader(ui, &code, seconds, steps, data, bytes,      \
 				styles, count);                              \

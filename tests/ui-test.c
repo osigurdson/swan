@@ -824,8 +824,10 @@ static void wrap_draw(sw_ui *ui, void *data)
 
 static void test_wrap(void)
 {
-	sw_app app = { .draw = wrap_draw,
-		       .state = "Swan could not reach the server. Try again." };
+	sw_app app = {
+		.draw = wrap_draw,
+		.state = "Swan could not reach the server. Try again.",
+	};
 	sw_ui ui;
 	enum { W = 200, H = 900 };
 	static uint32_t pixels[W * 2 * H * 2], again[W * 2 * H * 2];
@@ -1381,9 +1383,11 @@ static void test_title(void)
 {
 	sw_theme theme = *sw_theme_find("dark");
 	int clicks = 0;
-	sw_app app = { .draw = title_draw,
-		       .state = &clicks,
-		       .custom_theme = &theme };
+	sw_app app = {
+		.draw = title_draw,
+		.state = &clicks,
+		.custom_theme = &theme,
+	};
 	struct frame_cache cache = { 0 };
 	sw_ui ui;
 
@@ -2984,7 +2988,10 @@ static void test_scroll(void)
 {
 	struct list_state list = { .count = 8, .clicked = -1 };
 	sw_app app = {
-		.draw = list_draw, .state = &list, .width = 120, .height = 112
+		.draw = list_draw,
+		.state = &list,
+		.width = 120,
+		.height = 112,
 	};
 	sw_ui ui;
 	CHECK(ui_init(&ui, &app));
@@ -3073,7 +3080,10 @@ static void test_nested_scroll(void)
 {
 	char fields[3][8] = { "a", "b", "c" };
 	sw_app app = {
-		.draw = nested_draw, .state = fields, .width = 144, .height = 96
+		.draw = nested_draw,
+		.state = fields,
+		.width = 144,
+		.height = 96,
 	};
 	sw_ui ui;
 	CHECK(ui_init(&ui, &app));
@@ -3124,7 +3134,10 @@ static void check_scroll_into_view(bool labels)
 {
 	struct current_state s = { .current = 6, .labels = labels };
 	sw_app app = {
-		.draw = current_draw, .state = &s, .width = 144, .height = 96
+		.draw = current_draw,
+		.state = &s,
+		.width = 144,
+		.height = 96,
 	};
 	sw_ui ui;
 	CHECK(ui_init(&ui, &app));
@@ -3233,7 +3246,10 @@ static void test_pointer(void)
 {
 	struct pointer_state s = { .volume = 30 };
 	sw_app app = {
-		.draw = pointer_draw, .state = &s, .width = 144, .height = 112
+		.draw = pointer_draw,
+		.state = &s,
+		.width = 144,
+		.height = 112,
 	};
 	sw_ui ui;
 	uint32_t pixels[144 * 112];
@@ -3474,7 +3490,10 @@ static void test_layers(void)
 {
 	struct layers_state s = { .opacity = 50, .scene_color = 0xff204060 };
 	sw_app app = {
-		.draw = layers_draw, .state = &s, .width = 144, .height = 112
+		.draw = layers_draw,
+		.state = &s,
+		.width = 144,
+		.height = 112,
 	};
 	sw_ui ui;
 	uint32_t pixels[144 * 112], reference[144 * 112];
@@ -3752,7 +3771,10 @@ static void test_held(void)
 {
 	struct held_state s = { 0 };
 	sw_app app = {
-		.draw = held_draw, .state = &s, .width = 144, .height = 112
+		.draw = held_draw,
+		.state = &s,
+		.width = 144,
+		.height = 112,
 	};
 	sw_ui ui;
 	uint32_t pixels[144 * 112];
@@ -3864,7 +3886,10 @@ static void test_holes(void)
 {
 	struct hole_state s = { .label = "one" };
 	sw_app app = {
-		.draw = hole_draw, .state = &s, .width = 144, .height = 112
+		.draw = hole_draw,
+		.state = &s,
+		.width = 144,
+		.height = 112,
 	};
 	sw_ui ui;
 	static uint32_t pixels[144 * 112], fresh[144 * 112];
@@ -3986,9 +4011,11 @@ static void check_shape(unsigned scale)
 	enum { W = 233, H = 251 };
 	static uint32_t pixels[2 * W * 2 * H];
 	struct clear_state s = { .menu = true, .time = "12:30" };
-	sw_app app = { .draw = clear_draw,
-		       .state = &s,
-		       .style = sw_s.bg.transparent };
+	sw_app app = {
+		.draw = clear_draw,
+		.state = &s,
+		.style = sw_s.bg.transparent,
+	};
 	int w = scale_length(W, scale), h = scale_length(H, scale);
 	sw_ui ui;
 	CHECK(ui_init(&ui, &app));
@@ -4089,9 +4116,11 @@ static void check_clock(unsigned scale)
 	static uint32_t pixels[2 * W * 2 * H];
 	static bool solid[W * H];
 	struct clock_state s = { .solid = true };
-	sw_app app = { .draw = clock_draw,
-		       .state = &s,
-		       .style = sw_s.bg.transparent };
+	sw_app app = {
+		.draw = clock_draw,
+		.state = &s,
+		.style = sw_s.bg.transparent,
+	};
 	int w = scale_length(W, scale), h = scale_length(H, scale);
 	sw_ui ui;
 	CHECK(ui_init(&ui, &app));
@@ -4158,11 +4187,13 @@ static void test_clear_blending(void)
 {
 	enum { W = 300, H = 330 };
 	static uint32_t clear[W * H], solid[W * H];
-	sw_app app = { .draw = blend_draw,
-		       .width = W * 2 / 3,
-		       .height = H * 2 / 3,
-		       .theme = "latte",
-		       .style = sw_s.bg.transparent };
+	sw_app app = {
+		.draw = blend_draw,
+		.width = W * 2 / 3,
+		.height = H * 2 / 3,
+		.theme = "latte",
+		.style = sw_s.bg.transparent,
+	};
 	sw_ui ui;
 	CHECK(ui_init(&ui, &app));
 	ui_set_scale(&ui, 180);
@@ -4210,11 +4241,13 @@ static void test_clear_damage(void)
 	enum { W = 180, H = 150 };
 	static uint32_t pixels[W * H], fresh[W * H];
 	struct clear_state s = { .time = "12:30" };
-	sw_app app = { .draw = clear_cache_draw,
-		       .state = &s,
-		       .width = W,
-		       .height = H,
-		       .style = sw_s.bg.transparent };
+	sw_app app = {
+		.draw = clear_cache_draw,
+		.state = &s,
+		.width = W,
+		.height = H,
+		.style = sw_s.bg.transparent,
+	};
 	struct frame_cache cache = { 0 };
 	sw_ui ui;
 	CHECK(ui_init(&ui, &app));
@@ -4257,11 +4290,13 @@ static void test_theme_alpha(void)
 	static uint32_t pixels[60 * 80];
 	sw_theme theme = *sw_theme_find("dark");
 	theme.colors[SW_BASE_200] = 0xb3ffffff;
-	sw_app app = { .draw = alpha_draw,
-		       .custom_theme = &theme,
-		       .width = 60,
-		       .height = 80,
-		       .style = sw_s.bg.transparent };
+	sw_app app = {
+		.draw = alpha_draw,
+		.custom_theme = &theme,
+		.width = 60,
+		.height = 80,
+		.style = sw_s.bg.transparent,
+	};
 	sw_ui ui;
 	CHECK(ui_init(&ui, &app));
 	ui_render_settled(&ui, pixels, 60, 80, NULL);
@@ -4280,11 +4315,13 @@ static void test_theme_alpha(void)
 static void test_clear_holes(void)
 {
 	struct hole_state s = { .label = "one" };
-	sw_app app = { .draw = hole_draw,
-		       .state = &s,
-		       .width = 144,
-		       .height = 112,
-		       .style = sw_s.bg.transparent };
+	sw_app app = {
+		.draw = hole_draw,
+		.state = &s,
+		.width = 144,
+		.height = 112,
+		.style = sw_s.bg.transparent,
+	};
 	static uint32_t pixels[144 * 112];
 	sw_ui ui;
 	CHECK(ui_init(&ui, &app));
@@ -4344,7 +4381,10 @@ static void test_clicks(void)
 {
 	struct pointer_state s = { .changes = 20 };
 	sw_app app = {
-		.draw = clicks_draw, .state = &s, .width = 144, .height = 112
+		.draw = clicks_draw,
+		.state = &s,
+		.width = 144,
+		.height = 112,
 	};
 	sw_ui ui;
 	uint32_t pixels[144 * 112];
@@ -4491,7 +4531,10 @@ static void test_sized_space(void)
 {
 	struct sized_state s = { 0 };
 	sw_app app = {
-		.draw = sized_draw, .state = &s, .width = 144, .height = 112
+		.draw = sized_draw,
+		.state = &s,
+		.width = 144,
+		.height = 112,
 	};
 	sw_ui ui;
 	uint32_t pixels[144 * 112];
@@ -4554,7 +4597,10 @@ static void test_made(void)
 {
 	struct made_state s = { 0 };
 	sw_app app = {
-		.draw = made_draw, .state = &s, .width = 144, .height = 112
+		.draw = made_draw,
+		.state = &s,
+		.width = 144,
+		.height = 112,
 	};
 	sw_ui ui;
 	uint32_t pixels[144 * 112];
@@ -4643,7 +4689,10 @@ static void test_reorder(void)
 {
 	struct reorder_state s = { 0 };
 	sw_app app = {
-		.draw = reorder_draw, .state = &s, .width = 144, .height = 960
+		.draw = reorder_draw,
+		.state = &s,
+		.width = 144,
+		.height = 960,
 	};
 	sw_ui ui;
 	uint32_t pixels[144 * 960];
@@ -4704,7 +4753,10 @@ static void test_kept(void)
 {
 	struct kept_state s = { 0 };
 	sw_app app = {
-		.draw = kept_draw, .state = &s, .width = 144, .height = 112
+		.draw = kept_draw,
+		.state = &s,
+		.width = 144,
+		.height = 112,
 	};
 	sw_ui ui;
 	uint32_t pixels[144 * 112];
@@ -4763,7 +4815,10 @@ static void test_controls(void)
 {
 	struct control_state s = { .radio = 9, .steps = 1 };
 	sw_app app = {
-		.draw = controls_draw, .state = &s, .width = 144, .height = 144
+		.draw = controls_draw,
+		.state = &s,
+		.width = 144,
+		.height = 144,
 	};
 	sw_ui ui;
 	uint32_t pixels[144 * 144];
@@ -5148,10 +5203,12 @@ int main(int argc, char **argv)
 	test_next_theme();
 	test_theme_contrast();
 
-	struct monitor m = { .cpu = 37,
-			     .mem = 91,
-			     .cpu_text = "37%",
-			     .mem_text = "14.6 / 16.0 GB" };
+	struct monitor m = {
+		.cpu = 37,
+		.mem = 91,
+		.cpu_text = "37%",
+		.mem_text = "14.6 / 16.0 GB",
+	};
 	for (int i = 0; i < 60; i++) {
 		m.history[i] =
 			30 + 25 * sinf((float)i / 5) + (float)(i % 7) * 3;

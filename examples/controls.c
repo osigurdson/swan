@@ -108,11 +108,13 @@ static void draw(sw_ui *ui, void *data)
 
 int main(void)
 {
-	struct state state = { .volume = 40,
-			       .dial = 60,
-			       .x = 0.3f,
-			       .y = 0.6f,
-			       .did = "Click this card" };
+	struct state state = {
+		.volume = 40,
+		.dial = 60,
+		.x = 0.3f,
+		.y = 0.6f,
+		.did = "Click this card",
+	};
 	sw_app app = {
 		.width = 296,
 		.height = 320,

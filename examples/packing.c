@@ -96,12 +96,14 @@ static void draw(sw_ui *ui, void *data)
 
 int main(void)
 {
-	struct state state = { .packed = { [0] = true,
-					   [2] = true,
-					   [3] = true,
-					   [8] = true,
-					   [11] = true,
-					   [18] = true } };
+	struct state state = {
+		.packed = { [0] = true,
+			    [2] = true,
+			    [3] = true,
+			    [8] = true,
+			    [11] = true,
+			    [18] = true },
+	};
 	return sw_run(&(sw_app){ .name = "Packing list",
 				 .width = 380,
 				 .height = 492,

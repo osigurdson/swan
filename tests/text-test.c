@@ -324,14 +324,16 @@ static void test_blit(void)
 	for (unsigned i = 0; i < 12 * 9; i++)
 		src[i] = i % 3 == 0 ? 0xff000000u | i : i * 0x2197385u;
 	for (int mode = 0; mode < 4; mode++) {
-		struct canvas c = { .pixels = expected,
-				    .width = 10,
-				    .height = 10,
-				    .limited = mode & 1,
-				    .limit = { 2, 4, 6, 5 },
-				    .clipped = mode >= 2,
-				    .clip = { 1, 2, 8, 7 },
-				    .clip_corners = canvas_corners(3) };
+		struct canvas c = {
+			.pixels = expected,
+			.width = 10,
+			.height = 10,
+			.limited = mode & 1,
+			.limit = { 2, 4, 6, 5 },
+			.clipped = mode >= 2,
+			.clip = { 1, 2, 8, 7 },
+			.clip_corners = canvas_corners(3),
+		};
 		for (int i = 0; i < 100; i++)
 			expected[i] = actual[i] = 0xff304050;
 		for (int y = 0; y < 9; y++)
@@ -383,9 +385,11 @@ static void test_pill(struct tiny_font *font, unsigned scale120,
 	int width = scale_length(80, scale120);
 	int height = scale_length(40, scale120);
 	uint32_t *pixels = malloc(sizeof *pixels * (size_t)width * height);
-	struct canvas canvas = { .pixels = pixels,
-				 .width = width,
-				 .height = height };
+	struct canvas canvas = {
+		.pixels = pixels,
+		.width = width,
+		.height = height,
+	};
 	struct rect pill = scale_rect((struct rect){ 8, 6, 64, 28 }, scale120);
 
 	CHECK(tiny_font_set_size(font, 14 * 64 * scale120 / 120));
@@ -421,9 +425,11 @@ static void test_label_and_button(struct tiny_font *font, unsigned scale120,
 	int width = scale_length(240, scale120);
 	int height = scale_length(48, scale120);
 	uint32_t *pixels = malloc(sizeof *pixels * (size_t)width * height);
-	struct canvas canvas = { .pixels = pixels,
-				 .width = width,
-				 .height = height };
+	struct canvas canvas = {
+		.pixels = pixels,
+		.width = width,
+		.height = height,
+	};
 	const char *label = "hello \xef\x84\x91";
 
 	CHECK(tiny_font_set_size(font, 14 * 64 * scale120 / 120));

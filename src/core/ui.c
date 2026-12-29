@@ -2336,10 +2336,12 @@ sw_look sw_look_of(sw_ui *ui, sw_style style)
 {
 	check_frame(ui, "sw_look_of");
 	const struct node *parent = &ui->nodes[ui->stack[ui->depth - 1]];
-	sw_look look = { .surface = parent->surface,
-			 .content = parent->content,
-			 .radius = -1,
-			 .theme_radius = ui->theme->radius };
+	sw_look look = {
+		.surface = parent->surface,
+		.content = parent->content,
+		.radius = -1,
+		.theme_radius = ui->theme->radius,
+	};
 	look_at(ui, &look, style);
 	return look;
 }
@@ -3283,7 +3285,7 @@ static void paint_node(sw_ui *ui, int id)
 				    ui->theme->colors[SW_BASE_300] },
 			.dest = &ui->canvas,
 			.x = r.x,
-			.y = r.y
+			.y = r.y,
 		};
 		/* Clips don't nest: inside a sw_clip, that one counts. */
 		struct corners corners = node_corners(ui, n, r, 0);
@@ -3582,9 +3584,11 @@ static void keep_sizes(sw_ui *ui)
 		const struct node *n = &ui->nodes[id];
 		if (!n->sized && !n->asked)
 			continue;
-		struct space_size size = { .id = n->identity,
-					   .w = iround(ui->layout[id].width),
-					   .h = iround(ui->layout[id].height) };
+		struct space_size size = {
+			.id = n->identity,
+			.w = iround(ui->layout[id].width),
+			.h = iround(ui->layout[id].height),
+		};
 		if (n->asked)
 			inner_size(ui, id, &size.w, &size.h);
 		wrong |= size.w != n->told_w || size.h != n->told_h;
@@ -3670,23 +3674,24 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c)
 		struct node *n = &ui->nodes[i];
 		int parent = ui->layout[i].parent;
 		struct rect r = node_rect(ui, i);
-		struct snapshot next = { .bounds = r,
-					 .version = n->version,
-					 .parent = parent,
-					 .kind = n->kind,
-					 .cached = n->cached,
-					 .disabled = n->disabled,
-					 .told_w = n->told_w,
-					 .told_h = n->told_h,
-					 .drawing = n->drawing,
-					 .direct = n->kind == K_CUSTOM &&
-						   !n->paint,
-					 .hovered = n->hovered,
-					 .hidden = n->hidden,
-					 .window = i	     ? 0 :
-						   ui->clear ? 1 :
-							       n->bg,
-					 .background = n->has_bg };
+		struct snapshot next = {
+			.bounds = r,
+			.version = n->version,
+			.parent = parent,
+			.kind = n->kind,
+			.cached = n->cached,
+			.disabled = n->disabled,
+			.told_w = n->told_w,
+			.told_h = n->told_h,
+			.drawing = n->drawing,
+			.direct = n->kind == K_CUSTOM && !n->paint,
+			.hovered = n->hovered,
+			.hidden = n->hidden,
+			.window = i	    ? 0 :
+				  ui->clear ? 1 :
+					      n->bg,
+			.background = n->has_bg,
+		};
 		if (next.direct)
 			next.hole = n->radius;
 		next.overflow_y = n->overflow_y;
@@ -4580,9 +4585,9 @@ static const char *painted_text(const sw_ui *ui, const struct paint *p)
 
 	if (p->type == P_TEXT || p->type == P_TEXT_IN)
 		return text_at(ui, p->text_at);
-	return p->type == P_NODE && n->kind == K_LABEL ?
-		       text_at(ui, n->text_at) :
-		       NULL;
+	if (p->type == P_NODE && n->kind == K_LABEL)
+		return text_at(ui, n->text_at);
+	return NULL;
 }
 
 bool ui_find_text(const sw_ui *ui, const char *text, bool clicks, float *x,

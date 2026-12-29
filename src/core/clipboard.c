@@ -76,12 +76,14 @@ static void motion(void *data, struct wl_data_device *device, uint32_t time,
 	(void)y;
 }
 
-static const struct wl_data_device_listener listener = { .data_offer = offer,
-							 .selection = selection,
-							 .enter = enter,
-							 .motion = motion,
-							 .leave = ignore,
-							 .drop = ignore };
+static const struct wl_data_device_listener listener = {
+	.data_offer = offer,
+	.selection = selection,
+	.enter = enter,
+	.motion = motion,
+	.leave = ignore,
+	.drop = ignore,
+};
 
 static void target(void *data, struct wl_data_source *source, const char *type)
 {
@@ -125,9 +127,11 @@ static void cancelled(void *data, struct wl_data_source *source)
 	c->copy = NULL;
 }
 
-static const struct wl_data_source_listener sender = { .target = target,
-						       .send = send_text,
-						       .cancelled = cancelled };
+static const struct wl_data_source_listener sender = {
+	.target = target,
+	.send = send_text,
+	.cancelled = cancelled,
+};
 
 void clipboard_open(struct clipboard *c)
 {

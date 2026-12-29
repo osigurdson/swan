@@ -91,7 +91,10 @@ int main(void)
 {
 	struct player player = { 0 };
 	sw_app app = {
-		.name = "glow", .draw = draw, .step = tick, .state = &player
+		.name = "glow",
+		.draw = draw,
+		.step = tick,
+		.state = &player,
 	};
 	return sw_run(&app);
 }

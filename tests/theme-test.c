@@ -286,7 +286,8 @@ static void activate(const char *current, const char *name, const char *text)
 static void test_precedence(void)
 {
 	static const sw_theme own = {
-		.name = "own", .colors = { [SW_BASE_100] = 0xff010203 }
+		.name = "own",
+		.colors = { [SW_BASE_100] = 0xff010203 },
 	};
 	uint32_t dark = sw_theme_find("dark")->colors[SW_BASE_100];
 	uint32_t light = sw_theme_find("light")->colors[SW_BASE_100];
