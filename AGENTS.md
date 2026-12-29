@@ -53,12 +53,16 @@ make wayland-transparent  # if you touched transparent windows; needs sway
 make wayland-dock  # if you touched sw_dock or opening windows; needs sway and grim
 make test-volume   # if you touched the volume; needs pipewire-pulse and bwrap
 make format        # clang-format (make format-check only reports)
+make ci            # what GitHub runs, for the last commit, on its Ubuntu; needs podman or docker
 make golden        # rewrite golden images, only after a deliberate visual change
 cd examples && ../cli/swan shot blink  # writes blink.png without Wayland; see --help for sizes and input
 cd examples && ../cli/swan run blink   # SWAN_DEBUG=1 logs each frame
 ```
 
-Before calling a change done, run `make test && make check && make examples`. The build uses `-Werror`.
+Before calling a change done, run `make test && make check && make examples && make format-check`. The build
+uses `-Werror`. Before landing on `main`, run `make ci` on the commit: it takes its steps from
+`.github/workflows/ci.yml`, in a fresh checkout without tags, with an older compiler and older libraries
+than here. If it says that it doesn't know something in the workflow, teach `tools/ci.py` about it.
 
 ## Rules
 
@@ -104,7 +108,7 @@ Before calling a change done, run `make test && make check && make examples`. Th
   `git switch -c <name> main`, naming the branch after the plan if there is one.
 - To land it, when asked:
   1. `git rebase main`. If that brought in new commits, build and test again.
-  2. `git -C ../main merge --ff-only <name>`. If it refuses, main has moved: go back to step 1.
+  2. `make ci`. Then `git -C ../main merge --ff-only <name>`. If it refuses, main has moved: go back to step 1.
   3. `git switch --detach && git branch -d <name>`. A branch that still exists is unfinished work.
 - Branches named `keep-*` are the exception: they are kept on purpose, so never delete them, even if
   they are merged.

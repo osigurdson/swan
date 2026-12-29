@@ -502,5 +502,10 @@ format:
 format-check:
 	$(CLANG_FORMAT) --dry-run --Werror $(FORMAT_FILES)
 
+# What GitHub does after a push, in a container, for the commit that is checked out.
+ci:
+	@python3 tools/ci.py
+.PHONY: ci
+
 clean:
 	rm -rf $(BUILD) examples/.build $(EXAMPLES:%=examples/%) showcase/.build $(SHOWCASE:%=showcase/%) compile_commands.json
