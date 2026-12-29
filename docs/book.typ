@@ -214,11 +214,9 @@ The message starts with the place to look, line 15 of helloswan.c, and then says
 last version that worked is still there behind it. Delete the line and save again, and the message
 goes away.
 
-#heading(level: 2, numbering: none)[Put it in your app menu]
-
-When you make something you want to keep, `swan install add helloswan` puts it in your app menu, with
-an icon, like any other app. `swan install rm helloswan` takes it out again. Chapter~#num(<chap:install>)
-has the rest.
+You probably don't need a button counter in your app menu. But when you make something you do want to
+keep, getting it there is one command, `swan install add` and its name. More on that in
+Chapter~#num(<chap:install>).
 
 = Layout Basics <chap:layout>
 
