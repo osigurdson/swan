@@ -214,6 +214,12 @@ The message starts with the place to look, line 15 of helloswan.c, and then says
 last version that worked is still there behind it. Delete the line and save again, and the message
 goes away.
 
+#heading(level: 2, numbering: none)[Put it in your app menu]
+
+When you make something you want to keep, `swan install add helloswan` puts it in your app menu, with
+an icon, like any other app. `swan install rm helloswan` takes it out again. Chapter~#num(<chap:install>)
+has the rest.
+
 = Layout Basics <chap:layout>
 
 Layout is built from one container, `sw_div`. This chapter goes through what it can do, one
@@ -1438,7 +1444,7 @@ struct calc { struct prefs prefs; /* and the rest */ };
 
 == Where they are
 
-An installed app keeps them in `~/.config/swan/apps/NAME.toml`. It is a small text
+An installed app keeps them in `~/.config/NAME/NAME.toml`. It is a small text
 file, and you can edit it while the app is closed:
 
 ```txt
@@ -1773,14 +1779,20 @@ To start it with your session, add it to your compositor's config. For Hyprland:
 `swan install add` builds an optimized, stripped release and copies it to
 `~/.local/bin`. It also installs an icon and adds an entry to your app menu, so the
 app shows up in your launcher. If `~/.local/bin` is not on your `PATH`, it warns
-you and prints the line to add to your shell's config. After a change, run it again to replace the app,
-its icon and its entry. The app's settings stay as they are.
+you and prints the line to add to your shell's config.
+
+After a change, `swan install update blink` replaces the app, its icon and its entry. It is the same as
+`add`, except that the app must be installed already, so a typing mistake can't install a second one. The app's
+settings stay as they are.
 
 Each installed app is three files, all in your home folder:
 
 / The app: `~/.local/bin/NAME`
 / The icon: `~/.local/share/icons/hicolor/scalable/apps/swan-NAME.svg`
 / The menu entry: `~/.local/share/applications/swan-NAME.desktop`
+
+An app that docks, such as a bar or a clock in a corner, isn't something to open from a menu. It gets an
+entry as well, for taskbars, but one that menus don't show.
 
 == Installing under another name
 
@@ -1793,7 +1805,8 @@ $ swan install add dashboard -o panel
 == Listing and removing apps
 
 `swan install ls` lists the apps that `swan install add` put there, with their installed name,
-their title in the menu and where the app is:
+their title in the menu and where the app is. It goes by the menu entries that `add` wrote, and marks an app
+that docks with `(dock)`:
 
 ```console
 $ swan install ls
@@ -2352,8 +2365,9 @@ screenshot without Wayland, run the app with `SWAN_SHOT` set, as in
 == Updating the library
 
 Running `swan init --project` again only fills in what is missing. It keeps your `swan.c`,
-headers and Makefile. To update the library, delete `swan.c`, `swan.h` and
-`swan-system.h`, then run it again.
+headers and Makefile. To update the library, run `swan init --update`. It replaces `swan.c`, the headers and
+the shader files, but not the Makefile. If git doesn't have the old ones, it keeps them, as `swan.c.old`
+and so on.
 
 = The AGENTS.md file <app:agents>
 
@@ -2384,8 +2398,9 @@ There are two versions. A folder made with `swan init` gets one that uses `swan 
 == It is yours
 
 Swan does not read `AGENTS.md`, so it has no effect on builds. Edit it, add your own notes, and
-commit it or not. Swan never overwrites an existing `AGENTS.md`. To get the guide from a newer
-version of swan, delete the file and run `swan init` again.
+commit it or not. To get the guide from a newer version of swan, run `swan init --update`. If you have
+edited yours, it stays, and the new one is beside it in `AGENTS.md.new`. Swan can tell by a line at the
+end of the file, so leave that there. `.clang-format` works the same way.
 
 == If you do not want it
 
