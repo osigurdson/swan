@@ -88,6 +88,7 @@ static void buffer_destroy(struct buffer *buffer) {
         munmap(buffer->pixels, buffer->size);
     }
     free(buffer->cache.nodes);
+    free(buffer->corners);
     *buffer = (struct buffer){ 0 };
 }
 
@@ -143,55 +144,66 @@ static void paint_title(struct window *win, struct buffer *buffer) {
     };
     const uint32_t *colors = ui->theme->colors;
     canvas_clear(&c, colors[SW_BASE_200]);
-    int w = title_button_width(ui->width);
-    int space = ui->width - 3 * w;
-    if (space > 16) {
-        tiny_font_set_size(ui->font, 13 * 64 * scale / 120);
-        c.limited = true;
-        c.limit =
-            scale_rect((struct rect){ 8, 0, space - 16, TITLE_HEIGHT }, scale);
-        canvas_text(&c, ui->font, c.limit.x, scale_length(21, scale), ui->name,
-                    colors[SW_BASE_CONTENT]);
-        c.limited = false;
+    int left = ui->width - TITLE_HEIGHT;
+    if (title_hit(ui->width, left, -1) != TITLE_CLOSE)
+        return;
+    bool hot = win->title_hover == TITLE_CLOSE;
+    struct rect button =
+        scale_rect((struct rect){ left + 4, 4, 24, 24 }, scale);
+    canvas_fill_rounded(&c, button, (float)button.w / 2,
+                        colors[hot ? SW_ERROR : SW_BASE_300]);
+    uint32_t ink = colors[hot ? SW_ERROR_CONTENT : SW_BASE_CONTENT];
+    float x = (float)button.x + (float)button.w / 2;
+    float y = (float)button.y + (float)button.h / 2;
+    float r = 4 * (float)scale / 120;
+    canvas_line(&c, x - r, y - r, x + r, y + r, r / 2, ink);
+    canvas_line(&c, x - r, y + r, x + r, y - r, r / 2, ink);
+}
+
+/* The size of the window's round corners in the buffer, or 0. Against an edge
+ * of the screen or another window they are square. */
+static int corner_pixels(const struct window *win, const struct buffer *b) {
+    bool apart = win->tile && win->ui.width < win->tile_width &&
+                 win->ui.height + win->bar < win->tile_height;
+    if (!win->bar || ((win->maximized || win->tiled) && !apart))
+        return 0;
+    int size = scale_length(TITLE_ROUND, win->ui.scale120);
+    int most = (b->width < b->height ? b->width : b->height) / 2;
+    return size < most ? size : most;
+}
+
+/* Keep what is in the two corners at the bottom, or put it back. */
+static void copy_corners(struct buffer *b, bool back) {
+    size_t row = (size_t)b->corner * sizeof *b->pixels;
+    uint32_t *kept = b->corners;
+    for (int y = b->height - b->corner; y < b->height; y++) {
+        uint32_t *left = b->pixels + (size_t)y * b->width;
+        uint32_t *right = left + b->width - b->corner;
+        memcpy(back ? left : kept, back ? kept : left, row);
+        kept += b->corner;
+        memcpy(back ? right : kept, back ? kept : right, row);
+        kept += b->corner;
     }
-    for (int i = 1; i <= 3 && w >= 12; i++) {
-        int left = ui->width - i * w;
-        enum title_part part = TITLE_CLOSE + i - 1;
-        bool hot = win->title_hover == part;
-        bool alert = hot && part == TITLE_CLOSE;
-        uint32_t ink = colors[alert ? SW_ERROR_CONTENT : SW_BASE_CONTENT];
-        if (hot)
-            canvas_fill_rounded(
-                &c, scale_rect((struct rect){ left + 1, 3, w - 2, 26 }, scale),
-                scale_length(6, scale), colors[alert ? SW_ERROR : SW_BASE_300]);
-        int x = left + w / 2;
-        int stroke = scale_length(1, scale);
-        if (part == TITLE_MIN)
-            canvas_fill(
-                &c, scale_rect((struct rect){ x - 5, 19, 10, 2 }, scale), ink);
-        else if (part == TITLE_MAX) {
-            if (win->maximized)
-                canvas_outline(
-                    &c, scale_rect((struct rect){ x - 3, 10, 9, 9 }, scale),
-                    stroke, ink);
-            struct rect box =
-                scale_rect(win->maximized ? (struct rect){ x - 6, 13, 9, 9 }
-                                          : (struct rect){ x - 5, 11, 10, 10 },
-                           scale);
-            canvas_fill(&c, box, colors[hot ? SW_BASE_300 : SW_BASE_200]);
-            canvas_outline(&c, box, stroke, ink);
-        } else {
-            int r = scale_length(4, scale);
-            int cx = scale_length(x, scale) - stroke,
-                cy = c.height / 2 - stroke;
-            for (int j = -r; j <= r; j++)
-                for (int sign = -1; sign <= 1; sign += 2)
-                    canvas_fill(&c,
-                                (struct rect){ cx + j, cy + sign * j,
-                                               2 * stroke, 2 * stroke },
-                                ink);
-        }
+}
+
+/* Make the window's corners round. The next frame in this buffer may draw only
+ * a part of it, so it first needs them as they were. */
+static void round_corners(struct window *win, struct buffer *b) {
+    int size = corner_pixels(win, b);
+    if (size != b->corner) {
+        free(b->corners);
+        b->corners = size ? malloc(2 * sizeof *b->pixels * size * size) : NULL;
+        b->corner = b->corners ? size : 0;
     }
+    if (!b->corner)
+        return;
+    copy_corners(b, false);
+    struct canvas c = {
+        .pixels = b->pixels,
+        .width = b->width,
+        .height = b->height,
+    };
+    canvas_round(&c, canvas_corners((float)size));
 }
 
 /* A free buffer of the current size, or NULL if both are with the compositor.
@@ -405,6 +417,8 @@ static void redraw(struct window *win) {
 
     int top = bar_pixels(win);
     win->ui.host.top = win->bar;
+    int corner = buffer->corner;
+    copy_corners(buffer, true);
     ui_render_settled(&win->ui, buffer->pixels + (size_t)top * buffer->width,
                       buffer->width, buffer->height - top, &buffer->cache);
     if (win->ui.views)
@@ -412,6 +426,8 @@ static void redraw(struct window *win) {
             ui_hover_at(&win->ui, win->ui.pointer_x, win->ui.pointer_y);
     if (top)
         paint_title(win, buffer);
+    round_corners(win, buffer);
+    corner = corner > buffer->corner ? corner : buffer->corner;
     if (ui_shape(&win->ui))
         send_shape(win);
     update_keyboard(win);
@@ -460,6 +476,9 @@ static void redraw(struct window *win) {
     } else {
         if (top)
             wl_surface_damage_buffer(win->surface, 0, 0, buffer->width, top);
+        if (corner)
+            wl_surface_damage_buffer(win->surface, 0, buffer->height - corner,
+                                     buffer->width, corner);
         for (int i = 0; i < buffer->cache.damage_count; i++) {
             struct rect r = buffer->cache.damage[i];
             wl_surface_damage_buffer(win->surface, r.x, r.y + top, r.w, r.h);
@@ -541,13 +560,16 @@ static void toplevel_configure(void *data, struct xdg_toplevel *toplevel,
         win->want_width = win->ui.width;
         win->want_height = win->ui.height;
     }
-    win->maximized = win->fullscreen = false;
+    win->maximized = win->fullscreen = win->tiled = false;
     uint32_t *state;
     wl_array_for_each(state, states) {
         if (*state == XDG_TOPLEVEL_STATE_MAXIMIZED)
             win->maximized = true;
         if (*state == XDG_TOPLEVEL_STATE_FULLSCREEN)
             win->fullscreen = true;
+        if (*state >= XDG_TOPLEVEL_STATE_TILED_LEFT &&
+            *state <= XDG_TOPLEVEL_STATE_TILED_BOTTOM)
+            win->tiled = true;
     }
     win->pending_width = width;
     win->pending_height = height;
@@ -592,9 +614,11 @@ static uint32_t resize_edge(struct window *win) {
     if (!win->bar || win->maximized)
         return 0;
     int x = win->ui.pointer_x, y = win->ui.pointer_y;
-    return (x < 4                    ? XDG_TOPLEVEL_RESIZE_EDGE_LEFT
-            : x >= win->ui.width - 4 ? XDG_TOPLEVEL_RESIZE_EDGE_RIGHT
-                                     : 0) |
+    /* Round corners need more room, or there would be nothing to point at. */
+    int side = y < 4 - win->bar || y >= win->ui.height - 4 ? TITLE_ROUND : 4;
+    return (x < side                    ? XDG_TOPLEVEL_RESIZE_EDGE_LEFT
+            : x >= win->ui.width - side ? XDG_TOPLEVEL_RESIZE_EDGE_RIGHT
+                                        : 0) |
            (y < 4 - win->bar          ? XDG_TOPLEVEL_RESIZE_EDGE_TOP
             : y >= win->ui.height - 4 ? XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM
                                       : 0);
@@ -648,14 +672,8 @@ static bool title_button(struct window *win, uint32_t serial, uint32_t time,
     if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
         if (button != BTN_LEFT || !win->title_pressed)
             return false;
-        if (part == win->title_pressed) {
-            if (part == TITLE_CLOSE)
-                win->run->running = false;
-            if (part == TITLE_MAX)
-                toggle_maximized(win);
-            if (part == TITLE_MIN)
-                xdg_toplevel_set_minimized(win->toplevel);
-        }
+        if (part == win->title_pressed)
+            win->run->running = false;
         win->title_pressed = TITLE_NONE;
         return true;
     }
@@ -1377,8 +1395,8 @@ static void registry_global(void *data, struct wl_registry *registry,
         run->manager = wl_registry_bind(
             registry, name, &zxdg_decoration_manager_v1_interface, 1);
     } else if (strcmp(interface, xdg_wm_base_interface.name) == 0) {
-        run->wm_base =
-            wl_registry_bind(registry, name, &xdg_wm_base_interface, 1);
+        run->wm_base = wl_registry_bind(registry, name, &xdg_wm_base_interface,
+                                        version < 2 ? version : 2);
         xdg_wm_base_add_listener(run->wm_base, &wm_base_listener, NULL);
     } else if (strcmp(interface, wp_cursor_shape_manager_v1_interface.name) ==
                0) {

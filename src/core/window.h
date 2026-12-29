@@ -18,6 +18,9 @@ struct buffer {
     int width, height;
     bool busy;
     struct frame_cache cache;
+    /* What was in the bottom corners before they were made round. */
+    uint32_t *corners;
+    int corner; /* their size, or 0 */
 };
 
 /* One window, and what is on it. */
@@ -45,7 +48,7 @@ struct window {
     int tile_width, tile_height, tile_x, tile_y; /* and where the app is */
     int limited; /* the bar's height + 1, when it was told of the maximum */
 
-    bool client_side, fullscreen, maximized, sizing;
+    bool client_side, fullscreen, maximized, tiled, sizing;
     int bar, pending_width, pending_height, click_x;
     uint32_t edge, last_click;
     enum title_part title_hover, title_pressed;

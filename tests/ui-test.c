@@ -5149,15 +5149,32 @@ static void test_cached_btn(void) {
 }
 
 static void test_titlebar(void) {
-    CHECK(title_hit(200, 103, -16) == TITLE_DRAG);
-    CHECK(title_hit(200, 104, -16) == TITLE_MIN);
-    CHECK(title_hit(200, 136, -16) == TITLE_MAX);
+    CHECK(title_hit(200, 167, -16) == TITLE_DRAG);
     CHECK(title_hit(200, 168, -16) == TITLE_CLOSE);
+    CHECK(title_hit(200, 199, -32) == TITLE_CLOSE);
+    CHECK(title_hit(200, 199, -33) == TITLE_NONE);
     CHECK(title_hit(200, 199, 0) == TITLE_NONE);
     CHECK(title_hit(200, 200, -1) == TITLE_NONE);
-    CHECK(title_hit(80, 59, -1) == TITLE_MAX);
-    CHECK(title_hit(80, 60, -1) == TITLE_CLOSE);
-    CHECK(title_hit(40, 35, -1) == TITLE_DRAG);
+    CHECK(title_hit(64, 31, -1) == TITLE_DRAG);
+    CHECK(title_hit(64, 32, -1) == TITLE_CLOSE);
+    CHECK(title_hit(63, 62, -1) == TITLE_DRAG);
+
+    /* Round corners: only they change, and what is outside is clear. */
+    enum { W = 40, H = 30, R = 12 };
+    uint32_t pixels[W * H];
+    struct canvas c = { .pixels = pixels, .width = W, .height = H };
+    canvas_clear(&c, 0xff336699);
+    canvas_round(&c, canvas_corners(R));
+    int partly = 0;
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            uint32_t p = pixels[y * W + x];
+            bool corner = (x < R || x >= W - R) && (y < R || y >= H - R);
+            CHECK(corner || p == 0xff336699);
+            CHECK(p == pixels[(H - 1 - y) * W + W - 1 - x]);
+            partly += p >> 24 && p >> 24 < 255;
+        }
+    CHECK(!pixels[0] && !pixels[W * H - 1] && partly > 8);
 }
 
 int main(int argc, char **argv) {

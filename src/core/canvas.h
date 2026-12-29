@@ -60,6 +60,8 @@ bool canvas_rounded(struct corners c);
 struct corners canvas_fit(struct rect r, struct corners c);
 /* Make r fully transparent, but for what is outside its rounded corners. */
 void canvas_erase(struct canvas *canvas, struct rect r, struct corners corners);
+/* Make what is outside the canvas's rounded corners transparent. */
+void canvas_round(struct canvas *canvas, struct corners corners);
 /* The part of row y of r that is at least half covered. */
 struct rect canvas_row(struct rect r, struct corners corners, int y);
 /* A filled rectangle with rounded corners that fit, or are a little less round

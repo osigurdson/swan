@@ -323,6 +323,22 @@ void canvas_erase(struct canvas *canvas, struct rect r,
     }
 }
 
+void canvas_round(struct canvas *canvas, struct corners corners) {
+    struct rect r = { 0, 0, canvas->width, canvas->height };
+
+    for (int y = 0; y < r.h; y++) {
+        uint32_t *row = canvas->pixels + (size_t)y * r.w;
+        int left, right;
+        whole_run(r, corners, y, &left, &right);
+        for (int x = 0; x < r.w; x++) {
+            if (x == left && right > left)
+                x = right;
+            if (x < r.w)
+                row[x] = fade(row[x], rounded_coverage(r, corners, x, y));
+        }
+    }
+}
+
 void canvas_fill_corners(struct canvas *canvas, struct rect r,
                          struct corners corners, uint32_t argb) {
     if (!canvas_rounded(corners)) {
