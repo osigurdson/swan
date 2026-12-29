@@ -62,7 +62,7 @@ LIB_OBJECTS := $(SOURCES:src/core/%.c=$(OBJ)/%.o) $(COMPONENTS:src/components/%.
 $(LIB_OBJECTS) $(SYSTEM_OBJECTS): CFLAGS += -ffunction-sections -fdata-sections
 # Keep the installed CLI templates independent of the checkout galleries.
 CLI_EXAMPLES := blink battery cpu monitor dashboard search
-EXAMPLES := $(CLI_EXAMPLES) counter cards departures swatches packing controls components player
+EXAMPLES := $(CLI_EXAMPLES) counter cards departures swatches packing controls components player bar
 SHOWCASE := dashboard processes daw editor glow fractal nebula sparks shaders swan swan-monitor swan-themes
 SWAN_CLI := cli/swan
 
