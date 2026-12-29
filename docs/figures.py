@@ -11,7 +11,7 @@ command instead, which needs slangc and a Vulkan driver.
 import os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageChops
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -22,9 +22,10 @@ SOURCES = {p.stem: p for d in ("tutorial/src", "listings") for p in (HERE / d).g
 # Where the mouse has been in the shader programs: the state after it, for the
 # one that they start with.
 MOUSE = {"pond": (".dropped = -9,", ".x = -0.4f, .y = -0.1f, .dropped = 1.4f,")}
-SIZES = {}
+SIZES = {"dock-bar": "640x32"}
 POINTERS = {}
-CLICKS = {}
+CLICKS = {"dock-corner": "210x24"}
+SCREENS = {"dock-corner": (68, 84, 106)}  # behind a transparent window
 
 # The steps in the layout and color chapters: each file is the inside of a draw
 # function, after a comment with the window sizes to draw it at. NAME.c gives
@@ -125,8 +126,12 @@ def figure(tmp, objects, name, src):
                    "SHOT_TICKS": str(TICKS.get(name, 1)),
                    "SHOT_SEARCH": "1" if name == "search" else ""})
     head, px = raw.read_bytes().split(b"\n", 1)
-    Image.frombytes("RGBA", tuple(map(int, head.split())), px, "raw", "BGRA") \
-        .convert("RGB").save(HERE / "figures" / f"{name}.png")
+    image = Image.frombytes("RGBA", tuple(map(int, head.split())), px, "raw", "BGRA")
+    if name in SCREENS:  # the colours are premultiplied
+        clear = ImageChops.invert(image.getchannel("A"))
+        screen = Image.composite(Image.new("RGB", image.size, SCREENS[name]), Image.new("RGB", image.size), clear)
+        image = ImageChops.add(image.convert("RGB"), screen)
+    image.convert("RGB").save(HERE / "figures" / f"{name}.png")
     return name
 
 

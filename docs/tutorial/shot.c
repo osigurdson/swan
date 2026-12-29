@@ -9,6 +9,12 @@
 #include <stdlib.h>
 #include <time.h>
 
+/* There is no screen to dock to. */
+void sw_dock(sw_io *io, sw_dock_place place) {
+    (void)io;
+    (void)place;
+}
+
 int sw_run(const sw_app *app) {
     sw_ui ui;
     const char *ticks = getenv("SHOT_TICKS");

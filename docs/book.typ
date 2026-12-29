@@ -1491,6 +1491,49 @@ don't have this setting. `swan shot` works without io\_uring. It runs the timers
 There is nothing to install. The code that talks to the ring is `src/core/io.c`, and the parts of the
 _liburing_ library that it needs are built into Swan.
 
+= Bars and corners <chap:docks>
+
+A bar along the top of the screen, or a clock in a corner, isn't a window like the others. It has no title bar, it
+isn't tiled, and it stays where you put it. In Swan it is an ordinary app with one more line in `start`:
+`sw_dock` says which side or corner of the screen it belongs to.
+
+== A bar
+
+#lead[This is the clock of the last chapter as a bar. `draw` is a row with a spacer in the middle.]
+
+#listing("tutorial/src/dock-bar.c", lines: (26, none), "dock-bar")
+
+#shot("dock-bar", 1280)[`dock-bar.c`, on a narrow screen]
+
+The app has no `.width` or `.height`, so the bar is as long as the screen and as thick as its content.
+`sw_s.p(0)` removes the window's padding, so that the bar reaches the edges.
+
+`SW_DOCK_TOP`, `SW_DOCK_BOTTOM`, `SW_DOCK_LEFT` and `SW_DOCK_RIGHT` are bars, and other windows keep clear of them. If a
+bar grew thicker, they would all move, so make things wider instead, as `examples/bar.c` does.
+
+== A corner
+
+#lead[`SW_DOCK_TOP_RIGHT` and the other three corners are different: the app is _over_ other windows and reserves no
+space. So it has room to open something. A click on this clock shows the date below it.]
+
+#listing("tutorial/src/dock-corner.c", lines: (26, none), "dock-corner")
+
+#shot("dock-corner", 480)[`dock-corner.c` after a click]
+
+The window is as large as it will ever need to be, and `sw_s.bg.transparent` hides the part that isn't in use.
+Where nothing is drawn, clicks go to the window below.
+
+== Good to know
+
+- *The keyboard stays where it was.* Clicking a dock doesn't take the keyboard from the window you are typing
+  in, unless the dock has a text field. So `sw_shortcut` does nothing in a dock without one.
+- *Choosing a monitor.* The compositor picks one. To choose it yourself, start the app with its name:
+  `SWAN_MONITOR=DP-3 ./dock-bar`. When a monitor is unplugged, its dock moves to another, but one that
+  you chose this way waits for its monitor to come back.
+- *One monitor each.* For a bar on two monitors, start the app twice, each with its own `SWAN_MONITOR`.
+- *Not in GNOME.* Hyprland, Sway, niri and KDE have docks. GNOME doesn't, so there it is an ordinary window.
+- *Every day.* Chapter~#num(<chap:install>) shows how to install it and start it with your session.
+
 = Remembering settings <chap:settings>
 
 An app forgets its state when it closes. Name the settings to keep in `start`, and Swan does the
@@ -1871,7 +1914,7 @@ Each installed app is three files, all in your home folder:
 / The icon: `~/.local/share/icons/hicolor/scalable/apps/swan-NAME.svg`
 / The menu entry: `~/.local/share/applications/swan-NAME.desktop`
 
-An app that docks, such as a bar or a clock in a corner, isn't something to open from a menu. It gets an
+An app that docks (Chapter~#num(<chap:docks>)), such as a bar or a clock in a corner, isn't something to open from a menu. It gets an
 entry as well, for taskbars, but one that menus don't show.
 
 == Installing under another name
