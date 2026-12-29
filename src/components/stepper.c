@@ -1,12 +1,12 @@
-/* swc_stepper, made only of what swan.h gives every app. */
+/* sw_stepper, made only of what swan.h gives every app. */
 #include "misuse.h"
 #include "swan.h"
 #include <stdio.h>
 
-bool swc_stepper_at(const char *site, sw_ui *ui, int *value, int min, int max,
-                    int step, const sw_style *styles, int count) {
+bool sw_stepper_at(const char *site, sw_ui *ui, int *value, int min, int max,
+                   int step, const sw_style *styles, int count) {
     if (!value || min > max || step <= 0)
-        component_misuse("swc_stepper: pass the address of an int, a min that "
+        component_misuse("sw_stepper: pass the address of an int, a min that "
                          "is no more than max, and a step above 0");
 
     sw_style style = sw__array(styles, count);

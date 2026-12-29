@@ -1,11 +1,11 @@
-/* swc_collapse, made only of what swan.h gives every app. */
+/* sw_collapse, made only of what swan.h gives every app. */
 #include "misuse.h"
 #include "swan.h"
 
-bool swc_collapse_at(const char *site, sw_ui *ui, const char *text, bool *open,
-                     const sw_style *styles, int count) {
+bool sw_collapse_at(const char *site, sw_ui *ui, const char *text, bool *open,
+                    const sw_style *styles, int count) {
     if (!text || !open)
-        component_misuse("swc_collapse: pass text, and the address of a bool, "
+        component_misuse("sw_collapse: pass text, and the address of a bool, "
                          "such as &s->open");
 
     sw_style style = sw__array(styles, count);

@@ -95,10 +95,10 @@ static void paint_dotted(const sw_canvas *canvas, const void *data,
  * more than a column each at 2x on a wide window, and 16 KB to copy. */
 enum { WAVE_BUCKETS = 2048 };
 
-void swc_waveform_with(sw_ui *ui, const float *samples, int count,
-                       const sw_style *styles, int style_count) {
+void sw_waveform_with(sw_ui *ui, const float *samples, int count,
+                      const sw_style *styles, int style_count) {
     if (count < 0 || (count && !samples)) {
-        fputs("swc_waveform: pass an array and its length\n", stderr);
+        fputs("sw_waveform: pass an array and its length\n", stderr);
         abort();
     }
     bool dotted = has_style(styles, style_count, SW__DOTTED);

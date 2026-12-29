@@ -2,5 +2,5 @@
 struct counter *c = data;
 bool *open = sw_state(ui, bool);
 
-if (swc_collapse(ui, "Advanced", open))
+if (sw_collapse(ui, "Advanced", open))
     sw_range(ui, &c->volume, sw_s.w_full);

@@ -58,19 +58,19 @@ static bool read_clock(sw_io *io, void *data) {
 
 /* The icon and the colour that suit the level. */
 static void battery_icon(sw_ui *ui, int percent, bool charging) {
-    const char *icon = charging       ? swc_icon_battery_charging
-                       : percent < 0  ? swc_icon_battery
-                       : percent < 15 ? swc_icon_battery_warning
-                       : percent < 40 ? swc_icon_battery_low
-                       : percent < 80 ? swc_icon_battery_medium
-                                      : swc_icon_battery_full;
+    const char *icon = charging       ? sw_icon_battery_charging
+                       : percent < 0  ? sw_icon_battery
+                       : percent < 15 ? sw_icon_battery_warning
+                       : percent < 40 ? sw_icon_battery_low
+                       : percent < 80 ? sw_icon_battery_medium
+                                      : sw_icon_battery_full;
     sw_style color = charging       ? sw_s.text.success
                      : percent < 0  ? sw_s.text.muted
                      : percent < 15 ? sw_s.text.error
                      : percent < 30 ? sw_s.text.warning
                                     : sw_s.text.base_content;
 
-    swc_icon(ui, icon, color);
+    sw_icon(ui, icon, color);
 }
 
 /* Drawn by hand: the Waybar clock pill. The battery level fills it from

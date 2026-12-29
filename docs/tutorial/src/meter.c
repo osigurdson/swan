@@ -45,7 +45,7 @@ static void draw(sw_ui *ui, void *data) {
     }
     sw_progress(ui, m->used, sw_s.w_full,
                 m->used > 85 ? sw_s.bg.error : sw_s.bg.primary);
-    swc_graph(ui, m->history, HISTORY, sw_s.w_full, sw_s.grow(1));
+    sw_graph(ui, m->history, HISTORY, sw_s.w_full, sw_s.grow(1));
 }
 
 static void start(sw_io *io, void *data) {

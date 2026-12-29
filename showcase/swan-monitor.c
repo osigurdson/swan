@@ -815,9 +815,9 @@ static void card(sw_ui *ui, struct monitor *m, int i) {
                      sw_s.whitespace_nowrap);
         }
         sw_pointer p;
-        swc_graph(ui, m->history[i], HISTORY, sw_s.w_full, sw_s.h(7),
-                  sw_s.bg_color(alarm ? SW_ERROR : readings[i].color),
-                  sw_s.pointer(&p));
+        sw_graph(ui, m->history[i], HISTORY, sw_s.w_full, sw_s.h(7),
+                 sw_s.bg_color(alarm ? SW_ERROR : readings[i].color),
+                 sw_s.pointer(&p));
         if (p.over)
             m->pointed = i;
         if (p.clicked)

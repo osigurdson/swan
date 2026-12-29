@@ -15,9 +15,9 @@ struct state {
 /* What a browser has too. */
 static void controls(sw_ui *ui, struct state *s) {
     sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-        sw_btn(ui, "Save", sw_s.primary, sw_s.icon(swc_icon_save));
+        sw_btn(ui, "Save", sw_s.primary, sw_s.icon(sw_icon_save));
         sw_btn(ui, "Cancel");
-        sw_btn(ui, "", sw_s.icon(swc_icon_trash_2), sw_s.ghost);
+        sw_btn(ui, "", sw_s.icon(sw_icon_trash_2), sw_s.ghost);
     }
     sw_checkbox(ui, "Use Wi-Fi", &s->wifi);
     sw_checkbox(ui, "Update by itself", &s->updates, sw_s.success);
@@ -35,39 +35,39 @@ static void controls(sw_ui *ui, struct state *s) {
 
 /* What a component library adds: to use... */
 static void inputs(sw_ui *ui, struct state *s) {
-    swc_toggle(ui, "Dark mode", &s->dark);
-    swc_divider(ui, "");
+    sw_toggle(ui, "Dark mode", &s->dark);
+    sw_divider(ui, "");
     sw_div(ui, sw_s.flex_row, sw_s.items.center) {
         sw_label(ui, "Guests");
         sw_spacer(ui);
-        swc_stepper(ui, &s->guests, 1, 8, 1, sw_s.sm);
+        sw_stepper(ui, &s->guests, 1, 8, 1, sw_s.sm);
     }
-    swc_pad(ui, &s->x, &s->y, sw_s.w_full);
-    if (swc_collapse(ui, "More", &s->more)) {
-        swc_toggle(ui, "One", &s->wifi, sw_s.sm);
-        swc_toggle(ui, "Two", &s->updates, sw_s.sm, sw_s.accent);
+    sw_pad(ui, &s->x, &s->y, sw_s.w_full);
+    if (sw_collapse(ui, "More", &s->more)) {
+        sw_toggle(ui, "One", &s->wifi, sw_s.sm);
+        sw_toggle(ui, "Two", &s->updates, sw_s.sm, sw_s.accent);
     }
 }
 
 /* ...and to show things. */
 static void displays(sw_ui *ui, struct state *s) {
     sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-        swc_badge(ui, "New", sw_s.primary);
-        swc_badge(ui, "3");
-        swc_badge(ui, "Beta", sw_s.warning, sw_s.outline);
+        sw_badge(ui, "New", sw_s.primary);
+        sw_badge(ui, "3");
+        sw_badge(ui, "Beta", sw_s.warning, sw_s.outline);
         sw_spacer(ui);
-        swc_icon(ui, swc_icon_wifi, sw_s.text.success);
-        swc_icon(ui, swc_icon_bell_off, sw_s.text.muted);
-        swc_icon(ui, swc_icon_battery_medium);
+        sw_icon(ui, sw_icon_wifi, sw_s.text.success);
+        sw_icon(ui, sw_icon_bell_off, sw_s.text.muted);
+        sw_icon(ui, sw_icon_battery_medium);
     }
-    swc_alert(ui, "Saved", sw_s.success);
+    sw_alert(ui, "Saved", sw_s.success);
     sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.gap(4)) {
-        swc_radial_progress(ui, (float)s->volume);
-        swc_stat(ui, "Downloads", "31K", "This month");
+        sw_radial_progress(ui, (float)s->volume);
+        sw_stat(ui, "Downloads", "31K", "This month");
     }
-    swc_divider(ui, "Load");
-    swc_graph(ui, s->load, 24, sw_s.w_full, sw_s.h(8));
-    swc_waveform(ui, s->sound, 400, sw_s.w_full, sw_s.h(8));
+    sw_divider(ui, "Load");
+    sw_graph(ui, s->load, 24, sw_s.w_full, sw_s.h(8));
+    sw_waveform(ui, s->sound, 400, sw_s.w_full, sw_s.h(8));
 }
 
 static void draw(sw_ui *ui, void *data) {
@@ -86,7 +86,7 @@ static void draw(sw_ui *ui, void *data) {
         }
         return;
     }
-    swc_tabs(ui, names, 3, &s->tab);
+    sw_tabs(ui, names, 3, &s->tab);
     if (s->tab == 0)
         controls(ui, s);
     else if (s->tab == 1)

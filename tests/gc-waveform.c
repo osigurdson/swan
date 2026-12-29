@@ -4,7 +4,7 @@
 static void draw(sw_ui *ui, void *state) {
     (void)state;
     const float samples[] = { 0, 1, -1, 0 };
-    swc_waveform(ui, samples, 4);
+    sw_waveform(ui, samples, 4);
 }
 
 int main(void) {

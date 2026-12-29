@@ -1,12 +1,12 @@
-/* swc_toggle, made only of what swan.h gives every app. */
+/* sw_toggle, made only of what swan.h gives every app. */
 #include "choice.h"
 #include "misuse.h"
 #include "swan.h"
 
-bool swc_toggle_at(const char *site, sw_ui *ui, const char *text, bool *on,
-                   const sw_style *styles, int count) {
+bool sw_toggle_at(const char *site, sw_ui *ui, const char *text, bool *on,
+                  const sw_style *styles, int count) {
     if (!text || !on)
-        component_misuse("swc_toggle: pass text, such as \"\", and the address "
+        component_misuse("sw_toggle: pass text, such as \"\", and the address "
                          "of a bool, such as &s->on");
 
     struct choice c =

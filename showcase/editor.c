@@ -514,7 +514,7 @@ static void draw_files(sw_ui *ui, struct state *s) {
                 if (sw_btn(ui, name, sw_s.sm, sw_s.flex_1, sw_s.text.left,
                            i == s->current ? sw_s.sm : sw_s.ghost))
                     open = i;
-                if (sw_btn(ui, "", sw_s.sm, sw_s.ghost, sw_s.icon(swc_icon_x)))
+                if (sw_btn(ui, "", sw_s.sm, sw_s.ghost, sw_s.icon(sw_icon_x)))
                     shut = i;
             }
         }
@@ -529,11 +529,11 @@ static void draw_files(sw_ui *ui, struct state *s) {
              sw_s.truncate, sw_s.px(2));
     if (strcmp(s->folder, "/"))
         up = sw_btn(ui, "..", sw_s.sm, sw_s.ghost, sw_s.text.left,
-                    sw_s.icon(swc_icon_corner_left_up));
+                    sw_s.icon(sw_icon_corner_left_up));
     for (int i = 0; i < s->entry_count; i++) {
         const struct entry *e = &s->entries[i];
         if (sw_btn(ui, e->name, sw_s.sm, sw_s.ghost, sw_s.text.left,
-                   sw_s.icon(e->folder ? swc_icon_folder : swc_icon_file)))
+                   sw_s.icon(e->folder ? sw_icon_folder : sw_icon_file)))
             entry = i;
     }
 
@@ -628,12 +628,12 @@ static int draw_find(sw_ui *ui, struct state *s) {
         }
         if (s->not_found && *s->find)
             sw_label(ui, "None", sw_s.text.sm, sw_s.text.error);
-        if (sw_btn(ui, "", sw_s.sm, sw_s.ghost, sw_s.icon(swc_icon_chevron_up)))
+        if (sw_btn(ui, "", sw_s.sm, sw_s.ghost, sw_s.icon(sw_icon_chevron_up)))
             jump = -1;
         if (sw_btn(ui, "", sw_s.sm, sw_s.ghost,
-                   sw_s.icon(swc_icon_chevron_down)))
+                   sw_s.icon(sw_icon_chevron_down)))
             jump = 2;
-        if (sw_btn(ui, "", sw_s.sm, sw_s.ghost, sw_s.icon(swc_icon_x))) {
+        if (sw_btn(ui, "", sw_s.sm, sw_s.ghost, sw_s.icon(sw_icon_x))) {
             s->finding = false;
             s->arrived = true;
         }

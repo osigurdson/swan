@@ -603,8 +603,8 @@ static void monitor_draw(sw_ui *ui, void *data) {
     sw_div(ui, sw_s.w_full, sw_s.grow(1), sw_s.p(3), sw_s.bg.base_200,
            sw_s.rounded.lg) {
         sw_label(ui, "CPU, last minute", sw_s.text.muted, sw_s.text.xs);
-        swc_graph(ui, m->history, 60, sw_s.w_full, sw_s.grow(1),
-                  sw_s.bg.primary);
+        sw_graph(ui, m->history, 60, sw_s.w_full, sw_s.grow(1),
+                 sw_s.bg.primary);
     }
 }
 
@@ -622,7 +622,7 @@ static void widgets_draw(sw_ui *ui, void *data) {
         }
         sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.flex_1,
                sw_s.justify.end) {
-            swc_icon(ui, swc_icon_battery_full);
+            sw_icon(ui, sw_icon_battery_full);
             sw_label(ui, "87%");
         }
     }
@@ -642,9 +642,9 @@ static void widgets_draw(sw_ui *ui, void *data) {
     }
 
     sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-        swc_icon(ui, swc_icon_battery_medium, sw_s.text.success);
-        swc_icon(ui, swc_icon_battery_low, sw_s.text.warning);
-        swc_icon(ui, swc_icon_battery_warning, sw_s.text.error);
+        sw_icon(ui, sw_icon_battery_medium, sw_s.text.success);
+        sw_icon(ui, sw_icon_battery_low, sw_s.text.warning);
+        sw_icon(ui, sw_icon_battery_warning, sw_s.text.error);
         sw_label(ui, "muted", sw_s.text.muted);
         sw_label(ui, "accent", sw_s.text.accent);
     }
@@ -962,13 +962,13 @@ static void path_misuse_draw(sw_ui *ui, void *data) {
 
 static void icon_label_draw(sw_ui *ui, void *data) {
     (void)data;
-    sw_label(ui, "one", sw_s.icon(swc_icon_x));
+    sw_label(ui, "one", sw_s.icon(sw_icon_x));
 }
 
 static void stepper_draw(sw_ui *ui, void *data) {
     (void)data;
     int value = 1;
-    swc_stepper(ui, &value, 8, 1, 1);
+    sw_stepper(ui, &value, 8, 1, 1);
 }
 
 static void div_color_draw(sw_ui *ui, void *data) {
@@ -1688,11 +1688,11 @@ static void dotted_graph_draw(sw_ui *ui, void *data) {
     float dense[128] = { 0 };
     dense[1] = 100;
     dense[127] = 50;
-    swc_graph(ui, sparse, 7, sw_s.dotted, sw_s.bg.accent, sw_s.w_full,
-              sw_s.h(6));
-    swc_graph(ui, dense, 128, sw_s.dotted, sw_s.w_full, sw_s.h(6));
-    swc_graph(ui, NULL, 0, sw_s.dotted, sw_s.h_px(1));
-    swc_graph(ui, dense + 1, 1, sw_s.dotted, sw_s.w_px(1), sw_s.h_px(1));
+    sw_graph(ui, sparse, 7, sw_s.dotted, sw_s.bg.accent, sw_s.w_full,
+             sw_s.h(6));
+    sw_graph(ui, dense, 128, sw_s.dotted, sw_s.w_full, sw_s.h(6));
+    sw_graph(ui, NULL, 0, sw_s.dotted, sw_s.h_px(1));
+    sw_graph(ui, dense + 1, 1, sw_s.dotted, sw_s.w_px(1), sw_s.h_px(1));
 }
 
 /* A long decaying tone (reduced to min/max pairs), and a short one (fewer
@@ -1707,11 +1707,11 @@ static void waveform_draw(sw_ui *ui, void *data) {
         few[i] = (float)((i % 8) - 4) / 4;
     }
     sw_div(ui, sw_s.p(2), sw_s.bg.base_200, sw_s.rounded.lg) {
-        swc_waveform(ui, tone, 20000, sw_s.w_full, sw_s.h(15));
-        swc_waveform(ui, few, 40, sw_s.bg.accent);
-        swc_waveform(ui, few, 40, sw_s.dotted, sw_s.bg.accent);
-        swc_waveform(ui, few, 40, sw_s.filled, sw_s.bg.accent);
-        swc_waveform(ui, few, 40, sw_s.dotted, sw_s.filled, sw_s.bg.accent);
+        sw_waveform(ui, tone, 20000, sw_s.w_full, sw_s.h(15));
+        sw_waveform(ui, few, 40, sw_s.bg.accent);
+        sw_waveform(ui, few, 40, sw_s.dotted, sw_s.bg.accent);
+        sw_waveform(ui, few, 40, sw_s.filled, sw_s.bg.accent);
+        sw_waveform(ui, few, 40, sw_s.dotted, sw_s.filled, sw_s.bg.accent);
     }
 }
 
@@ -3779,7 +3779,7 @@ static void clear_draw(sw_ui *ui, void *data) {
         }
     sw_div(ui, sw_s.flex_row, sw_s.items.center) {
         sw_btn(ui, "Out", sw_s.rounded.full, sw_s.error);
-        swc_badge(ui, "7");
+        sw_badge(ui, "7");
         sw_label(ui, "just text");
     }
     sw_div(ui, sw_s.absolute, sw_s.left_px(170), sw_s.top_px(11), sw_s.w_px(33),
@@ -3966,7 +3966,7 @@ static void blend_draw(sw_ui *ui, void *data) {
     sw_div(ui, sw_s.flex_row) {
         sw_btn(ui, "A", sw_s.outline);
         sw_btn(ui, "B", sw_s.ghost);
-        sw_btn(ui, "C", sw_s.icon(swc_icon_save));
+        sw_btn(ui, "C", sw_s.icon(sw_icon_save));
     }
     sw_space(ui, 100, 30);
     sw_line(ui, 3, 3, 80, 25, 2.5f, sw_c.info);
@@ -4560,15 +4560,15 @@ static void controls_draw(sw_ui *ui, void *data) {
 
     sw_div(ui, sw_s.gap(0), s->cached ? sw_s.cache(1) : sw_s.gap(0)) {
         s->changes += sw_checkbox(ui, "box", &s->box, h, off);
-        s->changes += swc_toggle(ui, "toggle", &s->toggle, h, off);
+        s->changes += sw_toggle(ui, "toggle", &s->toggle, h, off);
         sw_div(ui, sw_s.flex_row, sw_s.gap(0)) {
             for (int i = 0; i < 2; i++)
                 s->changes +=
                     sw_radio(ui, "", &s->radio, i + 5, h, sw_s.w_px(20), off);
         }
-        s->changes += swc_tabs(ui, names, 2, &s->tab, sw_s.sm, sw_s.primary,
-                               sw_s.p(0), off);
-        s->changes += swc_stepper(ui, &s->steps, 0, 5, 2, sw_s.sm, off);
+        s->changes += sw_tabs(ui, names, 2, &s->tab, sw_s.sm, sw_s.primary,
+                              sw_s.p(0), off);
+        s->changes += sw_stepper(ui, &s->steps, 0, 5, 2, sw_s.sm, off);
     }
 }
 
@@ -4925,9 +4925,9 @@ static void test_controls(void) {
 
 static void pad_draw(sw_ui *ui, void *data) {
     struct control_state *s = data;
-    s->changes += swc_pad(ui, &s->x, &s->y, sw_s.w_px(116),
-                          sw_s.h_px(56)); /* the dot goes 100 by 40 */
-    if (swc_collapse(ui, "more", &s->open, sw_s.sm))
+    s->changes += sw_pad(ui, &s->x, &s->y, sw_s.w_px(116),
+                         sw_s.h_px(56)); /* the dot goes 100 by 40 */
+    if (sw_collapse(ui, "more", &s->open, sw_s.sm))
         sw_space(ui, 10, 10, sw_s.bg.success);
 }
 
@@ -5001,22 +5001,22 @@ static void paths_draw(sw_ui *ui, void *data) {
 static void icons_draw(sw_ui *ui, void *data) {
     (void)data;
     sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-        swc_icon(ui, swc_icon_wifi, sw_s.sm);
-        swc_icon(ui, swc_icon_cloud_rain, sw_s.text.info);
-        swc_icon(ui, swc_icon_battery_charging, sw_s.lg);
-        swc_icon(ui, swc_icon_settings, sw_s.text.muted);
-        swc_icon(ui, swc_icon_arrow_right);
-        swc_icon(ui, swc_icon_music, sw_s.w(12), sw_s.h(12), sw_s.bg.primary,
-                 sw_s.rounded.lg);
+        sw_icon(ui, sw_icon_wifi, sw_s.sm);
+        sw_icon(ui, sw_icon_cloud_rain, sw_s.text.info);
+        sw_icon(ui, sw_icon_battery_charging, sw_s.lg);
+        sw_icon(ui, sw_icon_settings, sw_s.text.muted);
+        sw_icon(ui, sw_icon_arrow_right);
+        sw_icon(ui, sw_icon_music, sw_s.w(12), sw_s.h(12), sw_s.bg.primary,
+                sw_s.rounded.lg);
     }
     sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-        sw_btn(ui, "Save", sw_s.icon(swc_icon_save), sw_s.primary);
-        sw_btn(ui, "Delete", sw_s.icon(swc_icon_trash_2), sw_s.sm, sw_s.error,
+        sw_btn(ui, "Save", sw_s.icon(sw_icon_save), sw_s.primary);
+        sw_btn(ui, "Delete", sw_s.icon(sw_icon_trash_2), sw_s.sm, sw_s.error,
                sw_s.outline);
-        sw_btn(ui, "Next", sw_s.icon(swc_icon_x), sw_s.lg, sw_s.disabled(true));
-        sw_btn(ui, "", sw_s.icon(swc_icon_search));
+        sw_btn(ui, "Next", sw_s.icon(sw_icon_x), sw_s.lg, sw_s.disabled(true));
+        sw_btn(ui, "", sw_s.icon(sw_icon_search));
     }
-    sw_btn(ui, "Folder", sw_s.icon(swc_icon_folder), sw_s.w_full,
+    sw_btn(ui, "Folder", sw_s.icon(sw_icon_folder), sw_s.w_full,
            sw_s.text.left);
     paths_draw(ui, NULL);
 }
@@ -5087,31 +5087,31 @@ static void gallery_draw(sw_ui *ui, void *data) {
             sw_checkbox(ui, "Disabled", &on, sw_s.disabled(true), sw_s.sm);
             sw_radio(ui, "Picked", &one, 1, sw_s.accent);
             sw_radio(ui, "Not", &one, 2);
-            swc_toggle(ui, "On", &on, sw_s.success);
-            swc_toggle(ui, "Off", &off, sw_s.lg);
-            swc_tabs(ui, names, 3, &one);
-            swc_stepper(ui, &one, -10, 10, 1, sw_s.outline);
-            swc_pad(ui, &x, &y, sw_s.w_full, sw_s.h(12));
+            sw_toggle(ui, "On", &on, sw_s.success);
+            sw_toggle(ui, "Off", &off, sw_s.lg);
+            sw_tabs(ui, names, 3, &one);
+            sw_stepper(ui, &one, -10, 10, 1, sw_s.outline);
+            sw_pad(ui, &x, &y, sw_s.w_full, sw_s.h(12));
         }
         sw_div(ui) {
-            swc_collapse(ui, "Open", &on);
-            swc_collapse(ui, "Shut", &off, sw_s.bg.base_200);
-            swc_divider(ui, "or");
-            swc_divider(ui, "");
-            swc_alert(ui, "Low battery", sw_s.warning);
-            swc_alert(ui, "Swan could not reach the server.", sw_s.error,
-                      sw_s.outline, sw_s.sm);
+            sw_collapse(ui, "Open", &on);
+            sw_collapse(ui, "Shut", &off, sw_s.bg.base_200);
+            sw_divider(ui, "or");
+            sw_divider(ui, "");
+            sw_alert(ui, "Low battery", sw_s.warning);
+            sw_alert(ui, "Swan could not reach the server.", sw_s.error,
+                     sw_s.outline, sw_s.sm);
             sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-                swc_badge(ui, "9");
-                swc_badge(ui, "New", sw_s.primary, sw_s.sm);
-                swc_badge(ui, "Beta", sw_s.error, sw_s.lg, sw_s.outline);
+                sw_badge(ui, "9");
+                sw_badge(ui, "New", sw_s.primary, sw_s.sm);
+                sw_badge(ui, "Beta", sw_s.error, sw_s.lg, sw_s.outline);
             }
             sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-                swc_radial_progress(ui, 0, sw_s.sm);
-                swc_radial_progress(ui, 70);
-                swc_radial_progress(ui, 100, sw_s.success);
+                sw_radial_progress(ui, 0, sw_s.sm);
+                sw_radial_progress(ui, 70);
+                sw_radial_progress(ui, 100, sw_s.success);
             }
-            swc_stat(ui, "Requests", "1,204", "Up 4%", sw_s.text.primary);
+            sw_stat(ui, "Requests", "1,204", "Up 4%", sw_s.text.primary);
         }
     }
 }

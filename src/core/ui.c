@@ -598,7 +598,7 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call) {
         break;
     case SW__ICON:
         if (n->kind != K_SPACE)
-            misuse(call, "sw_s.icon is for buttons; put a swc_icon next to it");
+            misuse(call, "sw_s.icon is for buttons; put a sw_icon next to it");
         break;
     case SW__SCROLL_INTO_VIEW:
         scroll_into_view(ui, id, s.value != 0);

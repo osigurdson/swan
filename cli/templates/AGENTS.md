@@ -84,8 +84,8 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
 - Quit with `exit(0)`.
 - The font has ASCII, the letters of European languages (Latin, Greek and Cyrillic) and of
   Vietnamese, and @GLYPHS@. Anything else, emoji included, shows as a box.
-- For icons, include `swan-icons.h`, which has all of Lucide: `swc_icon(ui, swc_icon_wifi)`, or
-  `sw_s.icon(swc_icon_save)` on a button, with `sw_s.title("Save")` to say what it does. Names are Lucide's with `_` for `-`; there are no brand logos.
+- For icons, include `swan-icons.h`, which has all of Lucide: `sw_icon(ui, sw_icon_wifi)`, or
+  `sw_s.icon(sw_icon_save)` on a button, with `sw_s.title("Save")` to say what it does. Names are Lucide's with `_` for `-`; there are no brand logos.
 
 ## Not available
 

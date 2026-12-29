@@ -1,12 +1,12 @@
-/* swc_tabs, made only of what swan.h gives every app. */
+/* sw_tabs, made only of what swan.h gives every app. */
 #include "misuse.h"
 #include "swan.h"
 
-bool swc_tabs_at(const char *site, sw_ui *ui, const char *const *names,
-                 int count, int *current, const sw_style *styles,
-                 int style_count) {
+bool sw_tabs_at(const char *site, sw_ui *ui, const char *const *names,
+                int count, int *current, const sw_style *styles,
+                int style_count) {
     if (!names || count < 0 || !current)
-        component_misuse("swc_tabs: pass an array of names, its length, and "
+        component_misuse("sw_tabs: pass an array of names, its length, and "
                          "the address of an int, such as &s->tab");
 
     sw_style style = sw__array(styles, style_count);

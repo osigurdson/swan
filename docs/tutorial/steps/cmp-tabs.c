@@ -2,7 +2,7 @@
 static const char *const names[] = { "Day", "Week" };
 struct counter *c = data;
 
-swc_tabs(ui, names, 2, &c->tab);
+sw_tabs(ui, names, 2, &c->tab);
 if (c->tab == 0)
     sw_label(ui, "Sunny");
 else

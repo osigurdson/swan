@@ -26,7 +26,8 @@ controls, reading the system, drawing with shaders and installing your finished 
 ## Why Swan?
 
 - **Simple** - Define your app directly in C
-- **Lightweight** - Apps are tiny and self-contained, for Wayland
+- **Lightweight** - Apps are tiny and self-contained, for Wayland. The components that an app
+  doesn't use aren't in it, so they add nothing to its size
 - **Built-in layout and theming** - Tailwind-like layout, with 30 built-in themes
 - **Shaders when you want them** - Draw with the GPU. Apps that don't use it need no GPU,
   drivers or the associated memory overhead

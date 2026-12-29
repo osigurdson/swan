@@ -31,7 +31,7 @@ static void draw(sw_ui *ui, void *data) {
             sw_label(ui, songs[p->song].title, sw_s.text.xl, sw_s.font.bold);
             sw_label(ui, songs[p->song].artist, sw_s.text.muted);
         }
-        if (sw_btn(ui, "", sw_s.icon(swc_icon_heart),
+        if (sw_btn(ui, "", sw_s.icon(sw_icon_heart),
                    *liked ? sw_s.bg.accent : sw_s.ghost))
             *liked = !*liked;
     }
@@ -39,16 +39,16 @@ static void draw(sw_ui *ui, void *data) {
     sw_range(ui, &p->position, sw_s.w_full);
 
     sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-        if (sw_btn(ui, "", sw_s.icon(swc_icon_skip_back), sw_s.ghost))
+        if (sw_btn(ui, "", sw_s.icon(sw_icon_skip_back), sw_s.ghost))
             skip(p, -1);
         if (sw_btn(ui, p->playing ? "Pause" : "Play", sw_s.bg.primary,
-                   sw_s.icon(p->playing ? swc_icon_pause : swc_icon_play)))
+                   sw_s.icon(p->playing ? sw_icon_pause : sw_icon_play)))
             p->playing = !p->playing;
-        if (sw_btn(ui, "", sw_s.icon(swc_icon_skip_forward), sw_s.ghost))
+        if (sw_btn(ui, "", sw_s.icon(sw_icon_skip_forward), sw_s.ghost))
             skip(p, 1);
 
         sw_spacer(ui);
-        swc_icon(ui, swc_icon_volume_2, sw_s.sm, sw_s.text.muted);
+        sw_icon(ui, sw_icon_volume_2, sw_s.sm, sw_s.text.muted);
         sw_range(ui, &p->volume, sw_s.w(24));
     }
 }

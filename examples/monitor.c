@@ -75,8 +75,8 @@ static void draw(sw_ui *ui, void *data) {
 
     sw_div(ui, sw_s.grow(1), sw_s.p(3), sw_s.bg.base_200, sw_s.rounded.lg) {
         sw_label(ui, "CPU, last minute", sw_s.text.muted, sw_s.text.xs);
-        swc_graph(ui, m->history, HISTORY, sw_s.w_full, sw_s.grow(1),
-                  sw_s.bg.primary);
+        sw_graph(ui, m->history, HISTORY, sw_s.w_full, sw_s.grow(1),
+                 sw_s.bg.primary);
     }
 }
 

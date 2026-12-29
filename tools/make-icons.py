@@ -82,15 +82,15 @@ for file in sorted((source / "icons").glob("*.svg")):
         raise SystemExit(f"{file} has a path with something unknown in it")
     name = file.stem.replace("-", "_")
     # A macro costs nothing to compile until it is used, even in a debug build.
-    lines.append(f'#define swc_icon_{name} "{data}"\n')
+    lines.append(f'#define sw_icon_{name} "{data}"\n')
 notice = "".join(f" * {line}".rstrip() + "\n" for line in license_file.read_text().splitlines())
-output.write_text(f"""/* The Lucide icons, version {version}, for swc_icon and sw_s.icon:
+output.write_text(f"""/* The Lucide icons, version {version}, for sw_icon and sw_s.icon:
  *
  *     #include "swan.h"
  *     #include "swan-icons.h"
  *
- *     swc_icon(ui, swc_icon_wifi);
- *     sw_btn(ui, "Save", sw_s.icon(swc_icon_save));
+ *     sw_icon(ui, sw_icon_wifi);
+ *     sw_btn(ui, "Save", sw_s.icon(sw_icon_save));
  *
  * To find one, search https://lucide.dev/icons, and write its name with _ for -.
  * An app only has the icons it uses in it.

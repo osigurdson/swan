@@ -1,4 +1,4 @@
-/* swc_pad, made only of what swan.h gives every app. */
+/* sw_pad, made only of what swan.h gives every app. */
 #include "misuse.h"
 #include "swan.h"
 #include <math.h>
@@ -7,11 +7,11 @@ static float pad_unit(float value) {
     return fminf(fmaxf(value, 0), 1);
 }
 
-bool swc_pad_at(const char *site, sw_ui *ui, float *x, float *y,
-                const sw_style *styles, int count) {
+bool sw_pad_at(const char *site, sw_ui *ui, float *x, float *y,
+               const sw_style *styles, int count) {
     if (!x || !y)
         component_misuse(
-            "swc_pad: pass the addresses of two floats, such as &s->x, &s->y");
+            "sw_pad: pass the addresses of two floats, such as &s->x, &s->y");
 
     sw_style style = sw__array(styles, count);
     sw_look look = sw_look_of(ui, style);

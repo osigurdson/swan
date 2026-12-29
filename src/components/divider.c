@@ -1,12 +1,11 @@
-/* swc_divider, made only of what swan.h gives every app. */
+/* sw_divider, made only of what swan.h gives every app. */
 #include "misuse.h"
 #include "swan.h"
 
-void swc_divider_with(sw_ui *ui, const char *text, const sw_style *styles,
-                      int count) {
+void sw_divider_with(sw_ui *ui, const char *text, const sw_style *styles,
+                     int count) {
     if (!text)
-        component_misuse(
-            "swc_divider: text is NULL; pass \"\" for only a line");
+        component_misuse("sw_divider: text is NULL; pass \"\" for only a line");
 
     sw_style style = sw__array(styles, count);
     sw_look look = sw_look_of(ui, style);

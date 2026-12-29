@@ -961,8 +961,8 @@ static void inspector(sw_ui *ui, struct nebula *n, bool small) {
         stat(ui, "Resident (RSS)", rss);
         if (small)
             continue;
-        swc_graph(ui, history, HISTORY, sw_s.bg.primary, sw_s.w_full,
-                  sw_s.h(12));
+        sw_graph(ui, history, HISTORY, sw_s.bg.primary, sw_s.w_full,
+                 sw_s.h(12));
         sw_label(ui, "CPU, last minute", sw_s.text.xs, sw_s.text.muted);
     }
 }

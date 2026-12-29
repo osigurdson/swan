@@ -1,10 +1,10 @@
-/* swc_radial_progress, made only of what swan.h gives every app. */
+/* sw_radial_progress, made only of what swan.h gives every app. */
 #include "swan.h"
 #include <math.h>
 #include <stdio.h>
 
-void swc_radial_progress_with(sw_ui *ui, float percent, const sw_style *styles,
-                              int count) {
+void sw_radial_progress_with(sw_ui *ui, float percent, const sw_style *styles,
+                             int count) {
     sw_style style = sw__array(styles, count);
     sw_look look = sw_look_of(ui, style);
     int size = look.sm ? 40 : look.lg ? 96 : 64;

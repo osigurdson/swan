@@ -1,11 +1,11 @@
-/* swc_stat, made only of what swan.h gives every app. */
+/* sw_stat, made only of what swan.h gives every app. */
 #include "misuse.h"
 #include "swan.h"
 
-void swc_stat_with(sw_ui *ui, const char *title, const char *value,
-                   const char *more, const sw_style *styles, int count) {
+void sw_stat_with(sw_ui *ui, const char *title, const char *value,
+                  const char *more, const sw_style *styles, int count) {
     if (!title || !value || !more)
-        component_misuse("swc_stat: pass a title, a value and more about it; "
+        component_misuse("sw_stat: pass a title, a value and more about it; "
                          "\"\" leaves out the last");
 
     sw_style style = sw__array(styles, count);

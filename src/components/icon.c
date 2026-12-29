@@ -1,12 +1,12 @@
-/* swc_icon, made only of what swan.h gives every app. */
+/* sw_icon, made only of what swan.h gives every app. */
 #include "misuse.h"
 #include "swan.h"
 
-void swc_icon_with(sw_ui *ui, const char *icon, const sw_style *styles,
-                   int count) {
+void sw_icon_with(sw_ui *ui, const char *icon, const sw_style *styles,
+                  int count) {
     if (!icon)
-        component_misuse("swc_icon: icon is NULL; pass one from swan-icons.h, "
-                         "such as swc_icon_wifi");
+        component_misuse("sw_icon: icon is NULL; pass one from swan-icons.h, "
+                         "such as sw_icon_wifi");
 
     sw_style style = sw__array(styles, count);
     sw_look look = sw_look_of(ui, style);

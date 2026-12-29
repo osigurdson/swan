@@ -1202,8 +1202,7 @@ own.
 = More Components <chap:components>
 
 The last chapter had what a browser gives you. This one has what people usually add to it with a component
-library. The names tell you which is which: `sw_` for the basics, and `swc_` for components. If you know
-DaisyUI, most of the names are the same.
+library. If you know DaisyUI, most of the names are the same.
 
 You only pay for what you use. When `swan build` makes your app, it leaves out every component that the app
 never calls. An app without a graph has no graph code in it, so having more to choose from doesn't make your
@@ -1228,7 +1227,7 @@ A checkbox that looks like a switch. This one changes the theme:
 
 == Tabs
 
-Give `swc_tabs` an array of names, how many there are, and where to keep the number of the one that is
+Give `sw_tabs` an array of names, how many there are, and where to keep the number of the one that is
 picked. They count from 0. Then draw what belongs to it:
 
 #step("cmp-tabs", 5)
@@ -1299,16 +1298,16 @@ A line between two parts. Pass `""` to leave out the text:
 
 == Stat and radial progress
 
-A stat is one number that matters, with a title above it and a note below. `swc_radial_progress` is
+A stat is one number that matters, with a title above it and a note below. `sw_radial_progress` is
 `sw_progress` as a ring:
 
 #step("cmp-stat", 5, 6)
 
 == Graph and waveform
 
-- `swc_graph` draws percentages as bars, oldest first. Add `sw_s.dotted` for a
+- `sw_graph` draws percentages as bars, oldest first. Add `sw_s.dotted` for a
   grid of dots.
-- `swc_waveform` draws audio samples from −1 to 1. Add `sw_s.dotted` for a
+- `sw_waveform` draws audio samples from −1 to 1. Add `sw_s.dotted` for a
   grid of dots and `sw_s.filled` to mirror each column around zero.
 
 #listing("tutorial/src/widgets-components.c", lines: (17, 29), "widgets-components")
@@ -1512,7 +1511,7 @@ static void start(sw_io *io, void *data) {
 Each call puts the saved value in the state at once. If there is none, or it doesn't fit, what you set in
 `main` stays. After that, Swan notices when the value changes, wherever your code changes it, and
 saves it within about half a second. `draw` stays as it was, so
-`swc_tabs(ui, formats, 3, &c->prefs.format)` is all a setting needs on screen. There is also
+`sw_tabs(ui, formats, 3, &c->prefs.format)` is all a setting needs on screen. There is also
 `sw_keep_text`, for what someone types.
 
 It is tidy to keep the settings in a struct of their own, inside the state. Then it is plain which part
@@ -2257,7 +2256,7 @@ the handle.
 
 == What Swan's own controls are made of
 
-`sw_btn`, `sw_range`, `swc_tabs` and the others are built this way too. They use nothing that
+`sw_btn`, `sw_range`, `sw_tabs` and the others are built this way too. They use nothing that
 your app can't. You can read them in `src/components/` in Swan's source, and copy one as a start. They use
 a few more calls that you may want later:
 

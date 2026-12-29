@@ -259,7 +259,7 @@ static float nice_max(float v) {
     return 10 * p;
 }
 
-/* Drawing. Every chart is a stock swc_graph (values 0 to 100) and every
+/* Drawing. Every chart is a stock sw_graph (values 0 to 100) and every
  * meter a sw_progress. */
 
 /* A raised panel's styles. A macro, so every card can share them. */
@@ -267,7 +267,7 @@ static float nice_max(float v) {
 
 #define MUTED sw_s.text.muted, sw_s.text.sm
 
-/* Scale values to 0-100 of max, for swc_graph. */
+/* Scale values to 0-100 of max, for sw_graph. */
 static void scale(float *out, const float *in, int count, float max) {
     for (int i = 0; i < count; i++) {
         out[i] = 100 * in[i] / max;
@@ -298,8 +298,8 @@ static void tile(sw_ui *ui, const struct tile *t) {
         sw_label(ui, t->value, sw_s.text.xl, sw_s.font.bold);
         if (sw_xs(ui))
             sw_label(ui, t->detail, MUTED, sw_s.truncate);
-        swc_graph(ui, t->minute, 60, sw_s.w_full, sw_s.h(8),
-                  sw_s.bg_color(t->color));
+        sw_graph(ui, t->minute, 60, sw_s.w_full, sw_s.h(8),
+                 sw_s.bg_color(t->color));
     }
 }
 
@@ -393,8 +393,8 @@ static void chart(sw_ui *ui, const float *values, int count, const char *top,
             sw_label(ui, top, MUTED, sw_s.text.right, sw_s.w_full);
             sw_label(ui, "0", MUTED, sw_s.text.right, sw_s.w_full);
         }
-        swc_graph(ui, values, count, sw_s.flex_1, sw_s.h_full,
-                  sw_s.bg_color(color));
+        sw_graph(ui, values, count, sw_s.flex_1, sw_s.h_full,
+                 sw_s.bg_color(color));
     }
 }
 
@@ -430,8 +430,8 @@ static void cores_card(sw_ui *ui, struct state *s, int grow) {
     snprintf(busiest, sizeof busiest, "cpu%d at %.0f%%", top, s->core[top]);
     sw_div(ui, CARD, sw_s.grow(grow)) {
         title(ui, "Per core", note);
-        swc_graph(ui, s->core, s->cores_count, sw_s.w_full, sw_s.h(16),
-                  sw_s.grow(1), sw_s.bg.primary);
+        sw_graph(ui, s->core, s->cores_count, sw_s.w_full, sw_s.h(16),
+                 sw_s.grow(1), sw_s.bg.primary);
         sw_div(ui, sw_s.flex_row) {
             sw_label(ui, "Busiest", MUTED);
             sw_spacer(ui);

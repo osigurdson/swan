@@ -1,12 +1,11 @@
-/* swc_alert, made only of what swan.h gives every app. */
+/* sw_alert, made only of what swan.h gives every app. */
 #include "misuse.h"
 #include "swan.h"
 
-void swc_alert_with(sw_ui *ui, const char *text, const sw_style *styles,
-                    int count) {
+void sw_alert_with(sw_ui *ui, const char *text, const sw_style *styles,
+                   int count) {
     if (!text)
-        component_misuse(
-            "swc_alert: text is NULL; pass a string, such as \"\"");
+        component_misuse("sw_alert: text is NULL; pass a string, such as \"\"");
 
     sw_style style = sw__array(styles, count);
     sw_look look = sw_look_of(ui, style);
@@ -24,7 +23,7 @@ void swc_alert_with(sw_ui *ui, const char *text, const sw_style *styles,
     float above = (float)(height - sw_text_size(ui, "", type).h) / 2;
     int radius = look.radius >= 0 ? look.radius : look.theme_radius;
 
-    sw_div(ui, sw_s.id("swc_alert"), sw_s.bg.base_300, sw_s.px_px((float)pad),
+    sw_div(ui, sw_s.id("sw_alert"), sw_s.bg.base_300, sw_s.px_px((float)pad),
            sw_s.py_px(above), sw_s.rounded.px((float)radius), style)
         sw_label(ui, text, type, weight, where);
 }

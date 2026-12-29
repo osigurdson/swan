@@ -1,12 +1,11 @@
-/* swc_badge, made only of what swan.h gives every app. */
+/* sw_badge, made only of what swan.h gives every app. */
 #include "misuse.h"
 #include "swan.h"
 
-void swc_badge_with(sw_ui *ui, const char *text, const sw_style *styles,
-                    int count) {
+void sw_badge_with(sw_ui *ui, const char *text, const sw_style *styles,
+                   int count) {
     if (!text)
-        component_misuse(
-            "swc_badge: text is NULL; pass a string, such as \"\"");
+        component_misuse("sw_badge: text is NULL; pass a string, such as \"\"");
 
     sw_style style = sw__array(styles, count);
     sw_look look = sw_look_of(ui, style);

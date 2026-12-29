@@ -17,7 +17,7 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
 - `src/system/`: optional Linux metrics under `sw_sys_*`. One public function per source file, so
   archive users only link the readers they call; only the volume's four share one. libpulse and
   libsystemd are loaded with `dlopen` when first used, so no app has to link them.
-- `src/components/`: the shipped controls and drawings, such as `sw_btn` and `swc_graph`.
+- `src/components/`: the shipped controls and drawings, such as `sw_btn` and `sw_graph`.
   Built with only `include/` visible, like an app. If a control needs something new, make it
   public in `swan.h`, so that an app's own controls can have it too. Labels, divs and text fields
   are in `src/core/`.
@@ -76,10 +76,9 @@ than here. If it says that it doesn't know something in the workflow, teach `too
   `sw_s.items.center` to rows that mix labels, buttons and icons. Colours are theme roles
   (`sw_s.bg.primary`, `sw_c.primary`), never hex. Text picks the `_content` colour of the
   background it sits on. Choose layouts by window width with `sw_sm(ui)` and its siblings.
-- **The browser draws the line between `sw_` and `swc_`.** What HTML gives you is `sw_`: divs,
-  labels, buttons and form controls such as `sw_range`, plus what you need to make your own. What a
-  component library adds, such as `swc_graph`, is `swc_`, with DaisyUI's name if it has one.
-- C names use `sw_`, `swc_` and `SW_`. Swan Sys, the readers in `swan-system.h`, has `sw_sys_`.
+- **Everything public is `sw_`**, controls and components alike, with DaisyUI's name if it has one.
+  A component costs nothing in an app that doesn't call it, and `make check` tests that, so there can be many.
+- C names use `sw_` and `SW_`. Swan Sys, the readers in `swan-system.h`, has `sw_sys_`.
   Environment variables, build flags and headers keep the full name.
 - Add to the core vocabulary only when an app needs it and can't be written well without it.
 - **Keep the library and the apps separate.** Apps include `swan.h` (and optionally

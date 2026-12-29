@@ -822,11 +822,11 @@ static void card(sw_ui *ui, const struct theme *t, bool selected, bool current,
     sw_rect title = { 12, 8, r.w - 44, 24 };
     sw_text_in_argb(ui, title, t->name, c[SW_BASE_CONTENT]);
     if (current)
-        sw_path_argb(ui, (sw_rect){ r.w - 30, 11, 18, 18 }, swc_icon_check, 24,
+        sw_path_argb(ui, (sw_rect){ r.w - 30, 11, 18, 18 }, sw_icon_check, 24,
                      2, c[SW_BASE_CONTENT]);
     if (paired)
         sw_path_argb(ui, (sw_rect){ r.w - 30, 39, 18, 18 },
-                     t->mode == DARK ? swc_icon_moon : swc_icon_sun, 24, 2,
+                     t->mode == DARK ? sw_icon_moon : sw_icon_sun, 24, 2,
                      c[SW_BASE_CONTENT]);
     for (int i = 0; i < 6; i++)
         sw_fill_argb(ui, (sw_rect){ 12 + 20 * i, 40, 15, 15 }, 8,
@@ -841,7 +841,7 @@ static void choice(sw_ui *ui, const char *mode, const char *icon,
     snprintf(text, sizeof text, "%s: %s%s", mode, name,
              in_use ? ", in use" : "");
     sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-        swc_icon(ui, icon, sw_s.sm);
+        sw_icon(ui, icon, sw_s.sm);
         if (in_use)
             sw_label(ui, text, sw_s.font.bold, sw_s.truncate);
         else
@@ -854,7 +854,7 @@ static void preview(sw_ui *ui, struct picker *s) {
     static const char *const tabs[] = { "Day", "Week", "Month" };
 
     sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-        swc_icon(ui, swc_icon_palette, sw_s.text.primary);
+        sw_icon(ui, sw_icon_palette, sw_s.text.primary);
         sw_label(ui, sw_theme_name(ui), sw_s.text.lg, sw_s.font.bold,
                  sw_s.truncate);
     }
@@ -869,22 +869,22 @@ static void preview(sw_ui *ui, struct picker *s) {
         sw_btn(ui, "Error", sw_s.error, sw_s.sm);
         sw_btn(ui, "Ghost", sw_s.ghost, sw_s.sm);
     }
-    swc_tabs(ui, tabs, 3, &s->tab);
+    sw_tabs(ui, tabs, 3, &s->tab);
     sw_input(ui, s->text, sizeof s->text, sw_s.w_full);
     sw_range(ui, &s->volume, sw_s.w_full);
     sw_progress(ui, s->volume, sw_s.w_full, sw_s.bg.secondary);
-    swc_toggle(ui, "Wi-Fi", &s->wifi, sw_s.success);
+    sw_toggle(ui, "Wi-Fi", &s->wifi, sw_s.success);
     sw_checkbox(ui, "Start at login", &s->start);
     sw_div(ui, sw_s.flex_row) {
         sw_radio(ui, "Small", &s->size, 0);
         sw_radio(ui, "Large", &s->size, 1);
     }
     sw_div(ui, sw_s.flex_row) {
-        swc_badge(ui, "Info", sw_s.info);
-        swc_badge(ui, "Success", sw_s.success);
-        swc_badge(ui, "Warning", sw_s.warning);
+        sw_badge(ui, "Info", sw_s.info);
+        sw_badge(ui, "Success", sw_s.success);
+        sw_badge(ui, "Warning", sw_s.warning);
     }
-    swc_alert(ui, "Saved", sw_s.success);
+    sw_alert(ui, "Saved", sw_s.success);
 }
 
 /* Any letter or number starts a search. */
@@ -903,8 +903,8 @@ static const char *const mode_titles[] = { "Light", "Dark" };
 /* Light or dark, for all apps at once. */
 static void mode_switch(sw_ui *ui, struct picker *s) {
     int mode = s->mode;
-    if (swc_tabs(ui, mode_titles, 2, &mode,
-                 sw_s.disabled(s->omarchy && !s->chosen))) {
+    if (sw_tabs(ui, mode_titles, 2, &mode,
+                sw_s.disabled(s->omarchy && !s->chosen))) {
         switch_mode(s, mode);
         look(s);
         select_current(s);
@@ -920,7 +920,7 @@ static void draw(sw_ui *ui, void *data) {
 
     bool submitted;
     sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-        swc_icon(ui, swc_icon_search, sw_s.text.muted);
+        sw_icon(ui, sw_icon_search, sw_s.text.muted);
         bool typed = search_key(ui, s->query);
         sw_input(ui, s->query, sizeof s->query, sw_s.flex_1);
         if (typed) {
@@ -996,18 +996,17 @@ static void draw(sw_ui *ui, void *data) {
     }
 
     if (s->message[0] && s->failed) {
-        swc_alert(ui, s->message, sw_s.error);
+        sw_alert(ui, s->message, sw_s.error);
     } else if (s->took_over && s->message[0]) {
-        swc_alert(ui, s->message, sw_s.info);
+        sw_alert(ui, s->message, sw_s.info);
     } else if (s->message[0]) {
-        swc_alert(ui, s->message, sw_s.warning);
+        sw_alert(ui, s->message, sw_s.warning);
     }
     /* Both choices, and which of them is in use. */
     sw_div(ui, wide ? sw_s.flex_row : sw_s.flex_col, sw_s.gap(wide ? 6 : 1)) {
         for (int mode = LIGHT; mode <= DARK; mode++)
             choice(ui, mode_titles[mode],
-                   mode == DARK ? swc_icon_moon : swc_icon_sun,
-                   pair[mode]->name,
+                   mode == DARK ? sw_icon_moon : sw_icon_sun, pair[mode]->name,
                    s->chosen && !strcmp(pair[mode]->name, s->current));
         if (!s->chosen) {
             char status[128];
