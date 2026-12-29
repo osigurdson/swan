@@ -17,7 +17,7 @@ only the public Swan header and system headers. From this directory run
 | [cpu](cpu.c) | Plot a rolling history from Linux CPU counters. |
 | [packing](packing.c) | Keep a trip list in a fixed header and footer while scrolling the middle. |
 | [controls](controls.c) | Drag a range, and build your own controls with `sw_s.pointer`: dragging, the wheel and every button. |
-| [pictures](pictures.c) | View PNG and JPEG files, one of them inside the program, whole or filling the window. |
+| [pictures](pictures.c) | View PNG, JPEG and SVG files, one of them inside the program, whole or filling the window. |
 | [monitor](monitor.c) | Pause a live CPU and memory panel. |
 | [battery](battery.c) | Pick a battery icon for the level, and draw a clock pill by hand. |
 | [bar](bar.c) | A bar docked at the top of the screen: a CPU graph, a clock and a battery. Click the battery for its power. |

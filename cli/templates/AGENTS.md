@@ -86,9 +86,11 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
   Vietnamese, and @GLYPHS@. Anything else, emoji included, shows as a box.
 - For icons, include `swan-icons.h`, which has all of Lucide: `sw_icon(ui, sw_icon_wifi)`, or
   `sw_s.icon(sw_icon_save)` on a button, with `sw_s.title("Save")` to say what it does. Names are Lucide's with `_` for `-`; there are no brand logos.
-- For a picture, `sw_img(ui, "cover.jpg", sw_s.w(40))` reads a PNG or JPEG file, found from where the
-  app runs. For one that belongs to the app, write `SW_IMAGE(logo, "logo.png");` at the top of the
-  file and `sw_img(ui, logo)`: it is then in the executable. Other formats aren't supported.
+- For a picture, `sw_img(ui, "cover.jpg", sw_s.w(40))` reads a PNG, JPEG or SVG file, found from
+  where the app runs. For one that belongs to the app, write `SW_IMAGE(logo, "logo.png");` at the top of the
+  file and `sw_img(ui, logo)`: it is then in the executable. Of an SVG, text,
+  `<use>`, clipping, masks, filters and `<style>` aren't drawn, and stderr names what a file has of
+  those: make paths of them. Other formats aren't supported.
 
 ## Not available
 

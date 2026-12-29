@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- For img-test: some of each thing that Swan draws. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 48 48">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop offset="0" stop-color="#204a87"/>
+      <stop offset="100%" style="stop-color:skyblue;stop-opacity:0.9"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="14" cy="14" r="8" fx="12" fy="12" gradientUnits="userSpaceOnUse">
+      <stop offset=".2" stop-color="#fff"/>
+      <stop offset="1" stop-color="gold"/>
+    </radialGradient>
+    <linearGradient id="sea" xlink:href="#sky" spreadMethod="reflect" y2=".3"/>
+  </defs>
+  <rect x="1" y="1" width="46" height="46" rx="8" fill="url(#sky)"/>
+  <circle cx="14" cy="14" r="6" fill="url(#sun)" stroke="orange" stroke-width="1.5"/>
+  <g transform="translate(24 30) rotate(-8)" stroke-linejoin="round" stroke="#222">
+    <path d="M0-20C6-14 9-8 9 0H0z" fill="white"/>
+    <path d="M-2-16v16h-9q7-6 9-16z" fill="#e33" fill-opacity=".9"/>
+    <path d="M-14 3h28a14 8 0 01-28 0z" style="fill:saddlebrown;stroke-width:1.2"/>
+  </g>
+  <path d="M1 38q5.75-5 11.5 0t11.500 0t11.5 0t11.5 0v1a8 8 0 01-8 8H9a8 8 0 01-8-8z" fill="url(#sea)" opacity=".8"/>
+  <polyline points="32,10 35,13 38,10 41,13 44,10" fill="none" stroke="white" stroke-linecap="round"/>
+</svg>

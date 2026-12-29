@@ -981,7 +981,7 @@ bool sw_key_held(sw_ui *ui, const char *key);
  *     sw_icon(ui, sw_icon_wifi, sw_s.text.success); */
 #define sw_icon(...) SW__CALL2(sw_icon_with, __VA_ARGS__, )
 
-/* A picture from a PNG or JPEG file:
+/* A picture from a PNG, JPEG or SVG file:
  *
  *     sw_img(ui, "/home/me/cover.jpg", sw_s.w(40), sw_s.h(40),
  *            sw_s.rounded.lg);
@@ -997,10 +997,15 @@ bool sw_key_held(sw_ui *ui, const char *key);
  *
  * Each frame looks whether the file has changed. To have that frame when it
  * does, sw_watch it. In memory is only what is shown, 4 bytes for each pixel on
- * screen, and for 10 seconds after. Up to 64 million pixels and 128 MB. */
+ * screen, and for 10 seconds after. Up to 64 million pixels and 128 MB.
+ *
+ * An SVG is drawn for the size it is shown at, so it is sharp at any. Swan
+ * draws its shapes, lines, colours and gradients, but not text, use, clip-path,
+ * mask, filter, style sheets or dashes, and prints it once if a file has them.
+ * Its currentColor is black. Up to 16 MB. */
 #define sw_img(...) SW__IMG(__VA_ARGS__, )
-/* A PNG or JPEG file inside the executable, as an installed app has no folder
- * of pictures with it. At the top of a C file, with a name for sw_img:
+/* The same kinds of file inside the executable, as an installed app has no
+ * folder of pictures with it. At the top of a C file, with a name for sw_img:
  *
  *     SW_IMAGE(logo, "logo.png");
  *     sw_img(ui, logo, sw_s.w(12));

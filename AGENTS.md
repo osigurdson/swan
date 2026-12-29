@@ -43,8 +43,8 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
   makes it, and says what is in it.
 - `include/swan-icons.h`: the Lucide icons, made by `tools/make-icons.py`. `src/core/path.c` draws them.
 - `src/core/img.c`: `sw_img`: which pictures are kept, and the thread that reads them. `src/core/picture.c`
-  decodes and scales them, with `third_party/stb`, and must stand any file. Only apps that call `sw_img` have
-  either; `tests/components-link.sh` checks that. `README.swan.md` in `third_party/stb` lists our change to it.
+  decodes and scales them, with `third_party/stb`, and `src/core/svg.c` draws SVGs. Both must stand any file.
+  Only apps that call `sw_img` have them; `tests/components-link.sh` checks that. `README.swan.md` in `third_party/stb` lists our change to it.
 
 ## Commands
 

@@ -40,7 +40,7 @@ PROTOCOL_HEADERS := $(PROTOCOLS:%=$(GEN)/%-client-protocol.h)
 PROTOCOL_OBJECTS := $(PROTOCOLS:%=$(OBJ)/%-protocol.o)
 
 LIB := $(BUILD)/libswan.a
-SOURCES := src/core/swan.c src/core/dock.c src/core/io.c src/core/keep.c src/core/surface.c src/core/img.c src/core/picture.c src/core/desktop.c src/core/shot.c src/core/clipboard.c src/core/compose.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
+SOURCES := src/core/swan.c src/core/dock.c src/core/io.c src/core/keep.c src/core/surface.c src/core/img.c src/core/picture.c src/core/svg.c src/core/desktop.c src/core/shot.c src/core/clipboard.c src/core/compose.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
 # The part of liburing that src/core/io.c uses, compiled in (third_party/liburing).
 URING := third_party/liburing
 URING_SOURCES := $(URING)/setup.c $(URING)/queue.c $(URING)/register.c
@@ -438,10 +438,10 @@ $(TEST_BIN)/shot-test: $(SHOT_SOURCES) $(HEADERS) $(PROTOCOL_HEADERS) $(PROTOCOL
 		-o $@ $(SHOT_SOURCES) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o $(WAYLAND_LIBS) -lm
 
 # Pictures: what they look like, broken ones, and the thread that reads them.
-# It includes img.c. Its own picture is embedded from the root of the project.
+# It includes img.c, and gives up on an SVG sooner. Its own pictures are embedded from the root of the project.
 IMG_TEST_SOURCES := tests/img-test.c tests/golden.c $(filter-out src/core/img.c,$(SOURCES)) $(FONT_SOURCE)
-$(TEST_BIN)/img-test: $(IMG_TEST_SOURCES) src/core/img.c $(HEADERS) tests/golden.h $(PROTOCOL_HEADERS) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o | $(TEST_BIN)
-	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -Isrc/core -I$(GEN) -I$(STB) $(URING_CFLAGS) $(WAYLAND_CFLAGS) \
+$(TEST_BIN)/img-test: $(IMG_TEST_SOURCES) src/core/img.c tests/picture.svg $(HEADERS) tests/golden.h $(PROTOCOL_HEADERS) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o | $(TEST_BIN)
+	$(CC) $(CFLAGS) $(TEST_SANITIZE) '-DSVG_MOST_WORK=(20 << 20)' -Iinclude -Isrc/core -I$(GEN) -I$(STB) $(URING_CFLAGS) $(WAYLAND_CFLAGS) \
 		-o $@ $(IMG_TEST_SOURCES) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o $(WAYLAND_LIBS) -lm -pthread
 
 # Timers, reads and watches on a real ring, without a window.

@@ -17,6 +17,13 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+/* So much of what was freed does ASan keep, to notice when it is used. By
+ * default it is 256 MB, for a test that needs 100. */
+const char *__asan_default_options(void);
+const char *__asan_default_options(void) {
+    return "quarantine_size_mb=64";
+}
+
 static int failures;
 #define CHECK(x)                                                               \
     do {                                                                       \
@@ -27,6 +34,7 @@ static int failures;
     } while (0)
 
 SW_IMAGE(embedded, "docs/gallery/swatches.png");
+SW_IMAGE(drawing, "tests/picture.svg");
 
 /* A file in memory. */
 struct bytes {
@@ -36,7 +44,15 @@ struct bytes {
 
 static void add_bytes(void *to, void *data, int size) {
     struct bytes *b = to;
-    b->data = realloc(b->data, b->size + (size_t)size);
+    /* It grows at each power of two. ASan keeps every one that is left. */
+    size_t room = b->size ? 64 : 0, need = b->size + (size_t)size;
+    while (room && room < b->size)
+        room *= 2;
+    if (need > room) {
+        for (room = 64; room < need;)
+            room *= 2;
+        b->data = realloc(b->data, room);
+    }
     memcpy(b->data + b->size, data, (size_t)size);
     b->size += (size_t)size;
 }
@@ -69,6 +85,9 @@ static struct picture_source source_of(struct bytes b) {
     return (struct picture_source){ .data = b.data, .size = b.size, .fd = -1 };
 }
 
+/* What the last SVG had in it that isn't drawn. */
+static unsigned lacks;
+
 /* Draw all of b at w x h. */
 static const char *draw_all(struct bytes b, uint32_t *out, int w, int h) {
     struct picture_source source = source_of(b);
@@ -79,7 +98,7 @@ static const char *draw_all(struct bytes b, uint32_t *out, int w, int h) {
     return sw__picture_draw(
         &source, &info,
         (struct picture_part){ 0, 0, (float)info.width, (float)info.height },
-        out, w, h);
+        out, w, h, &lacks);
 }
 
 static bool near(uint32_t a, uint32_t b, int most) {
@@ -147,7 +166,7 @@ static void test_scaling(void) {
     struct picture_info info;
     CHECK(!sw__picture_info(&source, &info) && info.width == 8);
     CHECK(!sw__picture_draw(&source, &info, (struct picture_part){ 4, 0, 4, 4 },
-                            out, 2, 2));
+                            out, 2, 2, &lacks));
     CHECK(out[0] == 0xff00ff00 && out[3] == 0xff00ff00);
     free(b.data);
     free(four);
@@ -202,7 +221,7 @@ static void test_turned(void) {
                 &source, &info,
                 (struct picture_part){ 0, 0, (float)info.width,
                                        (float)info.height / 2 },
-                out + 4, 2, 1));
+                out + 4, 2, 1, &lacks));
             CHECK(near(out[4], out[0], 12) && near(out[5], out[1], 12));
             free(b.data);
         }
@@ -286,6 +305,268 @@ static void test_broken(void) {
     free(png.data);
     free(jpeg.data);
     free(four);
+}
+
+/* SVG. */
+
+static const char *svg_text(const char *text, uint32_t *out, int w, int h) {
+    struct bytes b = { (unsigned char *)(uintptr_t)text, strlen(text) };
+    return draw_all(b, out, w, h);
+}
+
+#define SVG(box, inside)                                                       \
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='" box "'>" inside "</"   \
+    "svg>"
+
+static bool svg_is(const char *text, int w, int h, const uint32_t *expected) {
+    uint32_t out[64];
+    const char *wrong = svg_text(text, out, w, h);
+    bool same = !wrong && !lacks;
+    for (int i = 0; same && i < w * h; i++)
+        same = near(out[i], expected[i], 1);
+    if (!same) {
+        fprintf(stderr, "img-test: %s\n%s, lacks %x:", text,
+                wrong ? wrong : "drawn", lacks);
+        for (int i = 0; !wrong && i < w * h; i++)
+            fprintf(stderr, " %08x", out[i]);
+        fputc('\n', stderr);
+    }
+    return same;
+}
+#define ROW(...) ((const uint32_t[]){ __VA_ARGS__ })
+
+static void test_svg(void) {
+    const uint32_t red = 0xffff0000, blue = 0xff0000ff, black = 0xff000000;
+
+    /* Shapes and paths, colours, and what wins. */
+    CHECK(svg_is(SVG("0 0 4 1", "<rect x='1' width='2' height='1'/>"), 4, 1,
+                 ROW(0, black, black, 0)));
+    CHECK(svg_is(SVG("0 0 4 1", "<path fill='red' d='M1 0h2v1h-2'/>"), 4, 1,
+                 ROW(0, red, red, 0)));
+    CHECK(
+        svg_is(SVG("0 0 40 10", "<path fill='#f00' d='M1e1 0H.25e+2V10H10z'/>"),
+               4, 1, ROW(0, red, 0x80ff0000, 0)));
+    CHECK(svg_is(SVG("0 0 2 1", "<g fill='red'><path style='fill: blue "
+                                "!important' fill='lime' d='M0 0h1v1H0'/>"
+                                "<path d='M1 0h1v1H1'/></g>"),
+                 2, 1, ROW(blue, red)));
+    CHECK(svg_is(SVG("0 0 3 1", "<path fill='rgb(255, 0,0)' d='M0 0h1v1H0'/>"
+                                "<path fill='rgb(100% 0% 0% / 50%)' "
+                                "d='M1 0h1v1H1'/><path color='#0000ff80' "
+                                "fill='currentColor' d='M2 0h1v1H2'/>"),
+                 3, 1, ROW(red, 0x80ff0000, 0x800000ff)));
+    CHECK(svg_is(SVG("0 0 2 1", "<polygon points='0,0 1,0 1,1 0,1'/>"
+                                "<path display='none' d='M0 0h9v9'/>"
+                                "<g visibility='hidden'><path d='M0 0h9v9'/>"
+                                "</g><defs><path d='M0 0h9v9'/></defs>"),
+                 2, 1, ROW(black, 0)));
+
+    /* Both fill rules, where a square is inside another. */
+#define TWICE "d='M0 0h3v1H0zM1 0h1v1H1z'/>"
+    CHECK(
+        svg_is(SVG("0 0 3 1", "<path " TWICE), 3, 1, ROW(black, black, black)));
+    CHECK(svg_is(SVG("0 0 3 1", "<path fill-rule='evenodd' " TWICE), 3, 1,
+                 ROW(black, 0, black)));
+    CHECK(svg_is(SVG("0 0 3 1", "<path d='M0 0h3v1H0zM1 0v1h1V0z'/>"), 3, 1,
+                 ROW(black, 0, black)));
+
+    /* Lines: width, ends, corners, and a dot. */
+#define LINE(more) "<path d='M2 1h2' stroke='red' " more "/>"
+    CHECK(svg_is(SVG("0 0 6 2", LINE("stroke-width='2'")), 6, 1,
+                 ROW(0, 0, red, red, 0, 0)));
+    CHECK(svg_is(SVG("0 0 6 2", LINE("stroke-width='2' "
+                                     "stroke-linecap='square'")),
+                 6, 1, ROW(0, red, red, red, red, 0)));
+    CHECK(svg_is(SVG("0 0 1 3", "<path d='M.5 1.5h0' stroke='red' "
+                                "stroke-linecap='square'/>"),
+                 1, 3, ROW(0, red, 0)));
+#define CORNER(more)                                                           \
+    SVG("0 0 2 2", "<path d='M1 9V1h9' fill='none' stroke='red' "              \
+                   "stroke-width='2' " more "/>")
+    CHECK(svg_is(CORNER(""), 2, 2, ROW(red, red, red, red)));
+    CHECK(svg_is(CORNER("stroke-linejoin='bevel'"), 2, 2,
+                 ROW(0x80ff0000, red, red, red)));
+    CHECK(svg_is(CORNER("stroke-miterlimit='1'"), 2, 2,
+                 ROW(0x80ff0000, red, red, red)));
+    uint32_t out[64];
+    CHECK(!svg_text(CORNER("stroke-linejoin='round'"), out, 2, 2) &&
+          near(out[0], 0xc3ff0000, 2)); /* a quarter of a circle */
+
+    /* Transforms: the last is done first. */
+    CHECK(svg_is(SVG("0 0 4 1", "<g transform='translate(1) scale(2 1)'>"
+                                "<path transform='rotate(180 .5 .5)' "
+                                "d='M0 0h1v1H0'/></g>"),
+                 4, 1, ROW(0, black, black, 0)));
+    /* What overlaps in a group isn't seen through it. */
+    CHECK(svg_is(SVG("0 0 3 1", "<g opacity='.5'><path d='M0 0h2v1H0'/>"
+                                "<path fill='red' d='M1 0h2v1H1'/></g>"),
+                 3, 1, ROW(0x80000000, 0x80ff0000, 0x80ff0000)));
+
+    /* Gradients: along a line, repeated, and with the stops of another. */
+#define STOPS                                                                  \
+    "<linearGradient id='a'><stop stop-color='red'/><stop offset='1' "         \
+    "stop-color='blue'/></linearGradient>"
+#define ALL "<path fill='url(#b)' d='M0 0h4v1H0'/>"
+    CHECK(svg_is(SVG("0 0 4 1", STOPS "<path fill='url(#a)' d='M0 0h4v1H0'/>"),
+                 4, 1, ROW(0xffdf0020, 0xff9f0060, 0xff60009f, 0xff2000df)));
+    CHECK(svg_is(SVG("0 0 4 1",
+                     ALL STOPS "<linearGradient id='b' href='#a' x2='.5' "
+                               "spreadMethod='reflect'/>"),
+                 4, 1, ROW(0xffbf0040, 0xff4000bf, 0xff4000bf, 0xffbf0040)));
+    CHECK(svg_is(SVG("0 0 4 1", ALL STOPS
+                     "<radialGradient id='b' xlink:href='#a' cx='0' cy='.5' "
+                     "r='2' gradientUnits='userSpaceOnUse'/>"),
+                 4, 1, ROW(0xffbf0040, 0xff4000bf, blue, blue)));
+    /* Links in a circle end, and a gradient that isn't there. */
+    CHECK(svg_is(SVG("0 0 4 1", "<linearGradient id='b' href='#b'/>" ALL), 4, 1,
+                 ROW(0, 0, 0, 0)));
+    CHECK(svg_is(SVG("0 0 1 1", "<path fill='url(#no) red' d='M0 0h1v1H0'/>"),
+                 1, 1, ROW(red)));
+
+    /* Its size: its own, that of its box, or one of them and the shape. */
+    static const struct {
+        const char *text;
+        float w, h;
+    } sizes[] = {
+        { "<svg viewBox='0 0 12 6.5'/>", 12, 6.5f },
+        { "\xef\xbb\xbf<?xml version='1.0'?>\n<!-- <svg> -->\n<!DOCTYPE svg "
+          "[<!ENTITY a 'b>'>]>\n<svg width='30px' height='1in'/>",
+          30, 96 },
+        { "<svg width='24' viewBox='0,0,12,6'/>", 24, 12 },
+        { "<svg width='100%' height='100%' viewBox='0 0 12 6'/>", 12, 6 },
+        { "<svg width='1e6' height='1e6'/>", 65535, 65535 },
+        { "<svg/>", 0, 0 },
+        { "<svg viewBox='0 0 0 6'/>", 0, 0 },
+        { "<svg viewBox='0 0 1e6 1'/>", 0, 0 },
+        { "<svg viewBox='0 0 nan inf'/>", 0, 0 },
+        { "<html><svg viewBox='0 0 1 1'/></html>", 0, 0 },
+        { "<svg viewBox='0 0 1 1'", 0, 0 },
+    };
+    for (size_t i = 0; i < sizeof sizes / sizeof *sizes; i++) {
+        struct picture_source source = {
+            .data = (const unsigned char *)sizes[i].text,
+            .size = strlen(sizes[i].text),
+            .fd = -1,
+        };
+        struct picture_info info;
+        const char *wrong = sw__picture_info(&source, &info);
+        if (!wrong != (sizes[i].w > 0) ||
+            (!wrong && (fabsf(info.width - sizes[i].w) > 0.01f ||
+                        fabsf(info.height - sizes[i].h) > 0.01f))) {
+            fprintf(stderr, "img-test: %s is %s, %g x %g\n", sizes[i].text,
+                    wrong ? wrong : "ok", (double)info.width,
+                    (double)info.height);
+            failures++;
+        }
+    }
+    /* A box of another shape goes in the middle, or where it says. */
+#define FIT(how)                                                               \
+    "<svg width='4' height='1' viewBox='0 0 1 1'" how                          \
+    "><path d='M0 0h1v1H0'/></svg>"
+    CHECK(svg_is(FIT(" preserveAspectRatio='xMinYMin'"), 4, 1,
+                 ROW(black, 0, 0, 0)));
+    CHECK(svg_is(FIT(" preserveAspectRatio='none'"), 4, 1,
+                 ROW(black, black, black, black)));
+    CHECK(svg_is(
+        FIT(""), 8, 2,
+        ROW(0, 0, 0, black, black, 0, 0, 0, 0, 0, 0, black, black, 0, 0, 0)));
+
+    /* What isn't drawn is said, unless it wouldn't be seen. */
+    static const struct {
+        const char *text, *lack;
+    } undrawn[] = {
+        { SVG("0 0 1 1", "<text>a</text>"), "text" },
+        { SVG("0 0 1 1", "<use href='#a'/>"), "use" },
+        { SVG("0 0 1 1", "<style>path { fill: red }</style>"), "style sheet" },
+        { SVG("0 0 1 1", "<path clip-path='url(#a)'/>"), "clip-path" },
+        { SVG("0 0 1 1", "<g style='filter:url(#a)'/>"), "filter" },
+        { SVG("0 0 1 1", "<path stroke='red' stroke-dasharray='1'/>"),
+          "stroke-dasharray" },
+        { SVG("0 0 1 1", "<pattern id='a'/><path fill='url(#a)'/>"),
+          "pattern" },
+        { SVG("0 0 1 1", "<path fill='hsl(0 0 0)'/>"), "one of its colours" },
+        { SVG("0 0 1 1", "<path transform='rotate(1rad)'/>"),
+          "one of its transforms" },
+        { SVG("0 0 1 1", "<path style='&st0;'/>"), "entity" },
+        { SVG("0 0 1 1", "<svg/>"), "svg inside svg" },
+        { SVG("0 0 1 1", "<defs><text>a</text></defs><style> </style>"
+                         "<path stroke-dasharray='1' filter='none'/>"
+                         "<text display='none'/><desc>&amp;</desc>"),
+          NULL },
+    };
+    for (size_t i = 0; i < sizeof undrawn / sizeof *undrawn; i++) {
+        const char *name = NULL;
+        CHECK(!svg_text(undrawn[i].text, out, 1, 1));
+        for (int k = 0; sw__svg_lack(k); k++)
+            if (lacks == 1u << k)
+                name = sw__svg_lack(k);
+        if (undrawn[i].lack ? !name || strcmp(name, undrawn[i].lack)
+                            : lacks != 0) {
+            fprintf(stderr, "img-test: %s lacks %x\n", undrawn[i].text, lacks);
+            failures++;
+        }
+    }
+}
+
+/* Add text count times. */
+static void repeat(struct bytes *b, const char *text, int count) {
+    for (int i = 0; i < count; i++)
+        add_bytes(b, (void *)(uintptr_t)text, (int)strlen(text));
+}
+
+static void test_broken_svg(void) {
+    static const char *const many[][3] = {
+        { "", "<g>", "" }, /* nested */
+        { "", "<path/>", "" },
+        { "<path stroke='red' d='M0 0", "q5 5 9 0t-9 0", "'/>" },
+        { "<path d='M0 0", "L9 9 1 8 8 0", "'/>" },
+        { "<g opacity='.5'>", "<path d='M0 0h9v9'/>", "</g>" },
+    };
+    static const int counts[] = { 101, 270000, 30000, 70000, 20000 };
+    struct bytes b = { 0 };
+    uint32_t out[64];
+    FILE *f = fopen("picture.svg", "rb");
+    unsigned char byte;
+
+    while (f && fread(&byte, 1, 1, f) == 1)
+        add_bytes(&b, &byte, 1);
+    if (f)
+        fclose(f);
+    CHECK(b.size && !draw_all(b, out, 8, 8) && !lacks);
+    /* The end is the > of </svg>, and a line break. */
+    for (size_t size = 0; size < b.size - 2; size++) {
+        struct bytes cut = { malloc(size + !size), size };
+        memcpy(cut.data, b.data, size);
+        CHECK(draw_all(cut, out, 8, 8));
+        free(cut.data);
+    }
+    for (size_t at = 0; at < b.size; at++) {
+        static const char other[] = "\0<>\"'/9-e&";
+        unsigned char was = b.data[at];
+        for (size_t k = 0; k < sizeof other; k++) {
+            b.data[at] = (unsigned char)other[k];
+            draw_all(b, out, 8, 8);
+        }
+        b.data[at] = was;
+    }
+    free(b.data);
+
+    /* Small files that would keep it busy, or fill the memory. */
+    for (size_t i = 0; i < sizeof many / sizeof *many; i++) {
+        struct bytes large = { 0 };
+        repeat(&large, "<svg viewBox='0 0 9 9'>", 1);
+        repeat(&large, many[i][0], 1);
+        repeat(&large, many[i][1], counts[i]);
+        repeat(&large, many[i][2], 1);
+        repeat(&large, "</svg>", 1);
+        const char *wrong = draw_all(large, out, 8, 8);
+        if (!wrong || !strstr(wrong, "too much")) {
+            fprintf(stderr, "img-test: %s, many times, is %s\n", many[i][1],
+                    wrong ? wrong : "drawn");
+            failures++;
+        }
+        free(large.data);
+    }
 }
 
 /* Files. */
@@ -547,6 +828,35 @@ static void test_odd_files(void) {
     CHECK(count == 3); /* none for "" */
 }
 
+/* By what is in it, not by its name. One line for what isn't drawn, however
+ * many sizes there are of it. */
+static void draw_lacking(sw_ui *ui, void *state) {
+    (void)state;
+    sw_img(ui, "lacking.png", sw_s.w_px(10));
+    sw_img(ui, "lacking.png", sw_s.w_px(20));
+}
+
+static void test_lacking(void) {
+    struct shown s;
+    struct bytes b = { 0 };
+    repeat(&b, SVG("0 0 2 1", "<path fill='lime' d='M0 0h2v1H0'/><text/>"), 1);
+    put("lacking.png", b);
+    dup2(errors, 2);
+    show(&s,
+         &(sw_app){ .width = 20,
+                    .height = 23,
+                    .style = sw_s.p(0),
+                    .draw = draw_lacking },
+         120, NULL);
+    again(&s);
+    int count = lines();
+    dup2(real_errors, 2);
+    CHECK(count == 1);
+    CHECK(at(&s, 9, 4) == 0xff00ff00 && at(&s, 11, 4) != 0xff00ff00);
+    CHECK(at(&s, 19, 22) == 0xff00ff00);
+    hide(&s);
+}
+
 /* On a thread, with the event loop of an app that has no window. */
 
 struct album {
@@ -681,7 +991,17 @@ static void test_thread(void) {
     free(run);
 }
 
-/* A picture. */
+/* Pictures. */
+static void draw_svg_golden(sw_ui *ui, void *state) {
+    (void)state;
+    sw_div(ui, sw_s.flex_row, sw_s.items.end) {
+        sw_img(ui, drawing, sw_s.w(4));
+        sw_img(ui, drawing, sw_s.w(8));
+        sw_img(ui, drawing, sw_s.w(24), sw_s.bg.base_200, sw_s.rounded.lg);
+        sw_img(ui, drawing, sw_s.w(24), sw_s.h(12));
+    }
+}
+
 static void draw_golden(sw_ui *ui, void *state) {
     (void)state;
     sw_div(ui, sw_s.flex_row) {
@@ -734,13 +1054,20 @@ int main(int argc, char **argv) {
     put_plain("blue.jpg", 8, 8, 0xff0000ff, true);
     put_plain("large.jpg", 1600, 1200, 0xff2040c0, true);
     put_ball();
+    struct bytes svg = { 0 };
+    add_bytes(&svg, (void *)(uintptr_t)drawing.data,
+              (int)(drawing.end - drawing.data));
+    put("picture.svg", svg);
 
     test_scaling();
     test_turned();
     test_broken();
+    test_svg();
+    test_broken_svg();
     test_layout();
     test_changes();
     test_odd_files();
+    test_lacking();
     dup2(errors, 2);
     test_fitting(); /* one is missing */
     CHECK(lines() == 1);
@@ -754,6 +1081,13 @@ int main(int argc, char **argv) {
     };
     show(&s, &app, 180, NULL);
     failures += golden(s.pixels, s.w, s.h, "images-1.5x", golden_dir, out_dir);
+    hide(&s);
+    app = (sw_app){
+        .width = 280, .height = 112, .theme = "dark", .draw = draw_svg_golden
+    };
+    show(&s, &app, 180, NULL);
+    failures +=
+        golden(s.pixels, s.w, s.h, "images-svg-1.5x", golden_dir, out_dir);
     hide(&s);
 
     free(golden_dir);

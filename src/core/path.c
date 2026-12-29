@@ -1,31 +1,22 @@
-/* sw_path: lines along a path in SVG's notation. In a file of its own, and
- * reached only through sw_path, so an app without one doesn't link it. */
+/* Paths in SVG's notation: lines along one, for sw_path, and the lines that
+ * one is made of, for svg.c. In a file of its own, and reached only through
+ * sw_path and sw_img, so an app without either doesn't link it. */
 #include "path.h"
 #include "canvas.h"
 #include <math.h>
 #include <stdlib.h>
 
-struct point {
-    float x, y;
-};
-struct segment {
-    struct point a, b;
-};
-struct pen {
-    struct segment *segments;
-    int count, capacity;
-    struct point at;
-    float scale, x, y; /* from the path's grid to pixels */
-};
-
-static struct point in_pixels(const struct pen *pen, struct point p) {
-    return (struct point){ pen->x + p.x * pen->scale,
-                           pen->y + p.y * pen->scale };
+static struct path_point in_pixels(const struct path_pen *pen,
+                                   struct path_point p) {
+    return (struct path_point){ pen->x + p.x * pen->scale,
+                                pen->y + p.y * pen->scale };
 }
 
-static void line_to(struct pen *pen, struct point to) {
+void path_line(struct path_pen *pen, struct path_point to) {
     if (pen->count == pen->capacity) {
         int capacity = pen->capacity ? 2 * pen->capacity : 64;
+        if (pen->most && capacity > pen->most)
+            return;
         void *more =
             realloc(pen->segments, (size_t)capacity * sizeof *pen->segments);
         if (!more)
@@ -34,8 +25,22 @@ static void line_to(struct pen *pen, struct point to) {
         pen->capacity = capacity;
     }
     pen->segments[pen->count++] =
-        (struct segment){ in_pixels(pen, pen->at), in_pixels(pen, to) };
+        (struct path_segment){ in_pixels(pen, pen->at), in_pixels(pen, to),
+                               !pen->drawing, false };
+    pen->drawing = true;
     pen->at = to;
+}
+
+SMALL void path_move(struct path_pen *pen, struct path_point to) {
+    pen->at = to;
+    pen->drawing = false;
+}
+
+SMALL void path_close(struct path_pen *pen, struct path_point start) {
+    path_line(pen, start);
+    if (pen->count)
+        pen->segments[pen->count - 1].closes = true;
+    pen->drawing = false;
 }
 
 /* How many lines look like a curve that strays this many pixels from one. */
@@ -45,9 +50,9 @@ static int steps(float stray) {
     return n >= 1 ? (int)fminf(n, 100) : 1; /* and 1 for a NaN */
 }
 
-static void curve_to(struct pen *pen, struct point b, struct point c,
-                     struct point d) {
-    struct point a = pen->at;
+SMALL static void curve_to(struct path_pen *pen, struct path_point b,
+                           struct path_point c, struct path_point d) {
+    struct path_point a = pen->at;
     float one = hypotf(a.x - 2 * b.x + c.x, a.y - 2 * b.y + c.y);
     float two = hypotf(b.x - 2 * c.x + d.x, b.y - 2 * c.y + d.y);
     int n = steps(0.75f * fmaxf(one, two) * pen->scale);
@@ -55,18 +60,18 @@ static void curve_to(struct pen *pen, struct point b, struct point c,
         float t = (float)i / (float)n, s = 1 - t;
         float ka = s * s * s, kb = 3 * s * s * t, kc = 3 * s * t * t,
               kd = t * t * t;
-        line_to(pen,
-                (struct point){ ka * a.x + kb * b.x + kc * c.x + kd * d.x,
-                                ka * a.y + kb * b.y + kc * c.y + kd * d.y });
+        path_line(pen, (struct path_point){
+                           ka * a.x + kb * b.x + kc * c.x + kd * d.x,
+                           ka * a.y + kb * b.y + kc * c.y + kd * d.y });
     }
 }
 
 /* From SVG's two ends and flags to a centre and angles, as in appendix B.2.4
  * of the SVG 2 specification. */
-static void arc_to(struct pen *pen, float rx, float ry, float degrees,
-                   bool large, bool sweep, struct point to) {
+SMALL void path_arc(struct path_pen *pen, float rx, float ry, float degrees,
+                    bool large, bool sweep, struct path_point to) {
     const float pi = 3.14159265f;
-    struct point from = pen->at;
+    struct path_point from = pen->at;
     float turn = degrees * pi / 180, c = cosf(turn), s = sinf(turn);
     float dx = (from.x - to.x) / 2, dy = (from.y - to.y) / 2;
     float x = c * dx + s * dy, y = c * dy - s * dx;
@@ -74,7 +79,7 @@ static void arc_to(struct pen *pen, float rx, float ry, float degrees,
     rx = fabsf(rx);
     ry = fabsf(ry);
     if (!(rx > 0) || !(ry > 0) || (dx == 0 && dy == 0)) {
-        line_to(pen, to);
+        path_line(pen, to);
         return;
     }
     /* Too small to reach both ends: just big enough. */
@@ -98,20 +103,20 @@ static void arc_to(struct pen *pen, float rx, float ry, float degrees,
     for (int i = 1; i < n; i++) {
         float at = start + swept * (float)i / (float)n;
         float px = rx * cosf(at), py = ry * sinf(at);
-        line_to(pen,
-                (struct point){ mx + c * px - s * py, my + s * px + c * py });
+        path_line(pen, (struct path_point){ mx + c * px - s * py,
+                                            my + s * px + c * py });
     }
-    line_to(pen, to);
+    path_line(pen, to);
 }
 
 static const char *skip(const char *p) {
-    while (*p == ' ' || *p == ',' || *p == '\n' || *p == '\t')
+    while (*p == ' ' || *p == ',' || (*p >= '\t' && *p <= '\r'))
         p++;
     return p;
 }
 
 /* Not strtof, which follows the locale. */
-static bool number(const char **text, float *value) {
+SMALL bool path_number(const char **text, float *value) {
     const char *p = skip(*text);
     float sign = 1, n = 0, unit = 1;
     bool digits = false;
@@ -123,21 +128,35 @@ static bool number(const char **text, float *value) {
         for (p++; *p >= '0' && *p <= '9'; p++, digits = true)
             n += (float)(*p - '0') * (unit /= 10);
     }
+    /* 1e-5, but the e in 1em is the start of a unit. */
+    if (digits && (*p == 'e' || *p == 'E')) {
+        const char *e = p + 1;
+        bool small = *e == '-';
+        int power = 0;
+        if (*e == '-' || *e == '+')
+            e++;
+        if (*e >= '0' && *e <= '9') {
+            for (; *e >= '0' && *e <= '9'; e++)
+                power = power < 100 ? power * 10 + (*e - '0') : power;
+            n *= powf(10, (float)(small ? -power : power));
+            p = e;
+        }
+    }
     *text = p;
     *value = sign * n;
     return digits && isfinite(n);
 }
 
 /* An arc's two flags may have nothing between them: a1 1 0 011 1. */
-static bool flag(const char **text, float *value) {
+SMALL static bool flag(const char **text, float *value) {
     const char *p = skip(*text);
     *value = *p == '1';
     *text = p + 1;
     return *p == '0' || *p == '1';
 }
 
-static bool follow(struct pen *pen, const char *path) {
-    struct point start = { 0 }, handle = { 0 };
+SMALL bool path_follow(struct path_pen *pen, const char *path) {
+    struct path_point start = { 0 }, handle = { 0 };
     char command = 0, last = 0;
 
     for (path = skip(path); *path; path = skip(path)) {
@@ -149,7 +168,7 @@ static bool follow(struct pen *pen, const char *path) {
             return false;
         bool relative = command >= 'a';
         char kind = (char)(relative ? command : command + 'a' - 'A');
-        struct point from = relative ? pen->at : (struct point){ 0 };
+        struct path_point from = relative ? pen->at : (struct path_point){ 0 };
         float n[7];
         int count = kind == 'z'                  ? 0
                     : kind == 'h' || kind == 'v' ? 1
@@ -158,8 +177,9 @@ static bool follow(struct pen *pen, const char *path) {
                     : kind == 'a'                ? 7
                                                  : 2;
         for (int i = 0; i < count; i++) {
-            bool ok = kind == 'a' && (i == 3 || i == 4) ? flag(&path, &n[i])
-                                                        : number(&path, &n[i]);
+            bool ok = kind == 'a' && (i == 3 || i == 4)
+                          ? flag(&path, &n[i])
+                          : path_number(&path, &n[i]);
             if (!ok)
                 return false;
         }
@@ -170,52 +190,53 @@ static bool follow(struct pen *pen, const char *path) {
                 n[i + 1] += from.y;
             }
         }
-        struct point a = pen->at;
+        struct path_point a = pen->at;
         /* s and t start as a mirror of how the last curve ended. */
-        struct point mirror = { 2 * a.x - handle.x, 2 * a.y - handle.y };
+        struct path_point mirror = { 2 * a.x - handle.x, 2 * a.y - handle.y };
         switch (kind) {
         case 'm':
-            pen->at = start = (struct point){ n[0], n[1] };
+            start = (struct path_point){ n[0], n[1] };
+            path_move(pen, start);
             break;
         case 'l':
-            line_to(pen, (struct point){ n[0], n[1] });
+            path_line(pen, (struct path_point){ n[0], n[1] });
             break;
         case 'h':
-            line_to(pen, (struct point){ n[0] + from.x, a.y });
+            path_line(pen, (struct path_point){ n[0] + from.x, a.y });
             break;
         case 'v':
-            line_to(pen, (struct point){ a.x, n[0] + from.y });
+            path_line(pen, (struct path_point){ a.x, n[0] + from.y });
             break;
         case 'z':
-            line_to(pen, start);
+            path_close(pen, start);
             break;
         case 'c':
-            handle = (struct point){ n[2], n[3] };
-            curve_to(pen, (struct point){ n[0], n[1] }, handle,
-                     (struct point){ n[4], n[5] });
+            handle = (struct path_point){ n[2], n[3] };
+            curve_to(pen, (struct path_point){ n[0], n[1] }, handle,
+                     (struct path_point){ n[4], n[5] });
             break;
         case 's':
             if (last != 'c' && last != 's')
                 mirror = a;
-            handle = (struct point){ n[0], n[1] };
-            curve_to(pen, mirror, handle, (struct point){ n[2], n[3] });
+            handle = (struct path_point){ n[0], n[1] };
+            curve_to(pen, mirror, handle, (struct path_point){ n[2], n[3] });
             break;
         case 'q':
         case 't': {
-            struct point to = { n[count - 2], n[count - 1] };
-            handle = kind == 'q'                  ? (struct point){ n[0], n[1] }
+            struct path_point to = { n[count - 2], n[count - 1] };
+            handle = kind == 'q' ? (struct path_point){ n[0], n[1] }
                      : last == 'q' || last == 't' ? mirror
                                                   : a;
-            struct point b = { a.x + (handle.x - a.x) * 2 / 3,
-                               a.y + (handle.y - a.y) * 2 / 3 };
-            struct point c = { to.x + (handle.x - to.x) * 2 / 3,
-                               to.y + (handle.y - to.y) * 2 / 3 };
+            struct path_point b = { a.x + (handle.x - a.x) * 2 / 3,
+                                    a.y + (handle.y - a.y) * 2 / 3 };
+            struct path_point c = { to.x + (handle.x - to.x) * 2 / 3,
+                                    to.y + (handle.y - to.y) * 2 / 3 };
             curve_to(pen, b, c, to);
             break;
         }
         case 'a':
-            arc_to(pen, n[0], n[1], n[2], n[3] != 0, n[4] != 0,
-                   (struct point){ n[5] + from.x, n[6] + from.y });
+            path_arc(pen, n[0], n[1], n[2], n[3] != 0, n[4] != 0,
+                     (struct path_point){ n[5] + from.x, n[6] + from.y });
             break;
         default:
             return false;
@@ -226,7 +247,7 @@ static bool follow(struct pen *pen, const char *path) {
 }
 
 /* How far the middle of a pixel is from a line. */
-static float distance(const struct segment *s, float x, float y) {
+static float distance(const struct path_segment *s, float x, float y) {
     float dx = s->b.x - s->a.x, dy = s->b.y - s->a.y;
     float length2 = dx * dx + dy * dy;
     x -= s->a.x;
@@ -239,13 +260,13 @@ static float distance(const struct segment *s, float x, float y) {
 bool path_draw(struct canvas *canvas, const char *path, float x, float y,
                float scale, float thickness, uint32_t argb) {
     enum { TILE = 64 };
-    struct pen pen = { .x = x, .y = y, .scale = scale };
-    bool ok = follow(&pen, path);
+    struct path_pen pen = { .x = x, .y = y, .scale = scale };
+    bool ok = path_follow(&pen, path);
     float half = thickness / 2, reach = half + 1;
     float left = 1e9f, top = 1e9f, right = -1e9f, bottom = -1e9f;
 
     for (int i = 0; i < pen.count; i++) {
-        const struct segment *s = &pen.segments[i];
+        const struct path_segment *s = &pen.segments[i];
         left = fminf(left, fminf(s->a.x, s->b.x));
         right = fmaxf(right, fmaxf(s->a.x, s->b.x));
         top = fminf(top, fminf(s->a.y, s->b.y));
@@ -271,7 +292,7 @@ bool path_draw(struct canvas *canvas, const char *path, float x, float y,
             float cover[TILE] = { 0 };
             int end = tile + TILE < x1 ? tile + TILE : x1;
             for (int i = 0; i < pen.count; i++) {
-                const struct segment *s = &pen.segments[i];
+                const struct path_segment *s = &pen.segments[i];
                 float middle = (float)row + 0.5f;
                 if (fminf(s->a.y, s->b.y) - reach > middle ||
                     fmaxf(s->a.y, s->b.y) + reach < middle)

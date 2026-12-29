@@ -1,5 +1,6 @@
-/* Internal: PNG and JPEG files, for sw_img. No Wayland, cache or threads here,
- * so tests can feed it broken files. Only one picture may be decoded at a time.
+/* Internal: PNG, JPEG and SVG files, for sw_img. No Wayland, cache or threads
+ * here, so tests can feed it broken files. Only one picture may be decoded at a
+ * time.
  *
  * Nothing in a file is trusted. Its size is checked before anything is
  * allocated for it, and what decoding may use has a limit. */
@@ -25,9 +26,9 @@ struct picture_source {
 };
 
 struct picture_info {
-    int width, height; /* the right way up */
-    int turn;          /* how it is stored: EXIF's orientation, 1 to 8 */
-    bool jpeg;
+    float width, height; /* the right way up; only an SVG's can be 1.5 */
+    int turn;            /* how it is stored: EXIF's orientation, 1 to 8 */
+    bool jpeg, svg;
 };
 
 /* Part of a picture, in its own pixels, the right way up. */
@@ -40,10 +41,12 @@ struct picture_part {
 const char *sw__picture_info(const struct picture_source *source,
                              struct picture_info *info);
 /* Draw part of a picture, scaled to w x h straight 0xAARRGGBB pixels. The
- * source must be in memory, and info what sw__picture_info says of it. */
+ * source must be in memory, and info what sw__picture_info says of it. An SVG
+ * is drawn at that size, and lacks has a bit for each thing in it that isn't
+ * drawn; see sw__svg_lack. */
 const char *sw__picture_draw(const struct picture_source *source,
                              const struct picture_info *info,
                              struct picture_part part, uint32_t *pixels, int w,
-                             int h);
+                             int h, unsigned *lacks);
 
 #endif

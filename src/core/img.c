@@ -1,4 +1,4 @@
-/* sw_img: pictures from PNG and JPEG files.
+/* sw_img: pictures from PNG, JPEG and SVG files.
  *
  * draw only names a picture. Once a frame is laid out, img_update looks which
  * are in sight and at what size, and has those decoded that it doesn't have
@@ -13,6 +13,7 @@
  * Only apps that call sw_img link this: see img_hook. */
 #define _GNU_SOURCE
 #include "picture.h"
+#include "svg.h"
 #include "window.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -72,6 +73,7 @@ struct img_file {
     struct img_stamp stamp;
     unsigned version; /* goes up when the file changes; 0 before it is read */
     bool ok;          /* info is known, and it isn't broken */
+    bool told;        /* what isn't drawn has been printed */
     struct picture_info info;
     struct img_copy *copies;
 };
@@ -86,6 +88,7 @@ struct img_job {
     /* The result: pixels, or what is wrong. Neither if the file has changed. */
     uint32_t *pixels;
     const char *wrong;
+    unsigned lacks; /* what in an SVG isn't drawn */
     bool changed;
     double took; /* ms */
 };
@@ -200,10 +203,10 @@ static void img_decode(struct img_job *job) {
     if (job->path && !(data = img_load(job)))
         return;
     job->pixels = malloc((size_t)job->w * (size_t)job->h * sizeof(uint32_t));
-    job->wrong = job->pixels
-                     ? sw__picture_draw(&job->source, &job->info, job->part,
-                                        job->pixels, job->w, job->h)
-                     : "out of memory";
+    job->wrong =
+        job->pixels ? sw__picture_draw(&job->source, &job->info, job->part,
+                                       job->pixels, job->w, job->h, &job->lacks)
+                    : "out of memory";
     if (job->wrong) {
         free(job->pixels);
         job->pixels = NULL;
@@ -231,6 +234,23 @@ static void img_complain(const struct img_file *file, const char *wrong) {
             file->path ? file->path : "a SW_IMAGE", wrong);
 }
 
+/* Better than to show an SVG wrong without a word. */
+static void img_tell(struct img_file *file, unsigned lacks) {
+    const char *name, *before = "";
+
+    if (!lacks || file->told)
+        return;
+    file->told = true;
+    fprintf(stderr, "swan: sw_img: %s: not drawn: ",
+            file->path ? file->path : "a SW_IMAGE");
+    for (int i = 0; (name = sw__svg_lack(i)); i++)
+        if (lacks & 1u << i) {
+            fprintf(stderr, "%s%s", before, name);
+            before = ", ";
+        }
+    fputc('\n', stderr);
+}
+
 /* Is it still the same file? If not, read its size again. Once a frame. */
 static void img_look(struct image_store *s, struct img_file *file) {
     struct picture_source source = { .fd = -1 };
@@ -248,7 +268,7 @@ static void img_look(struct image_store *s, struct img_file *file) {
     if (file->version && img_same(&now, &file->stamp))
         return;
     file->version++;
-    file->ok = false;
+    file->ok = file->told = false;
     if (file->path) {
         source.fd = img_open(file->path, &file->stamp, &wrong);
         source.size = (size_t)file->stamp.size;
@@ -416,11 +436,15 @@ static void img_finish(struct image_store *s) {
     } else if (!copy->pixels) {
         file->ok = false;
         img_complain(file, s->job.wrong);
-    } else if (s->run && s->run->debug) {
+    } else {
+        img_tell(file, s->job.lacks);
+    }
+    if (copy->pixels && s->run && s->run->debug) {
         fprintf(stderr,
-                "swan: sw_img: %s: %d x %d, shown at %d x %d, took %.1f ms\n",
-                file->path ? file->path : "a SW_IMAGE", file->info.width,
-                file->info.height, copy->w, copy->h, s->job.took);
+                "swan: sw_img: %s: %g x %g, shown at %d x %d, took %.1f ms\n",
+                file->path ? file->path : "a SW_IMAGE",
+                (double)file->info.width, (double)file->info.height, copy->w,
+                copy->h, s->job.took);
     }
 }
 
@@ -474,7 +498,7 @@ static bool img_done(sw_io *io, void *data, ptrdiff_t n) {
 
 /* Where the picture goes in a box of w x h, and which part of it. */
 static void img_fit(struct img_use *use, int w, int h) {
-    float pw = (float)use->file->info.width, ph = (float)use->file->info.height;
+    float pw = use->file->info.width, ph = use->file->info.height;
     float x = (float)w / pw, y = (float)h / ph;
 
     use->at = (struct rect){ 0, 0, w, h };
@@ -678,8 +702,8 @@ void sw_img_with(sw_ui *ui, sw_image image, const sw_style *styles, int count) {
     if (file)
         img_look(s, file);
     if (file && file->ok) {
-        w = (float)file->info.width;
-        h = (float)file->info.height;
+        w = file->info.width;
+        h = file->info.height;
     }
     sw__size_image(ui, id, w, h);
 }

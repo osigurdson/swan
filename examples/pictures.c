@@ -1,5 +1,5 @@
-/* A picture viewer. Run it from this folder, or name your own PNG and JPEG
- * files: pictures one.jpg two.png */
+/* A picture viewer. Run it from this folder, or name your own PNG, JPEG and
+ * SVG files: pictures one.jpg two.png */
 #include "swan-icons.h"
 #include "swan.h"
 

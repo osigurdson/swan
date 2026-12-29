@@ -1,7 +1,9 @@
 /* PNG and JPEG files: their size, and their pixels scaled to where they are
- * shown. The decoder is stb_image, with limits of our own around it. */
+ * shown. The decoder is stb_image, with limits of our own around it. SVG files
+ * go on to svg.c. */
 #define _GNU_SOURCE
 #include "picture.h"
+#include "svg.h"
 #include <errno.h>
 #include <malloc.h>
 #include <math.h>
@@ -169,8 +171,8 @@ static const char *picture_read_jpeg(const struct picture_source *source,
                 return picture_broken;
             if (!picture_get(source, at + 2, b, 5))
                 return picture_short;
-            info->height = (int)picture_number(b + 1, 2, false);
-            info->width = (int)picture_number(b + 3, 2, false);
+            info->height = (float)picture_number(b + 1, 2, false);
+            info->width = (float)picture_number(b + 3, 2, false);
             if (!info->width || !info->height)
                 return picture_broken;
             if (!whole)
@@ -201,9 +203,28 @@ static const char *picture_read_jpeg(const struct picture_source *source,
     return picture_broken;
 }
 
+/* The size of an SVG is in its first tag. */
+static const char *picture_read_svg(const struct picture_source *source,
+                                    struct picture_info *info) {
+    size_t size = source->size < SVG_HEAD ? source->size : SVG_HEAD;
+    unsigned char *head = NULL;
+    const char *wrong = "out of memory";
+
+    if (source->size > SVG_MOST_BYTES)
+        return "the file is over 16 MB, too much for an SVG";
+    if (source->data || (head = malloc(size)))
+        wrong = head && !picture_get(source, 0, head, size)
+                    ? picture_short
+                    : sw__svg_size(head ? head : source->data, size,
+                                   &info->width, &info->height);
+    free(head);
+    info->svg = true;
+    return wrong;
+}
+
 static const char *picture_read(const struct picture_source *source,
                                 struct picture_info *info, bool whole) {
-    unsigned char b[24];
+    unsigned char b[64];
     const char *wrong = NULL;
 
     *info = (struct picture_info){ .turn = 1 };
@@ -221,18 +242,21 @@ static const char *picture_read(const struct picture_source *source,
         if (memcmp(b + 12, "IHDR", 4) || !w || !h || w > INT32_MAX ||
             h > INT32_MAX)
             return picture_broken;
-        info->width = (int)w;
-        info->height = (int)h;
+        info->width = (float)w;
+        info->height = (float)h;
     } else {
-        return "it isn't a PNG or a JPEG";
+        size_t start = source->size < sizeof b ? source->size : sizeof b;
+        if (picture_get(source, 0, b, start) && sw__svg_is(b, start))
+            return picture_read_svg(source, info);
+        return "it isn't a PNG, a JPEG or an SVG";
     }
     if (wrong)
         return wrong;
     if (info->width > PICTURE_MOST_SIDE || info->height > PICTURE_MOST_SIDE ||
-        info->width > PICTURE_MOST_PIXELS / info->height)
+        info->width * info->height > PICTURE_MOST_PIXELS)
         return "it has over 64 million pixels";
     if (info->turn > 4) {
-        int width = info->width;
+        float width = info->width;
         info->width = info->height;
         info->height = width;
     }
@@ -379,14 +403,18 @@ static bool picture_scale(const unsigned char *data, int width, int height,
 const char *sw__picture_draw(const struct picture_source *source,
                              const struct picture_info *info,
                              struct picture_part part, uint32_t *pixels, int w,
-                             int h) {
+                             int h, unsigned *lacks) {
     struct picture_info now;
     const char *wrong = picture_read(source, &now, true);
+    *lacks = 0;
     if (wrong)
         return wrong;
+    if (now.svg)
+        return sw__svg_draw(source->data, source->size, part, pixels, w, h,
+                            lacks);
     bool swapped = info->turn > 4;
-    int width = swapped ? info->height : info->width;
-    int height = swapped ? info->width : info->height;
+    int width = (int)(swapped ? info->height : info->width);
+    int height = (int)(swapped ? info->width : info->height);
     int got_w = 0, got_h = 0, channels = 0; /* GCC 13 warns without */
 
     picture_left = PICTURE_MOST_MEMORY;

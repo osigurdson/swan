@@ -1287,7 +1287,7 @@ A button can have one too. Leave its text empty for a button with only an icon:
 
 == Pictures
 
-`sw_img` shows a PNG or a JPEG file:
+`sw_img` shows a PNG, JPEG or SVG file:
 
 ```c
 sw_img(ui, "/home/me/cover.jpg", sw_s.w(40), sw_s.h(40), sw_s.rounded.lg);
@@ -1299,6 +1299,10 @@ the box and the edges are cut off. With `sw_s.object_contain` you see all of it,
 A large photo takes a moment to read. Swan does that beside your app, so the window goes on working, and
 its place is a plain box until it is there. It stays a plain box if the file is missing or broken, and the
 terminal says why. If the file changes, the next frame shows the new one.
+
+An SVG is drawn at the size you show it, so it is sharp at any size. Swan draws shapes, lines, colors and
+gradients. It doesn't draw text, clipping, masks, filters or style sheets. If a file has any of those, the terminal
+says which, so look there when a logo isn't what you expected.
 
 A file on your disk isn't there on someone else's. For a logo, put it in the program itself, with a line at the
 top of your C file:
@@ -1313,7 +1317,7 @@ The file is looked for in your project's folder. Then use its name instead of a 
 sw_img(ui, logo, sw_s.w(12));
 ```
 
-An app without pictures gets nothing of this in it. One with them is about 50 KB larger, plus
+An app without pictures gets nothing of this in it. One with them is about 80 KB larger, plus
 what you put in with `SW_IMAGE`.
 
 == Badge

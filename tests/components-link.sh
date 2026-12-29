@@ -42,11 +42,11 @@ try() {
 		fi
 		# What reads, keeps and paints pictures, by the names of its functions.
 		pictures=$(${NM:-nm} --defined-only "$DIR/$fn-$n" | awk '{ print $3 }' |
-			{ grep -E '^(img_|picture_|stbi|sw__picture_|sw__(add|size|place)_image|sw__(canvas_image|image_is)|canvas_stretch)' || true; } |
+			{ grep -E '^(img_|picture_|svg_|stbi|sw__svg_|sw__picture_|sw__(add|size|place)_image|sw__(canvas_image|image_is)|canvas_stretch)' || true; } |
 			LC_ALL=C sort | paste -sd ' ' -)
 		if [ "$fn" = sw_img_with ]; then
 			# If these change, or the compiler inlines them, change them above too.
-			for name in img_thread picture_get stbi__zbuild_huffman stbi__process_marker; do
+			for name in img_thread picture_get svg_colors stbi__zbuild_huffman stbi__process_marker; do
 				case $pictures in *$name*) ;; *)
 					echo "check: with sw_img, $object lacks $name; it links [$pictures]"
 					exit 1 ;;
