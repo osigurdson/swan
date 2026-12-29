@@ -66,6 +66,9 @@ CLI_EXAMPLES := blink battery cpu monitor dashboard search
 EXAMPLES := $(CLI_EXAMPLES) counter cards departures swatches packing controls components player bar pictures
 SHOWCASE := dashboard processes daw editor glow fractal nebula sparks shaders swan swan-monitor swan-themes
 SWAN_CLI := cli/swan
+# cli/build.sh compiles these, for cli/swan, make install and make package.
+CLI_SOURCES := $(wildcard cli/*.c)
+CLI_CFLAGS := -std=c11 -O2 -Wall -Wextra -Wpedantic $(URING_CFLAGS)
 
 # Tests run with AddressSanitizer and UBSan; TEST_SANITIZE= turns them off.
 TEST_SANITIZE ?= -fsanitize=address,undefined -fno-omit-frame-pointer
@@ -291,7 +294,7 @@ install: dist
 		if [ -z '$(DESTDIR)' ]; then rm -rf "$(SWAN_CACHE)/$${old##*/}"; fi; \
 	done; \
 	mv "$$dest.new" "$$dest"; \
-	sed 's/^SWAN_CLI_VERSION=.*/SWAN_CLI_VERSION=$(SWAN_VERSION)/' cli/swan > '$(BUILD)/swan-cli'; \
+	CC='$(CC)' sh cli/build.sh '$(BUILD)/swan-cli' $(SWAN_VERSION); \
 	install -Dm755 '$(BUILD)/swan-cli' '$(DESTDIR)$(BINDIR)/swan'; \
 	echo "installed swan $(SWAN_VERSION): $(DESTDIR)$(BINDIR)/swan and $$dest"; \
 	others=$$(cd '$(SWAN_DATA)' && ls -d */ 2>/dev/null | tr -d / | grep -vxF '$(SWAN_SERIES)' | tr '\n' ' '); \
@@ -371,6 +374,8 @@ VOLUME_FNS := sw_sys_open_volume sw_sys_read_volume sw_sys_set_muted sw_sys_set_
 
 # Exported symbols must be exactly the functions swan.h declares.
 check: $(LIB) check-gc
+	@for f in $(CLI_SOURCES); do $(CC) $(CLI_CFLAGS) -Werror -c -o $(BUILD)/cli-check.o $$f || exit 1; done
+	@echo "check: the swan command compiles with -Werror"
 	@set -e; for fn in $$(grep -oE 'sw_sys_[a-z0-9_]+\(' include/swan-system.h | tr -d '('); do \
 		for obj in $(LIB) $(AMALGAMATION_O); do \
 			flags=; if [ "$$obj" = "$(AMALGAMATION_O)" ]; then flags=-Wl,--gc-sections; fi; \
@@ -472,6 +477,7 @@ test: $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/keep-test $(TEST_B
 	@sh tests/cli-shot.sh
 	@sh tests/cli-project.sh
 	@sh tests/cli-update.sh
+	@sh tests/cli-watch.sh
 	@sh tests/swan-themes.sh
 	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; $(abspath $(TEST_BIN))/theme-test "$$dir"
 	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; cd "$$dir" && $(abspath $(TEST_BIN))/system-test $(abspath $(TEST_BIN))/fake-libs.so
@@ -493,7 +499,7 @@ golden: $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/img-test $(EXAMPLE
 # flags each file is built with. It needs the generated protocol headers to exist.
 COMPILE_CFLAGS := $(CFLAGS) $(WAYLAND_CFLAGS)
 compile-commands: compile_commands.json
-compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(SYSTEM_SOURCES) $(wildcard tests/*.c src/components/*.c)
+compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(SYSTEM_SOURCES) $(wildcard tests/*.c src/components/*.c) $(CLI_SOURCES)
 	@{ echo '['; sep=''; \
 	for f in $(SOURCES) $(SYSTEM_SOURCES); do \
 		printf '%b  {"directory": "%s", "file": "%s", "command": "%s %s -Iinclude -Isrc/core -I$(GEN) -I$(STB) $(URING_CFLAGS) -c %s"}' \
@@ -507,13 +513,17 @@ compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(SYSTEM_SOURCES) $(wildcard
 		printf ',\n  {"directory": "%s", "file": "%s", "command": "%s %s -Iinclude -c %s"}' \
 			'$(CURDIR)' "$$f" '$(CC)' '$(CFLAGS)' "$$f"; \
 	done; \
+	for f in $(CLI_SOURCES); do \
+		printf ',\n  {"directory": "%s", "file": "%s", "command": "%s %s -c %s"}' \
+			'$(CURDIR)' "$$f" '$(CC)' '$(CLI_CFLAGS)' "$$f"; \
+	done; \
 	printf '\n]\n'; } > $@
 	@echo "wrote $@"
 
 # tiny-font.c keeps mib's formatting so it stays easy to compare with mib. The book's
 # pond-start.c is a shader that clang-format would join up. swan-icons.h is generated.
 FORMAT_FILES := $(filter-out src/core/tiny-font.% include/swan-icons.h docs/tutorial/src/pond-start.c, \
-	$(wildcard include/*.h src/*/*.c src/*/*.h cli/templates/*.c cli/templates/*.h tests/*.c tests/*.h \
+	$(wildcard include/*.h src/*/*.c src/*/*.h cli/*.c cli/*.h cli/templates/*.c cli/templates/*.h tests/*.c tests/*.h \
 	docs/listings/*.c docs/tutorial/*.c docs/tutorial/src/*.c) $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c))
 format:
 	$(CLANG_FORMAT) -i $(FORMAT_FILES)

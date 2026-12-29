@@ -23,6 +23,19 @@ if grep -q SW_SHADER out; then cat out; exit 1; fi
 make >out 2>&1 || { cat out; exit 1; }
 [ -x app ]
 
+# An app is built again for a changed picture, wherever it is, and not otherwise.
+mkdir art
+echo one >art/logo.png
+cp main.c before.c
+echo 'SW_IMAGE(logo, "art/logo.png");' >>main.c
+make >/dev/null 2>&1
+make >out
+if grep -q -e '-o app' out; then cat out; exit 1; fi
+echo two >art/logo.png
+make >out 2>&1
+grep -q -e '-o app' out || { cat out; exit 1; }
+mv before.c main.c
+
 # Adding it later: the Makefile already looks for the folder.
 "$swan" init --project --no-git --gpu >out 2>&1 || { cat out; exit 1; }
 if grep -q "doesn't build shaders" out; then exit 1; fi

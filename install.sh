@@ -51,6 +51,13 @@ grep " $archive\$" SHA256SUMS | sha256sum -c - >/dev/null || die "checksum misma
 mkdir unpacked
 tar -xzf "$archive" -C unpacked
 [ -f "unpacked/share/swan/$version/VERSION" ] || die "the archive doesn't hold swan $version"
+arch=$(uname -m)
+command=unpacked/swan-$arch
+# Releases up to 0.1.5 have one command for all, a shell script.
+[ -f "$command" ] || command=unpacked/swan
+[ -f "$command" ] ||
+	die "swan $version has no ready-made command for $arch, only for x86_64 and aarch64. With a C compiler it
+builds from source: clone https://github.com/$repo and run make install there."
 
 if [ -n "${SWAN_PREFIX:-}" ]; then
 	prefix=$SWAN_PREFIX
@@ -82,7 +89,7 @@ for old in "$swan_data/$series" "$swan_data/$series".*; do
 done
 mv "$dest.new" "$dest"
 
-cp unpacked/swan "$bindir/swan.new"
+cp "$command" "$bindir/swan.new"
 chmod 755 "$bindir/swan.new"
 mv "$bindir/swan.new" "$bindir/swan"
 

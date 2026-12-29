@@ -27,6 +27,10 @@ fails() {
 works() {
 	"$swan" "$@" >"$dir/out" 2>&1 || { cat "$dir/out"; exit 1; }
 }
+# Everything in a new project is new.
+all_new() {
+	if grep -q 'another version' "$dir/out"; then cat "$dir/out"; exit 1; fi
+}
 sums() { find . -type f ! -path './.git/*' ! -path './.build/*' -exec cksum {} + | sort; }
 unchanged() {
 	sums >"$dir/before"
@@ -43,12 +47,21 @@ fails init --update --project
 fails init "$dir/missing" --update
 [ ! -e "$dir/missing" ]
 
+mkdir "$dir/here"
+cd "$dir/here"
+works init
+all_new
+cd "$dir"
+works init named
+all_new
+[ -f named/named.c ]
 works init "$dir/app"
+all_new
 cd "$dir/app"
 unchanged
 grep -q 'is up to date' "$dir/out"
 works init
-if grep -q 'another version' "$dir/out"; then cat "$dir/out"; exit 1; fi
+all_new
 
 # A new version: plain init says so, and --update replaces what wasn't edited.
 echo 'A new line.' >>"$lib/templates/agents-folder.md"
@@ -98,6 +111,7 @@ cp "$repo/.build/dist/templates/agents-project.md" "$lib/templates/"
 mkdir "$dir/own"
 cd "$dir/own"
 works init --project
+all_new
 printf '/* old */\n' >>swan.h
 git add -A
 git -c user.name=t -c user.email=t@example.invalid commit -qm old
