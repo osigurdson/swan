@@ -1278,6 +1278,37 @@ A button can have one too. Leave its text empty for a button with only an icon:
 
 #step("cmp-icon-btn", 3, 4)
 
+== Pictures
+
+`sw_img` shows a PNG or a JPEG file:
+
+```c
+sw_img(ui, "/home/me/cover.jpg", sw_s.w(40), sw_s.h(40), sw_s.rounded.lg);
+```
+
+With only a width or a height, the picture keeps its shape. If you give both and its shape is another, it fills
+the box and the edges are cut off. With `sw_s.object_contain` you see all of it, with room beside it.
+
+A large photo takes a moment to read. Swan does that beside your app, so the window goes on working, and
+its place is a plain box until it is there. It stays a plain box if the file is missing or broken, and the
+terminal says why. If the file changes, the next frame shows the new one.
+
+A file on your disk isn't there on someone else's. For a logo, put it in the program itself, with a line at the
+top of your C file:
+
+```c
+SW_IMAGE(logo, "logo.png");
+```
+
+Then use its name instead of a path:
+
+```c
+sw_img(ui, logo, sw_s.w(12));
+```
+
+An app without pictures gets nothing of this in it. One with them is about 50 KB larger, plus
+what you put in with `SW_IMAGE`.
+
 == Badge
 
 A small label for a count or a status:
