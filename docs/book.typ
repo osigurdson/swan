@@ -156,6 +156,9 @@ Swan calls the draw function when the application needs to be re-drawn. This can
 happen on keyboard / mouse events and also when the app receives new data using
 a timer or another event (more on those later!).
 
+Not everything has to be in this struct. If you know `useState` from React, there is something like it for
+what only one part of the window needs: `sw_state`, in Section~#num(<sec:state>).
+
 Finally, we lay out the label and button using a `sw_div`. If you've used HTML and Tailwind
 this should be familiar. If not, know that a div is a box that holds other things, and that it stacks
 them from top to bottom unless you say otherwise. Here we get a label "Hello, Swan!" stacked on top
@@ -955,6 +958,34 @@ The same idea makes things appear. The button flips `open`, and the label is onl
   still the same button.
 ]
 
+== State for one part of the window <sec:state>
+
+Now make two of those. Each needs its own `open`, and with ten of them the struct fills up with things that the
+rest of the app doesn't care about. `sw_state` keeps them out of it:
+
+#step("act-state", 3)
+
+Here Jasper was clicked and Banff wasn't. Each `place` has its own `open`, and there is nothing in the struct.
+
+If you know React, this is `useState`. The difference is that you get a pointer, so there is no `setOpen`. Read
+`*open` to see the value, and write to it to change it. Give `sw_state` any type you like, such as `int` or a
+struct of your own. Call it as often as you need, anywhere in `draw`:
+
+```c
+bool *open = sw_state(ui, bool);
+int *clicks = sw_state(ui, int);
+```
+
+It always starts at 0, which is `false` for a `bool`. When a part of the window isn't drawn any more, Swan
+forgets its state, and it starts at 0 again if it comes back. So get the pointer each time, and don't keep it
+for later.
+
+So which one should you use? If you would want to save it, or show it somewhere else, it belongs in your own
+struct. The volume does, and so does the town someone picked. Whether a section is open is for `sw_state`.
+
+Swan knows each state by the line it is on. With `--watch`, your struct starts again when you save the file, but
+`sw_state` keeps its value, unless you added or removed a line above it.
+
 == On or off
 
 For a choice that stays, use `sw_checkbox`. Give it some text and the address of a `bool`:
@@ -1072,6 +1103,19 @@ middle of a click, it could land on the wrong town.
 The key is a number that belongs to the item, such as its id. Two items in the same list can't have the same
 one. Here `i` is fine, because the towns stay where they are in the array. If you sort or delete from the
 array itself, use an id.
+
+A list needs keys for `sw_state` too, just as in React. Say that each town is a `place` from
+Section~#num(<sec:state>), and that Jasper, the last one, is open:
+
+```c
+for (int i = 0; i < count; i++)
+    sw_key(ui, towns[i].id)
+        place(ui, towns[i].name);
+```
+
+If Banff goes away now, Jasper is still open. Without the `sw_key`, each town would get the state of the one before
+it. Jasper would close, because it got Calgary's. Putting each one in its own `sw_div` doesn't help, because Swan
+counts those in order too.
 
 == Putting it together: a search box
 
@@ -2161,21 +2205,16 @@ are drawn.
 
 == Remembering something
 
-`draw` starts from scratch each time, so a variable in your control is gone when it returns. Usually
-that is fine, because what matters is in your struct. But sometimes a control needs something that the rest of
-the app shouldn't have to know about. `sw_remember` keeps it until the next time:
+A control can keep something for itself with `sw_state`, as in Section~#num(<sec:state>):
 
-#step("act-tally", 4)
+#step("act-tally", 3)
 
-Each `tally` keeps its own count, and there is nothing in the struct. It starts at 0, and it is forgotten when
-the control isn't drawn. Two rules keep it simple:
+Each `tally` has its own count, and whoever uses it doesn't have to know.
 
-- Give the control its own `sw_div`, or call `sw_remember` right after its `sw_space`. That is
-  what the memory belongs to. Swan stops with a message if two controls would share it.
-- There is one for each control. To keep more, use a struct.
-
-If you would want to save it, or show it somewhere else, it belongs in your own struct instead. A click count
-probably does. `sw_range` uses this for how far from its middle you caught the handle.
+When you draw a control with `sw_space`, call `sw_state` right after it. The state then belongs to that space, so it stays
+with it when something above comes or goes. Call `sw_space_end` when you are done drawing, so that a `sw_state`
+after your control isn't taken for a part of it. `sw_range` does this to keep how far from its middle you caught
+the handle.
 
 == What Swan's own controls are made of
 
