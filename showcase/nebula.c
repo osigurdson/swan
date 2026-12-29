@@ -473,7 +473,7 @@ _Static_assert(MAX_ORBS == sizeof((struct field *)0)->x / sizeof(float) &&
                    TILES + 1 == sizeof((struct field *)0)->first / sizeof(int),
                "as the struct says, which shaders need written as numbers");
 
-/* clang-format off: this is Slang. */
+/* clang-format off */
 SW_SHADER(
     orbs,
     float hash(float2 p) {
@@ -662,7 +662,7 @@ struct ribbon {
 _Static_assert(sizeof((struct ribbon *)0)->cells == MAX_CORES * RIBBON,
                "as the struct says, which shaders need written as numbers");
 
-/* clang-format off: this too. */
+/* clang-format off */
 SW_SHADER(
     heatmap,
     float cell(ribbon d, int row, int x) {

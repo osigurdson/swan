@@ -110,7 +110,7 @@ make dist       # sources, header and starter for this version, in .build/dist/
 make package    # the release archive and SHA256SUMS in .build/release/
 make install    # the swan command and this version: ~/.local, or /usr/local as root
 make golden     # rewrite golden images after a deliberate visual change
-make format     # clang-format, using mib's .clang-format
+make format     # clang-format; format-check only reports
 make gallery    # refresh the screenshots with swan shot (needs libpulse-simple and ImageMagick)
 ```
 

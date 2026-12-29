@@ -85,6 +85,11 @@ Before calling a change done, run `make test && make check && make examples`. Th
 - `draw` only shows state. Reading the system belongs in the callbacks that `start` sets up, and
   motion the app works out in `step`. Shaders that use `f.time` move by themselves.
 - `third_party/liburing` is vendored. `README.swan.md` there lists our changes; don't make others.
+- `make format` lays out the C. It can't do these: a designated initialiser that takes more than one
+  line ends with a comma, so each field gets its own (not one inside another: clang-format then
+  leaves it alone); an empty `sw_div` has `{ }`, not `;`; and a chain of `? :` that drifts to the
+  right becomes an `if`. Put `/* clang-format off */` and `on`, with nothing else in the comment,
+  around shaders. The book's `docs/tutorial/steps/` are wrapped by hand.
 - Keep release binaries small. Check the size of anything that adds weight; the README gives the
   expected size of an optimised example.
 

@@ -729,6 +729,9 @@ struct sw__styles {
  *       ...
  *     }
  *
+ * An empty div, such as a gap or a bar of colour, is written with { } and not
+ * with a semicolon.
+ *
  * swan stops at the end of draw if a div is left open. */
 #define sw_div(...)                                                            \
     for (int SW__ONCE =                                                        \

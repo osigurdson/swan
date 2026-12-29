@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: GPL-2.0
-#
 # The style of swan's own code, and of the apps that swan init makes.
 BasedOnStyle: LLVM
 IndentWidth: 4
