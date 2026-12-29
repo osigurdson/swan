@@ -954,22 +954,6 @@ static void truncate_btn_draw(sw_ui *ui, void *data) {
 }
 
 /* Misuse stops the app. Run it in a child, quietly. */
-static void remember_window_draw(sw_ui *ui, void *data) {
-    (void)data;
-    sw_btn(ui, "one"); /* it isn't the button's either */
-    sw_remember(ui, int);
-}
-
-static void remember_twice_draw(sw_ui *ui, void *data) {
-    (void)data;
-    sw_div(ui) {
-        for (int i = 0; i < 2; i++) {
-            sw_remember(ui, int);
-            sw_btn(ui, "one");
-        }
-    }
-}
-
 static void path_misuse_draw(sw_ui *ui, void *data) {
     (void)data;
     sw_space(ui, 20, 20);
@@ -1053,14 +1037,13 @@ static void no_field_draw(sw_ui *ui, void *data) {
 
 static void test_misuse(void) {
     void (*const draws[])(sw_ui *, void *) = {
-        intent_draw,          sideways_draw,       truncate_btn_draw,
-        remember_window_draw, remember_twice_draw, stepper_draw,
-        div_color_draw,       path_misuse_draw,    icon_label_draw,
-        inset_misuse_draw,    opacity_misuse_draw, hover_btn_draw,
-        round_btn_draw,       max_w_misuse_draw,   field_gap_draw,
-        field_center_draw,    field_disabled_draw, field_outline_draw,
-        field_dotted_draw,    textarea_right_draw, btn_padding_draw,
-        no_field_draw,        span_misuse_draw,
+        intent_draw,        sideways_draw,     truncate_btn_draw,
+        stepper_draw,       div_color_draw,    path_misuse_draw,
+        icon_label_draw,    inset_misuse_draw, opacity_misuse_draw,
+        hover_btn_draw,     round_btn_draw,    max_w_misuse_draw,
+        field_gap_draw,     field_center_draw, field_disabled_draw,
+        field_outline_draw, field_dotted_draw, textarea_right_draw,
+        btn_padding_draw,   no_field_draw,     span_misuse_draw,
     };
 
     for (size_t i = 0; i < sizeof draws / sizeof *draws; i++) {
@@ -4374,7 +4357,7 @@ static void made_draw(sw_ui *ui, void *data) {
     /* The one above comes and goes; an id keeps them apart. */
     for (int i = s->second ? 0 : 1; i < 2; i++) {
         sw_space(ui, 10, 10, sw_s.id(i ? "b" : "a"));
-        *(i ? &s->kept : &s->kept2) = sw_remember(ui, int);
+        *(i ? &s->kept : &s->kept2) = sw_state(ui, int);
     }
     sw_div(ui, sw_s.bg.primary, sw_s.pointer(&s->outer)) {
         s->look =
@@ -4520,9 +4503,9 @@ static void kept_draw(sw_ui *ui, void *data) {
         sw_key(ui, i) {
             sw_div(ui) {
                 if (i == 2 && s->other) {
-                    s->number = *sw_remember(ui, float);
+                    s->number = *sw_state(ui, float);
                 } else {
-                    int *n = sw_remember(ui, int);
+                    int *n = sw_state(ui, int);
                     if (!*n)
                         *n = 10 + i;
                     s->counts[i] = *n;
@@ -4595,6 +4578,296 @@ static void click_at(sw_ui *ui, uint32_t *pixels, int x, int y) {
     settle(ui, pixels);
     let_go(ui);
     settle(ui, pixels);
+}
+
+/* A part of the UI with state of its own, which can be there twice. */
+static void section(sw_ui *ui, const char *title, int **seen) {
+    bool *open = sw_state(ui, bool);
+    int *clicks = sw_state(ui, int);
+
+    if (sw_btn(ui, title, sw_s.h_px(20))) {
+        *open = !*open;
+        ++*clicks;
+    }
+    if (*open)
+        sw_label(ui, "Here is some more.");
+    *seen = clicks;
+}
+
+struct section_state {
+    bool div;
+    int *clicks[2];
+};
+
+static void section_draw(sw_ui *ui, void *data) {
+    struct section_state *s = data;
+
+    if (s->div) {
+        sw_div(ui, sw_s.gap(0)) {
+            section(ui, "one", &s->clicks[0]);
+            section(ui, "two", &s->clicks[1]);
+        }
+    } else {
+        section(ui, "one", &s->clicks[0]);
+        section(ui, "two", &s->clicks[1]);
+    }
+}
+
+/* A function that is called twice, in a div or straight in the window. */
+static void test_state_section(void) {
+    struct section_state s = { 0 };
+    sw_app app = {
+        .draw = section_draw,
+        .state = &s,
+        .width = 144,
+        .height = 112,
+        .style = sw_s.gap(0),
+    };
+    sw_ui ui;
+    uint32_t pixels[144 * 112];
+    CHECK(ui_init(&ui, &app));
+    for (int div = 0; div < 2; div++) {
+        s.div = div;
+        settle(&ui, pixels);
+        CHECK(ui.memory_count == 4 && ui.count == 3 + div);
+        CHECK(!*s.clicks[0] && !*s.clicks[1]);
+        click_at(&ui, pixels, 40, 38); /* the second button */
+        CHECK(!*s.clicks[0] && *s.clicks[1] == 1 && ui.count == 4 + div);
+        click_at(&ui, pixels, 40, 18);
+        CHECK(*s.clicks[0] == 1 && *s.clicks[1] == 1 && ui.count == 5 + div);
+        click_at(&ui, pixels, 40, 18);
+        CHECK(*s.clicks[0] == 2 && *s.clicks[1] == 1 && ui.count == 4 + div);
+    }
+    ui_free(&ui);
+}
+
+struct pair {
+    int a, b;
+};
+
+struct places_state {
+    bool hidden;
+    int *a, *b, *window, *same[2], *many[100];
+    float *c;
+    struct pair *pair;
+};
+
+static void places_draw(sw_ui *ui, void *data) {
+    struct places_state *s = data;
+
+    if (s->hidden)
+        return;
+    s->window = sw_state(ui, int);
+    sw_div(ui) {
+        s->a = sw_state(ui, int);
+        s->b = sw_state(ui, int);
+        s->c = sw_state(ui, float);
+        s->pair = sw_state(ui, struct pair);
+        /* clang-format off */
+        s->same[0] = sw_state(ui, int); s->same[1] = sw_state(ui, int);
+        /* clang-format on */
+    }
+    if (!*s->a) {
+        *s->window = 1;
+        *s->a = 2;
+        *s->b = 3;
+        *s->c = 4;
+        *s->pair = (struct pair){ 5, 6 };
+        *s->same[0] = 7;
+        *s->same[1] = 8;
+    }
+    /* What was given out stays good as more is added. */
+    for (int i = 0; i < 100; i++) {
+        s->many[i] = sw_state(ui, int);
+        *s->many[i] += i;
+    }
+    CHECK(*s->window == 1 && *s->a == 2 && *s->b == 3 && *s->c == 4);
+    CHECK(s->pair->a == 5 && s->pair->b == 6);
+    CHECK(*s->same[0] == 7 && *s->same[1] == 8);
+}
+
+/* As many as you like in one place, of any type, until they aren't asked for.
+ */
+static void test_state_places(void) {
+    struct places_state s = { 0 };
+    sw_app app = {
+        .draw = places_draw,
+        .state = &s,
+        .width = 144,
+        .height = 112,
+    };
+    sw_ui ui;
+    uint32_t pixels[144 * 112];
+    CHECK(ui_init(&ui, &app));
+    ui_render(&ui, pixels, 144, 112);
+    int *a = s.a;
+    ui_render(&ui, pixels, 144, 112);
+    CHECK(ui.memory_count == 107 && s.a == a);
+    for (int i = 0; i < 100; i++)
+        CHECK(*s.many[i] == 2 * i);
+    s.hidden = true;
+    ui_render(&ui, pixels, 144, 112);
+    CHECK(ui.memory_count == 0);
+    s.hidden = false;
+    ui_render(&ui, pixels, 144, 112);
+    CHECK(*s.many[99] == 99); /* it began at 0 again */
+    ui_free(&ui);
+}
+
+struct items_state {
+    bool keyed;
+    int first;
+    int seen[3];
+};
+
+static void items_draw(sw_ui *ui, void *data) {
+    struct items_state *s = data;
+
+    for (int i = s->first; i < 3; i++) {
+        int *n;
+        if (s->keyed) {
+            sw_key(ui, i)
+                n = sw_state(ui, int);
+        } else {
+            /* A div for each is counted in the same way, so it's no help. */
+            sw_div(ui)
+                n = sw_state(ui, int);
+        }
+        if (!*n)
+            *n = 10 + i;
+        s->seen[i] = *n;
+    }
+}
+
+/* When the first of three goes, a key keeps the others' own. Without one they
+ * go by their order, so each gets what the one before it had. */
+static void test_state_items(void) {
+    for (int keyed = 0; keyed < 2; keyed++) {
+        struct items_state s = { .keyed = keyed };
+        sw_app app = {
+            .draw = items_draw,
+            .state = &s,
+            .width = 144,
+            .height = 112,
+        };
+        sw_ui ui;
+        uint32_t pixels[144 * 112];
+        CHECK(ui_init(&ui, &app));
+        ui_render(&ui, pixels, 144, 112);
+        CHECK(s.seen[0] == 10 && s.seen[1] == 11 && s.seen[2] == 12);
+        s.first = 1;
+        ui_render(&ui, pixels, 144, 112);
+        CHECK(s.seen[1] == (keyed ? 11 : 10) && s.seen[2] == (keyed ? 12 : 11));
+        CHECK(ui.memory_count == 2);
+        ui_free(&ui);
+    }
+}
+
+struct space_state {
+    bool above, end;
+    int *own[2], *after, *key[2];
+};
+
+static void space_draw(sw_ui *ui, void *data) {
+    struct space_state *s = data;
+
+    for (int i = s->above ? 0 : 1; i < 2; i++) {
+        sw_space(ui, 10, 10, sw_s.id(i ? "b" : "a"));
+        s->own[i] = sw_state(ui, int);
+    }
+    /* The space is still open here, but the key is closer. */
+    for (int i = s->above ? 0 : 1; i < 2; i++)
+        sw_key(ui, i)
+            s->key[i] = sw_state(ui, int);
+    sw_space_end(ui);
+    s->after = sw_state(ui, int);
+}
+
+/* Right after a sw_space it is the space's; after a sw_key or sw_space_end, not
+ * any more. */
+static void test_state_space(void) {
+    struct space_state s = { .above = true };
+    sw_app app = {
+        .draw = space_draw,
+        .state = &s,
+        .width = 144,
+        .height = 112,
+    };
+    sw_ui ui;
+    uint32_t pixels[144 * 112];
+    CHECK(ui_init(&ui, &app));
+    ui_render(&ui, pixels, 144, 112);
+    *s.own[0] = 1;
+    *s.own[1] = 2;
+    *s.key[0] = 3;
+    *s.key[1] = 4;
+    *s.after = 5;
+    s.above = false;
+    ui_render(&ui, pixels, 144, 112);
+    CHECK(*s.own[1] == 2 && *s.key[1] == 4 && *s.after == 5);
+    CHECK(ui.memory_count == 3);
+    ui_free(&ui);
+}
+
+struct appear_state {
+    bool on;
+    char text[8];
+    int volume;
+};
+
+static void appear_draw(sw_ui *ui, void *data) {
+    struct appear_state *s = data;
+
+#define EXTRA() (s->on ? *sw_state(ui, int) : 0)
+    /* On the same lines as the widgets, which is the hardest case. */
+    /* clang-format off */
+    EXTRA(); sw_input(ui, s->text, sizeof s->text, sw_s.h_px(28)); EXTRA();
+    EXTRA(); sw_range(ui, &s->volume, sw_s.w_px(120)); EXTRA();
+    /* clang-format on */
+#undef EXTRA
+}
+
+/* No widget becomes another one when state comes or goes. */
+static void test_state_identity(void) {
+    struct appear_state s = { 0 };
+    sw_app app = {
+        .draw = appear_draw,
+        .state = &s,
+        .width = 144,
+        .height = 112,
+    };
+    sw_ui ui;
+    uint32_t pixels[144 * 112];
+    CHECK(ui_init(&ui, &app));
+    settle(&ui, pixels);
+    int count = ui.count;
+    uint64_t field = ui_widget_at(&ui, 40, 20);
+    uint64_t range = ui_widget_at(&ui, 40, 54);
+    CHECK(field && range && field != range);
+
+    ui_point(&ui, field, 40, 20, false);
+    s.on = true;
+    ui_edit(&ui, (struct edit_event){ .text = "x" });
+    settle(&ui, pixels);
+    CHECK(!strcmp(s.text, "x"));
+    CHECK(ui.focus == field && ui.count == count && ui.memory_count == 5);
+    CHECK(ui_widget_at(&ui, 40, 20) == field);
+    CHECK(ui_widget_at(&ui, 40, 54) == range);
+
+    /* A drag that is under way when the state goes, and when it returns. */
+    move_to(&ui, 18, 54);
+    press(&ui);
+    settle(&ui, pixels);
+    s.on = false;
+    move_to(&ui, 68, 54);
+    settle(&ui, pixels);
+    CHECK(NEAR(s.volume, 50));
+    s.on = true;
+    move_to(&ui, 128, 54);
+    settle(&ui, pixels);
+    CHECK(s.volume == 100);
+    let_go(&ui);
+    ui_free(&ui);
 }
 
 static void test_controls(void) {
@@ -4914,6 +5187,11 @@ int main(int argc, char **argv) {
     test_reorder();
     test_made();
     test_kept();
+    test_state_section();
+    test_state_places();
+    test_state_items();
+    test_state_space();
+    test_state_identity();
     test_controls();
     test_pad();
     test_shapes();

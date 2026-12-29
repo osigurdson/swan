@@ -65,12 +65,11 @@ struct viewport {
     float side, side_max;
 };
 
-/* What sw_remember keeps for a control. */
+/* What one sw_state keeps. */
 struct memory {
-    uint64_t id;
-    uint64_t type; /* a hash of its name and size */
-    void *bytes;   /* on its own, so that it never moves */
-    bool used;     /* this frame */
+    uint64_t id; /* where it is, and a hash of its type */
+    void *bytes; /* on its own, so that it never moves */
+    bool used;   /* this frame */
 };
 
 /* What a styled sw_space got in the last frame. */
@@ -875,11 +874,15 @@ static uint64_t next_identity(sw_ui *ui, uint64_t base, bool keyed) {
     return mix_id(base + entry->count++);
 }
 
+static uint64_t mix_text(uint64_t hash, const char *text) {
+    for (; *text; text++)
+        hash = (hash ^ (unsigned char)*text) * UINT64_C(1099511628211);
+    return hash;
+}
+
 static uint64_t identity(sw_ui *ui, const char *site, enum kind kind) {
     uint64_t hash = ui->scope[ui->depth - 1] ^ (uint64_t)kind;
-    for (; *site; site++)
-        hash = (hash ^ (unsigned char)*site) * UINT64_C(1099511628211);
-    return next_identity(ui, mix_id(hash), false);
+    return next_identity(ui, mix_id(mix_text(hash, site)), false);
 }
 
 void sw_key_begin(sw_ui *ui, uint64_t key) {
@@ -1716,6 +1719,7 @@ sw_rect sw_space_at(const char *site, sw_ui *ui, int w, int h,
         tell_pointer(ui, id);
     show_hover(ui, id);
     ui->draw_node = id;
+    ui->draw_depth = ui->depth;
 
     bool sized = l->w_mode != LAYOUT_AUTO || l->h_mode != LAYOUT_AUTO ||
                  l->grow > 0 || n->w_auto || n->h_auto ||
@@ -2188,60 +2192,39 @@ void sw_space_end(sw_ui *ui) {
     ui->draw_node = -1;
 }
 
-void *sw_remember_bytes(sw_ui *ui, const char *type, size_t size) {
-    const char *call = "sw_remember";
+void *sw_state_bytes(sw_ui *ui, const char *site, const char *type,
+                     size_t size) {
+    check_frame(ui, "sw_state");
+    /* The sw_space just before it, unless a sw_key has begun since. */
+    bool space = ui->draw_node >= 0 && ui->depth <= ui->draw_depth;
+    uint64_t hash =
+        space ? ui->nodes[ui->draw_node].identity : ui->scope[ui->depth - 1];
+    /* Mixed with the size first, which no widget's is. So the two are counted
+     * apart, and state can come and go without a widget becoming another. */
+    hash = mix_text(mix_id(hash ^ mix_id(size)), type);
+    uint64_t id = next_identity(ui, mix_id(mix_text(hash, site)), false);
 
-    check_frame(ui, call);
-    if (ui->draw_node < 0 && ui->depth == 1) {
-        misuse(call,
-               "only the window is here to own the %s; call it in your "
-               "control's own sw_div, or right after its sw_space. What the "
-               "whole app needs belongs in its state",
-               type);
-    }
-    uint64_t id = ui->draw_node >= 0 ? ui->nodes[ui->draw_node].identity
-                                     : ui->scope[ui->depth - 1];
-    uint64_t name = mix_id(size);
-    for (const char *c = type; *c; c++)
-        name = (name ^ (unsigned char)*c) * UINT64_C(1099511628211);
-
-    struct memory *m = NULL;
     /* In the same order as last frame, as in last_hit. */
-    for (int i = 0, at = ui->next_memory; i < ui->memory_count && !m;
-         i++, at++) {
+    for (int i = 0, at = ui->next_memory; i < ui->memory_count; i++, at++) {
         if (at >= ui->memory_count)
             at = 0;
         if (ui->memory[at].id == id) {
-            m = &ui->memory[at];
             ui->next_memory = at + 1;
+            ui->memory[at].used = true;
+            return ui->memory[at].bytes;
         }
     }
-    if (m && m->used) {
-        misuse(
-            call,
-            "asked for a %s where something is remembered already; put each "
-            "control in its own sw_div, or keep all that one needs in a struct",
-            type);
-    }
-    if (!m) {
-        reserve((void **)&ui->memory, &ui->memory_capacity,
-                ui->memory_count + 1, sizeof *ui->memory);
-        m = &ui->memory[ui->memory_count++];
-        *m = (struct memory){ .id = id };
-    }
-    /* Never read one type as another: start again. */
-    if (!m->bytes || m->type != name) {
-        free(m->bytes);
-        m->bytes = calloc(1, size);
-        m->type = name;
-        if (!m->bytes)
-            misuse(call, "out of memory");
-    }
-    m->used = true;
-    return m->bytes;
+    void *bytes = calloc(1, size);
+    if (!bytes)
+        misuse("sw_state", "out of memory");
+    reserve((void **)&ui->memory, &ui->memory_capacity, ui->memory_count + 1,
+            sizeof *ui->memory);
+    ui->memory[ui->memory_count++] =
+        (struct memory){ .id = id, .bytes = bytes, .used = true };
+    return bytes;
 }
 
-/* Let go of what controls that weren't drawn had asked for. */
+/* Let go of the state that nothing asked for in this frame. */
 static void forget(sw_ui *ui) {
     int kept = 0;
 

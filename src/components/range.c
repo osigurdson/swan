@@ -30,7 +30,7 @@ bool sw_range_at(const char *site, sw_ui *ui, int *value,
                  : look.lg ? 24
                            : 20,
                  sw_s.press(&p), sw_s.id(site), style, sw_s.bg.transparent);
-    struct range_grab *grab = sw_remember(ui, struct range_grab);
+    struct range_grab *grab = sw_state(ui, struct range_grab);
     int size = r.h < r.w ? r.h : r.w, travel = r.w - size;
     int old = *value, shown = range_percent((float)old);
 

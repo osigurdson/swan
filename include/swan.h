@@ -10,7 +10,8 @@
  *   system.
  *
  * Widgets return true when the user acted on them, so draw can change the
- * state directly.
+ * state directly. What only one part of the UI needs, such as whether a menu is
+ * open, can stay out of the struct: see sw_state.
  *
  * Layout works like Tailwind's flexbox and grid utilities, and colours like
  * DaisyUI's theme colours:
@@ -750,6 +751,39 @@ void sw_div_end(sw_ui *ui);
 void sw_key_begin(sw_ui *ui, uint64_t key);
 void sw_key_end(sw_ui *ui);
 
+/* State for one part of the UI, such as whether a section is open. It is like
+ * useState in React, but gives you a pointer, so there is nothing to set:
+ *
+ *     static void section(sw_ui *ui, const char *title) {
+ *         bool *open = sw_state(ui, bool);
+ *
+ *         if (sw_btn(ui, title))
+ *             *open = !*open;
+ *         if (*open)
+ *             sw_label(ui, "Here is some more.");
+ *     }
+ *
+ * It starts as 0. Call it anywhere in draw, as often as you like. Each one is
+ * known by its type, the line it is on, and the div or sw_key around it. When
+ * the same line runs again there, as in a loop or a function called twice, by
+ * order too. So if the first of three goes away, the others each get the state
+ * of the one before, even with a sw_div for each. Give items that can come, go
+ * or move a key:
+ *
+ *     sw_key(ui, item->id)
+ *         section(ui, item->name);
+ *
+ * swan forgets it after a frame that doesn't ask for it. So don't keep the
+ * pointer, or put anything in it that needs freeing. What you would save, or
+ * show somewhere else, belongs in the app's own state: sw_app's .state.
+ *
+ * In a control of your own, right after its sw_space, it belongs to that space
+ * and follows its sw_s.id. sw_space_end ends that. */
+#define sw_state(ui, type)                                                     \
+    ((type *)sw_state_bytes((ui), SW__SITE, #type, sizeof(type)))
+void *sw_state_bytes(sw_ui *ui, const char *site, const char *type,
+                     size_t size);
+
 /* Empty space that takes the spare room in a div: put one between things to
  * push them apart. */
 void sw_spacer(sw_ui *ui);
@@ -943,7 +977,8 @@ bool sw_key_held(sw_ui *ui, const char *key);
  * changes, swan draws again. */
 #define sw_space(...) SW__SPACE(SW__SITE, __VA_ARGS__, )
 /* Your control is drawn, so what the caller draws next isn't put on top of it,
- * but in the div around it. Optional: the next widget does the same. */
+ * but in the div around it. The same goes for its sw_state. Optional: the next
+ * widget does it too. */
 void sw_space_end(sw_ui *ui);
 
 /* Fill r with a theme colour. radius rounds the corners; a radius of half the
@@ -1035,21 +1070,6 @@ typedef struct sw_look {
     const char *icon;         /* or NULL */
 } sw_look;
 sw_look sw_look_of(sw_ui *ui, sw_style style);
-
-/* Something to keep between frames, such as where a drag began. It belongs to
- * the div it is called in, or to your sw_space if it comes right after that:
- *
- *     float *grab = sw_remember(ui, float);
- *
- * It starts as 0, and is gone after a frame without the control, so don't keep
- * the pointer, or anything in it that needs freeing. What the app itself needs
- * belongs in its state instead. There is one for each control: for more, use a
- * struct. swan stops if a second is asked for in a frame, which also catches
- * two controls that would share one, or if there is only the window to own it:
- * give each control its own sw_div. */
-#define sw_remember(ui, type)                                                  \
-    ((type *)sw_remember_bytes((ui), #type, sizeof(type)))
-void *sw_remember_bytes(sw_ui *ui, const char *type, size_t size);
 
 /* This line of the source, for sw_s.id. swan tells controls apart by the line
  * of their sw_space and their order, so when one above comes or goes, a drag

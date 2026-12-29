@@ -261,7 +261,7 @@ struct sw_ui {
     struct space_size *sizes;
     int size_count, size_capacity;
     struct lookup size_lookup, hit_lookup;
-    struct memory *memory; /* sw_remember */
+    struct memory *memory; /* sw_state */
     int memory_count, memory_capacity, next_memory;
     int resizes; /* frames in a row that were drawn again for a size */
     int resized_width, resized_height; /* and the window's size then */
@@ -280,7 +280,8 @@ struct sw_ui {
     int depth;
     struct occurrence *sites;
     int site_count, site_capacity;
-    int draw_node; /* node that sw_fill and friends draw relative to */
+    int draw_node;  /* node that sw_fill and friends draw relative to */
+    int draw_depth; /* depth when draw_node was made */
     bool clip_open;
     int titled;        /* the node whose sw_s.title is shown, or 0 */
     bool debug_layout; /* SWAN_DEBUG=layout prints the tree each frame */

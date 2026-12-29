@@ -36,7 +36,7 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
   and structs. Readers are synchronous. Keep slow ones off the UI thread. Only the volume tells
   you when it changes, through a descriptor for `sw_read`.
 - A bar at an edge of the screen, or something small in a corner, calls `sw_dock` in `start`. Keep what
-  is under the mouse or open in `sw_remember`, not in the state.
+  is under the mouse or open in `sw_state`, not in the app's state.
 - Bars get the workspaces and the active window's title from `swan.h`, on any compositor that has
   the protocols. Don't talk to Hyprland's or Sway's own socket for them, nor run `wl-copy`: use
   `sw_copy`.
@@ -52,7 +52,11 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
   UI thread, so none may block.
 - Leaving a `sw_div`, `sw_key` or `sw_clip` block with `return`, `break` or `goto` skips its
   close: call `sw_div_end`, `sw_key_end` or `sw_clip_end` first.
-- In loops over items that can change, wrap each item in `sw_key(ui, item->id) { ... }`.
+- For what one part of the UI needs, such as whether it is open, use `bool *open = sw_state(ui, bool);`,
+  like `useState` in React. It starts as 0 and is forgotten when that part isn't drawn. What the app
+  would save, or show in two places, goes in the app's own struct.
+- In loops over items that can change, wrap each item in `sw_key(ui, item->id) { ... }`. Without it
+  they go by order, and one item gets another's `sw_state`. A `sw_div` for each doesn't help.
 - Styles are Tailwind's names as members of `sw_s`: `flex-row` is `sw_s.flex_row`, `p-2` is
   `sw_s.p(2)`, `font-bold` is `sw_s.font.bold`. `flex` is never written: a `sw_div` is one already,
   and it stacks its children.
