@@ -30,12 +30,37 @@ live data from `/proc`, so the gallery omits its screenshot.
 Choose the theme of every Swan app that doesn't have one of its own. The arrow
 keys and the mouse show a theme in the window, on ordinary controls. **Enter**, a
 double click or **Apply** uses it, and running apps change at once. Type to search.
-In a script, use `swan-themes list`, `swan-themes current` and
-`swan-themes set nord`.
 
-To add a theme, put a folder with an [Omarchy](https://omarchy.org) `colors.toml`
-in `~/.config/swan/themes/`. The theme in use is in `~/.local/state/swan/current/`.
-Remove that folder to follow Omarchy's own theme again. `XDG_CONFIG_HOME` and
+There are two choices, a light theme and a dark one, such as gruvbox-light and nord.
+A theme you use becomes the one of its kind. **Light** and **Dark** switch between the
+two, and make GTK apps, browsers and web pages light or dark as well:
+
+```sh
+swan-themes set nord           # use this theme: as it is dark, it's the dark choice
+swan-themes set gruvbox-light  # and this is the light one
+swan-themes toggle             # nord again; or say dark, or light
+swan-themes mode               # print light or dark
+swan-themes current            # print the theme in use
+swan-themes list
+swan-themes unset              # give up the choice, and follow the desktop
+```
+
+Until you choose both, the other one is of the same family, such as gruvbox for
+gruvbox-light, or else Swan's own `light` or `dark`. The choices are in
+`~/.config/swan/theme-pair.toml`.
+
+It keeps out of the way of other programs that set themes:
+
+- With [Omarchy](https://omarchy.org), Swan apps follow its theme, and `light`, `dark` and
+  `toggle` leave that alone. `set` is how to use a theme of Swan's instead, for Swan apps
+  only, and `unset` goes back to Omarchy's.
+- Elsewhere, other apps are told through `gsettings`: `color-scheme`, and `gtk-theme` if
+  that is `Adwaita` or `Adwaita-dark`. Any other `gtk-theme` stays. Without `gsettings`,
+  only Swan's theme changes.
+- Settings only change when you run a command or click, never in the background.
+
+To add a theme, put a folder with an Omarchy `colors.toml` in `~/.config/swan/themes/`.
+The theme in use is in `~/.local/state/swan/current/`. `XDG_CONFIG_HOME` and
 `XDG_STATE_HOME` move these.
 
 ## [Code editor](editor.c)

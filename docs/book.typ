@@ -847,6 +847,20 @@ $ swan-themes set nord
 $ swan-themes current
 ```
 
+You can choose two themes, a light one and a dark one, of any family. A theme you use becomes the one of its
+kind, and `toggle` goes between them:
+
+```console
+$ swan-themes set nord
+$ swan-themes set gruvbox-light
+$ swan-themes toggle
+```
+
+That ends with nord. GTK apps, browsers and web pages turn light or dark along with Swan's, if the desktop
+has `gsettings`. The *Light* and *Dark* switch in the window does the same, and `swan-themes light` and
+`swan-themes dark` choose one of them. Until you have chosen both, Swan fills in the other: gruvbox for
+gruvbox-light, for example.
+
 When several themes are set, the first of these wins:
 
 + `SWAN_THEME`, for one run of one app
@@ -855,10 +869,12 @@ When several themes are set, the first of these wins:
 + Omarchy's theme
 + `dark`
 
-So after you use `swan-themes`, apps stop following Omarchy. To go back, delete what it wrote:
+So after `swan-themes set`, Swan apps stop following Omarchy, while the rest of the desktop stays with it.
+Until then `light`, `dark` and `toggle` do nothing there: switch the theme in Omarchy. To follow the desktop
+again, give up your choice:
 
 ```console
-$ rm -r ~/.local/state/swan/current
+$ swan-themes unset
 ```
 
 An app that calls `sw_set_theme` or `sw_next_theme` has chosen for itself, and stops following

@@ -58,6 +58,7 @@ style, unless the folder already has one.
 Every app has all 30 themes. Pick one in the code, let people switch while it runs, or set
 `SWAN_THEME`. An app that doesn't pick follows the desktop's theme as it changes: the one chosen
 with [swan-themes](showcase/README.md#theme-picker), or else [Omarchy](https://omarchy.org)'s.
+`swan-themes toggle` goes between the light theme and the dark one you chose.
 
 [![Theme studio cycling through the built-in themes](docs/gallery/swatches.gif)](examples/swatches.c)
 
