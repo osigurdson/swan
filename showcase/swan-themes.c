@@ -4,10 +4,21 @@
  *     swan-themes list          the names, one on each line
  *     swan-themes current       the one in use
  *     swan-themes set nord      use this one
+ *     swan-themes dark          the dark theme, or light, or toggle
+ *     swan-themes mode          print light or dark
+ *     swan-themes unset         none of these: follow the desktop's again
  *
  * They are Swan's own themes, and those in ~/.config/swan/themes: a folder
  * each, with an Omarchy colors.toml in it. As Omarchy does, this puts the
- * theme in ~/.local/state/swan/current/theme, where running apps notice it. */
+ * theme in ~/.local/state/swan/current/theme, where running apps notice it.
+ *
+ * Other apps follow the desktop's color-scheme, so using a light or a dark
+ * theme sets that to match. The last one used of each kind is kept in
+ * ~/.config/swan/theme-pair.toml, and dark, light and toggle go between the
+ * two.
+ *
+ * On a desktop with Omarchy, swan apps follow its theme until one is set here,
+ * and the settings of the other apps are left to it. */
 #define _GNU_SOURCE
 #include "swan-icons.h"
 #include "swan.h"
@@ -17,16 +28,24 @@
 #include <fcntl.h>
 #include <ftw.h>
 #include <limits.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
+
+enum { LIGHT, DARK };
+static const char *const mode_names[] = { "light", "dark" };
 
 struct theme {
     char name[64];
+    int mode;   /* LIGHT or DARK */
     char *file; /* its colors.toml, or NULL if it is built in */
     sw_theme theme;
 };
@@ -35,8 +54,15 @@ struct picker {
     struct theme *themes;
     int count;
     int selected; /* shown in this window, or -1 */
-    char current[64], error[PATH_MAX + 256];
-    bool chosen; /* current is from here, and not from Omarchy */
+    char current[64];
+    bool chosen;      /* current is from here, and not from Omarchy */
+    int current_mode; /* whether it is a light theme */
+    int mode;         /* whether the desktop is light */
+    char pair[2][64]; /* the names in theme-pair.toml, or "" */
+    char message[PATH_MAX + 256];
+    bool failed;    /* the message is an error, and not a warning */
+    bool took_over; /* or only says that apps stop following Omarchy */
+    bool omarchy;   /* it is on this desktop */
     char query[64], filtered[64]; /* and what is filtered already */
 
     /* For the preview's controls. */
@@ -138,9 +164,10 @@ static bool read_name(const char *folder, char name[64]) {
     return *name;
 }
 
-/* Which theme apps follow now. Returns whether it was chosen here. */
-static bool find_current(char name[64]) {
-    char base[PATH_MAX], folder[PATH_MAX];
+/* Which theme apps follow now, and the folder it is in, or "" if there is none.
+ * Returns whether it was chosen here. */
+static bool find_current(char name[64], char folder[PATH_MAX]) {
+    char base[PATH_MAX];
     const char *home = getenv("HOME");
 
     if (xdg_dir(base, "XDG_STATE_HOME", ".local/state") &&
@@ -152,10 +179,38 @@ static bool find_current(char name[64]) {
                   read_name(folder, name))))
         return false;
     strcpy(name, "dark");
+    *folder = 0;
     return false;
 }
 
+/* Whether Omarchy is there. Other apps' settings are up to it then. */
+static bool has_omarchy(void) {
+    char folder[PATH_MAX];
+    const char *home = getenv("HOME");
+    return home && ((join(folder, "%s/.local/state/omarchy/current", home) &&
+                     access(folder, F_OK) == 0) ||
+                    (join(folder, "%s/.config/omarchy/current", home) &&
+                     access(folder, F_OK) == 0));
+}
+
+static bool follows_omarchy(void) {
+    char name[64], folder[PATH_MAX];
+    return has_omarchy() && !find_current(name, folder);
+}
+
 /* The themes there are. */
+
+/* A theme is light if its text is darker than its background. */
+static int mode_of(const sw_theme *theme) {
+    static const int weights[] = { 2126, 7152, 722 };
+    long light = 0;
+    for (int i = 0; i < 3; i++) {
+        long text = theme->colors[SW_BASE_CONTENT] >> (16 - 8 * i) & 0xff;
+        long back = theme->colors[SW_BASE_100] >> (16 - 8 * i) & 0xff;
+        light += weights[i] * (back * back - text * text);
+    }
+    return light > 0 ? LIGHT : DARK;
+}
 
 static struct theme *find(struct picker *s, const char *name) {
     for (int i = 0; i < s->count; i++)
@@ -216,8 +271,10 @@ static void load_themes(struct picker *s) {
         closedir(dir);
     qsort(s->themes, (size_t)s->count, sizeof *s->themes, by_name);
     /* Only now do the names stay where they are. */
-    for (int i = 0; i < s->count; i++)
+    for (int i = 0; i < s->count; i++) {
         s->themes[i].theme.name = s->themes[i].name;
+        s->themes[i].mode = mode_of(&s->themes[i].theme);
+    }
 }
 
 /* The theme called name, or as Omarchy has it, "Tokyo Night" for tokyo-night.
@@ -230,6 +287,245 @@ static struct theme *find_loosely(struct picker *s, const char *name) {
         slug[i] = name[i] == ' ' ? '-' : (char)tolower((unsigned char)name[i]);
     slug[i] = 0;
     return t || name[i] ? t : find(s, slug);
+}
+
+/* The pair: the light and the dark theme. */
+
+/* The text in quotes at s, or false if that isn't all there is. */
+static bool parse_name(const char *s, char name[64]) {
+    char quote = *s++, text[64];
+    size_t n = 0;
+    if (quote != '"' && quote != '\'')
+        return false;
+    for (; *s && *s != quote; s++) {
+        if (quote == '"' && *s == '\\' && *++s != '"' && *s != '\\')
+            return false;
+        if (n == 63)
+            return false;
+        text[n++] = *s;
+    }
+    if (!*s)
+        return false;
+    s += 1 + strspn(s + 1, " \t\r\n");
+    if (*s && *s != '#')
+        return false;
+    text[n] = 0;
+    strcpy(name, text);
+    return true;
+}
+
+/* Read theme-pair.toml. What it doesn't have is "". Returns 0, or the first
+ * line that can't be read, or -1 if none of it can. */
+static int read_pair(char pair[2][64]) {
+    char base[PATH_MAX], path[PATH_MAX], text[512];
+    pair[LIGHT][0] = pair[DARK][0] = 0;
+    if (!xdg_dir(base, "XDG_CONFIG_HOME", ".config") ||
+        !join(path, "%s/swan/theme-pair.toml", base))
+        return 0;
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return errno == ENOENT || errno == ENOTDIR ? 0 : -1;
+    int bad = 0;
+    for (int line = 1; fgets(text, sizeof text, f); line++) {
+        const char *key = text + strspn(text, " \t\r\n");
+        size_t len = strcspn(key, " \t=");
+        const char *value = key + len + strspn(key + len, " \t");
+        if (!*key || *key == '#')
+            continue;
+        bool ok = *value == '=';
+        if (ok) {
+            value += 1 + strspn(value + 1, " \t");
+            if (len == 5 && !strncmp(key, "light", 5))
+                ok = parse_name(value, pair[LIGHT]);
+            else if (len == 4 && !strncmp(key, "dark", 4))
+                ok = parse_name(value, pair[DARK]);
+        }
+        if (!ok && !bad)
+            bad = line;
+    }
+    if (ferror(f))
+        bad = -1;
+    fclose(f);
+    return bad;
+}
+
+/* Say what in theme-pair.toml counts for nothing. */
+static void check_pair(struct picker *s, int bad) {
+    if (bad > 0)
+        fprintf(stderr, "swan-themes: theme-pair.toml: can't read line %d\n",
+                bad);
+    else if (bad)
+        fprintf(stderr, "swan-themes: can't read theme-pair.toml\n");
+    for (int mode = LIGHT; mode <= DARK; mode++) {
+        const char *name = s->pair[mode];
+        struct theme *t = find(s, name);
+        if (*name && !t)
+            fprintf(stderr,
+                    "swan-themes: theme-pair.toml: there is no theme called "
+                    "\"%s\"\n",
+                    name);
+        else if (t && t->mode != mode)
+            fprintf(stderr, "swan-themes: theme-pair.toml: %s isn't %s\n", name,
+                    mode_names[mode]);
+    }
+}
+
+static bool write_pair(char pair[2][64], char path[PATH_MAX]) {
+    char base[PATH_MAX], next[PATH_MAX], target[PATH_MAX];
+    if (!xdg_dir(base, "XDG_CONFIG_HOME", ".config") ||
+        !join(path, "%s/swan", base) || !make_dirs(path) ||
+        !join(path, "%s/swan/theme-pair.toml", base))
+        return false;
+    /* With someone's dotfiles it may be a link, which stays one. */
+    if (!realpath(path, target))
+        strcpy(target, path);
+    if (!join(next, "%s.new", target))
+        return false;
+    FILE *f = fopen(next, "w");
+    if (!f)
+        return false;
+    for (int mode = LIGHT; mode <= DARK; mode++) {
+        if (!pair[mode][0])
+            continue;
+        fprintf(f, "%s = \"", mode_names[mode]);
+        for (const char *p = pair[mode]; *p; p++)
+            fprintf(f, *p == '"' || *p == '\\' ? "\\%c" : "%c", *p);
+        fputs("\"\n", f);
+    }
+    bool ok = !ferror(f);
+    ok = fclose(f) == 0 && ok && rename(next, target) == 0;
+    if (!ok) {
+        int problem = errno;
+        unlink(next);
+        errno = problem;
+    }
+    return ok;
+}
+
+/* The light or the dark theme: the one chosen, or else the one that goes with
+ * the other, or else swan's own. */
+static struct theme *pair_theme(struct picker *s, int mode) {
+    static const char *const families[][2] = {
+        { "gruvbox-light", "gruvbox" },    { "latte", "catppuccin" },
+        { "rose-pine-dawn", "rose-pine" }, { "flexoki-light", "flexoki" },
+        { "github-light", "github-dark" },
+    };
+    struct theme *t = find(s, s->pair[mode]);
+    if (t && t->mode == mode)
+        return t;
+    struct theme *other = find(s, s->pair[!mode]);
+    if (!other || other->mode == mode)
+        other = find_loosely(s, s->current);
+    if (other && other->mode == mode)
+        return other;
+    for (size_t i = 0; other && i < sizeof families / sizeof *families; i++) {
+        t = find(s, families[i][mode]);
+        if (strcmp(other->name, families[i][!mode]) == 0 && t->mode == mode)
+            return t;
+    }
+    return find(s, mode_names[mode]);
+}
+
+/* The desktop's settings, which other apps follow. */
+
+/* Run a program and read what it prints. False if it can't be run, fails, or
+ * takes more than a few seconds. */
+static bool run(char *const argv[], char *out, size_t size) {
+    extern char **environ;
+    posix_spawn_file_actions_t files;
+    int ends[2], status, error;
+    size_t len = 0;
+    pid_t pid;
+
+    if (pipe2(ends, O_CLOEXEC) != 0)
+        return false;
+    posix_spawn_file_actions_init(&files);
+    posix_spawn_file_actions_addopen(&files, 0, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_adddup2(&files, ends[1], 1);
+    posix_spawn_file_actions_addopen(&files, 2, "/dev/null", O_WRONLY, 0);
+    error = posix_spawnp(&pid, argv[0], &files, NULL, argv, environ);
+    posix_spawn_file_actions_destroy(&files);
+    close(ends[1]);
+    if (error) {
+        close(ends[0]);
+        errno = error;
+        return false;
+    }
+    /* Its output ends when it does. */
+    ssize_t n = 0;
+    while (len < size - 1) {
+        struct pollfd ready = { .fd = ends[0], .events = POLLIN };
+        if (poll(&ready, 1, 5000) <= 0) {
+            kill(pid, SIGKILL);
+            break;
+        }
+        n = read(ends[0], out + len, size - 1 - len);
+        if (n <= 0)
+            break;
+        len += (size_t)n;
+    }
+    out[len] = 0;
+    close(ends[0]);
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    errno = EIO;
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+static bool get_setting(char *key, char value[64]) {
+    char *argv[] = { "gsettings", "get", "org.gnome.desktop.interface", key,
+                     NULL };
+    char out[64];
+    *value = 0;
+    if (!run(argv, out, sizeof out))
+        return false;
+    /* It is printed in quotes. */
+    if (*out == '\'')
+        sscanf(out, "'%63[^'\n]", value);
+    return *value;
+}
+
+/* It is read back, as without a place to keep it gsettings only seems to work.
+ */
+static bool change_setting(char *key, char *value) {
+    char *argv[] = { "gsettings", "set", "org.gnome.desktop.interface",
+                     key,         value, NULL };
+    char now[64];
+    if (!get_setting(key, now))
+        return false;
+    if (strcmp(now, value) == 0)
+        return true;
+    return run(argv, now, sizeof now) && get_setting(key, now) &&
+           strcmp(now, value) == 0;
+}
+
+/* Make the other apps light or dark. */
+static bool change_others(int mode) {
+    char gtk[64];
+    if (!change_setting("color-scheme",
+                        mode == DARK ? "prefer-dark" : "prefer-light"))
+        return false;
+    /* For old GTK apps, unless it is someone else's theme. */
+    if (get_setting("gtk-theme", gtk) &&
+        (!strcmp(gtk, "Adwaita") || !strcmp(gtk, "Adwaita-dark")))
+        change_setting("gtk-theme", mode == DARK ? "Adwaita-dark" : "Adwaita");
+    return true;
+}
+
+/* Find out what is in use now. Returns what read_pair does. */
+static int look(struct picker *s) {
+    char folder[PATH_MAX], file[PATH_MAX], scheme[64];
+    sw_theme theme;
+    s->chosen = find_current(s->current, folder);
+    s->current_mode = DARK;
+    if (*folder && join(file, "%s/theme/colors.toml", folder) &&
+        sw_theme_load(&theme, file))
+        s->current_mode = mode_of(&theme);
+    s->omarchy = has_omarchy();
+    s->mode = s->current_mode;
+    if (!s->omarchy && get_setting("color-scheme", scheme))
+        s->mode = strcmp(scheme, "prefer-dark") == 0 ? DARK : LIGHT;
+    return read_pair(s->pair);
 }
 
 /* Using one. */
@@ -257,16 +553,39 @@ static bool swap(const char *next, const char *theme, const char *spare) {
     return rename(spare, next) == 0;
 }
 
+/* Hold this while changing the theme, the pair and the setting, so that they
+ * agree. Returns what to close, or -1. */
+static int lock_themes(char *error, size_t size) {
+    char base[PATH_MAX], folder[PATH_MAX], file[PATH_MAX];
+    if (!xdg_dir(base, "XDG_STATE_HOME", ".local/state") ||
+        !join(folder, "%s/swan", base) ||
+        !join(file, "%s/theme.lock", folder)) {
+        snprintf(error, size, "there is no home folder to keep it in");
+        return -1;
+    }
+    if (!make_dirs(folder)) {
+        snprintf(error, size, "can't make %s: %s", folder, strerror(errno));
+        return -1;
+    }
+    int lock = open(file, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (lock < 0 || flock(lock, LOCK_EX) != 0) {
+        snprintf(error, size, "can't lock %s: %s", file, strerror(errno));
+        if (lock >= 0)
+            close(lock);
+        return -1;
+    }
+    return lock;
+}
+
 /* Make t the theme that apps follow. All of it is prepared and checked beside
  * the one in use, which stays if anything goes wrong. */
 static bool use(const struct theme *t, char *error, size_t size) {
-    char base[PATH_MAX], current[PATH_MAX], lock_file[PATH_MAX];
+    char base[PATH_MAX], current[PATH_MAX];
     char next[PATH_MAX], theme[PATH_MAX], spare[PATH_MAX];
     char colors[PATH_MAX], name[PATH_MAX], next_name[PATH_MAX];
 
     if (!xdg_dir(base, "XDG_STATE_HOME", ".local/state") ||
         !join(current, "%s/swan/current", base) ||
-        !join(lock_file, "%s/swan/theme.lock", base) ||
         !join(theme, "%s/theme", current) ||
         !join(next, "%s/next-theme", current) ||
         !join(spare, "%s/old-theme", current) ||
@@ -280,14 +599,6 @@ static bool use(const struct theme *t, char *error, size_t size) {
         snprintf(error, size, "can't make %s: %s", current, strerror(errno));
         return false;
     }
-    int lock = open(lock_file, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
-    if (lock < 0 || flock(lock, LOCK_EX) != 0) {
-        snprintf(error, size, "can't lock %s: %s", lock_file, strerror(errno));
-        if (lock >= 0)
-            close(lock);
-        return false;
-    }
-
     sw_theme check;
     bool ok = remove_dir(next) && mkdir(next, 0755) == 0 &&
               (t->file ? copy_file(t->file, colors)
@@ -313,6 +624,154 @@ static bool use(const struct theme *t, char *error, size_t size) {
     /* What was prepared, or the theme before this one. */
     remove_dir(next);
     unlink(next_name);
+    return ok;
+}
+
+/* What follows changes the theme, and leaves what went wrong in s->message.
+ * They return false if the theme stayed; else that is only a warning. */
+
+static void remember(struct picker *s, const struct theme *t) {
+    char path[PATH_MAX] = "theme-pair.toml";
+    if (strcmp(s->pair[t->mode], t->name) == 0)
+        return;
+    strcpy(s->pair[t->mode], t->name);
+    if (!write_pair(s->pair, path))
+        snprintf(s->message, sizeof s->message, "can't write %s: %s", path,
+                 strerror(errno));
+}
+
+static bool match_others(struct picker *s, int mode) {
+    if (has_omarchy() || change_others(mode))
+        return true;
+    snprintf(s->message, sizeof s->message,
+             errno == ENOENT
+                 ? "only Swan's theme changed: there is no gsettings to tell "
+                   "other apps with"
+                 : "only Swan's theme changed: gsettings couldn't change the "
+                   "setting for other apps");
+    return false;
+}
+
+/* Use t, and keep it as the light or the dark one. */
+static bool choose(struct picker *s, const struct theme *t) {
+    s->message[0] = 0;
+    s->took_over = false;
+    int lock = lock_themes(s->message, sizeof s->message);
+    bool followed = follows_omarchy();
+    s->failed = lock < 0 || !use(t, s->message, sizeof s->message);
+    if (!s->failed) {
+        if (read_pair(s->pair))
+            fprintf(stderr, "swan-themes: writing theme-pair.toml again, as "
+                            "it couldn't be read\n");
+        remember(s, t);
+        match_others(s, t->mode);
+        if (followed && !s->message[0]) {
+            s->took_over = true;
+            snprintf(s->message, sizeof s->message,
+                     "Swan apps no longer follow Omarchy's theme. To go back: "
+                     "swan-themes unset");
+        }
+    }
+    if (lock >= 0)
+        close(lock);
+    return !s->failed;
+}
+
+enum { TOGGLE = -1 };
+
+/* Omarchy's theme stays until one of swan's is set. */
+static bool leave_to_omarchy(struct picker *s) {
+    if (!follows_omarchy())
+        return false;
+    s->failed = true;
+    snprintf(s->message, sizeof s->message,
+             "Swan apps follow Omarchy's theme, so switch it there. To choose "
+             "Swan's own: swan-themes set NAME");
+    return true;
+}
+
+/* Use the light or the dark theme, or the other one. */
+static bool switch_mode(struct picker *s, int mode) {
+    s->message[0] = 0;
+    s->took_over = false;
+    /* Before the lock too, which is a file. */
+    if (leave_to_omarchy(s))
+        return false;
+    int lock = lock_themes(s->message, sizeof s->message);
+    s->failed = lock < 0;
+    if (s->failed)
+        return false;
+    if (leave_to_omarchy(s)) {
+        close(lock);
+        return false;
+    }
+
+    int bad = look(s);
+    check_pair(s, bad);
+    int to = mode == TOGGLE ? !s->mode : mode;
+    s->failed = !use(pair_theme(s, to), s->message, sizeof s->message);
+    if (!s->failed) {
+        /* One chosen before there were pairs, or it couldn't come back. */
+        const struct theme *old = s->chosen ? find(s, s->current) : NULL;
+        if (old && !bad && !s->pair[LIGHT][0] && !s->pair[DARK][0])
+            remember(s, old);
+        /* While the setting can't change, that is the theme already in use.
+         * The other one is what the setting says. */
+        if (!match_others(s, to) && mode == TOGGLE && s->current_mode == to) {
+            s->message[0] = 0;
+            s->failed = !use(pair_theme(s, !to), s->message, sizeof s->message);
+        }
+    }
+    close(lock);
+    return !s->failed;
+}
+
+/* Remove a folder with a theme that use put there, or a link to one. */
+static bool remove_theme(const char *current, const char *name) {
+    char folder[PATH_MAX], colors[PATH_MAX];
+    if (!join(folder, "%s/%s", current, name) ||
+        !join(colors, "%s/colors.toml", folder))
+        return false;
+    if (unlink(folder) == 0) /* only a link goes that way */
+        return true;
+    if (unlink(colors) != 0 && errno != ENOENT && errno != ENOTDIR)
+        return false;
+    /* Anything else in it is someone's, and stays. */
+    rmdir(folder);
+    return true;
+}
+
+/* Give up the theme chosen here, so that apps follow the desktop's again. The
+ * pair is kept for the next time. */
+static bool unset(struct picker *s) {
+    char base[PATH_MAX], current[PATH_MAX], name[PATH_MAX];
+    struct stat st;
+    s->message[0] = 0;
+    s->failed = s->took_over = false;
+    if (!xdg_dir(base, "XDG_STATE_HOME", ".local/state") ||
+        !join(current, "%s/swan/current", base) ||
+        !join(name, "%s/theme.name", current) || lstat(current, &st) != 0)
+        return true;
+    int lock = lock_themes(s->message, sizeof s->message);
+    s->failed = lock < 0;
+    if (s->failed)
+        return false;
+    bool ok;
+    if (lstat(current, &st) == 0 && S_ISLNK(st.st_mode))
+        /* What it leads to, perhaps Omarchy's own, isn't from here. */
+        ok = unlink(current) == 0;
+    else
+        ok = remove_theme(current, "theme") &&
+             remove_theme(current, "next-theme") &&
+             remove_theme(current, "old-theme") &&
+             (unlink(name) == 0 || errno == ENOENT);
+    if (ok) {
+        rmdir(current);
+    } else {
+        s->failed = true;
+        snprintf(s->message, sizeof s->message,
+                 "can't remove the theme in %s: %s", current, strerror(errno));
+    }
     close(lock);
     return ok;
 }
@@ -335,14 +794,20 @@ static bool matches(const char *name, const char *query) {
 static void apply(struct picker *s) {
     if (s->selected < 0)
         return;
-    s->error[0] = 0;
-    use(&s->themes[s->selected], s->error, sizeof s->error);
-    s->chosen = find_current(s->current);
+    choose(s, &s->themes[s->selected]);
+    look(s);
+}
+
+/* Show the theme in use in this window. */
+static void select_current(struct picker *s) {
+    struct theme *t = s->chosen ? find(s, s->current) : NULL;
+    if (t)
+        s->selected = (int)(t - s->themes);
 }
 
 /* A theme in its own colours. */
 static void card(sw_ui *ui, const struct theme *t, bool selected, bool current,
-                 sw_pointer *p) {
+                 bool paired, sw_pointer *p) {
     static const sw_color swatches[] = { SW_PRIMARY, SW_SECONDARY, SW_ACCENT,
                                          SW_SUCCESS, SW_WARNING,   SW_ERROR };
     const uint32_t *c = t->theme.colors;
@@ -359,10 +824,29 @@ static void card(sw_ui *ui, const struct theme *t, bool selected, bool current,
     if (current)
         sw_path_argb(ui, (sw_rect){ r.w - 30, 11, 18, 18 }, swc_icon_check, 24,
                      2, c[SW_BASE_CONTENT]);
+    if (paired)
+        sw_path_argb(ui, (sw_rect){ r.w - 30, 39, 18, 18 },
+                     t->mode == DARK ? swc_icon_moon : swc_icon_sun, 24, 2,
+                     c[SW_BASE_CONTENT]);
     for (int i = 0; i < 6; i++)
         sw_fill_argb(ui, (sw_rect){ 12 + 20 * i, 40, 15, 15 }, 8,
                      c[swatches[i]]);
     sw_space_end(ui);
+}
+
+/* The light or the dark theme that was chosen, by name. */
+static void choice(sw_ui *ui, const char *mode, const char *icon,
+                   const char *name, bool in_use) {
+    char text[128];
+    snprintf(text, sizeof text, "%s: %s%s", mode, name,
+             in_use ? ", in use" : "");
+    sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+        swc_icon(ui, icon, sw_s.sm);
+        if (in_use)
+            sw_label(ui, text, sw_s.font.bold, sw_s.truncate);
+        else
+            sw_label(ui, text, sw_s.truncate);
+    }
 }
 
 /* Ordinary controls, since the window is in the selected theme. */
@@ -414,10 +898,23 @@ static bool search_key(sw_ui *ui, char *query) {
     return false;
 }
 
+static const char *const mode_titles[] = { "Light", "Dark" };
+
+/* Light or dark, for all apps at once. */
+static void mode_switch(sw_ui *ui, struct picker *s) {
+    int mode = s->mode;
+    if (swc_tabs(ui, mode_titles, 2, &mode,
+                 sw_s.disabled(s->omarchy && !s->chosen))) {
+        switch_mode(s, mode);
+        look(s);
+        select_current(s);
+    }
+}
+
 static void draw(sw_ui *ui, void *data) {
     struct picker *s = data;
     int width = sw_window_rect(ui).w;
-    bool wide = width >= 640;
+    bool wide = width >= 640, narrow = width < 400;
     int columns = (width - (wide ? 320 : 16)) / 170;
     columns = columns < 1 ? 1 : columns;
 
@@ -431,9 +928,14 @@ static void draw(sw_ui *ui, void *data) {
             sw_input_select(ui, 1, 1);
         }
         submitted = sw_input_submitted(ui);
+        if (!narrow)
+            mode_switch(ui, s);
         if (sw_btn(ui, "Apply", sw_s.primary, sw_s.disabled(s->selected < 0)))
             apply(s);
     }
+
+    if (narrow)
+        mode_switch(ui, s);
 
     /* The themes that match, and the place of the selected one in them. */
     int shown[s->count], count = 0, at = -1;
@@ -465,6 +967,7 @@ static void draw(sw_ui *ui, void *data) {
     if ((sw_shortcut(ui, "enter") || submitted) && at >= 0)
         apply(s);
 
+    const struct theme *pair[] = { pair_theme(s, LIGHT), pair_theme(s, DARK) };
     sw_div(ui, sw_s.flex_row, sw_s.flex_1) {
         sw_div(ui, sw_s.grid_cols(columns), sw_s.flex_1, sw_s.h_full,
                sw_s.overflow_y_auto) {
@@ -473,7 +976,8 @@ static void draw(sw_ui *ui, void *data) {
                 sw_key(ui, (uint64_t)shown[i]) {
                     sw_pointer p;
                     bool current = s->chosen && !strcmp(t->name, s->current);
-                    card(ui, t, shown[i] == s->selected, current, &p);
+                    card(ui, t, shown[i] == s->selected, current,
+                         t == pair[t->mode], &p);
                     if (p.clicked)
                         s->selected = shown[i];
                     if (p.double_clicked)
@@ -491,20 +995,41 @@ static void draw(sw_ui *ui, void *data) {
         }
     }
 
-    if (s->error[0]) {
-        swc_alert(ui, s->error, sw_s.error);
-    } else {
-        char status[128];
-        snprintf(status, sizeof status,
-                 s->chosen ? "In use: %s"
-                           : "In use: %s, as none was chosen here",
-                 s->current);
-        sw_div(ui, sw_s.flex_row) {
+    if (s->message[0] && s->failed) {
+        swc_alert(ui, s->message, sw_s.error);
+    } else if (s->took_over && s->message[0]) {
+        swc_alert(ui, s->message, sw_s.info);
+    } else if (s->message[0]) {
+        swc_alert(ui, s->message, sw_s.warning);
+    }
+    /* Both choices, and which of them is in use. */
+    sw_div(ui, wide ? sw_s.flex_row : sw_s.flex_col, sw_s.gap(wide ? 6 : 1)) {
+        for (int mode = LIGHT; mode <= DARK; mode++)
+            choice(ui, mode_titles[mode],
+                   mode == DARK ? swc_icon_moon : swc_icon_sun,
+                   pair[mode]->name,
+                   s->chosen && !strcmp(pair[mode]->name, s->current));
+        if (!s->chosen) {
+            char status[128];
+            snprintf(status, sizeof status,
+                     s->omarchy ? "Following Omarchy: %s"
+                                : "In use: %s, as none was chosen here",
+                     s->current);
             sw_label(ui, status, sw_s.text.muted, sw_s.truncate);
-            sw_spacer(ui);
+        } else if (s->omarchy) {
             if (wide)
-                sw_label(ui, "Arrows look, Enter applies, type to search",
-                         sw_s.text.muted, sw_s.truncate);
+                sw_spacer(ui);
+            if (sw_btn(ui, "Follow Omarchy again", sw_s.sm, sw_s.outline)) {
+                unset(s);
+                look(s);
+                struct theme *t = find_loosely(s, s->current);
+                if (t)
+                    s->selected = (int)(t - s->themes);
+            }
+        } else if (wide) {
+            sw_spacer(ui);
+            sw_label(ui, "Arrows look, Enter applies, type to search",
+                     sw_s.text.muted, sw_s.truncate);
         }
     }
     /* Look at it in this window; other apps wait for Apply. */
@@ -516,31 +1041,67 @@ static void draw(sw_ui *ui, void *data) {
 static bool look_again(sw_io *io, void *data) {
     (void)io;
     struct picker *s = data;
-    char name[64];
-    bool chosen = find_current(name);
-    if (chosen == s->chosen && strcmp(name, s->current) == 0)
+    char name[64], folder[PATH_MAX], pair[2][64];
+    bool chosen = find_current(name, folder);
+    read_pair(pair);
+    if (chosen == s->chosen && strcmp(name, s->current) == 0 &&
+        strcmp(pair[LIGHT], s->pair[LIGHT]) == 0 &&
+        strcmp(pair[DARK], s->pair[DARK]) == 0)
         return false;
-    s->chosen = chosen;
-    strcpy(s->current, name);
+    bool follow =
+        s->selected >= 0 && !strcmp(s->themes[s->selected].name, s->current);
+    look(s);
+    if (follow)
+        select_current(s);
     return true;
+}
+
+static bool settings_changed(sw_io *io, void *data) {
+    (void)io;
+    struct picker *s = data;
+    int before = s->mode;
+    look(s);
+    return s->mode != before;
 }
 
 static void start(sw_io *io, void *data) {
     (void)data;
+    char base[PATH_MAX], settings[PATH_MAX];
     sw_every(io, 1000, look_again);
+    /* Where dconf keeps what gsettings changes. */
+    if (xdg_dir(base, "XDG_CONFIG_HOME", ".config") &&
+        join(settings, "%s/dconf/user", base))
+        sw_watch(io, settings, settings_changed);
 }
 
 static const char usage[] =
-    "Usage: swan-themes [list | current | set THEME]\n"
+    "Usage: swan-themes [COMMAND]\n"
     "\n"
     "Choose the theme of every Swan app that doesn't have one of its own.\n"
     "Without arguments, it opens a window to pick one in.\n"
     "\n"
     "  list       print the names of the themes\n"
     "  current    print the name of the one in use\n"
-    "  set THEME  use this one\n"
+    "  set THEME  use this one, and keep it as the light or the dark one\n"
+    "  light      use the light theme\n"
+    "  dark       use the dark theme\n"
+    "  toggle     use the other one\n"
+    "  mode       print light or dark\n"
+    "  unset      give up the choice, and follow the desktop's theme again\n"
+    "\n"
+    "Apps that aren't Swan's become light or dark too, through gsettings.\n"
+    "With Omarchy, Swan apps follow its theme until you set one, and the "
+    "other\n"
+    "apps are left to it.\n"
     "\n"
     "Add themes in ~/.config/swan/themes/NAME/colors.toml, as for Omarchy.\n";
+
+/* The end of a command that changes the theme. */
+static int report(const struct picker *s, bool ok) {
+    if (s->message[0])
+        fprintf(stderr, "swan-themes: %s\n", s->message);
+    return ok ? 0 : 1;
+}
 
 static int command(struct picker *s, int argc, char **argv) {
     if (argc == 2 && strcmp(argv[1], "list") == 0) {
@@ -550,7 +1111,8 @@ static int command(struct picker *s, int argc, char **argv) {
         return 0;
     }
     if (argc == 2 && strcmp(argv[1], "current") == 0) {
-        find_current(s->current);
+        char folder[PATH_MAX];
+        find_current(s->current, folder);
         puts(s->current);
         return 0;
     }
@@ -564,11 +1126,22 @@ static int command(struct picker *s, int argc, char **argv) {
                     argv[2]);
             return 1;
         }
-        if (!use(t, s->error, sizeof s->error)) {
-            fprintf(stderr, "swan-themes: %s\n", s->error);
-            return 1;
-        }
+        return report(s, choose(s, t));
+    }
+    if (argc == 2 && strcmp(argv[1], "mode") == 0) {
+        look(s);
+        puts(mode_names[s->mode]);
         return 0;
+    }
+    if (argc == 2 && strcmp(argv[1], "unset") == 0)
+        return report(s, unset(s));
+    static const char *const switches[] = { "light", "dark", "toggle" };
+    static const int modes[] = { LIGHT, DARK, TOGGLE };
+    for (int i = 0; argc == 2 && i < 3; i++) {
+        if (strcmp(argv[1], switches[i]) == 0) {
+            load_themes(s);
+            return report(s, switch_mode(s, modes[i]));
+        }
     }
     bool help = argc == 2 &&
                 (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0 ||
@@ -589,10 +1162,8 @@ int main(int argc, char **argv) {
         status = command(&state, argc, argv);
     } else {
         load_themes(&state);
-        state.chosen = find_current(state.current);
-        struct theme *t = state.chosen ? find(&state, state.current) : NULL;
-        if (t)
-            state.selected = (int)(t - state.themes);
+        check_pair(&state, look(&state));
+        select_current(&state);
         status = sw_run(&(sw_app){ .name = "swan-themes",
                                    .width = 880,
                                    .height = 600,

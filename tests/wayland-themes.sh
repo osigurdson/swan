@@ -93,6 +93,17 @@ sleep .3
 shows '102030 282a36 282a36 102030'
 rm -r "$XDG_STATE_HOME/swan"
 shows '1e1e22 282a36 282a36 1e1e22'
+# Omarchy's theme, until one is chosen, and again after unset.
+omarchy=$HOME/.local/state/omarchy/current
+mkdir -p "$omarchy/theme"
+echo omarchy >"$omarchy/theme.name"
+printf 'bg = "#203040"\nfg = "#ffffff"\n' >"$omarchy/theme/colors.toml"
+shows '203040 282a36 282a36 203040'
+! ./swan-themes toggle 2>/dev/null || exit 1
+./swan-themes set nord
+shows '2e3440 282a36 282a36 2e3440'
+./swan-themes unset
+shows '203040 282a36 282a36 203040'
 # With nothing happening, they do nothing.
 sleep .3
 before=$(cat log1 log4 | wc -l)
