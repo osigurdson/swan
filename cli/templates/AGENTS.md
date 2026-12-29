@@ -62,6 +62,8 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
   and it stacks its children.
 - w, h, min_w, max_h and so on, p, px, py and gap use Tailwind 4 units (4 logical px each). `sw_s.p(2)` adds 8 px.
   Append `_px` for pixels, as in `sw_s.w_px(70)`.
+- Set `.max_width` and `.max_height` in `sw_app` if the app looks odd when it is stretched: a tiling
+  compositor can make any window as large as the screen. The app is then in the middle of its tile.
 - Unlike Tailwind, a div starts with an 8 px gap. The window has 8 px padding, which
   `.style = sw_s.p(0)` in `sw_app` removes. Labels default to `sw_s.text.sm` (14 px).
 - Use theme colours (`sw_s.bg.base_200`, `sw_s.text.muted`), not raw ones. `sw_s.primary` and

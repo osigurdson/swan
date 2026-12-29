@@ -587,7 +587,27 @@ sw_app app = {
 
 For more than one style, use `SW_STYLE(sw_s.p(0), sw_s.gap(0))`. The window takes padding, a gap,
 `flex_row`, `justify`, `items`, `bg` and `text`. Its size is still
-`.width` and `.height`. Make the `sw_app` inside `main`, as every example here does:
+`.width` and `.height`.
+
+That is the size to start with. A tiling compositor, such as Hyprland or Sway, decides for itself, and may
+give a small calculator the whole screen, with keys the size of postcards. Say how large the app can
+usefully be, and it stays in the middle, with the wallpaper around it:
+
+```c
+sw_app app = {
+    .name = "calculator",
+    .width = 320,
+    .height = 460,
+    .max_width = 480,
+    .max_height = 720,
+    .draw = draw,
+};
+```
+
+Swan doesn't draw the space around it, or use memory for it. Leave one of them out for no limit in that
+direction.
+
+Make the `sw_app` inside `main`, as every example here does:
 `sw_s.p(0)` is a function call, which C doesn't allow in a `static` or global one.
 
 == Fitting the window <sec:responsive>
