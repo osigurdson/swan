@@ -262,7 +262,7 @@ static void test_files(void) {
         assert(chmod(file, 0600) == 0);
         is(file, "on = true\n");
 
-        snprintf(path, sizeof path, "%s/.config/swan/apps", root);
+        snprintf(path, sizeof path, "%s/.config/clock", root);
         assert(chmod(path, 0500) == 0);
         run(&s);
         assert(chmod(path, 0700) == 0);
@@ -308,7 +308,7 @@ static void test_places(void) {
     snprintf(path, sizeof path, "%s/xdg", root);
     setenv("XDG_CONFIG_HOME", path, 1);
     assert(run(&s).places == 3);
-    snprintf(path, sizeof path, "%s/xdg/swan/apps/clock.toml", root);
+    snprintf(path, sizeof path, "%s/xdg/clock/clock.toml", root);
     is(path, "places = 6\n");
     unsetenv("XDG_CONFIG_HOME");
 
@@ -354,10 +354,10 @@ static void test_project(void) {
             "grep -q 'using saved settings from "
             ".*/proj/.build/myapp.prefs.toml' err\n"
             "[ $(cd / && \"$HOME/proj/.build/myapp\" app 7 2>/dev/null) = 6 ]\n"
-            "[ ! -e .config/swan/apps/myapp.toml ]\n"
+            "[ ! -e .config/myapp/myapp.toml ]\n"
             "[ $(bin/myapp app 8 2>err) = 3 ]\n"
             "[ $(bin/myapp app 8 2>err) = 8 ]; [ ! -s err ]\n"
-            "grep -qx 'places = 8' .config/swan/apps/myapp.toml\n"
+            "grep -qx 'places = 8' .config/myapp/myapp.toml\n"
             "grep -qx 'places = 7' proj/.build/myapp.prefs.toml\n"
             "mv proj/.swan-version proj/.swan-local\n"
             "[ $(proj/myapp app 7 2>err) = 7 ]\n") == 0);
@@ -478,7 +478,7 @@ static void test_loop(void) {
 
     /* Another window is saving: later, but not never. */
     char dir[128];
-    snprintf(dir, sizeof dir, "%s/.config/swan/apps", root);
+    snprintf(dir, sizeof dir, "%s/.config/clock", root);
     int lock = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     assert(lock >= 0 && flock(lock, LOCK_EX) == 0);
     s.places = 7;
@@ -521,7 +521,7 @@ int main(int argc, char **argv) {
     unsetenv("SWAN_SHOT");
     unsetenv("SWAN_PREFS_FILE");
     program_invocation_short_name = "clock";
-    snprintf(file, sizeof file, "%s/.config/swan/apps/clock.toml", root);
+    snprintf(file, sizeof file, "%s/.config/clock/clock.toml", root);
     test_values();
     test_loading();
     test_merging();

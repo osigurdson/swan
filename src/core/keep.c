@@ -165,9 +165,10 @@ static void keep_find(struct keep_file *file) {
         keep_path(file->path, "%s/.build/%s.prefs.toml", dir, name);
         file->say = true;
     } else if (config && *config == '/') {
-        keep_path(file->path, "%s/swan/apps/%s.toml", config, name);
+        keep_path(file->path, "%s/%s/%s.toml", config, name, name);
     } else if (home && *home == '/') {
-        keep_path(file->path, "%s/.config/swan/apps/%s.toml", home, name);
+        keep_path(file->path, "%s/.config/%s/%s.toml", home, name,
+                  name);
     }
 }
 

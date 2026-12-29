@@ -308,8 +308,8 @@ void sw_cancel(sw_io *io, int id);
  * The value must stay where it is until sw_run returns. This is for a handful
  * of settings: not for documents, nor for secrets.
  *
- * They are in ~/.config/swan/apps/NAME.toml, after the executable, or for an
- * app still in its project folder, in .build/NAME.prefs.toml there.
+ * They are in ~/.config/NAME/NAME.toml, after the executable, or for an app
+ * still in its project folder, in .build/NAME.prefs.toml there.
  * SWAN_PREFS_FILE names another file, or if empty, none. SWAN_SHOT only reads
  * a file named that way, and never writes. */
 void sw_keep_bool(sw_io *io, const char *name, bool *value);

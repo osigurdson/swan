@@ -1,5 +1,5 @@
 #!/bin/sh
-# swan install add|rm|ls: the icon and app menu entry, reinstalling, and removal, with an
+# swan install add|update|rm|ls: the icon and app menu entry, reinstalling, and removal, with an
 # empty HOME. Builds small apps against this checkout, so it needs make and cc.
 set -eu
 repo=$PWD
@@ -111,19 +111,61 @@ grep -q '^clock  *Clock Test ' ls.out
 grep -q '^plain  *plain ' ls.out
 
 # Installing again keeps the app's settings.
-prefs=$HOME/.config/swan/apps
-mkdir -p "$prefs"
-echo 'places = 5' >"$prefs/clock.toml"
-echo 'places = 6' >"$prefs/plain.toml"
-"$swan" install add clock >/dev/null 2>&1
-grep -qx 'places = 5' "$prefs/clock.toml"
+prefs=$HOME/.config
+mkdir -p "$prefs/clock" "$prefs/plain"
+echo 'places = 5' >"$prefs/clock/clock.toml"
+echo 'places = 6' >"$prefs/plain/plain.toml"
+"$swan" install add clock >out 2>&1
+grep -qx 'places = 5' "$prefs/clock/clock.toml"
+
+# update is add for what is installed, under its installed name.
+grep -q 'exec-once' out
+"$swan" install update clock >out 2>&1
+grep -q 'updated ~/.local/bin/clock' out
+if grep -q 'exec-once' out; then exit 1; fi
+grep -qx 'places = 5' "$prefs/clock/clock.toml"
+if "$swan" install update clock -o panel >out 2>&1; then exit 1; fi
+grep -q "panel isn't installed. To install it: swan install add clock -o panel" out
+[ ! -e "$bin/panel" ]
+rm "$bin/plain"
+if "$swan" install update plain >out 2>&1; then exit 1; fi
+grep -q 'swan install add plain$' out
+"$swan" install add plain >/dev/null 2>&1
+
+# A dock stays out of the app menu, but not out of ls. The entry follows the app.
+cat >bar.c <<'C'
+#include "swan.h"
+
+static void start(sw_io *io, void *data) {
+    (void)data;
+    sw_dock(io, SW_DOCK_TOP);
+}
+
+int main(void) {
+    sw_app app = {
+        .name = "Bar",
+        .start = start,
+    };
+    return sw_run(&app);
+}
+C
+"$swan" install add bar >out 2>&1
+grep -q "bar is a dock, so it isn't in the app menu" out
+grep -qx 'NoDisplay=true' "$apps/swan-bar.desktop"
+"$swan" install ls | grep -q '^bar .*(dock)$'
+if "$swan" install ls | grep '^clock ' | grep -q dock; then exit 1; fi
+if grep -q NoDisplay "$desk"; then exit 1; fi
+sed -i 's/sw_dock(io, SW_DOCK_TOP);/(void)io;/' bar.c
+"$swan" install update bar >/dev/null 2>&1
+if grep -q NoDisplay "$apps/swan-bar.desktop"; then exit 1; fi
+"$swan" install rm bar >/dev/null 2>&1
 
 # rm removes only swan's files for the app, and says that it keeps the settings.
 echo keep >"$apps/other.desktop"
 "$swan" install rm clock >out 2>&1
 [ ! -e "$bin/clock" ] && [ ! -e "$desk" ] && [ ! -e "$icons/swan-clock.svg" ]
-grep -q 'kept its settings in ~/.config/swan/apps/clock.toml' out
-[ -f "$prefs/clock.toml" ]
+grep -q 'kept its settings in ~/.config/clock/clock.toml' out
+[ -f "$prefs/clock/clock.toml" ]
 [ -x "$bin/plain" ]
 [ -f "$apps/other.desktop" ]
 if "$swan" install rm clock >/dev/null 2>&1; then exit 1; fi
@@ -132,17 +174,19 @@ if "$swan" install rm >/dev/null 2>&1; then exit 1; fi
 "$swan" install ls | grep -q '^plain '
 ! "$swan" install ls | grep -q '^clock '
 
-# --purge removes the settings, also once the app is gone, and no other app's. A
-# relative XDG_CONFIG_HOME counts for nothing, as in the library.
+# --purge removes the settings, also once the app is gone, and nothing else: another
+# program may use the folder. A relative XDG_CONFIG_HOME counts for nothing, as in the
+# library.
+echo theirs >"$prefs/clock/other"
 XDG_CONFIG_HOME=relative "$swan" install rm clock --purge >/dev/null 2>&1
-[ ! -e "$prefs/clock.toml" ] && [ -f "$prefs/plain.toml" ]
+[ ! -e "$prefs/clock/clock.toml" ] && [ -f "$prefs/clock/other" ] && [ -f "$prefs/plain/plain.toml" ]
 if "$swan" install rm clock --purge >/dev/null 2>&1; then exit 1; fi
 if "$swan" install rm clock plain >/dev/null 2>&1; then exit 1; fi
 if "$swan" install rm --purge >/dev/null 2>&1; then exit 1; fi
-mkdir -p "$dir/config/swan/apps"
-echo 'places = 7' >"$dir/config/swan/apps/plain.toml"
+mkdir -p "$dir/config/plain"
+echo 'places = 7' >"$dir/config/plain/plain.toml"
 XDG_CONFIG_HOME=$dir/config "$swan" install rm --purge plain >/dev/null 2>&1
-[ ! -e "$dir/config/swan/apps/plain.toml" ] && [ -f "$prefs/plain.toml" ]
+[ ! -e "$dir/config/plain" ] && [ -d "$dir/config" ] && [ -f "$prefs/plain/plain.toml" ]
 "$swan" install add plain >/dev/null 2>&1
 
 # A bare name, the old form, and the old uninstall command are refused.

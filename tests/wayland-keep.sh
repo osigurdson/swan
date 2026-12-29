@@ -113,6 +113,6 @@ opened 0 "$HOME/.local/bin/count"
 ! grep -q 'using saved' log
 "$swan" install add count >/dev/null 2>&1
 opened 1 "$HOME/.local/bin/count"
-grep -qx 'opened = 2' "$HOME/.config/swan/apps/count.toml"
+grep -qx 'opened = 2' "$HOME/.config/count/count.toml"
 grep -qx 'opened = 6' $prefs
 echo 'wayland-keep: ok'

@@ -13,10 +13,11 @@ SWAN_CLI_VERSION=dev
 DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
 CACHE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/swan
 BIN_DIR=$HOME/.local/bin
-# Where installed apps keep their settings: src/core/keep.c has the same rule.
+# Installed apps keep their settings in NAME/NAME.toml here: src/core/keep.c has the
+# same rule.
 case ${XDG_CONFIG_HOME:-} in
-/*) PREFS_DIR=$XDG_CONFIG_HOME/swan/apps ;;
-*) PREFS_DIR=$HOME/.config/swan/apps ;;
+/*) PREFS_DIR=$XDG_CONFIG_HOME ;;
+*) PREFS_DIR=$HOME/.config ;;
 esac
 # Where swan install puts an app's icon and app menu entry.
 ICON_DIR=$DATA_HOME/icons/hicolor/scalable/apps
@@ -36,7 +37,7 @@ Available Commands:
   doctor      Check build tools and dependencies
   help        Show help for a command
   init        Set up a new or existing project
-  install     Add, remove and list apps in ~/.local/bin
+  install     Add, update, remove and list apps in ~/.local/bin
   path        Print the directory containing the active headers
   run         Build and run an app
   shot        Save a PNG without opening a window
@@ -111,17 +112,20 @@ every app in the project. Additional .c files link into the named app.'
       --release        Optimise and strip the executable (default)'
 		;;
 	install)
-		description='Add, remove and list apps in ~/.local/bin. add builds a release
-executable, installs the app icon and adds an app menu entry. The icon is
-NAME.svg next to the source, or a swan logo. rm removes an app with its icon
-and entry, and only the files swan wrote. It keeps the settings that the app
-saved, unless you add --purge. ls lists the installed apps.'
-		args=' <add|rm|ls>'
+		description='Add, update, remove and list apps in ~/.local/bin. add builds a
+release executable, installs the app icon and adds an app menu entry. The icon
+is NAME.svg next to the source, or a swan logo. An app that docks, such as a
+bar, stays out of the menu. update does the same for an app that is installed
+already. rm removes an app with its icon and entry, and only the files swan
+wrote. It keeps the settings that the app saved, unless you add --purge. ls
+lists the installed apps.'
+		args=' <add|update|rm|ls>'
 		examples='  swan install add clock
   swan install add bar -o panel
+  swan install update clock
   swan install rm clock
   swan install ls'
-		flags='  -o NAME              With add, set the installed executable name
+		flags='  -o NAME              With add and update, the installed executable name
       --purge          With rm, remove the app settings too'
 		;;
 	doctor) description='Check the tools and dependencies needed to build Swan apps.' ;;
@@ -1211,6 +1215,8 @@ install_icon() {
 
 # Writes the app menu entry for NAME with title $2. The title is also the
 # window's app_id, so StartupWMClass lets taskbars match the window to the entry.
+# With $3, a dock: it isn't something to open from a menu, but keeps its entry for
+# taskbars and swan install.
 install_desktop() {
 	exe=$BIN_DIR/$1
 	case $exe in
@@ -1222,6 +1228,7 @@ install_desktop() {
 		printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s\n' "$2" "$exe"
 		printf 'Icon=swan-%s\nStartupWMClass=%s\n' "$1" "$2"
 		printf 'Terminal=false\nCategories=Utility;\n'
+		[ -z "$3" ] || printf 'NoDisplay=true\n'
 	} >"$APPS_DIR/.swan-$1.desktop.new"
 	mv "$APPS_DIR/.swan-$1.desktop.new" "$APPS_DIR/swan-$1.desktop"
 }
@@ -1237,28 +1244,49 @@ refresh_caches() {
 	fi
 }
 
-# swan install add NAME: builds, installs and adds the app to the app menu.
+# Does the release build $1 call sw_dock? Only then does it link the protocol.
+docks() { LC_ALL=C grep -a -q zwlr_layer_shell_v1 "$1"; }
+
+# swan install add NAME: builds, installs and adds the app to the app menu. With
+# $1 = update, only an app that is installed already.
 install_add() {
+	how=$1
+	shift
 	parse_build_args "$@"
 	ROOT=$(find_root)
 	collect_sources "$files"
-	resolve_lib "$ROOT"
 	name=$(app_name)
+	if [ "$how" = update ] && { [ ! -f "$BIN_DIR/$name" ] || [ ! -f "$APPS_DIR/swan-$name.desktop" ]; }; then
+		source=$(ui_name "$(first_source)")
+		[ "$source" = "$name" ] || source="$source -o $name"
+		die "$name isn't installed. To install it: swan install add $source"
+	fi
+	resolve_lib "$ROOT"
 	OUT=$ROOT/.build/release/$name
 	compile release "$OUT" || exit 1
 	mkdir -p "$BIN_DIR"
 	cp "$OUT" "$BIN_DIR/.$name.new"
 	mv "$BIN_DIR/.$name.new" "$BIN_DIR/$name"
-	say "installed $(pretty "$BIN_DIR/$name") ($(size_kb "$OUT") KB)"
+	if [ "$how" = update ]; then
+		say "updated $(pretty "$BIN_DIR/$name") ($(size_kb "$OUT") KB)"
+	else
+		say "installed $(pretty "$BIN_DIR/$name") ($(size_kb "$OUT") KB)"
+	fi
 	install_icon "$name"
 	title=$(app_title "$(first_source)")
 	if [ -z "$title" ]; then
 		note "no .name in $(pretty "$(first_source)"), so the menu shows $name, and taskbars look for a window called $name. To change them, put .name = \"...\" on its own line in sw_app."
 		title=$name
 	fi
-	install_desktop "$name" "$title"
-	say "added $(pretty "$APPS_DIR/swan-$name.desktop") to the app menu"
+	if docks "$OUT"; then
+		install_desktop "$name" "$title" dock
+		say "$name is a dock, so it isn't in the app menu"
+	else
+		install_desktop "$name" "$title" ''
+		[ "$how" = update ] || say "added $(pretty "$APPS_DIR/swan-$name.desktop") to the app menu"
+	fi
 	refresh_caches
+	[ "$how" = add ] || return 0
 	case ":$PATH:" in
 	*":$BIN_DIR:"*) ;;
 	*) warn "$(pretty "$BIN_DIR") isn't on your PATH. Add it in your shell's config, e.g.: export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
@@ -1283,7 +1311,7 @@ install_rm() {
 		esac
 	done
 	[ -n "$name" ] || die "name the app to remove, e.g.: swan install rm clock"
-	prefs=$PREFS_DIR/$name.toml
+	prefs=$PREFS_DIR/$name/$name.toml
 	set -- "$BIN_DIR/$name" "$ICON_DIR/swan-$name.svg" "$APPS_DIR/swan-$name.desktop"
 	[ -z "$purge" ] || set -- "$@" "$prefs"
 	removed=''
@@ -1301,6 +1329,8 @@ install_rm() {
 	fi
 	[ -n "$purge" ] || [ ! -f "$prefs" ] ||
 		say "kept its settings in $(pretty "$prefs") (--purge removes them too)"
+	# The folder may be another program's too, so it goes only when it is empty.
+	[ -z "$purge" ] || rmdir "$PREFS_DIR/$name" 2>/dev/null || true
 	refresh_caches
 }
 
@@ -1314,22 +1344,24 @@ install_ls() {
 		name=${name%.desktop}
 		title=$(sed -n 's/^Name=//p' "$f" | head -n1)
 		exe=$(sed -n 's/^Exec=//p' "$f" | head -n1 | tr -d '"')
-		printf '%-16s %-20s %s\n' "$name" "$title" "$(pretty "$exe")"
+		dock=''
+		! grep -qx 'NoDisplay=true' "$f" || dock=' (dock)'
+		printf '%-16s %-20s %s%s\n' "$name" "$title" "$(pretty "$exe")" "$dock"
 		found=1
 	done
 	[ -n "$found" ] || say "no apps installed with swan install"
 }
 
-# swan install add|rm|ls, or help.
+# swan install add|update|rm|ls, or help.
 cmd_install() {
 	case ${1:-} in
-	add) shift; install_add "$@" ;;
+	add | update) install_add "$@" ;;
 	rm) shift; install_rm "$@" ;;
 	ls) shift; install_ls "$@" ;;
 	'') command_help install ;;
 	-h | --help) command_help install ;;
 	-*) die "unknown option $1 (see: swan help install)" ;;
-	*) die "swan install takes add, rm or ls. To install $1, run: swan install add $1" ;;
+	*) die "swan install takes add, update, rm or ls. To install $1, run: swan install add $1" ;;
 	esac
 }
 
