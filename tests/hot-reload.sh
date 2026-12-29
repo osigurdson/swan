@@ -12,6 +12,7 @@ cat > module.c <<'EOF'
 #ifndef NAME
 #define NAME "hot-test"
 #define WIDTH 0
+#define MOST 0
 #endif
 static _Thread_local int *local;
 static bool tick(sw_io *io, void *p) {
@@ -54,6 +55,7 @@ int main(void) {
     assert(file);
     int status = sw_run(&(sw_app){ .name = NAME,
                                    .width = WIDTH,
+                                   .max_width = MOST,
                                    .start = start,
                                    .max_fps = LABEL == 2 ? 60 : 0,
 #if LABEL == 2
@@ -263,14 +265,16 @@ int sw_run(const sw_app *app) {
     const char *size = getenv("SWAN_SIZE_FILE");
     begin(app);
     app->draw(&window, app->state);
-    printf("%s %d %d %s\n", app->name, app->width,
+    printf("%s %d of %d %d %s\n", app->name, app->width, app->max_width,
            getpid() == atoi(getenv("HOT_PID")),
            access(size, F_OK) ? "own size" : "kept size");
     if (!strcmp(app->name, "wide")) {
         sw_io_close(module);
         return 0;
     }
-    publish(strcmp(app->name, "hot-test") ? "wide.so" : "named.so");
+    publish(!strcmp(app->name, "hot-test") ? "named.so"
+            : app->max_width               ? "wide.so"
+                                           : "capped.so");
     host.watch(&host, app->state);
     assert(!"a new window");
     return 1;
@@ -278,11 +282,12 @@ int sw_run(const sw_app *app) {
 EOF
 module() {
 	${CC:-cc} -std=c11 -Wall -Wextra -Wpedantic -Werror -I"$root/include" -fPIC -shared \
-		-Dsw_run=sw_hot_run -DLABEL="$2" -DNAME="\"$3\"" -DWIDTH="$4" module.c -o "$1.so"
+		-Dsw_run=sw_hot_run -DLABEL="$2" -DNAME="\"$3\"" -DWIDTH="$4" -DMOST="$5" module.c -o "$1.so"
 }
-module first 1 hot-test 0
-module named 2 named 0
-module wide 3 wide 400
+module first 1 hot-test 0 0
+module named 2 named 0 0
+module capped 4 named 0 500
+module wide 3 wide 400 500
 ${CC:-cc} -std=c11 -Wall -Wextra -Wpedantic -Werror -I"$root/include" \
 	"$root/cli/templates/hot-host.c" window.c -rdynamic -pthread -ldl -o host
 printf '%s/first.so\n' "$dir" >current
@@ -290,15 +295,19 @@ echo '300 200' >size
 HOT_TEST_DIR="$dir" SWAN_SIZE_FILE="$dir/size" sh -c 'HOT_PID=$$ exec ./host "$1" demo' sh "$dir/current" >actual
 cat >expected <<'EOF'
 1:11
-hot-test 0 1 kept size
+hot-test 0 of 0 1 kept size
 cleanup 2
 cleanup 1
 2:11
-named 0 1 kept size
-cleanup 3
+named 0 of 0 1 kept size
+cleanup 4
 cleanup 2
+4:11
+named 0 of 500 1 kept size
+cleanup 3
+cleanup 4
 3:11
-wide 400 1 own size
+wide 400 of 500 1 own size
 cleanup 3
 EOF
 diff -u expected actual

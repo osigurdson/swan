@@ -150,8 +150,8 @@ static struct hot_module *hot_open(const struct hot_host *h) {
     pthread_barrier_wait(&m->handoff);
     const sw_app *a = m->app;
     if (!a || !a->draw || a->width < 0 || a->height < 0 || a->max_fps < 0 ||
-        a->steps_per_second < 0 || (!a->step && a->steps_per_second) ||
-        a->custom_theme) {
+        a->max_width < 0 || a->max_height < 0 || a->steps_per_second < 0 ||
+        (!a->step && a->steps_per_second) || a->custom_theme) {
         fprintf(stderr, "swan: hot reload: main returned early or app options "
                         "are unsupported\n");
         hot_close(m, 1);
@@ -241,9 +241,11 @@ static bool hot_update(struct hot_host *h) {
     if (!new)
         return false;
     const sw_app *a = new->app;
-    if (h->current && (!same_string(h->app.name, a->name) ||
-                       !same_string(h->app.theme, a->theme) ||
-                       h->app.width != a->width || h->app.height != a->height))
+    if (h->current &&
+        (!same_string(h->app.name, a->name) ||
+         !same_string(h->app.theme, a->theme) || h->app.width != a->width ||
+         h->app.height != a->height || h->app.max_width != a->max_width ||
+         h->app.max_height != a->max_height))
         hot_restart(h, new);
     if (h->current) {
         if (h->current->ui)
@@ -421,6 +423,8 @@ int main(int argc, char **argv) {
     h.app.theme = theme;
     h.app.width = a->width;
     h.app.height = a->height;
+    h.app.max_width = a->max_width;
+    h.app.max_height = a->max_height;
     h.app.state = &h;
     h.app.draw = hot_draw;
     h.app.start = hot_start;

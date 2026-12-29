@@ -141,6 +141,7 @@ static void dock_fit(struct window *win) {
     sw_ui *ui = &win->ui;
 
     ui->fitted_width = ui->fitted_height = 0;
+    ui->max_width = ui->max_height = 0;
     ui->width = app->width || !dock_across(d) ? app->width : DOCK_WIDTH;
     ui->height = app->height || !dock_down(d) ? app->height : DOCK_HEIGHT;
 }

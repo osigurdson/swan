@@ -58,9 +58,9 @@ static void log_frame(struct window *win, const struct buffer *buffer) {
     struct timespec wall;
 
     timespec_get(&wall, TIME_UTC);
-    fprintf(stderr, "swan: frame at %lld.%03ld buffer %d because",
+    fprintf(stderr, "swan: frame at %lld.%03ld buffer %d of %dx%d because",
             (long long)wall.tv_sec % 100, wall.tv_nsec / 1000000,
-            (int)(buffer - win->buffers));
+            (int)(buffer - win->buffers), buffer->width, buffer->height);
     for (int i = 0; i < 9; i++) {
         if (win->causes & (1u << i)) {
             fprintf(stderr, " %s", names[i]);
@@ -323,6 +323,48 @@ static int64_t frame_wait(const struct window *win) {
 
 static void update_keyboard(struct window *win);
 
+/* Put the app in the middle of its tile. It counts from the tile's commit, as
+ * do the app's pixels, so they change together. */
+SMALL static void place_in_tile(struct window *win) {
+    struct buffer *pixel = &win->tile_pixel;
+
+    int x = (win->tile_width - win->ui.width) / 2;
+    int y = (win->tile_height - win->ui.height - win->bar) / 2;
+    /* Sway can lose a shader that moves with the app, until the next frame. */
+    if (win->ui.surfaces && (x != win->tile_x || y != win->tile_y))
+        request_redraw(win, CAUSE_CONFIGURE);
+    win->tile_x = x;
+    win->tile_y = y;
+    wl_subsurface_set_position(win->in_tile, x, y);
+    wp_viewport_set_destination(win->tile_viewport, win->tile_width,
+                                win->tile_height);
+    /* New memory is zeros, which is clear. */
+    if (!pixel->wl && buffer_create(win, pixel, 1, 1))
+        wl_surface_attach(win->tile, pixel->wl, 0, 0);
+}
+
+/* Show the tile, then tell the compositor of the maximum, so that a floating
+ * window stops growing there by itself. In this order, as Hyprland floats a
+ * window that says it before it is shown. */
+SMALL static void commit_tile(struct window *win) {
+    const sw_ui *ui = &win->ui;
+
+    wl_surface_commit(win->tile);
+    if (win->limited == win->bar + 1)
+        return;
+    win->limited = win->bar + 1;
+    xdg_toplevel_set_max_size(win->toplevel, ui->max_width,
+                              ui->max_height ? ui->max_height + win->bar : 0);
+    wl_surface_commit(win->tile);
+}
+
+/* Show what was drawn. */
+static void commit(struct window *win) {
+    wl_surface_commit(win->surface);
+    if (win->tile)
+        commit_tile(win);
+}
+
 /* A transparent window takes the mouse only where it shows something. What is
  * behind it has the rest. It counts from the next commit. */
 SMALL static void send_shape(struct window *win) {
@@ -344,8 +386,9 @@ SMALL static void send_shape(struct window *win) {
 static void redraw(struct window *win) {
     if (win->rescaled && !win->maximized && !win->fullscreen &&
         sw__fit_again(&win->ui)) {
-        win->want_width = win->ui.width;
+        win->want_width = win->tile_width = win->ui.width;
         win->want_height = win->ui.height;
+        win->tile_height = win->ui.height + win->bar;
     }
     win->rescaled = false;
     struct buffer *buffer = next_buffer(win);
@@ -407,6 +450,8 @@ static void redraw(struct window *win) {
         wl_surface_set_buffer_scale(win->surface,
                                     (int32_t)(win->ui.scale120 / 120));
     }
+    if (win->tile)
+        place_in_tile(win);
     wl_surface_attach(win->surface, buffer->wl, 0, 0);
     /* Surface damage is relative to the last commit, not this buffer. */
     if (buffer != win->last_commit) {
@@ -423,7 +468,7 @@ static void redraw(struct window *win) {
     win->last_commit = buffer;
     win->frame = wl_surface_frame(win->surface);
     wl_callback_add_listener(win->frame, &frame_listener, win);
-    wl_surface_commit(win->surface);
+    commit(win);
     buffer->busy = true;
     save_size(win);
 }
@@ -466,6 +511,9 @@ static void xdg_surface_configure(void *data, struct xdg_surface *xdg_surface,
         if (h > 0 && h <= bar)
             bar = 0;
         win->ui.height = h > 0 ? h - bar : win->want_height;
+        win->tile_width = win->ui.width;
+        win->tile_height = win->ui.height + bar;
+        ui_limit(&win->ui);
         win->sizing = false;
     }
     if (bar != win->bar) {
@@ -613,8 +661,9 @@ static bool title_button(struct window *win, uint32_t serial, uint32_t time,
     }
     if (button == BTN_RIGHT && part) {
         xdg_toplevel_show_window_menu(win->toplevel, win->run->seat, serial,
-                                      win->ui.pointer_x,
-                                      win->ui.pointer_y + win->bar);
+                                      win->tile_x + win->ui.pointer_x,
+                                      win->tile_y + win->ui.pointer_y +
+                                          win->bar);
         return true;
     }
     if (button != BTN_LEFT)
@@ -1389,8 +1438,16 @@ void close_window(struct window *win) {
     if (win->viewport) {
         wp_viewport_destroy(win->viewport);
     }
+    if (win->in_tile) {
+        wl_subsurface_destroy(win->in_tile);
+    }
     if (win->surface) {
         wl_surface_destroy(win->surface);
+    }
+    if (win->tile) {
+        wp_viewport_destroy(win->tile_viewport);
+        wl_surface_destroy(win->tile);
+        buffer_destroy(&win->tile_pixel);
     }
     win->ui.shaped = false; /* the next surface has yet to be told */
     size_t kept = offsetof(struct window, surface);
@@ -1457,6 +1514,12 @@ static bool check_app(const sw_app *app) {
             "sw_run: app.width and app.height can't be negative (got %d x %d); "
             "leave them 0 to fit the content",
             app->width, app->height);
+        return false;
+    }
+    if ((app->max_width && app->max_width < app->width) ||
+        (app->max_height && app->max_height < app->height)) {
+        fail("sw_run: app.max_width and app.max_height can't be less than "
+             "app.width and app.height; leave them 0 for no limit");
         return false;
     }
     if (app->steps_per_second < 0 || (!app->step && app->steps_per_second)) {
@@ -1565,6 +1628,28 @@ static const struct wl_surface_listener surface_listener = {
     .preferred_buffer_transform = surface_preferred_buffer_transform,
 };
 
+/* Make the surface that the compositor sees, and put the app's on it. Without
+ * the protocols for this, the app's is the window, and may be in a corner. */
+SMALL static void open_tile(struct window *win) {
+    const struct ui_shared *shared = &win->run->shared;
+
+    if (!shared->viewporter || !shared->subcompositor_name)
+        return;
+    struct wl_subcompositor *manager =
+        wl_registry_bind(shared->registry, shared->subcompositor_name,
+                         &wl_subcompositor_interface, 1);
+    struct wl_region *nowhere = wl_compositor_create_region(shared->compositor);
+    win->tile = wl_compositor_create_surface(shared->compositor);
+    wl_surface_add_listener(win->tile, &surface_listener, win);
+    wl_surface_set_input_region(win->tile, nowhere);
+    win->tile_viewport =
+        wp_viewporter_get_viewport(shared->viewporter, win->tile);
+    win->in_tile =
+        wl_subcompositor_get_subsurface(manager, win->surface, win->tile);
+    wl_region_destroy(nowhere);
+    wl_subcompositor_destroy(manager);
+}
+
 void open_window(struct window *win) {
     const struct docking *docking = win->run->docking;
 
@@ -1589,8 +1674,10 @@ void open_window(struct window *win) {
         wl_surface_commit(win->surface);
         return;
     }
-    win->xdg_surface =
-        xdg_wm_base_get_xdg_surface(win->run->wm_base, win->surface);
+    if (win->ui.max_width || win->ui.max_height)
+        open_tile(win);
+    struct wl_surface *top = win->tile ? win->tile : win->surface;
+    win->xdg_surface = xdg_wm_base_get_xdg_surface(win->run->wm_base, top);
     xdg_surface_add_listener(win->xdg_surface, &xdg_surface_listener, win);
     win->toplevel = xdg_surface_get_toplevel(win->xdg_surface);
     xdg_toplevel_add_listener(win->toplevel, &toplevel_listener, win);
@@ -1605,7 +1692,7 @@ void open_window(struct window *win) {
     }
     xdg_toplevel_set_title(win->toplevel, win->ui.name);
     xdg_toplevel_set_app_id(win->toplevel, win->ui.name);
-    wl_surface_commit(win->surface);
+    wl_surface_commit(top);
 }
 
 /* Show the child surfaces again, without the app or the window's pixels. They
@@ -1622,7 +1709,7 @@ static void move_surfaces(struct window *win) {
     }
     win->frame = wl_surface_frame(win->surface);
     wl_callback_add_listener(win->frame, &frame_listener, win);
-    wl_surface_commit(win->surface);
+    commit(win);
 }
 
 static void show_frame(struct window *win) {

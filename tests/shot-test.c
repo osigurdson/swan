@@ -197,9 +197,74 @@ static void check_inputs(void) {
     unsetenv("SWAN_SHOT_SIZE");
 }
 
+static void draw_limited(sw_ui *ui, void *state) {
+    *(sw_rect *)state = sw_window_rect(ui);
+    sw_space(ui, 150, 60);
+}
+
+/* A window has at most the app's largest size, whether a shot asks for more
+ * or the content does. */
+static void check_limit(const char *path) {
+    sw_rect seen;
+    sw_app app = {
+        .max_width = 120,
+        .max_height = 90,
+        .state = &seen,
+        .draw = draw_limited,
+    };
+    static const struct {
+        const char *asked;
+        int width, height;
+    } cases[] = {
+        { "400x300", 120, 90 },
+        { "100x300", 100, 90 },
+        { "400x80", 120, 80 },
+        { "", 120, 76 }, /* 60 and the padding */
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        int w, h, channels;
+        setenv("SWAN_SHOT_SIZE", cases[i].asked, 1);
+        assert(sw_run(&app) == 0);
+        assert(stbi_info(path, &w, &h, &channels));
+        assert(w == cases[i].width && h == cases[i].height);
+        assert(seen.w == w && seen.h == h);
+    }
+    /* 0 is no limit in that direction. */
+    app.max_height = 0;
+    setenv("SWAN_SHOT_SIZE", "400x300", 1);
+    assert(sw_run(&app) == 0 && seen.w == 120 && seen.h == 300);
+    unsetenv("SWAN_SHOT_SIZE");
+}
+
+/* Largest sizes that sw_run refuses, and what it says. */
+static void check_limit_errors(void) {
+    static const sw_app wrong[] = {
+        { .draw = draw, .max_width = -1 },
+        { .draw = draw, .max_height = -1 },
+        { .draw = draw, .width = 200, .max_width = 199 },
+        { .draw = draw, .height = 200, .max_height = 199 },
+    };
+    for (size_t i = 0; i < sizeof wrong / sizeof *wrong; i++) {
+        char said[512] = { 0 };
+        FILE *file = tmpfile();
+        int old = dup(STDERR_FILENO);
+        assert(file && old >= 0);
+        assert(dup2(fileno(file), STDERR_FILENO) >= 0);
+        int status = sw_run(&wrong[i]);
+        assert(dup2(old, STDERR_FILENO) >= 0);
+        close(old);
+        rewind(file);
+        assert(fread(said, 1, sizeof said - 1, file) > 0);
+        fclose(file);
+        assert(status != 0);
+        assert(strstr(said, "app.max_width and app.max_height can't be"));
+    }
+}
+
 int main(int argc, char **argv) {
     assert(sw_run(&(sw_app){ .draw = draw, .max_fps = -1 }) != 0);
     assert(sw_run(&(sw_app){ .draw = draw, .steps_per_second = 60 }) != 0);
+    check_limit_errors();
     assert(argc == 2);
     setenv("WAYLAND_DISPLAY", "/nonexistent/swan-test", 1);
     setenv("SWAN_SHOT", argv[1], 1);
@@ -216,6 +281,7 @@ int main(int argc, char **argv) {
     check_steps(20, 10);
     check_steps(200, 40);
     check_clear(argv[1]);
+    check_limit(argv[1]);
     check_shot(argv[1], 0, 0, 1, 1);
     check_shot(argv[1], 100, 0, 1, 1);
     setenv("SWAN_THEME", "light", 1);

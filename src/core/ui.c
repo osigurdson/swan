@@ -3845,26 +3845,39 @@ static void build_frame(sw_ui *ui) {
     layout_measure(ui->layout, ui->count);
 }
 
+SMALL void ui_limit(sw_ui *ui) {
+    if (ui->max_width && ui->width > ui->max_width)
+        ui->width = ui->max_width;
+    if (ui->max_height && ui->height > ui->max_height)
+        ui->height = ui->max_height;
+}
+
 /* Only the first frame determines the requested size. A real configure
  * can still change it, so draw again with the actual bounds for painting. */
 void sw__fit(sw_ui *ui) {
+    ui_limit(ui);
     if (ui->width && ui->height)
         return;
     build_frame(ui);
     int asked = ui->width;
     if (!ui->width)
         ui->width = (int)ceilf(fminf(ui->layout[0].natural_w, 16384));
+    ui_limit(ui);
     arrange(ui);
     ui->width = asked;
     /* The measured tree may differ from the first visible frame. */
     ui->autofocus = 0;
     const struct layout_node *root = &ui->layout[0];
-    if (!ui->width)
-        ui->width = ui->fitted_width =
-            (int)ceilf(fminf(root->natural_w, 16384));
-    if (!ui->height)
-        ui->height = ui->fitted_height =
-            (int)ceilf(fminf(root->natural_h, 16384));
+    bool fit_width = !ui->width, fit_height = !ui->height;
+    if (fit_width)
+        ui->width = (int)ceilf(fminf(root->natural_w, 16384));
+    if (fit_height)
+        ui->height = (int)ceilf(fminf(root->natural_h, 16384));
+    ui_limit(ui);
+    if (fit_width)
+        ui->fitted_width = ui->width;
+    if (fit_height)
+        ui->fitted_height = ui->height;
 }
 
 /* Letters are a whole number of pixels wide, so text is a little wider or
@@ -4526,6 +4539,8 @@ bool ui_open(sw_ui *ui, const sw_app *app, struct ui_shared *shared) {
                    .app = app,
                    .width = app->width,
                    .height = app->height,
+                   .max_width = app->max_width,
+                   .max_height = app->max_height,
                    .scale120 = 120,
                    .pressed = UI_NO_WIDGET,
                    .released = UI_NO_WIDGET,

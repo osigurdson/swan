@@ -51,6 +51,7 @@ make test-shaders test-presentation  # if you touched shaders; needs slangc, Vul
 make wayland-desktop wayland-copy  # if you touched workspaces or the clipboard; needs sway
 make wayland-transparent  # if you touched transparent windows; needs sway
 make wayland-dock  # if you touched sw_dock or opening windows; needs sway and grim
+make wayland-max-size  # if you touched max_width or window sizes; needs slangc, Vulkan and sway
 make test-volume   # if you touched the volume; needs pipewire-pulse and bwrap
 make format        # clang-format (make format-check only reports)
 make ci            # what GitHub runs, for the last commit, on its Ubuntu; needs podman or docker

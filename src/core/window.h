@@ -34,6 +34,17 @@ struct window {
     struct xdg_toplevel *toplevel;
     struct zxdg_toplevel_decoration_v1 *decoration;
     struct zwlr_layer_surface_v1 *layer; /* instead of the last three */
+
+    /* An app with a maximum size has a surface of its own, in the middle of
+     * the one that the compositor sees as the window. That one is as large as
+     * the compositor wants, but it is a single clear pixel, stretched. */
+    struct wl_surface *tile; /* or NULL */
+    struct wp_viewport *tile_viewport;
+    struct wl_subsurface *in_tile;
+    struct buffer tile_pixel;
+    int tile_width, tile_height, tile_x, tile_y; /* and where the app is */
+    int limited; /* the bar's height + 1, when it was told of the maximum */
+
     bool client_side, fullscreen, maximized, sizing;
     int bar, pending_width, pending_height, click_x;
     uint32_t edge, last_click;

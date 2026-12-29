@@ -143,6 +143,15 @@ typedef struct sw_app {
      * start. Set a size for content that grows later. Tiling compositors
      * may choose another size. */
     int width, height;
+
+    /* Optional: the most that the window is, without swan's title bar. 0 means
+     * no limit. Tiled in more space than that, or maximized, the app is in the
+     * middle at this size. Around it you see what is behind the window, clicks
+     * go there too, and swan neither draws nor stores those pixels. draw and
+     * sw_window_rect never see a larger window. It isn't for a dock, which has
+     * width and height for this. */
+    int max_width, max_height;
+
     void *state; /* passed to start, draw and callbacks; may be NULL */
     void (*draw)(sw_ui *ui, void *state); /* NULL shows the name in a box */
 
@@ -205,7 +214,8 @@ typedef struct sw_app {
  * and exits. It runs each timer SWAN_SHOT_TICKS times first, and doesn't wait
  * for sw_read or sw_watch. SWAN_SHOT_SCALE and SWAN_SHOT_TICKS default
  * to 1. SWAN_SHOT_TIME shows it after that many seconds, with their steps
- * done. SWAN_SHOT_SIZE is another size for the window, such as 760x440.
+ * done. SWAN_SHOT_SIZE is another size for the window, such as 760x440, up to
+ * the app's max_width and max_height.
  * SWAN_SHOT_INPUT is what the user does first, a line for each: "type 2+2",
  * "key ctrl+s", "click OK" or "hover 40,120". Keys have the names that
  * sw_shortcut has for them. A click or the mouse goes to a place in the window,

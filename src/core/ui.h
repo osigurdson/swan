@@ -190,6 +190,7 @@ struct sw_ui {
     struct tiny_font *font;
     unsigned scale120;               /* 120 is 1x, 180 is 1.5x */
     int width, height;               /* the window, in logical pixels */
+    int max_width, max_height;       /* the most it can be, or 0 */
     int fitted_width, fitted_height; /* from sw__fit; 0 if the app chose */
     bool clear;                      /* the window has sw_s.bg.transparent */
     /* Then where it takes the mouse, in logical pixels, with the title
@@ -347,6 +348,8 @@ static inline bool ui_init(sw_ui *ui, const sw_app *app) {
     return ui_open(ui, app, NULL);
 }
 void sw__fit(sw_ui *ui);
+/* Keep the window's size within the app's maximum. */
+void ui_limit(sw_ui *ui);
 bool sw__fit_again(sw_ui *ui);
 struct io_loop;
 /* What only sw_run_shot links. */
