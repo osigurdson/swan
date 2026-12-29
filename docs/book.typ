@@ -1217,11 +1217,14 @@ picked. They count from 0. Then draw what belongs to it:
 
 A line that opens and closes. It returns true while it is open, so what goes inside is an `if`:
 
-#step("cmp-collapse", 4, with-next: true)
+#step("cmp-collapse", 3, 5, with-next: true)
 
 #after("cmp-collapse-2")[
   Click it, and the slider is gone.
 ]
+
+The volume is the app's, so it is in the struct. Whether this section is open matters to nothing else, so that is
+for `sw_state`, from Section~#num(<sec:state>).
 
 == Stepper
 
