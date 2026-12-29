@@ -30,6 +30,22 @@ sh "$repo/install.sh" >"$dir/out" 2>&1 || { cat "$dir/out"; exit 1; }
 sh "$repo/install.sh" >"$dir/out" 2>&1 || { cat "$dir/out"; exit 1; }
 [ "$(ls "$dir/prefix/share/swan" | wc -l)" = 1 ]
 
+# In a home folder of its own, the library is compiled as part of the install. Without a
+# compiler it still installs. Root installs to /usr/local, so not then.
+if [ "$(id -u)" != 0 ]; then
+	(
+		unset SWAN_PREFIX
+		CC=missing-compiler sh "$repo/install.sh" >"$dir/out" 2>&1 || { cat "$dir/out"; exit 1; }
+		grep -q "the first build will" "$dir/out"
+		[ -x "$HOME/.local/bin/swan" ] && [ ! -e "$dir/cache/swan/$version" ]
+		sh "$repo/install.sh" >"$dir/out" 2>&1 || { cat "$dir/out"; exit 1; }
+		if grep -q "the first build will" "$dir/out"; then cat "$dir/out"; exit 1; fi
+		[ -f "$dir/cache/swan/$version/swan.o" ]
+	)
+fi
+# With SWAN_PREFIX, for someone else to use, nothing is compiled.
+if grep -q compiling "$dir/out" && [ "$(id -u)" = 0 ]; then exit 1; fi
+
 # A corrupted archive must not be installed over the good one.
 rm -rf "$installed" "$data"
 printf 'x' >>"$releases/swan-$version-linux.tar.gz"

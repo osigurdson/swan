@@ -293,6 +293,8 @@ install: dist
 	echo "installed swan $(SWAN_VERSION): $(DESTDIR)$(BINDIR)/swan and $$dest"; \
 	others=$$(cd '$(SWAN_DATA)' && ls -d */ 2>/dev/null | tr -d / | grep -vxF '$(SWAN_SERIES)' | tr '\n' ' '); \
 	[ -z "$$others" ] || echo "also installed: $$others(make uninstall removes every version)"
+	@if [ -z '$(DESTDIR)' ] && [ "$$(id -u)" != 0 ]; then \
+		'$(BINDIR)/swan' _prepare '$(SWAN_DATA)/$(SWAN_SERIES)' || true; fi
 	@if [ -z '$(DESTDIR)' ]; then case ":$$PATH:" in *':$(BINDIR):'*) ;; *) \
 		echo "warning: $(BINDIR) isn't on your PATH. Add it in your shell's config, e.g.:"; \
 		echo '  export PATH="$(BINDIR):$$PATH"' ;; esac; fi
@@ -453,6 +455,7 @@ test: $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/keep-test $(TEST_B
 	@sh tests/cli-install.sh
 	@sh tests/cli-shot.sh
 	@sh tests/cli-project.sh
+	@sh tests/cli-update.sh
 	@sh tests/swan-themes.sh
 	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; $(abspath $(TEST_BIN))/theme-test "$$dir"
 	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; cd "$$dir" && $(abspath $(TEST_BIN))/system-test $(abspath $(TEST_BIN))/fake-libs.so

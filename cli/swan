@@ -58,17 +58,22 @@ command_help() {
 	init)
 		description='Set up a project in DIR or the current directory. Swan pins the library
 version, configures your editor and adds a starter if there are no apps.
-Existing apps are kept.'
+Existing apps are kept. In a project that is set up already, it only adds what is
+missing, and --update brings the files that swan wrote up to date. One that you
+have edited is kept, with the new one beside it.'
 		args=' [DIR]'
 		examples='  swan init panels
   swan init stats --example monitor
   swan init myapp --project
-  swan init myapp --project --gpu'
+  swan init myapp --project --gpu
+  swan init --update'
 		flags='      --example NAME   Start with a bundled example
       --gpu            Include the shader build files with --project
       --no-agents      Skip creating AGENTS.md
       --no-git         Skip Git setup with --project
-      --project        Include the library and a standalone Makefile'
+      --project        Include the library and a standalone Makefile
+      --update         Update the version, AGENTS.md, .clang-format and the
+                       library of a --project folder'
 		;;
 	run)
 		description='Build a debug copy and run it. NAME can include the .c extension.
@@ -320,6 +325,17 @@ build_library() {
 		case ${c##*/} in *.tmp.*) continue ;; esac
 		printf '%s\n' "$keep" | grep -qxF "${c##*/}" || rm -rf "$c"
 	done
+}
+
+# swan _prepare DIR: what the installers run, so that the wait for the library is part
+# of the install and not of the first build. Never fails: installing needs no compiler.
+# Does nothing for a version that this user's builds wouldn't find.
+cmd_prepare() {
+	installed_versions | cut -d' ' -f2- | grep -qxF "$1" || return 0
+	say "compiling swan $(lib_info "$1" version) (takes a few seconds) ..."
+	if ! (build_library "$1") >/dev/null 2>&1; then
+		say "couldn't compile it yet, so the first build will. To see what is missing: swan doctor"
+	fi
 }
 
 # compile_swan_c SWAN.C OUT.o [FLAGS]: the library, as the swan repo's make check builds it.
@@ -1387,24 +1403,143 @@ add_main() {
 	ADDED=main.c
 }
 
+# Files that swan writes and the user may edit end with a line that has the checksum of
+# the rest, as swan wrote it. So --update can tell an edited file, and which version it
+# came from. stamped SRC NAME prints what NAME is to hold.
+stamped() {
+	cat "$1"
+	line="From swan init, checksum $(checksum <"$1"). swan init --update replaces this file unless you edit it."
+	case $2 in
+	*.md) printf '\n<!-- %s -->\n' "$line" ;;
+	*) printf '# %s\n' "$line" ;;
+	esac
+}
+checksum() { cksum | cut -d' ' -f1; }
+
+# The checksum in that line of file $1, or nothing. The user may have added more below.
+stamp_of() { sed -n 's/.*From swan init, checksum \([0-9][0-9]*\)\. .*/\1/p' "$1" | tail -n1; }
+
+# Is file $1, named $2, as swan wrote it?
+unedited() {
+	stamp=$(stamp_of "$1")
+	[ -n "$stamp" ] || return 1
+	case $2 in
+	*.md) rest=$(sed '$d' "$1" | sed '$d' | checksum) ;; # and the empty line
+	*) rest=$(sed '$d' "$1" | checksum) ;;
+	esac
+	[ "$rest" = "$stamp" ]
+}
+
+# Is the project's file $2 from another version than SRC $1?
+outdated() {
+	[ -f "$1" ] && [ -f "$ROOT/$2" ] || return 1
+	! cmp -s "$1" "$ROOT/$2" && [ "$(stamp_of "$ROOT/$2")" != "$(checksum <"$1")" ]
+}
+
+# Bring the project's file $2 up to date with SRC $1. One the user has edited stays, and
+# the new one goes beside it. One that isn't there stays away. Adds to $updated.
+update_file() {
+	outdated "$1" "$2" || return 0
+	if unedited "$ROOT/$2" "$2"; then
+		stamped "$1" "$2" >"$ROOT/$2.tmp"
+		mv "$ROOT/$2.tmp" "$ROOT/$2"
+		updated="$updated $2"
+		return 0
+	fi
+	stamped "$1" "$2" >"$ROOT/$2.tmp"
+	if cmp -s "$ROOT/$2.tmp" "$ROOT/$2.new"; then
+		rm "$ROOT/$2.tmp"
+	else
+		mv "$ROOT/$2.tmp" "$ROOT/$2.new"
+		updated="$updated $2.new"
+	fi
+	say "kept your $2, as it may have your edits. Take what you want from $2.new, then replace yours or delete it"
+}
+
+# The same for a library file of a --project folder, $2, which is swan's own. Git can
+# bring an old one back; without that it is kept as FILE.old.
+update_library_file() {
+	[ -f "$1" ] && [ -f "$ROOT/$2" ] || return 0
+	! cmp -s "$1" "$ROOT/$2" || return 0
+	if ! git -C "$ROOT" ls-files --error-unmatch -- "$2" >/dev/null 2>&1 ||
+		! git -C "$ROOT" diff --quiet HEAD -- "$2" 2>/dev/null; then
+		[ ! -e "$ROOT/$2.old" ] ||
+			die "$2 isn't committed in git, and $2.old is there already. Commit or move them, then run this again"
+		cp "$ROOT/$2" "$ROOT/$2.old"
+		say "kept the old $2 as $2.old, since git doesn't have it"
+	fi
+	cp "$1" "$ROOT/$2.tmp"
+	mv "$ROOT/$2.tmp" "$ROOT/$2"
+	updated="$updated $2"
+}
+
+GPU_FILES='gpu.mk shaders.py colors.slang shader-runtime.c shader-runtime.h shader-present.h'
+
+# swan init --update: an existing project's files, from the linked checkout or the newest
+# version installed.
+init_update() {
+	[ -f "$ROOT/.swan-local" ] || [ -f "$ROOT/.swan-version" ] ||
+		die "$(pretty "$ROOT") isn't a swan project yet. To set it up, run swan init without --update"
+	updated='' kind=folder LINKED=''
+	[ ! -f "$ROOT/swan.c" ] || [ ! -f "$ROOT/swan.h" ] || kind=project
+	if [ -f "$ROOT/.swan-local" ]; then
+		LINKED=$(linked_path "$ROOT")
+		is_checkout "$LINKED" || die "$(pretty "$ROOT/.swan-local") points at $(pretty "$LINKED"), which isn't a swan checkout"
+		build_dist "$LINKED" || exit 1
+		LIB=$LINKED/.build/dist
+	else
+		LIB=$(newest_version)
+		[ -n "$LIB" ] || not_installed
+		pin=$(tr -d ' \t\r\n' <"$ROOT/.swan-version")
+		version=$(lib_info "$LIB" version)
+		version_ge "$version" "$pin" ||
+			die "this project uses swan $pin, and the newest installed is $version. Update swan first"
+	fi
+	if [ "$kind" = project ]; then
+		for f in swan.c swan.h swan-system.h swan-icons.h; do
+			update_library_file "$LIB/$f" "$f"
+		done
+		for f in $GPU_FILES; do
+			update_library_file "$LIB/templates/$f" "swan-gpu/$f"
+		done
+	fi
+	[ -n "$no_agents" ] || update_file "$LIB/templates/agents-$kind.md" AGENTS.md
+	update_file "$LIB/templates/clang-format" .clang-format
+	if [ -z "$LINKED" ] && [ "$pin" != "$version" ]; then
+		printf '%s\n' "$version" >"$ROOT/.swan-version"
+		updated="$updated .swan-version"
+	fi
+	if [ -n "$updated" ]; then
+		say "updated in $(pretty "$ROOT"):$updated"
+	else
+		say "$(pretty "$ROOT") is up to date"
+	fi
+}
+
 # AGENTS.md, a guide to swan's API for coding agents. An existing one is
-# kept. Adds to $created.
+# kept. Adds to $created, or to $old if it is from another version.
 add_agents_guide() {
 	src=$LIB/templates/agents-${1:-folder}.md
 	[ -f "$src" ] || return 0 # a version from before the guide
 	if [ ! -e "$ROOT/AGENTS.md" ]; then
-		cp "$src" "$ROOT/AGENTS.md.new"
-		mv "$ROOT/AGENTS.md.new" "$ROOT/AGENTS.md"
+		stamped "$src" AGENTS.md >"$ROOT/AGENTS.md.tmp"
+		mv "$ROOT/AGENTS.md.tmp" "$ROOT/AGENTS.md"
 		created="$created AGENTS.md"
+	elif outdated "$src" AGENTS.md; then
+		old="$old AGENTS.md"
 	fi
 }
 
 # .clang-format, swan's own style, which the starter and the examples are in.
 # A folder that has a style already, or gets one from a folder above, keeps it.
-# Adds to $created.
+# Adds to $created, or to $old.
 add_format() {
 	src=$LIB/templates/clang-format
 	[ -f "$src" ] || return 0 # a version from before the style
+	if [ -n "$(stamp_of "$ROOT/.clang-format" 2>/dev/null)" ]; then
+		! outdated "$src" .clang-format || old="$old .clang-format"
+		return 0
+	fi
 	up=$ROOT
 	while :; do
 		for style in "${up%/}/.clang-format" "${up%/}/_clang-format"; do
@@ -1416,8 +1551,8 @@ add_format() {
 		[ -n "$up" ] && [ "$up" != / ] || break
 		up=${up%/*}
 	done
-	cp "$src" "$ROOT/.clang-format.new"
-	mv "$ROOT/.clang-format.new" "$ROOT/.clang-format"
+	stamped "$src" .clang-format >"$ROOT/.clang-format.tmp"
+	mv "$ROOT/.clang-format.tmp" "$ROOT/.clang-format"
 	created="$created .clang-format"
 }
 
@@ -1448,13 +1583,14 @@ add_ui() {
 }
 
 cmd_init() {
-	dir='' example='' project='' gpu='' no_git='' no_agents=''
+	dir='' example='' project='' gpu='' no_git='' no_agents='' update='' old=''
 	while [ $# -gt 0 ]; do
 		case $1 in
 		--project) project=1 ;;
 		--gpu) gpu=1 ;;
 		--no-git) no_git=1 ;;
 		--no-agents) no_agents=1 ;;
+		--update) update=1 ;;
 		--example)
 			[ $# -ge 2 ] || die "--example needs a name, e.g. --example cpu"
 			example=$2
@@ -1477,6 +1613,14 @@ cmd_init() {
 	[ -z "$gpu" ] || [ -n "$project" ] ||
 		die "--gpu goes with --project. Without --project, swan build adds GPU support to any app that uses SW_SHADER"
 
+	if [ -n "$update" ]; then
+		[ -z "$example$project$gpu$no_git" ] ||
+			die "--update is for a project that is set up already, and only goes with --no-agents"
+		[ -d "$dir" ] || die "$dir isn't a directory"
+		ROOT=$(cd "$dir" && pwd -P)
+		init_update
+		return
+	fi
 	mkdir -p "$dir"
 	ROOT=$(cd "$dir" && pwd -P)
 	basics_check
@@ -1528,6 +1672,7 @@ cmd_init() {
 		say "$(pretty "$ROOT") already has everything; nothing created"
 	fi
 	[ -z "$removed" ] || say "removed:$removed"
+	[ -z "$old" ] || say "from another version of swan:$old. To bring them up to date: swan init --update"
 	if [ -n "$LINKED" ]; then
 		say "using local swan at $(pretty "$LINKED") ($(checkout_desc "$LINKED"))"
 	else
@@ -1919,15 +2064,15 @@ EOF
 # match the project's swan.h. Adds to $created.
 init_gpu() {
 	if [ -e "$ROOT/swan-gpu" ]; then
-		note "kept your existing swan-gpu folder (delete it and run this again to update it)"
+		note "kept your existing swan-gpu folder (to update it: swan init --update)"
 	else
 		[ -n "$LIB" ] || not_installed
 		[ -f "$LIB/templates/gpu.mk" ] || die "$(pretty "$LIB") has no GPU support; update swan"
 		cmp -s "$LIB/swan.h" "$ROOT/swan.h" ||
-			die "this project's swan.h is from another version of swan, and the GPU files must match it. Delete swan.c, swan.h and swan-system.h and run this again to update them"
+			die "this project's swan.h is from another version of swan, and the GPU files must match it. Run swan init --update first"
 		rm -rf "$ROOT/swan-gpu.new"
 		mkdir "$ROOT/swan-gpu.new"
-		for f in gpu.mk shaders.py colors.slang shader-runtime.c shader-runtime.h shader-present.h; do
+		for f in $GPU_FILES; do
 			cp "$LIB/templates/$f" "$ROOT/swan-gpu.new/"
 		done
 		mv "$ROOT/swan-gpu.new" "$ROOT/swan-gpu"
@@ -1938,12 +2083,12 @@ init_gpu() {
 }
 
 # The project part of swan init --project. Keeps anything already there, so
-# running it again only fills in what's missing; to update the library,
-# delete swan.c and its headers and run it again. Adds to $created.
+# running it again only fills in what's missing; --update updates the library. Adds to
+# $created.
 init_project() {
 	root_uis
 	if [ -e "$ROOT/swan.c" ] || [ -e "$ROOT/swan.h" ] || [ -e "$ROOT/swan-system.h" ]; then
-		note "kept your existing swan library files (delete them and run this again to update them)"
+		note "kept your existing swan library files (to update them: swan init --update)"
 	else
 		[ -f "$LIB/swan.c" ] && [ -f "$LIB/swan.h" ] ||
 			die "$(pretty "$LIB") has no swan.c; reinstall swan with make install"
@@ -2028,6 +2173,7 @@ doctor | path | version)
 esac
 case $cmd in
 init) cmd_init "$@" ;;
+_prepare) cmd_prepare "$@" ;;
 run | shot) cmd_run "$@" ;;
 build) cmd_build "$@" ;;
 install) cmd_install "$@" ;;

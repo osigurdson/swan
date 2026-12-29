@@ -35,7 +35,7 @@ make >out 2>&1 || { cat out; exit 1; }
 if grep -q -e vulkan -e shaders.py out; then exit 1; fi
 
 # Swan's code style, which main.c is in. Formatting everything leaves the library alone.
-cmp "$repo/.clang-format" .clang-format
+sed '$d' .clang-format | cmp "$repo/.clang-format" -
 if command -v clang-format >/dev/null && [ "$(clang-format --version | sed 's/.*version \([0-9]*\).*/\1/')" -ge 18 ]; then
 	clang-format --dry-run --Werror main.c
 	cksum ./*.h swan.c swan-gpu/* >before
@@ -50,7 +50,7 @@ echo 'BasedOnStyle: GNU' >../styled/.clang-format
 [ ! -e ../styled/app/.clang-format ]
 grep -q 'kept your code style in .*styled/.clang-format' out
 "$swan" init ../plain >out 2>&1
-cmp "$repo/.clang-format" ../plain/.clang-format
+sed '$d' ../plain/.clang-format | cmp "$repo/.clang-format" -
 [ ! -e ../plain/.clang-format-ignore ]
 "$swan" init ../plain >out 2>&1
 if grep -q 'code style' out; then cat out; exit 1; fi

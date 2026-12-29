@@ -87,6 +87,10 @@ chmod 755 "$bindir/swan.new"
 mv "$bindir/swan.new" "$bindir/swan"
 
 say "installed swan $version: $bindir/swan and $dest"
+# Only for the user who will build with it, and never a reason to fail.
+if [ "$(id -u)" != 0 ] && [ -z "${SWAN_PREFIX:-}" ]; then
+	"$bindir/swan" _prepare "$dest" || true
+fi
 case ":$PATH:" in
 	*":$bindir:"*) ;;
 	*)
