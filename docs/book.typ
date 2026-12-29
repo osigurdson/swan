@@ -42,6 +42,9 @@ have a section for that yet but it is described in the README.md).]
 curl -fsSL https://osigurdson.github.io/swan/install.sh | sh
 ```
 
+The last part of the install compiles Swan itself, which takes some seconds. After that only your own
+apps are compiled.
+
 #lead[Then run swan doctor as shown below. If you are already using Wayland and have a
 C compiler / build-essentials, likely nothing will be needed. If anything is
 missing, swan doctor will let you know and provide you with the pacman /
@@ -186,6 +189,10 @@ file.]
 ```console
 $ swan run helloswan.c --watch
 ```
+
+So that this is fast, `--watch` leaves out the checks for mistakes with memory, such as reading past the end
+of an array. Plain `swan run` has them. If your app crashes with `--watch`, run it once without, or with
+`--watch --sanitize`, and the terminal shows the line where it went wrong.
 
 Leave it running, with helloswan.c open in your editor beside it. We will make three small edits to
 the `draw` function, one line at a time. The line to edit is highlighted.
@@ -1300,7 +1307,7 @@ top of your C file:
 SW_IMAGE(logo, "logo.png");
 ```
 
-Then use its name instead of a path:
+The file is looked for in your project's folder. Then use its name instead of a path:
 
 ```c
 sw_img(ui, logo, sw_s.w(12));

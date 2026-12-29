@@ -25,7 +25,11 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
   checkout (`.swan-local` points at `..`). List them in `EXAMPLES` in the Makefile. Only
   `CLI_EXAMPLES` ship with the CLI.
 - `showcase/`: larger standalone apps, listed in `SHOWCASE`.
-- `cli/`: the `swan` command, and `cli/templates/`. `cli/templates/AGENTS.md` is the guide that
+- `cli/`: the `swan` command, in C; `cli.h` says what each file is for. It uses libc and
+  `third_party/liburing`, nothing else. `cli/swan` is a small script for this checkout: it compiles the command
+  with `build.sh` when a source has changed, and runs it. Releases have static ones for x86_64 and aarch64.
+  `swan run --watch` builds without sanitizers, to be fast; `cache.c` compiles what all apps share, as part of
+  the install. `cli/templates/AGENTS.md` is the guide that
   `swan init` gives app folders. Keep it to what `swan.h` doesn't say. `tools/agents-guide.py`
   generates the folder and `--project` versions.
 - `cli/templates/shaders.py` turns each `SW_SHADER` block into C with slangc, and

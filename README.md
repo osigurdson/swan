@@ -39,7 +39,7 @@ controls, reading the system, drawing with shaders and installing your finished 
 curl -fsSL https://osigurdson.github.io/swan/install.sh | sh
 ```
 
-Then make your first app:
+This also compiles Swan once, so your first build only compiles your app. Then make that app:
 
 ```sh
 swan doctor                  # checks that you have what apps need to build
@@ -50,6 +50,9 @@ swan run helloswan --watch   # updates the window when you save helloswan.c
 
 Usually nothing is needed on Wayland desktops (Swan does not support X11). If something is missing, `swan doctor` gives you the
 command to install it.
+
+`--watch` builds without sanitizers, so that a change shows sooner. Plain `swan run` has them, and so does
+`swan run --watch --sanitize`.
 
 `swan init` also writes `AGENTS.md`, a short guide for coding agents, and `.clang-format`, Swan's code
 style, unless the folder already has one.
@@ -111,14 +114,16 @@ make test-shaders test-presentation  # shaders (needs slangc, Vulkan, ImageMagic
 make test-volume  # against a private PipeWire (needs pipewire-pulse, wireplumber, pactl and bwrap)
 make dist       # sources, header and starter for this version, in .build/dist/
 make package    # the release archive and SHA256SUMS in .build/release/
-make install    # the swan command and this version: ~/.local, or /usr/local as root
+make install    # the swan command and this version: ~/.local, or /usr/local as root; compiles what apps share
 make golden     # rewrite golden images after a deliberate visual change
 make format     # clang-format; format-check only reports
 make gallery    # refresh the screenshots with swan shot (needs libpulse-simple and ImageMagick)
 ```
 
-`make install` copies everything, so run it again after changing `cli/swan`, or use
-`cli/swan` directly. With `--watch`, saving a file in `src/` or `include/` rebuilds both the
+The `swan` command is C as well, in `cli/`. `cli/swan` compiles it when it has changed, and runs it.
+`make install` copies everything, so run it again after changing the command or the library, or use
+`cli/swan` directly. `make package` needs `aarch64-linux-gnu-gcc` for the ARM command, and leaves that one
+out without it. With `--watch`, saving a file in `src/` or `include/` rebuilds both the
 library and the app.
 
 ## Licences

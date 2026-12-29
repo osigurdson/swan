@@ -11,7 +11,7 @@ Each `NAME.c` here is a Wayland app built with swan, a small C11 library. Read `
   `--type 2+2 --key enter --click OK`: they are done in order, and a click finds its text.
 - `swan build` builds every app with warnings shown. Fix them all.
 - `swan run NAME` runs a debug build with sanitizers. It opens a window and blocks, so leave
-  running to the user.
+  running to the user. `--watch` leaves the sanitizers out, unless you add `--sanitize`.
 - More files in one app: `swan run NAME more.c`. A library: `/* swan-pkg: libname */` in the
   source.
 - For a desktop icon, make `NAME.svg` next to `NAME.c` to suit the app: a square viewBox, simple
