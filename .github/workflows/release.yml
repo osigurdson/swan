@@ -29,7 +29,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config python3 python3-venv \
             libwayland-dev libwayland-bin libxkbcommon-dev wayland-protocols \
-            libx11-data desktop-file-utils curl
+            libx11-data desktop-file-utils curl \
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user-static
 
       - name: Test
         run: |
@@ -37,8 +38,14 @@ jobs:
           make check
           sh tests/install-script.sh
 
+      # One swan command for each processor. The one for ARM runs under qemu here.
       - name: Package
-        run: make package
+        run: |
+          SWAN_RELEASE_ALL=1 make package
+          mkdir "$RUNNER_TEMP/release"
+          tar -xzf .build/release/swan-*-linux.tar.gz -C "$RUNNER_TEMP/release"
+          "$RUNNER_TEMP/release/swan-x86_64" version | grep -qx "swan CLI $SWAN_VERSION"
+          qemu-aarch64-static "$RUNNER_TEMP/release/swan-aarch64" version | grep -qx "swan CLI $SWAN_VERSION"
 
       - name: Publish the GitHub release
         env:
