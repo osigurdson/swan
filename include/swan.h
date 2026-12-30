@@ -792,12 +792,12 @@ void sw_key_end(sw_ui *ui);
  *             sw_label(ui, "Here is some more.");
  *     }
  *
- * It starts as 0. Call it anywhere in draw, as often as you like. Each one is
- * known by its type, the line it is on, and the div or sw_key around it. When
- * the same line runs again there, as in a loop or a function called twice, by
- * order too. So if the first of three goes away, the others each get the state
- * of the one before, even with a sw_div for each. Give items that can come, go
- * or move a key:
+ * It starts as 0. Call it anywhere in draw, as often as you like, also in an
+ * if: it needs no function or sw_div of its own. Each one is known by its type,
+ * the line it is on, and the div or sw_key around it. When the same line runs
+ * again there, as in a loop or a function called twice, by order too. So if the
+ * first of three goes away, the others each get the state of the one before,
+ * even with a sw_div for each. Give items that can come, go or move a key:
  *
  *     sw_key(ui, item->id)
  *         section(ui, item->name);

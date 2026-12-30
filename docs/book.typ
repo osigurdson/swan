@@ -205,47 +205,17 @@ mode, replace what is between the braces of `draw`, and save. Here is the first:
 A div is written as a block. Everything inside the braces is a child of that div, and a div stacks its
 children from top to bottom.
 
-The full list of styles is in Appendix~#num(<app:layout>).
-
-== Coming from Tailwind
-
-Tailwind is a popular way to style web pages with short class names, and Swan borrows its vocabulary.
-A style has the same name as its Tailwind class, with a dot or an underscore where Tailwind has a
-dash, and it means the same thing. If you haven't used Tailwind, don't worry: the rest of this chapter
-explains the layout styles one at a time.
-
-#columns-of(
-  (auto, auto),
-  heads: ([Tailwind], [Swan]),
-  breakable: true,
-  [`flex flex-col`], [nothing: it is the default],
-  [`flex flex-row`], [`sw_s.flex_row`],
-  [`grid grid-cols-3`], [`sw_s.grid_cols(3)`],
-  [`p-2`, `w-[70px]`], [`sw_s.p(2)`, `sw_s.w_px(70)`],
-  [`items-center`, `justify-between`], [`sw_s.items.center`, `sw_s.justify.between`],
-  [`flex-1`, `grow`], [`sw_s.flex_1`, `sw_s.grow(1)`],
-  [`text-lg`, `font-bold`], [`sw_s.text.lg`, `sw_s.font.bold`],
-  [`text-2xl`], [`sw_s.text._2xl`, since a C name can't start with a digit],
-  [`bg-base-200`, `text-primary`], [`sw_s.bg.base_200`, `sw_s.text.primary`],
-  [`min-w-10`, `max-w-[80px]`], [`sw_s.min_w(10)`, `sw_s.max_w_px(80)`],
-  [`rounded-l-xl`], [`sw_s.rounded_l.xl`],
-  [`hover:bg-primary`], [`sw_s.hover.bg.primary`],
-  [`overflow-y-auto`], [`sw_s.overflow_y_auto`],
-  [`absolute inset-0`], [`sw_s.absolute`, `sw_s.inset(0)`],
-  [`bg-base-100/50`], [`sw_s.bg.base_100`, `sw_s.bg_opacity(50)`],
-  [`truncate`], [`sw_s.truncate`, on a label],
-  [`sm:flex-row`], [`sw_sm(ui) ? sw_s.flex_row : sw_s.flex_col`],
-)
-
-There are two small differences to remember compared to HTML. A `sw_div` is always a flex or
-grid container, so you never write `flex` itself. And a `sw_div` starts with an 8 px gap
-between its children, where an HTML div starts with none.
+The names of the styles come from Tailwind, a popular way to style web pages. If you know it, you know most of them
+already, and Section~#num(<sec:tailwind>) shows the two side by side. If you don't, just read on. The full list is in
+Appendix~#num(<app:layout>).
 
 == Stacking and gaps
 
 A div stacks its children and puts 8 px of space between them. Here are three buttons:
 
 #step("stack")
+
+Without `sw_s.items.start`, each button would stretch to the full width.
 
 Add `sw_s.flex_row` and they go side by side instead:
 
@@ -255,7 +225,8 @@ Add `sw_s.flex_row` and they go side by side instead:
 
 #step("stack-gap-0", 2)
 
-Sizes in Swan count in units of 4 px, as in Tailwind. So a gap of 4 is 16 px:
+Sizes in Swan count in units of 4 px, as in Tailwind. That is about a millimeter on most screens, and it follows
+your desktop's scale. So a gap of 4 is 16 px:
 
 #step("stack-gap-4", 2)
 
@@ -275,7 +246,7 @@ Use `px` for just the left and right, and `py` for just the top and bottom:
 
 #step("box-px", 2, 3)
 
-`sw_s.rounded.md` rounds the corners:
+`sw_s.rounded.xl` rounds the corners:
 
 #step("box-rounded", 3)
 
@@ -284,12 +255,12 @@ top or bottom. That way boxes that touch can look like one, with round ends:
 
 #step("box-rounded-side", 3)
 
-A box is as wide as the space it is in. `sw_s.w_px(n)` gives it a width of its own, in pixels:
+A box is as wide as the space it is in. `sw_s.w(n)` gives it a width of its own, and `sw_s.h(n)` a height:
 
 #step("box-w", 3)
 
-There is also `sw_s.w(n)`, which counts in units of 4 px, and `h` and `h_px` do the
-same for the height.
+That is 30 units of 4 px, so 120 px. To give a size in pixels instead, add `_px`: `sw_s.w_px(120)` is the same
+width.
 
 == Stretching and lining up
 
@@ -388,6 +359,9 @@ nothing beside it moves, and one that is longer still gets the room it needs:
 
 #step("limit-min", 2)
 
+This is also the first `SW_STYLE`. It puts one or more styles in a variable, so that both numbers can use the same ones.
+More on that in Section~#num(<sec:bundles>).
+
 `sw_s.max_w(n)` is the other way around. The label is as wide as its text, but never wider than
 this. With `truncate`, a long title is cut there, although the window has room for more:
 
@@ -454,17 +428,12 @@ Items on a line share the height of the tallest. A grid suits tiles, swatches an
 every box should match. If the grid itself is taller than it needs to be, its lines share the rest, so a grid
 of buttons with `sw_s.grow(1)` fills the window.
 
-One child can take more than one place, as a wide 0 or a tall = does on a calculator.
-`sw_s.col_span(2)` covers two columns, and `sw_s.row_span(2)` two lines. The others fill the
-places that are left:
+A child can also take more than one place, like the tall = and the wide 0 on a calculator:
 
-```c
-sw_div(ui, sw_s.grid_cols(4), sw_s.grow(1)) {
-    ...
-    sw_btn(ui, "0", sw_s.col_span(2));
-    sw_btn(ui, "=", sw_s.row_span(2));
-}
-```
+#step("grid-span", 5, 6)
+
+There are three columns. 1, 2 and = fill the first line, and `sw_s.row_span(2)` makes = reach down into the second. That
+leaves two places there, and 0 takes both with `sw_s.col_span(2)`.
 
 When the children have different widths, such as a set of tags, use a row with `sw_s.flex_wrap`. What
 doesn't fit goes on to another line, as words do.
@@ -495,18 +464,27 @@ draws the card, or a macro that lists the styles:
 
 == Scrolling
 
-When there is more to show than the window has room for, the rest runs off the bottom. This inbox has
-twenty messages:
+Say that you have twenty messages, and room for only a few. `sw_s.max_h(n)` makes a div as tall as what is in it, but no
+taller than this:
 
-#step("scroll-none")
+#step("scroll-spill", 4)
 
-`sw_s.overflow_y_auto` makes a div scroll when its children don't fit. Give it
-`sw_s.flex_1` as well, so that it takes the height that is left in the window:
+That may not be what you expected. The blue box did stop at its limit, but the messages that don't fit are still drawn,
+past its end. This is how CSS works too: `max-height` sets the size of the box, and `overflow` says what happens to the
+rest. (`text.base_content` keeps the text light, so that you can see it outside the box.)
+
+Add `sw_s.overflow_y_auto`, and the div scrolls instead:
+
+#step("scroll-max", 4)
+
+Now the wheel, the touchpad and the scroll bar all work.
+
+Often a list should fill the window, whatever its size. Then use `sw_s.flex_1` in place of `max_h`, and the div takes the
+height that is left:
 
 #step("scroll", 3)
 
-Now the wheel, the touchpad and the scroll bar all work. The title is outside the scrolling div, so it
-stays put while the messages move.
+The title is outside the scrolling div, so it stays put while the messages move.
 
 == One thing over another <sec:layers>
 
@@ -527,58 +505,6 @@ solid, so that what is behind shows through. The text on it stays solid:
 
 Things are drawn in the order they are written, so put what goes on top last. Empty parts of a layer
 let clicks through to what is below, but a background, a button or a drawing doesn't.
-
-This is how to put buttons and labels over a shader, as in Chapter~#num(<chap:shaders>). When the shader
-moves, give what lies over it `sw_s.cache`, so that it isn't painted again for every frame.
-`sparks.c` in the showcase does that.
-
-== The window is a div too <sec:windowstyle>
-
-All this time, something has kept your widgets away from the edges of the window. The window is itself a
-div, with 8 px of padding. That suits most panels, but not a bar, which should reach the edges:
-
-#step("window-bar")
-
-Swan opens this div for you, so its styles go in `main`, next to the name and the size:
-
-```c
-sw_app app = {
-    .name = "bar",
-    .style = sw_s.p(0),
-    .draw = draw,
-};
-```
-
-#after("window-bar-2")[
-  The same `draw` now fills the window. If the window is at the top of the screen, that also
-  makes a button in it easier to hit: push the mouse all the way up, and you are on it. Nothing in the
-  padding can be clicked.
-]
-
-For more than one style, use `SW_STYLE(sw_s.p(0), sw_s.gap(0))`. The window takes padding, a gap,
-`flex_row`, `justify`, `items`, `bg` and `text`. Its size is still
-`.width` and `.height`.
-
-That is the size to start with. A tiling compositor, such as Hyprland or Sway, decides for itself, and may
-give a small calculator the whole screen, with keys the size of postcards. Say how large the app can
-usefully be, and it stays in the middle, with the wallpaper around it:
-
-```c
-sw_app app = {
-    .name = "calculator",
-    .width = 320,
-    .height = 460,
-    .max_width = 480,
-    .max_height = 720,
-    .draw = draw,
-};
-```
-
-Swan doesn't draw the space around it, or use memory for it. Leave one of them out for no limit in that
-direction.
-
-Make the `sw_app` inside `main`, as every example here does:
-`sw_s.p(0)` is a function call, which C doesn't allow in a `static` or global one.
 
 == Fitting the window <sec:responsive>
 
@@ -654,6 +580,49 @@ $ swan shot search --type cal --key enter --click Calgary
 
 A click finds the first button or other control with that text, or give it a place in the window, such as
 `40,120`.
+
+== The window is a div too <sec:windowstyle>
+
+All this time, something has kept your widgets away from the edges of the window. The window is itself a
+div, with 8 px of padding. That suits most apps.
+
+It doesn't suit a bar. Swan apps can also be _docked_: attached to a side of the screen, like the bar at the top of many
+desktops that shows the time and the battery. Chapter~#num(<chap:docks>) shows how to make one. A bar should reach the
+edges, and here the padding keeps it from them:
+
+#step("window-bar")
+
+Swan opens this div for you, so its styles go in `main`, next to the name and the size:
+
+```c
+sw_app app = {
+    .name = "bar",
+    .style = sw_s.p(0),
+    .draw = draw,
+};
+```
+
+#after("window-bar-2")[
+  The same `draw` now fills the window, from edge to edge.
+]
+
+For more than one style, use `SW_STYLE(sw_s.p(0), sw_s.gap(0))`. The window takes padding, a gap,
+`flex_row`, `justify`, `items`, `bg` and `text`. Its size is still
+`.width` and `.height`.
+
+That is the size to start with. A tiling compositor, such as Hyprland or Sway, decides for itself, and may
+give a small calculator the whole screen, with keys the size of postcards. Say how large the app can
+usefully be, and it stays in the middle of the wallpaper:
+
+```c
+sw_app app = {
+    .width = 320,
+    .height = 460,
+    .max_width = 480,
+    .max_height = 720,
+    .draw = draw,
+};
+```
 
 = Color and themes
 
@@ -999,8 +968,34 @@ for later.
 So which one should you use? If you would want to save it, or show it somewhere else, it belongs in your own
 struct. The volume does, and so does the town someone picked. Whether a section is open is for `sw_state`.
 
-Swan knows each state by the line it is on. With `--watch`, your struct starts again when you save the file, but
-`sw_state` keeps its value, unless you added or removed a line above it.
+=== The rules
+
+You can use `sw_state` for a long time without knowing these. They are for when something surprises you.
+
++ *Each line with a `sw_state` has its own state.* It doesn't need a function or a `sw_div` of its own. Skipping one
+  with an `if` does nothing to the others. (In React it would, which is why hooks can't go in an `if`.)
++ *When the same line runs more than once in a frame, Swan counts.* The first time gets one state, the second time
+  another. This is how the two towns above work: `place` is called from two lines, but its `sw_state` is on one. The
+  counting starts again in each `sw_div` and `sw_key`.
++ *When earlier ones can come, go or move, use `sw_key`.* Otherwise the counting goes wrong:
+
+  ```c
+  if (show_banff)
+      place(ui, "Banff");
+  place(ui, "Jasper"); /* the second, but the first without Banff */
+  ```
+
+  Hide Banff, and Jasper gets Banff's state. A `sw_key` around each one keeps them apart, and changes nothing about the
+  layout. Section~#num(<sec:keys>) shows how. A `sw_div` around each doesn't help, because Swan counts those too.
++ *State that a frame doesn't ask for is gone.* One frame is enough. That is why the pointer may not be kept: what it
+  points to may have been freed.
+
+Swan can't warn you when a key is missing, so think of it whenever a list can change. A list that only grows or
+shrinks at the end is fine without.
+
+Two more things to know. With `--watch`, your struct starts again when you save the file, but `sw_state` keeps its
+value, unless you added or removed a line above it. And in a control that you draw yourself, `sw_state` can belong to the
+drawing: see Appendix~#num(<app:controls>).
 
 == On or off
 
@@ -1102,7 +1097,7 @@ Others are written like `"ctrl+shift+f"`, `"f5"` and `"escape"`. A text field so
 keeps the keys it needs, such as letters and Ctrl+C. `showcase/editor.c` is a whole code editor made with a
 text area and shortcuts.
 
-== Controls in a list
+== Controls in a list <sec:keys>
 
 Controls can go in a loop. Here each town is a button:
 
@@ -1540,6 +1535,8 @@ Where nothing is drawn, clicks go to the window below.
 
 == Good to know
 
+- *Clicks at the very edge count.* Push the mouse all the way up and click, and you hit what is there. For that, give the
+  window `sw_s.p(0)`, and make what can be clicked as tall as the bar, with `sw_s.h_full`. `examples/bar.c` does both.
 - *The keyboard stays where it was.* Clicking a dock doesn't take the keyboard from the window you are typing
   in, unless the dock has a text field. So `sw_shortcut` does nothing in a dock without one.
 - *Choosing a monitor.* The compositor picks one. To choose it yourself, start the app with its name:
@@ -1616,7 +1613,7 @@ Settings are saved by name, so there is no version number to look after:
 
 This is for a handful of settings. Documents belong in files of their own, and passwords in neither.
 
-= Making it cheap: caching
+= Making it cheap: caching <chap:caching>
 
 #lead[Swan repaints only what changed, but a panel that updates ten times a second can still repaint a
 lot. For a part that rarely changes, give a div a version number.]
@@ -1878,6 +1875,9 @@ On a light theme `glow` goes from light to dark, so it still stands out.
   `sw_s.rounded.xl` rounds its corners.
   Without a size it is 300 wide and 150 high, like a canvas in a browser, and stretches to the width of its block.
   An app can have several, each with its own name.
+- *You can put controls over it.* Lay a div on top with `sw_s.absolute`, as in Section~#num(<sec:layers>), and put your
+  buttons and labels in that. When the shader moves, give the div `sw_s.cache` too, so that it isn't painted again for
+  every frame (Chapter~#num(<chap:caching>)). `sparks.c` in the showcase does that.
 - *It can have its own file.* Move the Slang code to `pond.slang`, and in the C file write this instead: \
   `SW_SHADER_FILE(pond, "pond.slang");` \
   It still ends up inside your app.
@@ -2053,6 +2053,9 @@ Width, height, limits on them, padding, gaps and insets use Tailwind 4 units of 
 `sw_s.w(20)` is 80 px. Append `_px` to any of them for pixels: `sw_s.w_px(70)` is
 70 px.
 
+Only styles count in units. Everywhere else, such as `.width` in `sw_app` and the sizes you give `sw_space`, a number
+is in pixels.
+
 == Vocabulary
 
 #columns-of(
@@ -2094,6 +2097,38 @@ Width, height, limits on them, padding, gaps and insets use Tailwind 4 units of 
 `SW_STYLE(...)` bundles styles under one name; see Section~#num(<sec:bundles>). `sw_spacer(ui)`
 is an empty child that takes the spare room in its row or column. `.style` in `sw_app` has
 styles for the window itself; see Section~#num(<sec:windowstyle>).
+
+== Coming from Tailwind <sec:tailwind>
+
+A style has the same name as its Tailwind class, with a dot or an underscore where Tailwind has a
+dash, and it means the same thing:
+
+#columns-of(
+  (auto, auto),
+  heads: ([Tailwind], [Swan]),
+  breakable: true,
+  [`flex flex-col`], [nothing: it is the default],
+  [`flex flex-row`], [`sw_s.flex_row`],
+  [`grid grid-cols-3`], [`sw_s.grid_cols(3)`],
+  [`p-2`, `w-[70px]`], [`sw_s.p(2)`, `sw_s.w_px(70)`],
+  [`items-center`, `justify-between`], [`sw_s.items.center`, `sw_s.justify.between`],
+  [`flex-1`, `grow`], [`sw_s.flex_1`, `sw_s.grow(1)`],
+  [`text-lg`, `font-bold`], [`sw_s.text.lg`, `sw_s.font.bold`],
+  [`text-2xl`], [`sw_s.text._2xl`, since a C name can't start with a digit],
+  [`bg-base-200`, `text-primary`], [`sw_s.bg.base_200`, `sw_s.text.primary`],
+  [`min-w-10`, `max-w-[80px]`], [`sw_s.min_w(10)`, `sw_s.max_w_px(80)`],
+  [`rounded-l-xl`], [`sw_s.rounded_l.xl`],
+  [`hover:bg-primary`], [`sw_s.hover.bg.primary`],
+  [`overflow-y-auto`], [`sw_s.overflow_y_auto`],
+  [`absolute inset-0`], [`sw_s.absolute`, `sw_s.inset(0)`],
+  [`bg-base-100/50`], [`sw_s.bg.base_100`, `sw_s.bg_opacity(50)`],
+  [`truncate`], [`sw_s.truncate`, on a label],
+  [`sm:flex-row`], [`sw_sm(ui) ? sw_s.flex_row : sw_s.flex_col`],
+)
+
+There are two small differences to remember compared to HTML. A `sw_div` is always a flex or
+grid container, so you never write `flex` itself. And a `sw_div` starts with an 8 px gap
+between its children, where an HTML div starts with none.
 
 == Window sizes
 
