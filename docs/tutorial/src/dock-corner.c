@@ -41,7 +41,7 @@ static void draw(sw_ui *ui, void *data) {
 static void start(sw_io *io, void *data) {
     (void)data;
     sw_dock(io, SW_DOCK_TOP_RIGHT);
-    sw_every(io, 1000, tick);
+    sw_io_every(io, 1000, tick);
 }
 
 int main(void) {

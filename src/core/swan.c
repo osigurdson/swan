@@ -1775,8 +1775,8 @@ static bool theme_touched(sw_io *io, void *data, ptrdiff_t n);
 static void watch_theme(struct app_run *run) {
     if (run->shared.system.fd >= 0) {
         run->theme_read =
-            sw_read(&run->io, run->shared.system.fd, run->theme_events,
-                    sizeof run->theme_events, theme_touched);
+            sw_io_read(&run->io, run->shared.system.fd, run->theme_events,
+                       sizeof run->theme_events, theme_touched);
     }
 }
 
@@ -1812,13 +1812,13 @@ static void follow_theme(struct app_run *run) {
 
     if (run->window.ui.theme != &system->theme) {
         if (system->fd >= 0) {
-            sw_cancel(&run->io, run->theme_read);
+            sw_io_cancel(&run->io, run->theme_read);
             system_theme_close(system);
             run->theme_at = 0;
         }
     } else if (run->theme_at && io_now() >= run->theme_at) {
         run->theme_at = 0;
-        sw_cancel(&run->io, run->theme_read);
+        sw_io_cancel(&run->io, run->theme_read);
         if (system_theme_reload(system)) {
             request_redraw(&run->window, CAUSE_THEME);
         }

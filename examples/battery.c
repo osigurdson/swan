@@ -139,11 +139,11 @@ static void draw(sw_ui *ui, void *data) {
 
 static void start(sw_io *io, void *data) {
     (void)data;
-    sw_every(io, 1000, read_clock);
+    sw_io_every(io, 1000, read_clock);
     /* The kernel reports the charger straight away. Not every battery
      * reports each percent, so check now and then too. */
-    sw_watch_devices(io, "power_supply", read_battery);
-    sw_every(io, 30000, read_battery);
+    sw_io_watch_devices(io, "power_supply", read_battery);
+    sw_io_every(io, 30000, read_battery);
 }
 
 int main(void) {

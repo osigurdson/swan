@@ -16,7 +16,7 @@ static bool got(sw_io *io, void *data, ptrdiff_t n) {
         return false; /* it ended, or failed */
     memcpy(p->text, p->buf, (size_t)n);
     p->text[n] = 0;
-    sw_read(io, p->fd, p->buf, sizeof p->buf, got);
+    sw_io_read(io, p->fd, p->buf, sizeof p->buf, got);
     return true;
 }
 
@@ -26,7 +26,7 @@ static void start(sw_io *io, void *data) {
     if (!command)
         return;
     p->fd = fileno(command);
-    sw_read(io, p->fd, p->buf, sizeof p->buf, got);
+    sw_io_read(io, p->fd, p->buf, sizeof p->buf, got);
 }
 
 static void draw(sw_ui *ui, void *data) {

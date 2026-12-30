@@ -80,7 +80,7 @@ static bool reopen(sw_io *io, void *data) {
 static void draw_once(sw_ui *ui, void *data) {
     if (!shown) {
         shown = (struct window *)((char *)ui - offsetof(struct window, ui));
-        sw_every(&shown->run->app_io, 400, reopen);
+        sw_io_every(&shown->run->app_io, 400, reopen);
     }
     draw(ui, data);
 }

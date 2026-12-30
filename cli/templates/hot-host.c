@@ -93,7 +93,7 @@ static void *run_main(void *data) {
 static int hot_close(struct hot_module *m, int status) {
     if (!m)
         return status;
-    /* While main's buffers are still there for sw_read. */
+    /* While main's buffers are still there for sw_io_read. */
     if (m->io)
         sw_io_close(m->io);
     if (m->app) {
@@ -374,7 +374,7 @@ static bool hot_changed(sw_io *io, void *data) {
 static void hot_start(sw_io *io, void *data) {
     struct hot_host *h = data;
     h->io = io;
-    if (!sw_watch(io, h->manifest, hot_changed))
+    if (!sw_io_watch(io, h->manifest, hot_changed))
         fprintf(stderr, "swan: hot reload: can't watch %s\n", h->manifest);
     start_module(h);
     /* A build can finish between main reading the manifest and the watch. */

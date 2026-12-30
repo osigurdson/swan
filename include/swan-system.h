@@ -76,7 +76,7 @@ bool sw_sys_read_temperature(float *celsius, const char *path);
 bool sw_sys_find_cpu_temperature(char *path, size_t size);
 
 /* The brightness of a laptop's screen. False if there is no backlight, as on a
- * desktop. sw_watch_devices(io, "backlight", fn) tells of changes. */
+ * desktop. sw_io_watch_devices(io, "backlight", fn) tells of changes. */
 bool sw_sys_read_brightness(float *percent);
 /* Ask systemd to change it, without waiting for an answer. At least 1, as 0
  * turns some screens off. False if it couldn't ask. */
@@ -105,13 +105,13 @@ bool sw_sys_read_battery(struct sw_sys_battery_info *battery);
  *       if (n <= 0)
  *         return false;
  *       sw_sys_read_volume(&s->volume);
- *       sw_read(io, s->sound, &s->news, sizeof s->news, volume_changed);
+ *       sw_io_read(io, s->sound, &s->news, sizeof s->news, volume_changed);
  *       return true;
  *     }
  *
  *     s->sound = sw_sys_open_volume();
  *     if (s->sound >= 0)
- *       sw_read(io, s->sound, &s->news, sizeof s->news, volume_changed);
+ *       sw_io_read(io, s->sound, &s->news, sizeof s->news, volume_changed);
  *
  * news is a uint64_t: the descriptor is an eventfd, and several changes come
  * as one. It stays open until the program ends, so don't close it. */

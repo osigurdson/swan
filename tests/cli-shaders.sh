@@ -246,7 +246,7 @@ static bool tick(sw_io *io, void *state) {
 }
 static void start(sw_io *io, void *data) {
     (void)data;
-    sw_every(io, 10, tick);
+    sw_io_every(io, 10, tick);
 }
 static void draw(sw_ui *ui, void *state) {
     struct push push = { 0.25f };

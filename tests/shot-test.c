@@ -15,7 +15,7 @@ static bool tick(sw_io *io, void *state) {
 
 static void start(sw_io *io, void *state) {
     (void)state;
-    assert(sw_every(io, 1000, tick));
+    assert(sw_io_every(io, 1000, tick));
 }
 
 static void draw(sw_ui *ui, void *state) {

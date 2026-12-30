@@ -135,7 +135,7 @@ void clipboard_open(struct clipboard *c) {
 static void stop_reading(struct clipboard *c) {
     if (c->fd < 0)
         return;
-    sw_cancel(c->io, c->read);
+    sw_io_cancel(c->io, c->read);
     close(c->fd);
     c->fd = -1;
 }
@@ -150,8 +150,8 @@ static bool read_more(struct clipboard *c) {
         c->incoming = more;
         c->room = room;
     }
-    c->read = sw_read(c->io, c->fd, c->incoming + c->received,
-                      c->room - c->received, c->pasted);
+    c->read = sw_io_read(c->io, c->fd, c->incoming + c->received,
+                         c->room - c->received, c->pasted);
     return c->read;
 }
 

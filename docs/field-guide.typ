@@ -121,10 +121,10 @@ for (int i = 0; i < count; i++)
 ```]
 #part[In `start`: time, files and settings][
 ```c
-sw_every(io, 1000, tick);          // each second
-sw_watch(io, "/tmp/notes", tick);  // when it changes
-sw_keep_int(io, "volume", &volume, 0, 100);
-sw_keep_bool(io, "on", &on);       // saved between runs
+sw_io_every(io, 1000, tick);          // each second
+sw_io_watch(io, "/tmp/notes", tick);  // when it changes
+sw_io_keep_int(io, "volume", &volume, 0, 100);
+sw_io_keep_bool(io, "on", &on);       // saved between runs
 sw_dock(io, SW_DOCK_TOP);          // a bar, not a window
 ```]
 #part[Linux, from `swan-system.h`][

@@ -29,7 +29,7 @@ struct state {
 };
 static void start(sw_io *io, void *data) {
     struct state *s = data;
-    sw_keep_int(io, "opened", &s->opened, 0, 1000);
+    sw_io_keep_int(io, "opened", &s->opened, 0, 1000);
     fprintf(stderr, "version 1 opened %d\n", s->opened);
     s->opened++;
 }

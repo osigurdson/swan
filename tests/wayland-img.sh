@@ -81,8 +81,8 @@ static bool changed(sw_io *io, void *data) {
 }
 static void start(sw_io *io, void *data) {
     (void)data;
-    sw_every(io, 16, tick);
-    sw_watch(io, "big.jpg", changed);
+    sw_io_every(io, 16, tick);
+    sw_io_watch(io, "big.jpg", changed);
 }
 static void draw(sw_ui *ui, void *data) {
     struct album *a = data;

@@ -23,7 +23,7 @@ static bool told(sw_io *io, void *data, ptrdiff_t n) {
     return true;
 }
 static void start(sw_io *io, void *data) {
-    sw_read(io, 0, data, 16, told);
+    sw_io_read(io, 0, data, 16, told);
 }
 static void draw(sw_ui *ui, void *data) {
     const sw_workspace *w;

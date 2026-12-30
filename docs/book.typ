@@ -1337,7 +1337,7 @@ $ ../cli/swan run components
 
 `draw` should only _show_ state. It must not read the clock, a file or a socket. That
 work belongs in callbacks. Swan calls your `start` function once, and `start` says what the
-app reacts to. Most apps need one line: `sw_every(io, 1000, tick)` calls `tick` before the
+app reacts to. Most apps need one line: `sw_io_every(io, 1000, tick)` calls `tick` before the
 first draw and then every 1000 milliseconds. `tick` reads the world into your state and returns
 `true` if anything changed.
 
@@ -1346,18 +1346,18 @@ idle bar costs close to nothing.
 
 Some things can tell you when they change, and then you don't need a timer:
 
-- `sw_watch(io, path, fn)` calls `fn` each time a file or folder changes.
-- `sw_watch_devices(io, "power_supply", fn)` calls `fn` when the kernel reports a
+- `sw_io_watch(io, path, fn)` calls `fn` each time a file or folder changes.
+- `sw_io_watch_devices(io, "power_supply", fn)` calls `fn` when the kernel reports a
   device added, removed or changed, such as a charger plugged in. Other names include `"usb"`,
   `"block"` and `"net"`.
-- `sw_read(io, fd, buf, len, fn)` reads from a pipe, socket or file without blocking, and
+- `sw_io_read(io, fd, buf, len, fn)` reads from a pipe, socket or file without blocking, and
   calls `fn` when the data is in `buf`. Call it again from `fn` for more.
 
 The kernel does not report changes in `/proc` and `/sys`, so CPU and memory readings
 still need a timer. A battery reports its charger at once but perhaps not every percent. So the battery
 example, `examples/battery.c`, watches the device and also checks every 30 seconds.
 
-Every call returns an id, and `sw_cancel(io, id)` stops it.
+Every call returns an id, and `sw_io_cancel(io, id)` stops it.
 Section~#num(<sec:uring>) shows how the waiting works.
 
 Callbacks are for looking at the world, not for moving things. Something that moves by its own rules, such as a
@@ -1422,7 +1422,7 @@ readings and for keeping the window responsive.
 An idle Swan app is asleep. It has to wake up when you move the mouse, when a timer is due, when a file
 changes and when a pipe has data, and it should use no CPU until then. Swan waits for all of these in one
 place, with a part of Linux called _io\_uring_. You never call it yourself, but knowing how it works
-explains the rules for `sw_read`.
+explains the rules for `sw_io_read`.
 
 #heading(level: 3, numbering: none)[Two queues]
 
@@ -1454,13 +1454,13 @@ These are the calls from the start of this chapter, and what is behind them:
 
 #columns-of(
   (auto, auto),
-  [`sw_every`], [no request: the next timer decides how long to sleep],
-  [`sw_read`], [a read from your file, pipe or socket],
-  [`sw_watch`], [a read from _inotify_, where the kernel reports changed files],
-  [`sw_watch_devices`], [a read from a _netlink_ socket, where it reports devices],
+  [`sw_io_every`], [no request: the next timer decides how long to sleep],
+  [`sw_io_read`], [a read from your file, pipe or socket],
+  [`sw_io_watch`], [a read from _inotify_, where the kernel reports changed files],
+  [`sw_io_watch_devices`], [a read from a _netlink_ socket, where it reports devices],
 )
 
-Pasting text uses `sw_read` too, so a slow program on the other end can't freeze your window.
+Pasting text uses `sw_io_read` too, so a slow program on the other end can't freeze your window.
 
 Your callbacks run one at a time, on the same thread as `draw` and never during it. So you don't need
 locks, but a callback that takes long still holds everything up. The readers in Swan Sys are ordinary
@@ -1478,10 +1478,10 @@ There is no timer. The app sleeps until `ping` prints something. Two rules follo
 - *Leave the buffer alone until the callback runs.* The kernel can write to it at any time before
   that, so it belongs in your state and not in a local variable of `start`. Here `got` copies the
   text out before it asks for more, because `draw` can run while the next read is waiting.
-- *One request, one result.* `sw_read` calls back once, so `got` asks again.
+- *One request, one result.* `sw_io_read` calls back once, so `got` asks again.
   When `n` is 0 the command has ended, and a negative `n` is an error.
 
-To stop early, keep the id that `sw_read` returns and pass it to `sw_cancel`. When that returns,
+To stop early, keep the id that `sw_io_read` returns and pass it to `sw_io_cancel`. When that returns,
 the kernel is done with the buffer, and you can free it and close the file.
 
 #heading(level: 3, numbering: none)[When it isn't there]
@@ -1557,9 +1557,9 @@ static const char *const formats[] = { "STD", "FIX", "SCI" };
 static void start(sw_io *io, void *data) {
     struct calc *c = data;
 
-    sw_keep_choice(io, "format", formats, 3, &c->prefs.format);
-    sw_keep_int(io, "places", &c->prefs.places, 0, 11);
-    sw_keep_bool(io, "radians", &c->prefs.radians);
+    sw_io_keep_choice(io, "format", formats, 3, &c->prefs.format);
+    sw_io_keep_int(io, "places", &c->prefs.places, 0, 11);
+    sw_io_keep_bool(io, "radians", &c->prefs.radians);
 }
 ```
 
@@ -1567,7 +1567,7 @@ Each call puts the saved value in the state at once. If there is none, or it doe
 `main` stays. After that, Swan notices when the value changes, wherever your code changes it, and
 saves it within about half a second. `draw` stays as it was, so
 `sw_tabs(ui, formats, 3, &c->prefs.format)` is all a setting needs on screen. There is also
-`sw_keep_text`, for what someone types.
+`sw_io_keep_text`, for what someone types.
 
 It is tidy to keep the settings in a struct of their own, inside the state. Then it is plain which part
 of the state is saved:
@@ -2434,7 +2434,7 @@ If the name changes or a counter goes down, the reader starts again and `ready` 
 == Volume
 
 PulseAudio and PipeWire tell Swan Sys when the volume changes, so there is nothing to ask for on a timer.
-`sw_sys_open_volume` returns a descriptor for `sw_read`, which has something to read after
+`sw_sys_open_volume` returns a descriptor for `sw_io_read`, which has something to read after
 each change. The callback then calls `sw_sys_read_volume`. The comment in `swan-system.h` has
 the code. `sw_sys_set_volume` and `sw_sys_set_muted` change it.
 
@@ -2453,7 +2453,7 @@ between scans.
 
 Swan runs callbacks on the UI thread, so a slow read can delay a click. Network mounts, disk scans and
 the process list are the usual suspects. Run those on a worker thread, and copy the latest finished
-snapshot into your state from a callback. For a pipe, a socket or a slow file, `sw_read` does
+snapshot into your state from a callback. For a pipe, a socket or a slow file, `sw_io_read` does
 the waiting for you.
 
 == What gets linked

@@ -45,7 +45,7 @@ int64_t io_now(void); /* monotonic ms */
 
 /* 0, or a negative errno. */
 int io_loop_open(struct io_loop *loop);
-/* Saves settings and cancels everything. No buffer passed to sw_read is used
+/* Saves settings and cancels everything. No buffer passed to sw_io_read is used
  * afterwards. */
 void io_loop_close(struct io_loop *loop);
 

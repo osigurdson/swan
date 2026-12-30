@@ -34,7 +34,7 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
   with a function that is one statement, put `// clang-format off` and `// clang-format on`.
 - For Linux metrics, include `swan-system.h` and use the `sw_sys_` prefix for functions
   and structs. Readers are synchronous. Keep slow ones off the UI thread. Only the volume tells
-  you when it changes, through a descriptor for `sw_read`.
+  you when it changes, through a descriptor for `sw_io_read`.
 - A bar at an edge of the screen, or something small in a corner, calls `sw_dock` in `start`. Keep what
   is under the mouse or open in `sw_state`, not in the app's state.
 - Bars get the workspaces and the active window's title from `swan.h`, on any compositor that has
@@ -46,8 +46,8 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
 ## Rules
 
 - `draw` only reads the state. Reading files, clocks and devices goes in callbacks that `start` sets
-  up: `sw_every` for clocks, `/proc` and `/sys`, `sw_watch` for files that change,
-  `sw_watch_devices` for chargers, USB and other hardware, and `sw_read` for pipes, sockets and slow
+  up: `sw_io_every` for clocks, `/proc` and `/sys`, `sw_io_watch` for files that change,
+  `sw_io_watch_devices` for chargers, USB and other hardware, and `sw_io_read` for pipes, sockets and slow
   files. Moving things goes in `step`; a shader that uses `f.time` moves by itself. All run on the
   UI thread, so none may block.
 - Leaving a `sw_div`, `sw_key` or `sw_clip` block with `return`, `break` or `goto` skips its
@@ -79,7 +79,7 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
   their panel `sw_s.cache(version)`, or it is painted again for every frame.
 - For a button that types into a `sw_input`, call `sw_input_insert(ui, text)` after the field. The
   field changes in the next frame, where `sw_input` returns true. Don't edit the buffer yourself.
-- To remember a setting, call `sw_keep_int` or one of its siblings in `start`, on a field that holds
+- To remember a setting, call `sw_io_keep_int` or one of its siblings in `start`, on a field that holds
   the default. Don't write files for this. Never give a saved name another meaning: use a new name.
 - Quit with `exit(0)`.
 - The font has ASCII, the letters of European languages (Latin, Greek and Cyrillic) and of

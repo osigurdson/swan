@@ -12,7 +12,7 @@ struct clipboard {
     const char *mime;
     char *copy, *incoming;
     size_t received, room;
-    int fd, read; /* the pipe, and the sw_read on it */
+    int fd, read; /* the pipe, and the sw_io_read on it */
     uint64_t target;
     bool many; /* does the target take more than one line? */
     sw_io *io; /* its state is the window */

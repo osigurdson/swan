@@ -1,4 +1,4 @@
-/* CPU usage sampled ten times a second (sw_every), drawn as a scrolling
+/* CPU usage sampled ten times a second (sw_io_every), drawn as a scrolling
  * graph. The graph is a custom component built from sw_space and sw_fill. */
 #include "swan-system.h"
 #include "swan.h"
@@ -63,7 +63,7 @@ static void draw(sw_ui *ui, void *data) {
 
 static void start(sw_io *io, void *data) {
     (void)data;
-    sw_every(io, 100, tick);
+    sw_io_every(io, 100, tick);
 }
 
 int main(void) {

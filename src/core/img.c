@@ -366,7 +366,7 @@ static bool img_tidy(sw_io *io, void *data) {
     int64_t oldest = INT64_MAX;
 
     if (!img_free(s, io_now() - IMG_KEEP, &oldest)) {
-        sw_cancel(io, s->timer);
+        sw_io_cancel(io, s->timer);
         s->timer = 0;
     }
     return false;
@@ -382,7 +382,7 @@ static void img_limit(struct image_store *s) {
         oldest = INT64_MAX;
     }
     if (idle && s->run && !s->timer)
-        s->timer = sw_every(&s->run->io, IMG_LOOK, img_tidy);
+        s->timer = sw_io_every(&s->run->io, IMG_LOOK, img_tidy);
 }
 
 /* Which to decode, and what to do with the result. */
@@ -460,8 +460,8 @@ static void img_start(struct image_store *s) {
         if (s->run && s->fd < 0)
             s->fd = s->job.tell = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
         if (s->fd >= 0)
-            s->read = sw_read(&s->run->io, s->fd, &s->event, sizeof s->event,
-                              img_done);
+            s->read = sw_io_read(&s->run->io, s->fd, &s->event, sizeof s->event,
+                                 img_done);
         if (s->read) {
             /* Signals are for the app's own thread. */
             sigset_t all, old;
@@ -472,7 +472,7 @@ static void img_start(struct image_store *s) {
         }
         if (!s->busy) {
             if (s->read)
-                sw_cancel(&s->run->io, s->read);
+                sw_io_cancel(&s->run->io, s->read);
             s->read = 0;
             img_decode(&s->job);
             img_finish(s);
@@ -610,8 +610,8 @@ static void img_close(sw_ui *ui) {
         s->job_copy->pixels = s->job.pixels;
     }
     if (s->run) {
-        sw_cancel(&s->run->io, s->read);
-        sw_cancel(&s->run->io, s->timer);
+        sw_io_cancel(&s->run->io, s->read);
+        sw_io_cancel(&s->run->io, s->timer);
     }
     if (s->fd >= 0)
         close(s->fd);

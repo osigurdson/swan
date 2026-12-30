@@ -220,7 +220,7 @@ typedef struct sw_app {
  *
  * SWAN_SHOT=out.png renders the initial content without Wayland or io_uring
  * and exits. It runs each timer SWAN_SHOT_TICKS times first, and doesn't wait
- * for sw_read or sw_watch. SWAN_SHOT_SCALE and SWAN_SHOT_TICKS default
+ * for sw_io_read or sw_io_watch. SWAN_SHOT_SCALE and SWAN_SHOT_TICKS default
  * to 1. SWAN_SHOT_TIME shows it after that many seconds, with their steps
  * done. SWAN_SHOT_SIZE is another size for the window, such as 760x440, up to
  * the app's max_width and max_height.
@@ -278,23 +278,24 @@ float sw_time(sw_ui *ui);
  *
  * Callbacks run on the thread that called sw_run, never during draw, so
  * they can change the state freely but shouldn't block. Return true to draw
- * again. Each call returns an id for sw_cancel, or 0 on failure. */
+ * again. Each call returns an id for sw_io_cancel, or 0 on failure. */
 
 /* Call fn before the next draw, then every ms milliseconds. */
-int sw_every(sw_io *io, int ms, bool (*fn)(sw_io *io, void *state));
+int sw_io_every(sw_io *io, int ms, bool (*fn)(sw_io *io, void *state));
 
 /* Read up to len bytes from a file, pipe or socket without blocking, then
  * call fn once. n is the number of bytes, 0 at the end, or a negative errno.
- * Call sw_read again from fn for more. Keep fd open and buf in place until
- * fn runs or sw_cancel returns. */
-int sw_read(sw_io *io, int fd, void *buf, size_t len,
-            bool (*fn)(sw_io *io, void *state, ptrdiff_t n));
+ * Call sw_io_read again from fn for more. Keep fd open and buf in place until
+ * fn runs or sw_io_cancel returns. */
+int sw_io_read(sw_io *io, int fd, void *buf, size_t len,
+               bool (*fn)(sw_io *io, void *state, ptrdiff_t n));
 
 /* Call fn each time the file at path is written, created, replaced or
  * deleted, or when an entry of the folder at path is. It isn't called for the
  * file as it is now. The kernel doesn't report changes in /proc and /sys: use
- * sw_watch_devices or sw_every for those. */
-int sw_watch(sw_io *io, const char *path, bool (*fn)(sw_io *io, void *state));
+ * sw_io_watch_devices or sw_io_every for those. */
+int sw_io_watch(sw_io *io, const char *path,
+                bool (*fn)(sw_io *io, void *state));
 
 /* Call fn each time the kernel reports a device added, removed or changed.
  * subsystem picks a kind, named as in /sys/class or /sys/bus: "power_supply"
@@ -302,14 +303,14 @@ int sw_watch(sw_io *io, const char *path, bool (*fn)(sw_io *io, void *state));
  * NULL for all. One action often reports several times, and fn also runs again
  * over the next 3 seconds because drivers can update their readings late. So
  * read what you show again and return true only if it differs. Some hardware
- * doesn't report every change, such as battery percent: add a slow sw_every
+ * doesn't report every change, such as battery percent: add a slow sw_io_every
  * for those. */
-int sw_watch_devices(sw_io *io, const char *subsystem,
-                     bool (*fn)(sw_io *io, void *state));
+int sw_io_watch_devices(sw_io *io, const char *subsystem,
+                        bool (*fn)(sw_io *io, void *state));
 
 /* Stop a timer, read or watch. Its callback isn't called again. Does nothing
  * if it already finished. */
-void sw_cancel(sw_io *io, int id);
+void sw_io_cancel(sw_io *io, int id);
 
 /* Settings.
  *
@@ -317,7 +318,7 @@ void sw_cancel(sw_io *io, int id);
  * the default. A saved value replaces it at once, and swan saves it whenever
  * the app changes it, so there is nothing more to do:
  *
- *     sw_keep_int(io, "volume", &s->volume, 0, 100);
+ *     sw_io_keep_int(io, "volume", &s->volume, 0, 100);
  *
  * Names are of letters, digits, _ and -. They are what is saved, so fields can
  * move, and settings can be added and removed. Give a setting a new name if
@@ -331,15 +332,15 @@ void sw_cancel(sw_io *io, int id);
  * still in its project folder, in .build/NAME.prefs.toml there.
  * SWAN_PREFS_FILE names another file, or if empty, none. SWAN_SHOT only reads
  * a file named that way, and never writes. */
-void sw_keep_bool(sw_io *io, const char *name, bool *value);
-void sw_keep_int(sw_io *io, const char *name, int *value, int min, int max);
+void sw_io_keep_bool(sw_io *io, const char *name, bool *value);
+void sw_io_keep_int(sw_io *io, const char *name, int *value, int min, int max);
 /* Text that sw_input can edit: capacity is the size of its array. */
-void sw_keep_text(sw_io *io, const char *name, char *text, size_t capacity);
+void sw_io_keep_text(sw_io *io, const char *name, char *text, size_t capacity);
 /* One of several choices, such as sw_tabs shows. It is saved as its text, so
  * choices can be added and reordered. If their labels may be translated or
  * reworded, pass other names here that stay the same. */
-void sw_keep_choice(sw_io *io, const char *name, const char *const *choices,
-                    int count, int *current);
+void sw_io_keep_choice(sw_io *io, const char *name, const char *const *choices,
+                       int count, int *current);
 
 /* Current window bounds in logical pixels, including root padding.
  * During initial measurement, dimensions that fit the content are zero.
@@ -996,8 +997,8 @@ bool sw_key_held(sw_ui *ui, const char *key);
  * file is printed once. The path "" is for no picture, and prints nothing.
  *
  * Each frame looks whether the file has changed. To have that frame when it
- * does, sw_watch it. In memory is only what is shown, 4 bytes for each pixel on
- * screen, and for 10 seconds after. Up to 64 million pixels and 128 MB.
+ * does, sw_io_watch it. In memory is only what is shown, 4 bytes for each pixel
+ * on screen, and for 10 seconds after. Up to 64 million pixels and 128 MB.
  *
  * An SVG is drawn for the size it is shown at, so it is sharp at any. Swan
  * draws its shapes, lines, colours and gradients, but not text, use, clip-path,

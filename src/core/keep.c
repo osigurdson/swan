@@ -851,18 +851,18 @@ static void keep_add(struct keep *k) {
     keep_take(k);
 }
 
-void sw_keep_bool(sw_io *io, const char *name, bool *value) {
-    struct keep *k = keep_new("sw_keep_bool", io, name, KEEP_BOOL, value);
+void sw_io_keep_bool(sw_io *io, const char *name, bool *value) {
+    struct keep *k = keep_new("sw_io_keep_bool", io, name, KEEP_BOOL, value);
 
     k->max = 1;
     keep_add(k);
 }
 
-void sw_keep_int(sw_io *io, const char *name, int *value, int min, int max) {
-    struct keep *k = keep_new("sw_keep_int", io, name, KEEP_INT, value);
+void sw_io_keep_int(sw_io *io, const char *name, int *value, int min, int max) {
+    struct keep *k = keep_new("sw_io_keep_int", io, name, KEEP_INT, value);
 
     if (*value < min || *value > max) {
-        keep_misuse("sw_keep_int", "\"%s\" is %d, which isn't from %d to %d",
+        keep_misuse("sw_io_keep_int", "\"%s\" is %d, which isn't from %d to %d",
                     name, *value, min, max);
     }
     k->min = min;
@@ -871,35 +871,36 @@ void sw_keep_int(sw_io *io, const char *name, int *value, int min, int max) {
     keep_add(k);
 }
 
-void sw_keep_text(sw_io *io, const char *name, char *text, size_t capacity) {
-    struct keep *k = keep_new("sw_keep_text", io, name, KEEP_TEXT, text);
+void sw_io_keep_text(sw_io *io, const char *name, char *text, size_t capacity) {
+    struct keep *k = keep_new("sw_io_keep_text", io, name, KEEP_TEXT, text);
 
     if (!memchr(text, 0, capacity)) {
-        keep_misuse("sw_keep_text", "\"%s\" has no NUL in its %zu bytes", name,
-                    capacity);
+        keep_misuse("sw_io_keep_text", "\"%s\" has no NUL in its %zu bytes",
+                    name, capacity);
     }
     k->capacity = capacity;
     keep_add(k);
 }
 
-void sw_keep_choice(sw_io *io, const char *name, const char *const *choices,
-                    int count, int *current) {
-    struct keep *k = keep_new("sw_keep_choice", io, name, KEEP_CHOICE, current);
+void sw_io_keep_choice(sw_io *io, const char *name, const char *const *choices,
+                       int count, int *current) {
+    struct keep *k =
+        keep_new("sw_io_keep_choice", io, name, KEEP_CHOICE, current);
 
     if (!choices || *current < 0 || *current >= count) {
-        keep_misuse("sw_keep_choice",
+        keep_misuse("sw_io_keep_choice",
                     "\"%s\" is choice %d of %d; they count from 0", name,
                     *current, count);
     }
     k->choices = calloc((size_t)count, sizeof *k->choices);
     for (int i = 0; i < count; i++) {
         if (!choices[i]) {
-            keep_misuse("sw_keep_choice",
+            keep_misuse("sw_io_keep_choice",
                         "\"%s\" has no text for choice %d of %d", name, i,
                         count);
         }
         if (!k->choices || !(k->choices[i] = strdup(choices[i]))) {
-            keep_misuse("sw_keep_choice", "out of memory");
+            keep_misuse("sw_io_keep_choice", "out of memory");
         }
     }
     k->max = count - 1;

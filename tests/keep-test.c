@@ -60,10 +60,10 @@ static struct state defaults(void) {
 }
 
 static void keep(sw_io *io, struct state *s) {
-    sw_keep_bool(io, "on", &s->on);
-    sw_keep_int(io, "places", &s->places, 0, 11);
-    sw_keep_choice(io, "format", formats, 3, &s->format);
-    sw_keep_text(io, "text", s->text, sizeof s->text);
+    sw_io_keep_bool(io, "on", &s->on);
+    sw_io_keep_int(io, "places", &s->places, 0, 11);
+    sw_io_keep_choice(io, "format", formats, 3, &s->format);
+    sw_io_keep_text(io, "text", s->text, sizeof s->text);
 }
 
 /* One run of an app: load, become to, and close. Returns what was loaded. */
@@ -198,7 +198,7 @@ static void test_merging(void) {
     struct io_loop loop = { 0 };
     sw_io io = { .loop = &loop };
     int format = 0;
-    sw_keep_choice(&io, "format", more, 4, &format);
+    sw_io_keep_choice(&io, "format", more, 4, &format);
     assert(format == 3);
     io_loop_close(&loop);
 
@@ -401,29 +401,29 @@ static void test_misuse(void) {
             assert(freopen("/dev/null", "w", stderr));
             switch (i) {
             case 0:
-                sw_keep_int(&io, "n", &n, 0, 2);
+                sw_io_keep_int(&io, "n", &n, 0, 2);
                 break;
             case 1:
-                sw_keep_int(&io, "a b", &n, 0, 5);
+                sw_io_keep_int(&io, "a b", &n, 0, 5);
                 break;
             case 2:
-                sw_keep_int(&io, "", &n, 0, 5);
+                sw_io_keep_int(&io, "", &n, 0, 5);
                 break;
             case 3:
-                sw_keep_choice(&io, "n", formats, 3, &n);
+                sw_io_keep_choice(&io, "n", formats, 3, &n);
                 break;
             case 4:
-                sw_keep_text(&io, "n", full, 2);
+                sw_io_keep_text(&io, "n", full, 2);
                 break;
             case 5: {
                 /* From an enum whose values have gaps. */
                 static const char *const gaps[] = { [0] = "a", [3] = "b" };
-                sw_keep_choice(&io, "n", gaps, 4, &n);
+                sw_io_keep_choice(&io, "n", gaps, 4, &n);
                 break;
             }
             case 6:
-                sw_keep_int(&io, "n", &n, 0, 5);
-                sw_keep_int(&io, "n", &n, 0, 5);
+                sw_io_keep_int(&io, "n", &n, 0, 5);
+                sw_io_keep_int(&io, "n", &n, 0, 5);
                 break;
             }
             _exit(0);
@@ -496,7 +496,7 @@ static void test_loop(void) {
     char *name = strdup("module");
     assert(scope && module && name);
     *module = 1;
-    sw_keep_int(scope, name, module, 0, 9);
+    sw_io_keep_int(scope, name, module, 0, 9);
     free(name);
     *module = 2;
     sw_io_close(scope);
@@ -505,7 +505,7 @@ static void test_loop(void) {
     turn(&loop, fds[0], 0);
     scope = sw_io_open(&io, NULL, NULL, NULL);
     assert(scope);
-    sw_keep_int(scope, "module", &more, 0, 9);
+    sw_io_keep_int(scope, "module", &more, 0, 9);
     assert(more == 2);
     io_loop_close(&loop);
     close(fds[0]);

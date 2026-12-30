@@ -644,7 +644,7 @@ static void bass(struct daw *daw, enum section s, const char *steps) {
 
 static void start(sw_io *io, void *data) {
     (void)data;
-    sw_every(io, 20, tick);
+    sw_io_every(io, 20, tick);
 }
 
 int main(void) {

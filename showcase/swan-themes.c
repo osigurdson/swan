@@ -1066,11 +1066,11 @@ static bool settings_changed(sw_io *io, void *data) {
 static void start(sw_io *io, void *data) {
     (void)data;
     char base[PATH_MAX], settings[PATH_MAX];
-    sw_every(io, 1000, look_again);
+    sw_io_every(io, 1000, look_again);
     /* Where dconf keeps what gsettings changes. */
     if (xdg_dir(base, "XDG_CONFIG_HOME", ".config") &&
         join(settings, "%s/dconf/user", base))
-        sw_watch(io, settings, settings_changed);
+        sw_io_watch(io, settings, settings_changed);
 }
 
 static const char usage[] =

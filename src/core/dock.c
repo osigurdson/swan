@@ -153,7 +153,7 @@ static bool dock_open_now(sw_io *io, void *data) {
 
     if (io_now() < d->open_at)
         return false;
-    sw_cancel(io, d->timer);
+    sw_io_cancel(io, d->timer);
     d->timer = 0;
     if (d->afresh) {
         d->afresh = false;
@@ -175,7 +175,7 @@ static void dock_open_in(struct app_run *run, int64_t ms) {
 
     d->open_at = io_now() + ms;
     if (!d->timer)
-        d->timer = sw_every(&run->io, DOCK_AGAIN / 2, dock_open_now);
+        d->timer = sw_io_every(&run->io, DOCK_AGAIN / 2, dock_open_now);
 }
 
 static void dock_configure(void *data, struct zwlr_layer_surface_v1 *layer,

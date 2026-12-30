@@ -30,7 +30,7 @@ static bool tick(sw_io *io, void *data) {
 }
 static void start(sw_io *io, void *data) {
     (void)data;
-    sw_every(io, 5, tick);
+    sw_io_every(io, 5, tick);
 }
 static void draw(sw_ui *ui, void *data) {
     struct pace *p = data;

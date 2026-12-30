@@ -46,7 +46,7 @@ static bool tick(sw_io *io, void *data) {
     s->ticks++;
     s->thread = pthread_self();
     if (s->id && s->ticks == 3) {
-        sw_cancel(io, s->id);
+        sw_io_cancel(io, s->id);
     }
     return s->ticks == 1;
 }
@@ -57,7 +57,7 @@ static bool got(sw_io *io, void *data, ptrdiff_t n) {
     s->reads++;
     s->n = n;
     if (n > 0) {
-        sw_read(io, s->fd, s->buf, sizeof s->buf, got);
+        sw_io_read(io, s->fd, s->buf, sizeof s->buf, got);
     }
     return n > 0;
 }
@@ -79,8 +79,8 @@ static void test_ticks(void) {
     struct state s = { 0 };
     sw_io io = { .loop = &headless, .state = &s };
 
-    assert(sw_every(&io, 60000, tick));
-    assert(sw_read(&io, 0, s.buf, sizeof s.buf, got));
+    assert(sw_io_every(&io, 60000, tick));
+    assert(sw_io_read(&io, 0, s.buf, sizeof s.buf, got));
     assert(io_tick(&headless) && s.ticks == 1);
     assert(!io_tick(&headless) && s.ticks == 2);
     assert(!s.reads);
@@ -93,7 +93,7 @@ static void test_timers(void) {
 
     /* The first call is due at once, the others on schedule. */
     int64_t start = io_now();
-    s.id = sw_every(&io, 20, tick);
+    s.id = sw_io_every(&io, 20, tick);
     assert(s.id && io_dispatch(&loop) && s.ticks == 1);
     assert(run(&s.ticks, 3, 5000));
     assert(io_now() - start >= 40);
@@ -108,7 +108,7 @@ static void test_reads(int flags) {
 
     assert(pipe2(fds, O_CLOEXEC | flags) == 0);
     s.fd = fds[0];
-    assert(sw_read(&io, s.fd, s.buf, sizeof s.buf, got));
+    assert(sw_io_read(&io, s.fd, s.buf, sizeof s.buf, got));
     assert(!run(&s.reads, 1, 30));
     assert(write(fds[1], "hello", 5) == 5);
     assert(run(&s.reads, 1, 5000) && s.n == 5);
@@ -120,9 +120,9 @@ static void test_reads(int flags) {
     /* Once cancelled, data goes to the next reader and buf is ours. */
     assert(pipe2(fds, O_CLOEXEC | flags) == 0);
     s = (struct state){ .fd = fds[0] };
-    int id = sw_read(&io, s.fd, s.buf, sizeof s.buf, got);
+    int id = sw_io_read(&io, s.fd, s.buf, sizeof s.buf, got);
     assert(!run(&s.reads, 1, 30));
-    sw_cancel(&io, id);
+    sw_io_cancel(&io, id);
     assert(!loop.ops && write(fds[1], "x", 1) == 1);
     assert(!run(&s.reads, 1, 30) && !s.buf[0]);
     close(fds[0]);
@@ -131,12 +131,12 @@ static void test_reads(int flags) {
     /* Files continue from their position, and errors arrive as -errno. */
     put("file", "abc");
     s = (struct state){ .fd = open("file", O_RDONLY | O_CLOEXEC) };
-    assert(sw_read(&io, s.fd, s.buf, sizeof s.buf, got));
+    assert(sw_io_read(&io, s.fd, s.buf, sizeof s.buf, got));
     assert(run(&s.reads, 2, 5000) && s.n == 0);
     assert(!memcmp(s.buf, "abc", 3));
     close(s.fd);
     s = (struct state){ .fd = -1 };
-    assert(sw_read(&io, s.fd, s.buf, sizeof s.buf, got));
+    assert(sw_io_read(&io, s.fd, s.buf, sizeof s.buf, got));
     assert(run(&s.reads, 1, 5000) && s.n == -EBADF);
 }
 
@@ -154,7 +154,7 @@ static void test_many(void) {
         assert(pipe2(fds[i], O_CLOEXEC) == 0);
         all[i].fd = fds[i][0];
         io[i] = (sw_io){ .loop = &loop, .state = &all[i] };
-        assert(sw_read(&io[i], all[i].fd, all[i].buf, 1, got));
+        assert(sw_io_read(&io[i], all[i].fd, all[i].buf, 1, got));
         assert(write(fds[i][1], "y", 1) == 1);
         close(fds[i][1]);
     }
@@ -176,9 +176,9 @@ static void test_watch(void) {
     struct state s = { 0 };
     sw_io io = { .loop = &loop, .state = &s };
 
-    assert(!sw_watch(&io, "missing/file", changed));
-    assert(!sw_watch(&io, "", changed));
-    int id = sw_watch(&io, "watched", changed);
+    assert(!sw_io_watch(&io, "missing/file", changed));
+    assert(!sw_io_watch(&io, "", changed));
+    int id = sw_io_watch(&io, "watched", changed);
     assert(id && !run(&s.changes, 1, 30));
     put("other", "1");
     assert(!run(&s.changes, 1, 60));
@@ -190,14 +190,14 @@ static void test_watch(void) {
     assert(rename("new", "watched") == 0); /* replaced */
     assert(run(&s.changes, before + 1, 5000));
     run(&s.changes, 1000, 30);
-    sw_cancel(&io, id);
+    sw_io_cancel(&io, id);
     before = s.changes;
     put("watched", "3");
     assert(!run(&s.changes, before + 1, 60) && !loop.ops);
 
     /* A folder reports any entry. */
     assert(mkdir("folder", 0700) == 0);
-    assert(sw_watch(&io, "folder", changed));
+    assert(sw_io_watch(&io, "folder", changed));
     put("folder/entry", "1");
     assert(run(&s.changes, before + 1, 5000));
     io_loop_close(&loop);
@@ -247,8 +247,8 @@ static int devices_child(void) {
         return 77;
     }
     assert(io_loop_open(&loop) == 0 && pipe2(display, O_CLOEXEC) == 0);
-    int id = sw_watch_devices(&io, "power_supply", changed);
-    assert(id && sw_watch_devices(&any_io, NULL, changed));
+    int id = sw_io_watch_devices(&io, "power_supply", changed);
+    assert(id && sw_io_watch_devices(&any_io, NULL, changed));
     assert(!run(&any.changes, 1, 30));
 
     send_event(fd, "power_supply");
@@ -273,7 +273,7 @@ static int devices_child(void) {
     send_event(fd, "power_supply");
     assert(run(&power.changes, before + 1, 5000));
 
-    sw_cancel(&io, id);
+    sw_io_cancel(&io, id);
     io_loop_close(&loop);
     close(fd);
     return 0;
@@ -323,9 +323,9 @@ static void test_scopes(void) {
     sw_io *scope = sw_io_open(&io, &inner, elsewhere, &calls);
 
     assert(scope && pipe2(fds, O_CLOEXEC) == 0);
-    int id = sw_every(&io, 10, tick);
-    assert(sw_every(scope, 10, tick));
-    assert(sw_read(scope, fds[0], inner.buf, sizeof inner.buf, got));
+    int id = sw_io_every(&io, 10, tick);
+    assert(sw_io_every(scope, 10, tick));
+    assert(sw_io_read(scope, fds[0], inner.buf, sizeof inner.buf, got));
     assert(run(&inner.ticks, 2, 5000) && calls >= 2);
     assert(!pthread_equal(inner.thread, pthread_self()));
     assert(pthread_equal(outer.thread, pthread_self()));
@@ -336,12 +336,12 @@ static void test_scopes(void) {
     assert(write(fds[1], "x", 1) == 1);
     assert(run(&outer.ticks, outer.ticks + 2, 5000));
     assert(inner.ticks == ticks && !inner.reads);
-    sw_cancel(&io, id);
+    sw_io_cancel(&io, id);
     assert(!loop.ops);
     close(fds[0]);
     close(fds[1]);
     /* Closing the loop frees an open scope and its events. */
-    assert(sw_every(sw_io_open(&io, &inner, NULL, NULL), 10, tick));
+    assert(sw_io_every(sw_io_open(&io, &inner, NULL, NULL), 10, tick));
 }
 
 static void test_display(void) {

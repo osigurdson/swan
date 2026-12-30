@@ -391,7 +391,7 @@ bool io_tick(struct io_loop *loop) {
 
 /* The public calls. */
 
-int sw_every(sw_io *io, int ms, bool (*fn)(sw_io *io, void *state)) {
+int sw_io_every(sw_io *io, int ms, bool (*fn)(sw_io *io, void *state)) {
     struct io_op *op = op_new(io, OP_TIMER, 0);
 
     if (!op) {
@@ -402,8 +402,8 @@ int sw_every(sw_io *io, int ms, bool (*fn)(sw_io *io, void *state)) {
     return op->id;
 }
 
-int sw_read(sw_io *io, int fd, void *buf, size_t len,
-            bool (*fn)(sw_io *io, void *state, ptrdiff_t n)) {
+int sw_io_read(sw_io *io, int fd, void *buf, size_t len,
+               bool (*fn)(sw_io *io, void *state, ptrdiff_t n)) {
     struct io_op *op = op_new(io, OP_READ, 0);
 
     if (!op) {
@@ -428,7 +428,8 @@ static bool watch_changed(const struct io_op *op) {
     return false;
 }
 
-int sw_watch(sw_io *io, const char *path, bool (*fn)(sw_io *io, void *state)) {
+int sw_io_watch(sw_io *io, const char *path,
+                bool (*fn)(sw_io *io, void *state)) {
     struct stat st;
     char *dir = *path ? strdup(path) : NULL, *name = NULL;
 
@@ -493,8 +494,8 @@ static bool device_changed(const struct io_op *op) {
     return false;
 }
 
-int sw_watch_devices(sw_io *io, const char *subsystem,
-                     bool (*fn)(sw_io *io, void *state)) {
+int sw_io_watch_devices(sw_io *io, const char *subsystem,
+                        bool (*fn)(sw_io *io, void *state)) {
     /* Group 1 is the kernel's own events; udev repeats them on group 2.
      * Only root can send to it, so the sender needs no check. */
     struct sockaddr_nl address = { .nl_family = AF_NETLINK, .nl_groups = 1 };
@@ -524,7 +525,7 @@ int sw_watch_devices(sw_io *io, const char *subsystem,
     return op->id;
 }
 
-void sw_cancel(sw_io *io, int id) {
+void sw_io_cancel(sw_io *io, int id) {
     for (struct io_op *op = io->loop->ops; op; op = op->next) {
         if (op->id == id && op->io == io) {
             op_cancel(io->loop, op);

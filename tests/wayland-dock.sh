@@ -33,13 +33,13 @@ static bool told(sw_io *io, void *data, ptrdiff_t n) {
         return false;
     d->line[n] = 0;
     sw_dock(io, atoi(d->line));
-    sw_read(io, 0, d->line, sizeof d->line - 1, told);
+    sw_io_read(io, 0, d->line, sizeof d->line - 1, told);
     return false;
 }
 static void start(sw_io *io, void *data) {
     struct dock *d = data;
     sw_dock(io, d->place);
-    sw_read(io, 0, d->line, sizeof d->line - 1, told);
+    sw_io_read(io, 0, d->line, sizeof d->line - 1, told);
 }
 static void draw(sw_ui *ui, void *data) {
     struct dock *d = data;

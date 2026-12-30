@@ -23,7 +23,7 @@ static bool tick(sw_io *io, void *p) {
 }
 static void start(sw_io *io, void *p) {
     assert(p == local);
-    sw_every(io, 1000, tick);
+    sw_io_every(io, 1000, tick);
 }
 #if LABEL == 2
 static bool step(void *p) {
@@ -93,12 +93,12 @@ struct sw_io {
 };
 static sw_io host, *module;
 static int opened;
-int sw_every(sw_io *io, int ms, event_fn fn) {
+int sw_io_every(sw_io *io, int ms, event_fn fn) {
     assert(io != &host && ms == 1000);
     io->timer = fn;
     return 1;
 }
-int sw_watch(sw_io *io, const char *path, event_fn fn) {
+int sw_io_watch(sw_io *io, const char *path, event_fn fn) {
     assert(io == &host && strstr(path, "/current"));
     io->watch = fn;
     return 1;
@@ -235,7 +235,7 @@ done
 cat > release.c <<'EOF'
 #include "swan.h"
 #include <assert.h>
-int sw_every(sw_io *io, int ms, bool (*fn)(sw_io *io, void *state)) {
+int sw_io_every(sw_io *io, int ms, bool (*fn)(sw_io *io, void *state)) {
     (void)io;
     (void)ms;
     (void)fn;
