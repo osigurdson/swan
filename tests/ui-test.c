@@ -1013,6 +1013,7 @@ static void max_w_misuse_draw(sw_ui *ui, void *data) {
         (void)data;                                                            \
         sw_input(ui, text, sizeof text, __VA_ARGS__);                          \
     }
+FIELD_MISUSE(field_debounce_draw, sw_s.debounce(-1))
 FIELD_MISUSE(field_gap_draw, sw_s.gap(1))
 FIELD_MISUSE(field_center_draw, sw_s.items.center)
 FIELD_MISUSE(field_disabled_draw, sw_s.disabled(true))
@@ -1037,13 +1038,14 @@ static void no_field_draw(sw_ui *ui, void *data) {
 
 static void test_misuse(void) {
     void (*const draws[])(sw_ui *, void *) = {
-        intent_draw,        sideways_draw,     truncate_btn_draw,
-        stepper_draw,       div_color_draw,    path_misuse_draw,
-        icon_label_draw,    inset_misuse_draw, opacity_misuse_draw,
-        hover_btn_draw,     round_btn_draw,    max_w_misuse_draw,
-        field_gap_draw,     field_center_draw, field_disabled_draw,
-        field_outline_draw, field_dotted_draw, textarea_right_draw,
-        btn_padding_draw,   no_field_draw,     span_misuse_draw,
+        intent_draw,         sideways_draw,     truncate_btn_draw,
+        stepper_draw,        div_color_draw,    path_misuse_draw,
+        icon_label_draw,     inset_misuse_draw, opacity_misuse_draw,
+        hover_btn_draw,      round_btn_draw,    max_w_misuse_draw,
+        field_gap_draw,      field_center_draw, field_disabled_draw,
+        field_outline_draw,  field_dotted_draw, textarea_right_draw,
+        btn_padding_draw,    no_field_draw,     span_misuse_draw,
+        field_debounce_draw,
     };
 
     for (size_t i = 0; i < sizeof draws / sizeof *draws; i++) {
@@ -1920,6 +1922,7 @@ static void test_identity(void) {
 
 struct fields {
     char text[2][12];
+    int debounce;
     bool changed[2], submitted[2], reverse, hide;
 };
 
@@ -1930,11 +1933,90 @@ static void fields_draw(sw_ui *ui, void *data) {
         if (f->hide && !k)
             continue;
         sw_key(ui, k) {
-            f->changed[k] =
-                sw_input(ui, f->text[k], sizeof f->text[k], sw_s.w(18));
+            f->changed[k] = sw_input(ui, f->text[k], sizeof f->text[k],
+                                     sw_s.w(18), sw_s.debounce(f->debounce));
             f->submitted[k] = sw_input_submitted(ui);
         }
     }
+}
+
+static void test_debounce(void) {
+    struct fields f = { .debounce = 300 };
+    sw_app app = { .draw = fields_draw, .state = &f };
+    sw_ui ui;
+    CHECK(ui_init(&ui, &app));
+    enum { W = 96, H = 100 };
+    ui.width = W;
+    ui.height = H;
+    uint32_t pixels[W * H];
+    ui_render(&ui, pixels, W, H);
+    ui_tab(&ui, false);
+    for (int i = 0; i < 4; i++) {
+        ui.frame_ms = i * 70;
+        ui_edit(&ui, (struct edit_event){ .text = { "swan"[i] } });
+        ui_render(&ui, pixels, W, H);
+        CHECK(!strncmp(f.text[0], "swan", i + 1));
+        CHECK(!f.changed[0] && ui.debounce_at == ui.frame_ms + 300);
+    }
+
+    /* Two fields with distinct deadlines, even across reordering and blur. */
+    ui_tab(&ui, false);
+    f.reverse = true;
+    ui.frame_ms = 260;
+    ui_edit(&ui, (struct edit_event){ .paste = strdup("a") });
+    ui_render(&ui, pixels, W, H);
+    CHECK(!strcmp(f.text[1], "a") && !f.changed[1] && ui.debounce_at == 510);
+    ui.frame_ms = 509;
+    ui_render(&ui, pixels, W, H);
+    CHECK(!f.changed[0] && !f.changed[1] && ui.debounce_at == 510);
+    ui.frame_ms++;
+    ui_render(&ui, pixels, W, H);
+    CHECK(f.changed[0] && !f.changed[1] && ui.acted && ui.debounce_at == 560);
+    ui_render(&ui, pixels, W, H);
+    CHECK(!f.changed[0] && !f.changed[1] && !ui.acted);
+
+    /* An edit at expiry takes precedence. Undo restarts the deadline. */
+    ui.frame_ms = 560;
+    ui_edit(&ui, (struct edit_event){ .text = "b" });
+    ui_render(&ui, pixels, W, H);
+    CHECK(!f.changed[1] && ui.debounce_at == 860);
+    ui.frame_ms = 600;
+    ui_edit(&ui, (struct edit_event){ .op = EDIT_UNDO });
+    ui_render(&ui, pixels, W, H);
+    CHECK(!strcmp(f.text[1], "a") && !f.changed[1] && ui.debounce_at == 900);
+
+    /* Enter flushes once. A submission on its own isn't an edit. */
+    ui_edit(&ui, (struct edit_event){ .op = EDIT_SUBMIT });
+    ui_render(&ui, pixels, W, H);
+    CHECK(f.changed[1] && f.submitted[1] && !ui.debounce_at);
+    ui_edit(&ui, (struct edit_event){ .op = EDIT_SUBMIT });
+    ui_render(&ui, pixels, W, H);
+    CHECK(!f.changed[1] && f.submitted[1]);
+    ui_edit(&ui, (struct edit_event){ .op = EDIT_BACKSPACE });
+    ui_render(&ui, pixels, W, H);
+    CHECK(!f.text[1][0] && f.changed[1] && !ui.debounce_at);
+
+    ui_tab(&ui, false);
+    ui_edit(&ui, (struct edit_event){ .text = "!" });
+    ui_render(&ui, pixels, W, H);
+    CHECK(!f.changed[0] && ui.debounce_at == 900);
+    ui.frame_ms = 900;
+    ui_edit(&ui, (struct edit_event){ .op = EDIT_SUBMIT });
+    ui_render(&ui, pixels, W, H);
+    CHECK(f.changed[0] && f.submitted[0] && !ui.debounce_at);
+
+    /* Removing the edited field drops its pending change. */
+    ui_edit(&ui, (struct edit_event){ .text = "!" });
+    ui_render(&ui, pixels, W, H);
+    CHECK(!f.changed[0] && ui.debounce_at == 1200);
+    f.hide = true;
+    ui_render(&ui, pixels, W, H);
+    CHECK(!ui.debounce_at);
+    f.hide = false;
+    ui.frame_ms = 1300;
+    ui_render(&ui, pixels, W, H);
+    CHECK(!f.changed[0] && !ui.debounce_at);
+    ui_free(&ui);
 }
 
 static bool copy_test(void *data, uint32_t serial, const char *text,
@@ -5218,6 +5300,7 @@ int main(int argc, char **argv) {
     test_disabled();
     test_identity();
     test_fields();
+    test_debounce();
     test_typing();
     test_field_styles();
     test_textarea();

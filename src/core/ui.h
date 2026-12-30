@@ -234,6 +234,8 @@ struct sw_ui {
     uint64_t drag_view;
     float drag_inset;
 
+    int64_t frame_ms;    /* monotonic clock at the start of the frame */
+    int64_t debounce_at; /* earliest pending sw_input change, 0 if none */
     uint64_t focus;
     int autofocus; /* 0 waiting, positive node index, -1 after first paint */
     struct editor editor, previous_editor;
