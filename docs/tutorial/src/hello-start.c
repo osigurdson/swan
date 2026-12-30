@@ -1,29 +1,24 @@
 #include "swan.h"
 #include <stdio.h>
 
-struct counter {
-    int clicks;
-};
-
 static void draw(sw_ui *ui, void *data) {
-    struct counter *c = data;
+    (void)data;
+    int *clicks = sw_state(ui, int);
     char btn_text[32];
 
-    snprintf(btn_text, sizeof btn_text, "Clicked %d", c->clicks);
+    snprintf(btn_text, sizeof btn_text, "Clicked %d", *clicks);
     sw_div(ui, sw_s.items.start) {
         sw_label(ui, "Hello, watch mode!");
         if (sw_btn(ui, btn_text)) {
-            c->clicks++;
+            *clicks += 1;
         }
     }
 }
 
 int main(void) {
-    struct counter counter = { .clicks = 0 };
     sw_app app = {
         .width = 240,
         .height = 160,
-        .state = &counter,
         .draw = draw,
     };
 

@@ -8,12 +8,12 @@
 /* The compiler's first error for hello-error.c, which the book shows beside
  * this figure. That file must not compile, so it isn't in src/. */
 static char message[] =
-    "!helloswan.c:15:19: error: incompatible types when initializing "
+    "!helloswan.c:12:19: error: incompatible types when initializing "
     "type 'float' using type 'char *'";
 
 static void base(sw_ui *ui, void *data) {
     (void)data;
-    sw_div(ui, sw_s.items.start) {
+    sw_div(ui, sw_s.items.end) {
         sw_label(ui, "Hello, watch mode!");
         sw_btn(ui, "Clicked 0");
     }

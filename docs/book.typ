@@ -33,10 +33,9 @@ looking app without much effort.
 == What you need
 
 #lead[Swan only works with Linux / Wayland, so you will need a machine running that.
-A C compiler and a few libraries are required (libwayland-dev, libxkbcommon, etc).
+Building apps needs a C compiler, pkg-config and a few packages for Wayland development. Finished apps need nothing extra installed on modern Wayland desktops and can be distributed as a single file.
 The easiest way to get going is to install the Swan CLI (shown below). Building
-from source is also straight forward and described in section (TBD - we don't
-have a section for that yet but it is described in the README.md).]
+from source is also straightforward and described in the README.md on the GitHub landing page.]
 
 ```console
 curl -fsSL https://osigurdson.github.io/swan/install.sh | sh
@@ -45,10 +44,7 @@ curl -fsSL https://osigurdson.github.io/swan/install.sh | sh
 The last part of the install compiles Swan itself, which takes some seconds. After that only your own
 apps are compiled.
 
-#lead[Then run swan doctor as shown below. If you are already using Wayland and have a
-C compiler / build-essentials, likely nothing will be needed. If anything is
-missing, swan doctor will let you know and provide you with the pacman /
-apt command to install what's needed. Run swan doctor again to verify.]
+#lead[Then run swan doctor as shown below. If anything is missing, swan doctor will let you know and provide you with the pacman / apt command to install what's needed. Run swan doctor again to verify. Note that more advanced apps using shaders require a few additional dev dependencies - Swan lists these as well.]
 
 ```console
 $ swan doctor
@@ -64,9 +60,7 @@ Everything Swan needs is installed. Happy Swaning!
 
 #lead[Use the swan command to create and run a project as shown below. This creates a
 new swan project in a helloswan folder with a starter helloswan.c file. Build and run
-the starter app as shown below. The resulting executable is stand-alone and
-doesn't require the swan CLI or tooling. Your app will run on modern Linux Wayland
-desktop.]
+the starter app as shown below. It will run on any modern Linux Wayland desktop. See Appendix~#num(<app:needs>) for details.]
 
 ```console
 $ swan init helloswan
@@ -77,7 +71,7 @@ $ ./helloswan
 
 #shot("hello", 720)[`helloswan.c` running in its window]
 
-That's it! You've built your first Swan app. Close it and we will dig into the
+That's it! You've built your first Swan app. It's a single binary that you can copy to (nearly) any Wayland machine and run - you do not need Swan to run it. Close it and we will dig into the
 code in the next section.
 
 = Hello, Swan!
@@ -89,29 +83,24 @@ text editor.]
 #include "swan.h"
 #include <stdio.h>
 
-struct counter {
-    int clicks;
-};
-
 static void draw(sw_ui *ui, void *data) {
-    struct counter *c = data;
+    (void)data;
+    int *clicks = sw_state(ui, int);
     char btn_text[32];
 
-    snprintf(btn_text, sizeof btn_text, "Clicked %d", c->clicks);
+    snprintf(btn_text, sizeof btn_text, "Clicked %d", *clicks);
     sw_div(ui, sw_s.items.center) {
         sw_label(ui, "Hello, Swan!");
         if (sw_btn(ui, btn_text)) {
-            c->clicks++;
+            *clicks += 1;
         }
     }
 }
 
 int main(void) {
-    struct counter counter = { .clicks = 0 };
     sw_app app = {
         .width = 240,
         .height = 160,
-        .state = &counter,
         .draw = draw,
     };
 
@@ -119,48 +108,23 @@ int main(void) {
 }
 ```
 
-#lead[First of all, let's look at the application state. In this case, it is the
-counter struct. This is maintaining the number of clicks that the button received.]
+#lead[First of all, let's look at the state. In this case, it is a single number: how many clicks the button
+received.]
 
 ```c
-struct counter {
-    int clicks;
-};
+    int *clicks = sw_state(ui, int);
 ```
 
-The app declares and owns the state in main and passes a reference to our swan
-app below:
+`sw_state` gives you a place to keep an `int`, which starts at zero. You get a pointer to it, so read and change the
+number with `*clicks`. If you know React, this is like `useState`, and it is used primarily to manage UI state. More on
+state in Section~#num(<sec:state>).
 
-```c
-int main(void) {
-    struct counter counter = { .clicks = 0 };
-    sw_app app = {
-        ...
-        .state = &counter, /* State passed to Swan here */
-        ...
-    };
-    ...
-```
-
-The state is then passed into the draw function as \*data. Cast that to your
-application state struct to use it as shown below:
-
-```c
-static void draw(sw_ui *ui, void *data) {
-    struct counter *c = data;
-    char btn_text[32];
-
-    snprintf(btn_text, sizeof btn_text, "Clicked %d", c->clicks);
-    ...
-}
-```
+The `data` argument in `draw` is used to manage application state (more on this in
+Chapter~#num(<chap:interacting>)). We don't need it yet, and `(void)data;` tells the compiler so.
 
 Swan calls the draw function when the application needs to be re-drawn. This can
 happen on keyboard / mouse events and also when the app receives new data using
 a timer or another event (more on those later!).
-
-Not everything has to be in this struct. If you know `useState` from React, there is something like it for
-what only one part of the window needs: `sw_state`, in Section~#num(<sec:state>).
 
 Finally, we lay out the label and button using a `sw_div`. If you've used HTML and Tailwind
 this should be familiar. If not, know that a div is a box that holds other things, and that it stacks
@@ -175,7 +139,7 @@ completion to see them. More on layout in Chapter~#num(<chap:layout>).]
     sw_div(ui, sw_s.items.center) {
         sw_label(ui, "Hello, Swan!");
         if (sw_btn(ui, btn_text)) {
-            c->clicks++;
+            *clicks += 1;
         }
     }
 ```
@@ -190,43 +154,42 @@ file.]
 $ swan run helloswan.c --watch
 ```
 
-So that this is fast, `--watch` leaves out the checks for mistakes with memory, such as reading past the end
-of an array. Plain `swan run` has them. If your app crashes with `--watch`, run it once without, or with
-`--watch --sanitize`, and the terminal shows the line where it went wrong.
-
-Leave it running, with helloswan.c open in your editor beside it. We will make three small edits to
+Leave it running, with helloswan.c open in your editor beside it. We will make four small edits to
 the `draw` function, one line at a time. The line to edit is highlighted.
 
 #heading(level: 3, numbering: none)[1\. Change the text]
 
 #lead[Give the label a new message and save the file. The window updates right away.]
 
-#edit("tutorial/src/hello-edit.c", 13, 18, 14, 720, "hello-edit")
+#edit("tutorial/src/hello-edit.c", 10, 15, 11, 720, "hello-edit")
 
-#heading(level: 3, numbering: none)[2\. Move everything to the left]
+#heading(level: 3, numbering: none)[2\. Everybody move to the left]
 
 #lead[Change `center` to `start` and save. The label and the button move to the left (more on
 layout in the next chapter).]
 
-#edit("tutorial/src/hello-start.c", 13, 18, 13, 720, "hello-start")
+#edit("tutorial/src/hello-start.c", 10, 15, 10, 720, "hello-start")
 
-#heading(level: 3, numbering: none)[3\. Dealing with errors]
+#heading(level: 3, numbering: none)[3\. Everybody move to the right]
 
-Everyone makes typos. In watch mode you don't have to go looking for them: when your code doesn't
-compile, the compiler's message appears right in the app's window.
+#lead[You know what to do. Change `start` to `end` and save.]
+
+#edit("tutorial/src/hello-end.c", 10, 15, 10, 720, "hello-end")
+
+#heading(level: 3, numbering: none)[4\. Dealing with errors]
+
+This is mostly for other people, as you probably don't make any typos. But, if you do, watch mode will highlight them in the UI you are working in so you don't have to go looking for them.
 
 #lead[To see this for yourself, break the app on purpose. Add the highlighted line, which tries to store
 text in a number, and save.]
 
-#edit("tutorial/hello-error.c", 13, 19, 15, 720, "hello-error")
+#edit("tutorial/hello-error.c", 10, 16, 12, 720, "hello-error")
 
-The message starts with the place to look, line 15 of helloswan.c, and then says what is wrong. The
+The message starts with the place to look, line 12 of helloswan.c, and then says what is wrong. The
 last version that worked is still there behind it. Delete the line and save again, and the message
 goes away.
 
-You probably don't need a button counter in your app menu. But when you make something you do want to
-keep, getting it there is one command, `swan install add` and its name. More on that in
-Chapter~#num(<chap:install>).
+When you build something you'd like to keep, `swan install add` puts it in your app menu, next to your other apps. We'll hold off for now, as few people need a counter that badly. More on this in Chapter~#num(<chap:install>).
 
 = Layout Basics <chap:layout>
 
@@ -939,8 +902,9 @@ A control is something people can use, such as a button. This chapter goes throu
 too: buttons, checkboxes, radio buttons, sliders, progress bars and text fields. They all work in the same way,
 so once you know the button, you know most of it.
 
-The examples need a few more things to remember. Add them to the struct at the top of your file, and give
-`volume` a starting value in `main`. The rest start at zero:
+The examples have more to remember than one number, and most apps want to use such things in more than one place, or
+save them. So they keep them in a struct of their own. Put it at the top of your file, and make one in `main`, where
+`volume` gets a starting value. The rest start at zero:
 
 ```c
 struct counter {
@@ -955,7 +919,16 @@ struct counter {
 
 /* ...and in main: */
 struct counter counter = { .volume = 40 };
+sw_app app = {
+    .width = 240,
+    .height = 160,
+    .state = &counter, /* passed to draw, as data */
+    .draw = draw,
+};
 ```
+
+Swan hands `.state` to `draw` as `data`. It is a `void *`, as Swan doesn't know your struct, so `draw` starts by
+giving it its type back: `struct counter *c = data;`. The `(void)data;` from before can go.
 
 == Was it clicked?
 
@@ -1683,7 +1656,7 @@ the details may change.
 
 Shaders need a few more tools than the rest of Swan. `swan doctor` lists them under "Shaders", and
 gives you the command to install what is missing. You also need a GPU with a Vulkan driver, which most Linux
-desktops already have.
+desktops already have. Appendix~#num(<app:needs>) has the whole list.
 
 == Your first shader
 
@@ -2530,6 +2503,78 @@ Running `swan init --project` again only fills in what is missing. It keeps your
 headers and Makefile. To update the library, run `swan init --update`. It replaces `swan.c`, the headers and
 the shader files, but not the Makefile. If git doesn't have the old ones, it keeps them, as `swan.c.old`
 and so on.
+
+= What Swan needs <app:needs>
+
+A finished app is one file. Swan, its font and everything else of its own are inside. What it takes from the
+computer it runs on is this:
+
+- *A Wayland desktop*, such as GNOME, KDE Plasma, Sway or Hyprland.
+- *Linux 5.11 or later*, from 2021, with io\_uring allowed (Section~#num(<sec:uring>)).
+- *Three libraries*: the C library glibc, `libwayland-client` and `libxkbcommon`. The desktop itself uses them, so they
+  are already there.
+
+That is what this book means by a modern Linux Wayland desktop. To build apps you need a little more.
+
+== The whole list
+
+The last three columns say whether it is part of the desktop you get by default: Ubuntu 24.04, Fedora
+Workstation 45, and on Arch, which has no default, what GNOME and Plasma bring along.
+
+#columns-of(
+  (1fr, auto, auto, auto, auto, auto),
+  heads: ([], [Build], [Run], [Arch], [Ubuntu], [Fedora]),
+  [*Every app*], [], [], [], [], [],
+  [glibc], [✓], [✓], [yes], [yes], [yes],
+  [`libwayland-client`], [✓], [✓], [yes], [yes], [yes],
+  [`libxkbcommon`], [✓], [✓], [yes], [yes], [yes],
+  [The headers of those two], [✓], [], [yes], [no], [no],
+  [A C compiler], [✓], [], [no], [no], [no],
+  [pkg-config], [✓], [], [no], [no], [yes],
+  [*Volume and brightness*], [], [], [], [], [],
+  [`libpulse`, for the volume], [], [✓], [yes], [yes], [yes],
+  [`libsystemd`, to set the brightness], [], [✓], [yes], [yes], [yes],
+  [*Shaders*], [], [], [], [], [],
+  [The Vulkan loader, `libvulkan`], [✓], [✓], [yes], [yes], [yes],
+  [A Vulkan driver for the GPU], [], [✓], [no], [yes], [yes],
+  [The Vulkan headers], [✓], [], [no], [no], [no],
+  [`slangc`, the shader compiler], [✓], [], [no], [no], [no],
+  [Python 3], [✓], [], [yes], [yes], [yes],
+)
+
+On Arch the headers come with the libraries. An app loads `libpulse` and `libsystemd` when it first needs them, so it
+also runs where they are missing.
+
+== Installing what is missing
+
+`swan doctor` checks the list and gives you the command. For apps without shaders it comes down to this:
+
+```console
+Arch:            sudo pacman -S --needed base-devel wayland libxkbcommon
+Debian, Ubuntu:  sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev
+Fedora:          sudo dnf install gcc pkgconf-pkg-config wayland-devel libxkbcommon-devel
+```
+
+== Checking the kernel
+
+An app that can't use io\_uring stops at once and says so in the terminal. These two commands show why. The first gives
+the version of the kernel, and the second whether io\_uring is allowed:
+
+```console
+$ uname -r
+$ cat /proc/sys/kernel/io_uring_disabled
+```
+
+The version has to be 5.11 or later. The second command should say 0. A 1 means that only some users may use io\_uring,
+and a 2 that nobody may, which is how some hardened systems are set up. Before Linux 6.6 there is no such file, and
+nothing to turn off. Containers often block io\_uring in a way of their own, which doesn't show here.
+
+== Giving your app to others
+
+Copy the file, and it runs. There is one thing to know: an app needs a glibc at least as new as the parts of it that
+it was built with. An app built on this month's Arch may not start on an Ubuntu from two years ago, while the other way
+around is fine. So build on the oldest system you want to support. The processor has to be of the same kind too, such as
+x86\_64. `ldd ./helloswan` lists the libraries that an app is linked to.
 
 = The AGENTS.md file <app:agents>
 
