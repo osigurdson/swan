@@ -4628,6 +4628,41 @@ static void test_kept(void) {
     ui_free(&ui);
 }
 
+/* Each item ends with a drawing that is still open when the next begins. */
+static void spaced_draw(sw_ui *ui, void *data) {
+    struct kept_state *s = data;
+    for (int i = 0; i < 3; i++) {
+        if (i == 1 && s->hidden)
+            continue;
+        sw_key(ui, i) {
+            int *n = sw_state(ui, int);
+            if (!*n)
+                *n = 10 * ++s->number;
+            s->counts[i] = *n;
+            sw_space(ui, 4, 4);
+        }
+    }
+}
+
+static void test_kept_spaces(void) {
+    struct kept_state s = { 0 };
+    sw_app app = {
+        .draw = spaced_draw,
+        .state = &s,
+        .width = 144,
+        .height = 112,
+    };
+    sw_ui ui;
+    uint32_t pixels[144 * 112];
+    CHECK(ui_init(&ui, &app));
+    settle(&ui, pixels);
+    CHECK(s.counts[0] == 10 && s.counts[1] == 20 && s.counts[2] == 30);
+    s.hidden = true;
+    settle(&ui, pixels);
+    CHECK(s.counts[0] == 10 && s.counts[2] == 30 && ui.memory_count == 2);
+    ui_free(&ui);
+}
+
 struct control_state {
     bool box, toggle, open, off, cached;
     int radio, tab, steps, changes;
@@ -5286,6 +5321,7 @@ int main(int argc, char **argv) {
     test_reorder();
     test_made();
     test_kept();
+    test_kept_spaces();
     test_state_section();
     test_state_places();
     test_state_items();

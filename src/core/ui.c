@@ -895,6 +895,9 @@ void sw_key_begin(sw_ui *ui, uint64_t key) {
     check_frame(ui, "sw_key");
     if (ui->depth == UI_MAX_DEPTH)
         misuse("sw_key", "too many nested scopes");
+    /* A sw_space in an earlier key has no claim on the state in this one. */
+    if (ui->draw_depth > ui->depth)
+        ui->draw_depth = ui->depth;
     /* Keep appending children to the same layout parent. */
     ui->stack[ui->depth] = ui->stack[ui->depth - 1];
     ui->scope[ui->depth] =
