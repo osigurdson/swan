@@ -40,7 +40,7 @@ PROTOCOL_HEADERS := $(PROTOCOLS:%=$(GEN)/%-client-protocol.h)
 PROTOCOL_OBJECTS := $(PROTOCOLS:%=$(OBJ)/%-protocol.o)
 
 LIB := $(BUILD)/libswan.a
-SOURCES := src/core/channel.c src/core/swan.c src/core/dock.c src/core/io.c src/core/keep.c src/core/surface.c src/core/img.c src/core/picture.c src/core/svg.c src/core/desktop.c src/core/shot.c src/core/clipboard.c src/core/compose.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
+SOURCES := src/core/channel.c src/core/swan.c src/core/dock.c src/core/io.c src/core/task.c src/core/keep.c src/core/surface.c src/core/img.c src/core/picture.c src/core/svg.c src/core/desktop.c src/core/shot.c src/core/clipboard.c src/core/compose.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
 # The part of liburing that src/core/io.c uses, compiled in (third_party/liburing).
 URING := third_party/liburing
 URING_SOURCES := $(URING)/setup.c $(URING)/queue.c $(URING)/register.c
@@ -460,6 +460,11 @@ $(TEST_BIN)/keep-test: tests/keep-test.c src/core/keep.c src/core/io.c $(HEADERS
 $(TEST_BIN)/channel-test: tests/channel-test.c src/core/channel.c include/swan.h | $(TEST_BIN)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -o $@ tests/channel-test.c src/core/channel.c -pthread
 
+# Tasks in components, with reads on a real ring.
+$(TEST_BIN)/task-test: tests/task-test.c src/core/task.c src/core/io.c $(UI_SOURCES) $(HEADERS) $(URING_OBJECTS) $(TEST_BIN)/stb.o | $(TEST_BIN)
+	$(CC) $(CFLAGS) $(TEST_SANITIZE) -DSWAN_BACKDROP -Iinclude -Isrc/core -Ithird_party/stb $(URING_CFLAGS) \
+		-o $@ tests/task-test.c src/core/task.c src/core/io.c $(UI_SOURCES) $(URING_OBJECTS) $(TEST_BIN)/stb.o -lm
+
 # Dead keys and Compose, with a table of its own.
 $(TEST_BIN)/compose-test: tests/compose-test.c src/core/compose.c src/core/compose.h | $(TEST_BIN)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Isrc/core $(WAYLAND_CFLAGS) \
@@ -476,7 +481,7 @@ $(TEST_BIN)/system-test: tests/system-test.c tests/fake-libs.h $(SYSTEM_SOURCES)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -DSWAN_PULSE_LIBRARY='"./fake.so"' -DSWAN_SYSTEMD_LIBRARY='"./fake.so"' -DSWAN_PROC_ROOT='"proc"' -DSWAN_BLOCK_ROOT='"block"' -DSWAN_POWER_ROOT='"power"' \
 		-DSWAN_HWMON_ROOT='"hwmon"' -DSWAN_BACKLIGHT_ROOT='"backlight"' -o $@ tests/system-test.c $(SYSTEM_SOURCES)
 
-test: $(TEST_BIN)/channel-test $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/keep-test $(TEST_BIN)/compose-test $(TEST_BIN)/theme-test $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/shot-test $(TEST_BIN)/img-test $(EXAMPLE_TEST_BINS)
+test: $(TEST_BIN)/channel-test $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/keep-test $(TEST_BIN)/task-test $(TEST_BIN)/compose-test $(TEST_BIN)/theme-test $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/shot-test $(TEST_BIN)/img-test $(EXAMPLE_TEST_BINS)
 	@sh tests/cli-help.sh
 	@sh tests/hot-reload.sh
 	@sh tests/cli-install.sh
@@ -489,6 +494,7 @@ test: $(TEST_BIN)/channel-test $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TES
 	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; cd "$$dir" && $(abspath $(TEST_BIN))/system-test $(abspath $(TEST_BIN))/fake-libs.so
 	$(TEST_BIN)/io-test
 	$(TEST_BIN)/keep-test
+	$(TEST_BIN)/task-test
 	$(TEST_BIN)/channel-test
 	$(TEST_BIN)/compose-test
 	$(TEST_BIN)/shot-test $(TEST_BIN)/shot.png

@@ -2362,6 +2362,27 @@ static void *remember(sw_ui *ui, uint64_t id, size_t size) {
     return bytes;
 }
 
+bool ui_owns_state(sw_ui *ui, const void *data) {
+    for (int i = 0; i < ui->memory_count; i++)
+        if (ui->memory[i].bytes == data)
+            return true;
+    return false;
+}
+
+static void release_memory(sw_ui *ui, void *bytes) {
+    if (ui->tasks)
+        ui->forget_task(ui, bytes);
+    free(bytes);
+}
+
+#ifdef SWAN_BACKDROP
+sw_io *sw_io_bind(sw_ui *ui, sw_io *io) {
+    sw_io *old = ui->app_io;
+    ui->app_io = io;
+    return old;
+}
+#endif
+
 /* Let go of the state that nothing asked for in this frame. */
 static void forget(sw_ui *ui) {
     int kept = 0;
@@ -2372,7 +2393,7 @@ static void forget(sw_ui *ui) {
             m.used = false;
             ui->memory[kept++] = m;
         } else {
-            free(m.bytes);
+            release_memory(ui, m.bytes);
         }
     }
     ui->memory_count = kept;
@@ -4780,6 +4801,6 @@ void ui_free(sw_ui *ui) {
     free(ui->sizes);
     free(ui->shape);
     for (int i = 0; i < ui->memory_count; i++)
-        free(ui->memory[i].bytes);
+        release_memory(ui, ui->memory[i].bytes);
     free(ui->memory);
 }

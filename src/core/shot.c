@@ -91,9 +91,18 @@ static int shot_option(const char *name, int max) {
     return (int)n;
 }
 
+/* A task that began while drawing has had no turn yet. Reads aren't waited for,
+ * as with the app's own. */
+static void run_tasks(struct io_loop *loop, int ticks) {
+    for (int i = 0; loop->scopes && i < ticks; i++)
+        io_tick_tasks(loop);
+}
+
 /* What a shot does before the picture is taken: the input, a line for each. */
 struct actor {
     sw_ui *ui;
+    struct io_loop *loop;
+    int ticks;
     uint32_t *pixels;
     int width, height; /* of pixels */
     uint32_t ms;
@@ -101,6 +110,18 @@ struct actor {
 
 static void settle_input(struct actor *a) {
     ui_settle(a->ui, a->pixels, a->width, a->height);
+    if (a->loop->scopes) {
+        run_tasks(a->loop, a->ticks);
+        ui_settle(a->ui, a->pixels, a->width, a->height);
+    }
+}
+
+/* Between two lines the user pauses for as long as sw_s.debounce wants. */
+static void settle_debounce(struct actor *a) {
+    for (int i = 0; a->ui->debounce_at && i < 16; i++) {
+        a->ui->frame_ms = a->ui->debounce_at;
+        settle_input(a);
+    }
 }
 
 static void type_letter(sw_ui *ui, const char *letter, size_t len) {
@@ -240,9 +261,11 @@ static bool act_pointer(struct actor *a, const char *where, bool click) {
 #define SHOT_OPTIONAL
 #endif
 
-SHOT_OPTIONAL static bool act(sw_ui *ui, uint32_t *pixels, int width,
-                              int height, const char *script) {
-    struct actor actor = { ui, pixels, width, height, 0 }, *a = &actor;
+SHOT_OPTIONAL static bool act(sw_ui *ui, struct io_loop *loop, int ticks,
+                              uint32_t *pixels, int width, int height,
+                              const char *script) {
+    struct actor actor = { ui, loop, ticks, pixels, width, height, 0 };
+    struct actor *a = &actor;
     bool ok = true;
     char *lines = strdup(script), *rest = lines, *line;
 
@@ -268,6 +291,8 @@ SHOT_OPTIONAL static bool act(sw_ui *ui, uint32_t *pixels, int width,
                     line);
             ok = false;
         }
+        if (ok)
+            settle_debounce(a);
     }
     free(lines);
     return ok;
@@ -332,12 +357,13 @@ bool sw__shot(sw_ui *ui, struct io_loop *loop, const char *path,
     unsigned char *row = malloc(6 + 4 * w);
     bool ok = false;
     if (pixels && row && input && *input &&
-        !tools->act(ui, pixels, w, h, input)) {
+        !tools->act(ui, loop, ticks, pixels, w, h, input)) {
         free(row);
         free(pixels);
         return false;
     }
     if (pixels && row) {
+        run_tasks(loop, ticks);
         ui_render_settled(ui, pixels, w, h, NULL);
         if (tools)
             tools->report(ui);

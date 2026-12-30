@@ -206,10 +206,10 @@ static void call_module(void *data, void (*run)(void *arg), void *arg) {
 
 static void start_module(struct hot_host *h) {
     struct hot_module *m = h->current;
-    if (!h->io || !m || !m->app->start)
+    if (!h->io || !m)
         return;
     m->io = sw_io_open(h->io, m->app->state, call_module, m);
-    if (!m->io)
+    if (!m->io || !m->app->start)
         return;
     m->command = HOT_START;
     dispatch(m);
@@ -352,7 +352,9 @@ static void draw_module(sw_ui *ui, void *data) {
     struct hot_module *m = data;
     m->ui = ui;
     m->command = HOT_DRAW;
+    sw_io *parent = sw_io_bind(ui, m->io);
     dispatch(m);
+    sw_io_bind(ui, parent);
 }
 
 static void hot_draw(sw_ui *ui, void *data) {

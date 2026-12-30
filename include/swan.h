@@ -221,16 +221,16 @@ typedef struct sw_app {
  *
  * SWAN_SHOT=out.png renders the initial content without Wayland or io_uring
  * and exits. It runs each timer SWAN_SHOT_TICKS times first, and doesn't wait
- * for sw_io_read or sw_io_watch. SWAN_SHOT_SCALE and SWAN_SHOT_TICKS default
- * to 1. SWAN_SHOT_TIME shows it after that many seconds, with their steps
- * done. SWAN_SHOT_SIZE is another size for the window, such as 760x440, up to
- * the app's max_width and max_height.
- * SWAN_SHOT_INPUT is what the user does first, a line for each: "type 2+2",
- * "key ctrl+s", "click OK" or "hover 40,120". Keys have the names that
- * sw_shortcut has for them. A click or the mouse goes to a place in the window,
- * or to the first text that says just that. It prints a warning about what is
- * outside the div or window around it, and about text that is cut off. The
- * input and the warnings are only in debug builds and those of swan shot. A
+ * for sw_io_read or sw_io_watch. A sw_task gets as many turns of its own.
+ * SWAN_SHOT_SCALE and SWAN_SHOT_TICKS default to 1. SWAN_SHOT_TIME shows it
+ * after that many seconds, with their steps done. SWAN_SHOT_SIZE is another
+ * size for the window, such as 760x440, up to the app's max_width and
+ * max_height. SWAN_SHOT_INPUT is what the user does first, a line for each:
+ * "type 2+2", "key ctrl+s", "click OK" or "hover 40,120". Keys have the names
+ * that sw_shortcut has for them. A click or the mouse goes to a place in the
+ * window, or to the first text that says just that. It prints a warning about
+ * what is outside the div or window around it, and about text that is cut off.
+ * The input and the warnings are only in debug builds and those of swan shot. A
  * window that isn't solid gives a picture with an alpha channel. */
 int sw_run(const sw_app *app);
 /* What sw_run is in those builds, by -Dsw_run=sw_run_shot. Apps don't call it,
@@ -459,6 +459,8 @@ sw_io *sw_io_open(sw_io *parent, void *state,
                   void (*call)(void *data, void (*run)(void *arg), void *arg),
                   void *data);
 void sw_io_close(sw_io *io);
+/* Draw a hot module with its own event scope, then restore the host's. */
+sw_io *sw_io_bind(sw_ui *ui, sw_io *io);
 #endif
 
 /* Styles. */
@@ -854,6 +856,63 @@ void sw_key_end(sw_ui *ui);
     ((type *)sw_state_bytes((ui), SW__SITE, #type, sizeof(type)))
 void *sw_state_bytes(sw_ui *ui, const char *site, const char *type,
                      size_t size);
+
+/* Work for a component that takes longer than a frame, such as a search:
+ *
+ *     struct panel *p = sw_state(ui, struct panel);
+ *     sw_task *task = sw_task(ui);
+ *     if (sw_btn(ui, "Search")) {
+ *         sw_io *io = sw_task_start(task, struct search, updated, p);
+ *         struct search *s = sw_io_state(io);
+ *         snprintf(s->query, sizeof s->query, "%s", p->query);
+ *         if (!sw_io_defer(io, search_next))
+ *             sw_task_fail(io, "Couldn't start the search");
+ *     }
+ *
+ * sw_task finds its task like sw_state, and lives as long: call it in every
+ * frame. Only read the status and the error. It does one thing at a time, so
+ * starting again cancels what it was doing. Cancelling leaves what the panel
+ * has received. Resetting also forgets the error, and goes back to idle. */
+typedef enum {
+    SW_TASK_IDLE,
+    SW_TASK_RUNNING,
+    SW_TASK_DONE,
+    SW_TASK_ERROR,
+    SW_TASK_CANCELLED,
+} sw_task_status;
+
+typedef struct {
+    sw_task_status status;
+    const char *error; /* owned by Swan until reset or restart */
+} sw_task;
+
+typedef void (*sw_notify_fn)(void *data, const void *event);
+
+#define sw_task(ui) sw_task_at((ui), SW__SITE)
+sw_task *sw_task_at(sw_ui *ui, const char *site);
+void sw_task_cancel(sw_task *task);
+void sw_task_reset(sw_task *task);
+
+/* Start a run. Returns its own io, for sw_io_defer, sw_io_read and the others.
+ * Their callbacks get a zeroed type as their state, which lasts until the
+ * kernel is done with the run, so keep the buffers of reads in it.
+ * notify(data, event) gets what sw_task_notify sends. It can be NULL. data is
+ * NULL, the app's state or a pointer from sw_state: this is the one case where
+ * such a pointer can be kept after draw. If the task or that state goes away,
+ * the run is cancelled and notify isn't called again. */
+#define sw_task_start(task, type, notify, data)                                \
+    sw_task_start_bytes((task), sizeof(type), (notify), (data))
+sw_io *sw_task_start_bytes(sw_task *task, size_t size, sw_notify_fn notify,
+                           void *data);
+
+/* sw_task_notify calls notify straight away, with an event that can be on the
+ * stack. Only callbacks of io can call it. notify may cancel the task, or start
+ * it again: then the rest of this run's calls do nothing. sw_task_done and
+ * sw_task_fail end the run and whatever it was still waiting for. The message
+ * is copied. All of them draw again, whatever the callback returns. */
+void sw_task_notify(sw_io *io, const void *event);
+void sw_task_done(sw_io *io);
+void sw_task_fail(sw_io *io, const char *message);
 
 /* Empty space that takes the spare room in a div: put one between things to
  * push them apart. */

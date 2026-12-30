@@ -1933,6 +1933,7 @@ static int run_app(const sw_app *app, const struct shot_tools *tools) {
         status = 1;
         goto done;
     }
+    win->ui.app_io = &run->app_io;
     const char *shot = getenv("SWAN_SHOT");
     if (shot && *shot) {
         if (app->start) {

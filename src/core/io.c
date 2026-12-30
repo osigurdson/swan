@@ -522,11 +522,14 @@ static bool op_run(struct io_loop *loop, struct io_op *op, bool again) {
 
 /* Snapshot once per turn. An operation created in a callback waits for the
  * next one, except sw_io_every, whose first call comes before the next draw. */
-static bool dispatch_turn(struct io_loop *loop, bool shot) {
+enum turn { TURN_WINDOW, TURN_SHOT, TURN_SHOT_TASKS };
+
+static bool dispatch_turn(struct io_loop *loop, enum turn turn) {
+    bool shot = turn != TURN_WINDOW;
     bool redraw = false;
     int64_t now = io_now();
     for (struct io_op *op = loop->ops; op; op = op->next)
-        op->ticked = false;
+        op->ticked = turn == TURN_SHOT_TASKS && !op->io->parent;
 
     for (struct io_op *op = loop->ops; op;) {
         bool again = false;
@@ -579,11 +582,15 @@ static bool dispatch_turn(struct io_loop *loop, bool shot) {
 }
 
 bool io_dispatch(struct io_loop *loop) {
-    return dispatch_turn(loop, false);
+    return dispatch_turn(loop, TURN_WINDOW);
 }
 
 bool io_tick(struct io_loop *loop) {
-    return dispatch_turn(loop, true);
+    return dispatch_turn(loop, TURN_SHOT);
+}
+
+bool io_tick_tasks(struct io_loop *loop) {
+    return dispatch_turn(loop, TURN_SHOT_TASKS);
 }
 
 /* The public calls. */

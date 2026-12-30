@@ -269,6 +269,9 @@ struct sw_ui {
     struct space_size *sizes;
     int size_count, size_capacity;
     struct lookup size_lookup, hit_lookup;
+    sw_io *app_io;
+    struct ui_task *tasks;
+    void (*forget_task)(sw_ui *, void *);
     struct memory *memory; /* sw_state */
     int memory_count, memory_capacity, next_memory;
     int resizes; /* frames in a row that were drawn again for a size */
@@ -363,14 +366,15 @@ struct io_loop;
 /* What only sw_run_shot links. */
 struct shot_tools {
     /* Do what SWAN_SHOT_INPUT says, then false if it couldn't. */
-    bool (*act)(sw_ui *ui, uint32_t *pixels, int width, int height,
-                const char *script);
+    bool (*act)(sw_ui *ui, struct io_loop *loop, int ticks, uint32_t *pixels,
+                int width, int height, const char *script);
     void (*report)(sw_ui *ui);
 };
 extern const struct shot_tools sw__shot_tools;
 bool sw__shot(sw_ui *ui, struct io_loop *loop, const char *path,
               const struct shot_tools *tools); /* or NULL */
 void ui_free(sw_ui *ui);
+bool ui_owns_state(sw_ui *ui, const void *data);
 void ui_set_scale(sw_ui *ui, unsigned scale120);
 
 /* Run draw, lay out and paint into pixels (width x height buffer pixels). */

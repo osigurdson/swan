@@ -113,6 +113,13 @@ sw_io *sw_io_open(sw_io *parent, void *state,
     opened++;
     return module;
 }
+sw_io *sw_io_bind(sw_ui *ui, sw_io *io) {
+    assert(ui == &window);
+    static sw_io *current = &host;
+    sw_io *old = current;
+    current = io;
+    return old;
+}
 void sw_io_close(sw_io *io) {
     assert(io == module);
     free(module);

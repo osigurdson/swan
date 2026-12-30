@@ -77,5 +77,8 @@ int io_wait(struct io_loop *loop, int display_fd, int64_t wake, bool *display);
 bool io_dispatch(struct io_loop *loop);
 /* For screenshots: run each timer once, whether or not it's due. */
 bool io_tick(struct io_loop *loop);
+/* The same for the scopes that began while drawing, leaving the app's timers.
+ */
+bool io_tick_tasks(struct io_loop *loop);
 
 #endif
