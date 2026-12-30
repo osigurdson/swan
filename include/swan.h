@@ -344,8 +344,23 @@ sw_channel *sw_channel_new_bytes(size_t size, size_t capacity);
  * pointer alive until the receiver is finished with it. */
 bool sw_channel_send(sw_channel *ch, const void *message);
 bool sw_channel_receive(sw_channel *ch, void *out);
-/* Stop both users before freeing the channel. */
+/* Stop both users and detach any listener before freeing the channel. */
 void sw_channel_free(sw_channel *ch);
+
+/* Have Swan receive for you, instead of calling sw_channel_receive: fn gets
+ * each message in order, and can use it until it returns. Return true to draw
+ * again. A long queue is emptied over several turns, so that the window stays
+ * responsive. Returns an id for sw_io_cancel, or 0 on failure, also if the
+ * channel has a receiver already. Cancelling leaves the channel and its
+ * producer alone. Don't free the channel from fn. */
+typedef bool (*sw_channel_fn)(sw_io *io, void *state, const void *message);
+/* Look every ms milliseconds, at least 1. For audio: sending to such a channel
+ * never allocates, locks or makes a system call. */
+int sw_io_drain(sw_io *io, sw_channel *ch, int ms, sw_channel_fn fn);
+/* As soon as something is sent. For other producers, as sending can then make a
+ * system call to wake the window. Call it before the producer starts. The
+ * channel stays like this until it is freed. */
+int sw_io_listen(sw_io *io, sw_channel *ch, sw_channel_fn fn);
 
 /* Settings.
  *

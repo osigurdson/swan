@@ -58,6 +58,8 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
 - Work that takes longer than a frame goes in a `sw_task`, a batch at a time with `sw_io_defer`; `swan.h` has an
   example. Buffers and copies of the input go in the run's own struct, not in `sw_state`. For a search as you
   type, add `sw_s.debounce(300)` to the `sw_input`.
+- Only add a thread for something with a clock of its own, such as audio. Talk to it through `sw_channel`s, one
+  for each direction, and receive with `sw_io_drain`, or `sw_io_listen` if the sender may make system calls.
 - In loops over items that can change, wrap each item in `sw_key(ui, item->id) { ... }`. Without it
   they go by order, and one item gets another's `sw_state`. A `sw_div` for each doesn't help.
 - Styles are Tailwind's names as members of `sw_s`: `flex-row` is `sw_s.flex_row`, `p-2` is

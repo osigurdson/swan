@@ -645,8 +645,11 @@ bool io_active(sw_io *io, int id) {
  * backlog, or for what arrived before it was registered. */
 void io_again(sw_io *io, int id) {
     struct io_op *op = op_find(io, id);
-    if (op && !op_in_flight(op) && !op->cancelled && op->source &&
-        op->fd >= 0) {
+    if (!op || op_in_flight(op) || op->cancelled || !op->source)
+        return;
+    if (op->fd < 0) {
+        op->due = 0; /* a timer: now, then on from there */
+    } else {
         op_unlink(io->loop, op);
         op->stage = OP_DEFER;
         op_push(io->loop, op);
