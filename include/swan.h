@@ -312,6 +312,24 @@ int sw_io_watch_devices(sw_io *io, const char *subsystem,
  * if it already finished. */
 void sw_io_cancel(sw_io *io, int id);
 
+/* Channels. One producer and one consumer can exchange fixed-size messages
+ * between threads. Use a separate channel for the other direction. All slots
+ * are allocated up front. Returns NULL for invalid sizes, allocation failure
+ * or platforms without lock-free size_t atomics. */
+typedef struct sw_channel sw_channel;
+#define sw_channel_new(type, capacity)                                         \
+    sw_channel_new_bytes(sizeof(type), (capacity))
+sw_channel *sw_channel_new_bytes(size_t size, size_t capacity);
+
+/* Send copies one message. It returns false if full. Receive copies out the
+ * oldest message, or returns false without touching out if empty. Neither
+ * waits for the other. Copies are shallow: keep anything reached through a
+ * pointer alive until the receiver is finished with it. */
+bool sw_channel_send(sw_channel *ch, const void *message);
+bool sw_channel_receive(sw_channel *ch, void *out);
+/* Stop both users before freeing the channel. */
+void sw_channel_free(sw_channel *ch);
+
 /* Settings.
  *
  * Call these in start to keep a value from one run to the next. The state holds

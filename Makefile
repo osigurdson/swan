@@ -40,7 +40,7 @@ PROTOCOL_HEADERS := $(PROTOCOLS:%=$(GEN)/%-client-protocol.h)
 PROTOCOL_OBJECTS := $(PROTOCOLS:%=$(OBJ)/%-protocol.o)
 
 LIB := $(BUILD)/libswan.a
-SOURCES := src/core/swan.c src/core/dock.c src/core/io.c src/core/keep.c src/core/surface.c src/core/img.c src/core/picture.c src/core/svg.c src/core/desktop.c src/core/shot.c src/core/clipboard.c src/core/compose.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
+SOURCES := src/core/channel.c src/core/swan.c src/core/dock.c src/core/io.c src/core/keep.c src/core/surface.c src/core/img.c src/core/picture.c src/core/svg.c src/core/desktop.c src/core/shot.c src/core/clipboard.c src/core/compose.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
 # The part of liburing that src/core/io.c uses, compiled in (third_party/liburing).
 URING := third_party/liburing
 URING_SOURCES := $(URING)/setup.c $(URING)/queue.c $(URING)/register.c
@@ -117,15 +117,16 @@ $(OBJ)/font-default.o: $(FONT_SOURCE) | $(OBJ)
 $(OBJ)/system-%.o: src/system/%.c $(SYSTEM_HEADERS) | $(OBJ)
 	$(CC) $(CFLAGS) -Iinclude -c -o $@ $<
 
+# A plain channel can link on its own without Wayland or the event loop.
 # The UI is one relocatable object with every symbol except public sw_*
 # (excluding internal sw__*) made local, so apps can only reach what the public headers declare.
 # --unique keeps each file's copy of a static, such as sw_s, a section of its own:
 # merged, using one component would link every component's copy.
 $(LIB): $(LIB_OBJECTS) $(SYSTEM_OBJECTS)
-	$(LD) -r --unique -o $(OBJ)/libswan.o $(LIB_OBJECTS)
+	$(LD) -r --unique -o $(OBJ)/libswan.o $(filter-out $(OBJ)/channel.o,$(LIB_OBJECTS))
 	$(OBJCOPY) -w --keep-global-symbol='sw_[!_]*' $(OBJ)/libswan.o
 	rm -f $@
-	$(AR) rcs $@ $(OBJ)/libswan.o $(SYSTEM_OBJECTS)
+	$(AR) rcs $@ $(OBJ)/libswan.o $(OBJ)/channel.o $(SYSTEM_OBJECTS)
 
 # examples/ is a swan project, one UI per .c file, linked to this checkout by
 # the relative path in its .swan-local. So the examples build the way any app
@@ -374,6 +375,8 @@ VOLUME_FNS := sw_sys_open_volume sw_sys_read_volume sw_sys_set_muted sw_sys_set_
 
 # Exported symbols must be exactly the functions swan.h declares.
 check: $(LIB) check-gc
+	@$(CC) -std=c11 -Iinclude -o $(BUILD)/gc-channel tests/channel-test.c $(LIB) -pthread
+	@echo "check: a plain channel links without the UI"
 	@for f in $(CLI_SOURCES); do $(CC) $(CLI_CFLAGS) -Werror -c -o $(BUILD)/cli-check.o $$f || exit 1; done
 	@echo "check: the swan command compiles with -Werror"
 	@set -e; for fn in $$(grep -oE 'sw_sys_[a-z0-9_]+\(' include/swan-system.h | tr -d '('); do \
@@ -454,6 +457,9 @@ $(TEST_BIN)/keep-test: tests/keep-test.c src/core/keep.c src/core/io.c $(HEADERS
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -DSWAN_BACKDROP -Iinclude -Isrc/core $(URING_CFLAGS) \
 		-o $@ tests/keep-test.c src/core/keep.c src/core/io.c $(URING_OBJECTS)
 
+$(TEST_BIN)/channel-test: tests/channel-test.c src/core/channel.c include/swan.h | $(TEST_BIN)
+	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -o $@ tests/channel-test.c src/core/channel.c -pthread
+
 # Dead keys and Compose, with a table of its own.
 $(TEST_BIN)/compose-test: tests/compose-test.c src/core/compose.c src/core/compose.h | $(TEST_BIN)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Isrc/core $(WAYLAND_CFLAGS) \
@@ -470,7 +476,7 @@ $(TEST_BIN)/system-test: tests/system-test.c tests/fake-libs.h $(SYSTEM_SOURCES)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -DSWAN_PULSE_LIBRARY='"./fake.so"' -DSWAN_SYSTEMD_LIBRARY='"./fake.so"' -DSWAN_PROC_ROOT='"proc"' -DSWAN_BLOCK_ROOT='"block"' -DSWAN_POWER_ROOT='"power"' \
 		-DSWAN_HWMON_ROOT='"hwmon"' -DSWAN_BACKLIGHT_ROOT='"backlight"' -o $@ tests/system-test.c $(SYSTEM_SOURCES)
 
-test: $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/keep-test $(TEST_BIN)/compose-test $(TEST_BIN)/theme-test $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/shot-test $(TEST_BIN)/img-test $(EXAMPLE_TEST_BINS)
+test: $(TEST_BIN)/channel-test $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/keep-test $(TEST_BIN)/compose-test $(TEST_BIN)/theme-test $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/shot-test $(TEST_BIN)/img-test $(EXAMPLE_TEST_BINS)
 	@sh tests/cli-help.sh
 	@sh tests/hot-reload.sh
 	@sh tests/cli-install.sh
@@ -483,6 +489,7 @@ test: $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/keep-test $(TEST_B
 	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; cd "$$dir" && $(abspath $(TEST_BIN))/system-test $(abspath $(TEST_BIN))/fake-libs.so
 	$(TEST_BIN)/io-test
 	$(TEST_BIN)/keep-test
+	$(TEST_BIN)/channel-test
 	$(TEST_BIN)/compose-test
 	$(TEST_BIN)/shot-test $(TEST_BIN)/shot.png
 	$(TEST_BIN)/text-test tests/golden $(TEST_BIN)
