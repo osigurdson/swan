@@ -62,6 +62,9 @@ static void draw(sw_ui *ui, void *data) {
         snprintf(text, sizeof text, "%llu: smallest factor %llu",
                  p->last.number, p->last.factor);
         sw_label(ui, text);
+    } else {
+        sw_label(ui, "Type 1000000000000000003 and press Enter",
+                 sw_s.text.muted);
     }
 }
 
