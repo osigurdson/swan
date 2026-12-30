@@ -1597,6 +1597,53 @@ static bool import_next(sw_io *io, void *data) {
 The three helpers are yours. Each returns `true` if it has asked for something, with `sw_io_read` or `sw_io_defer`,
 and calls `import_next` later, once, or `sw_task_fail`. If the task is cancelled, none of them is called again.
 
+== Something with a clock of its own <sec:channels>
+
+A task shares the window's thread. That is right for a search, but not for sound: a sound card wants the next 5
+milliseconds of music on time, even while the window is busy drawing. Audio runs on a thread of its own, and then two
+threads must not touch the same data.
+
+They send each other messages instead. A _channel_ is a queue with a fixed number of places: one thread sends, one other
+thread receives. For messages both ways, use two. This metronome gets its tempo from the window, and tells it about
+each beat:
+
+#listing("listings/metronome.c", lines: (11, 23), "metronome-types")
+
+`sw_channel_new(struct beat, 64)` makes a channel with room for 64 beats. The engine looks for commands before each block of
+sound, and never waits:
+
+#listing("listings/metronome.c", lines: (30, 49), "metronome-engine")
+
+`sw_channel_send` copies the message and returns `false` if the queue is full. `sw_channel_receive` returns `false` if it is
+empty. A pointer in a message is copied too, but not what it points to, so send numbers and small structs.
+
+In the window, Swan receives for you, and calls `heard` for each message in order:
+
+#listing("listings/metronome.c", lines: (51, 61), "metronome-heard")
+
+There are two ways to receive:
+
+#columns-of(
+  (auto, auto),
+  [`sw_io_drain(io, ch, 16, fn)`], [looks every 16 milliseconds. Sending costs the other thread next to nothing, so use this for audio.],
+  [`sw_io_listen(io, ch, fn)`], [sleeps until something is sent. Sending may make a system call to wake the window. Call it before the other thread starts.],
+)
+
+#heading(level: 3, numbering: none)[Good to know]
+
+- *A sent message is only queued.* If the window has to know that the engine did something, have the engine say so in the
+  other channel.
+- *Show the engine's time, not yours.* A beat carries the frame it was played at. When the window hears about
+  it depends on when the window had time.
+- *Decide what happens when it is full.* Here a beat is dropped, as the next one replaces it. The tempo on screen only
+  changes if the command was sent.
+- *Don't call `sw_task_notify` from another thread.* Send a message, and call it from the function that receives.
+
+When the window closes, `sw_run` returns, and Swan has stopped receiving. The other thread hasn't stopped, so end it before
+freeing the channels:
+
+#listing("listings/metronome.c", lines: (94, 99), "metronome-stop")
+
 == Older names
 
 The calls that take an `io` now all start with `sw_io_`. In an app from before that, `sw_every`, `sw_read`,
