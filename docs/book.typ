@@ -1644,6 +1644,46 @@ freeing the channels:
 
 #listing("listings/metronome.c", lines: (94, 99), "metronome-stop")
 
+== A call that can't be divided <sec:worker>
+
+A task works when you can stop after a few milliseconds and go on later. Some calls don't let you: a library that
+unpacks a whole archive, or one that waits for a server. In a callback, such a call freezes the window until it
+is done. Give it a thread, and talk to that thread through channels.
+
+This program finds the smallest factor of a number. For 1000000000000000003 that takes seconds, and the window
+stays awake all the while. There is one worker thread for the whole app. It gets jobs and sends answers:
+
+#listing("listings/worker.c", lines: (11, 26), "worker-types")
+
+#listing("listings/worker.c", lines: (37, 58), "worker-thread")
+
+A channel wakes the window when you use `sw_io_listen`, but not another thread. The worker sleeps on a semaphore instead, and
+`send_job` wakes it.
+
+Each job has a number, its `id`. The app remembers the newest, and ignores an answer to any other:
+
+#listing("listings/worker.c", lines: (60, 68), "worker-answered")
+
+That is also how Cancel works: it moves on to an id that no answer will have. The worker still finishes the old job first,
+as nothing can stop a call from outside. A new job waits until then, and so does closing the window in this program. If the
+library has a way to stop early, use it.
+
+Everything the worker needs to know is in the job. Of the app's struct it uses only the channels and the semaphore, and it
+never calls anything that takes a `ui` or an `io`.
+
+== Which one?
+
+#columns-of(
+  (auto, auto),
+  heads: ([The work], [What to use]),
+  [Waits for a file, pipe or socket], [`sw_io_read`, in a task if a part of the window owns it],
+  [Can be done a piece at a time], [a task with `sw_io_defer`],
+  [One long call], [a worker thread, with `sw_io_listen` for the answers],
+  [Has to be on time, such as audio], [a thread of its own, with `sw_io_drain`],
+)
+
+Start at the top. The first two need no thread, so nothing can go wrong between threads.
+
 == Older names
 
 The calls that take an `io` now all start with `sw_io_`. In an app from before that, `sw_every`, `sw_read`,
