@@ -773,6 +773,13 @@ static void keep_free(struct keep *k) {
 
 /* Save, then forget the values of io, or all of them if it is NULL. */
 static KEEP_OPTIONAL void keep_close(struct io_loop *loop, const sw_io *io) {
+    struct keep *of = loop->keeps;
+    while (of && io && of->io != io) {
+        of = of->next;
+    }
+    if (!of) {
+        return; /* most scopes keep nothing: don't write for them */
+    }
     keep_look(loop);
     keep_save(loop, true);
     for (struct keep **at = &loop->keeps; *at;) {

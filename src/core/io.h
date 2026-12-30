@@ -19,7 +19,14 @@ struct sw_io {
     /* Optional: runs run(arg) somewhere else, such as another thread. */
     void (*call)(void *data, void (*run)(void *arg), void *arg);
     void *data;
-    sw_io *next; /* scopes from sw_io_open, freed with the loop */
+    sw_io *next, *parent;
+    struct io_cleanup *cleanups;
+    bool closing, running;
+    /* Task hooks. detach severs contact with the UI immediately. release
+     * frees private state after the scope's last callback and kernel use. */
+    void *task;
+    void (*detach)(sw_io *io);
+    void (*release)(sw_io *io);
 };
 
 /* Zero-initialize. Timers work without a ring, which is how screenshots run
@@ -28,7 +35,9 @@ struct io_loop {
     struct io_uring ring;
     bool open;
     struct io_op *ops;
-    sw_io *scopes;
+    sw_io *scopes; /* children before parents */
+    sw_io *roots;  /* caller-owned scopes with cleanups */
+    bool redraw, retiring, closing;
     int last_id;
     bool display_armed, display_ready;
 
@@ -40,6 +49,18 @@ struct io_loop {
     /* Save, then forget those of io, or all if it is NULL. */
     void (*keep_close)(struct io_loop *loop, const sw_io *io);
 };
+
+/* Borrow the parent's dispatch context. Retirement is immediate for callbacks
+ * and deferred for resources. Closing the loop or hot module drains both. */
+sw_io *io_child(sw_io *parent, void *state);
+void io_retire(sw_io *io);
+
+/* Recurring private source. On success owns fd (POLLIN, if nonnegative)
+ * or schedules a timer every ms. release(data) detaches the listener. */
+int io_source(sw_io *io, void *data, int fd, int ms,
+              bool (*fn)(sw_io *, void *), void (*release)(void *));
+void io_again(sw_io *io, int id);
+bool io_active(sw_io *io, int id);
 
 int64_t io_now(void); /* monotonic ms */
 

@@ -226,6 +226,16 @@ static void send_event(int fd, const char *subsystem) {
     assert(try_event(fd, subsystem));
 }
 
+/* Cancels itself in an extra call, when its next read is with the kernel. */
+static bool changed_twice(sw_io *io, void *data) {
+    struct state *s = data;
+
+    if (++s->changes == 2) {
+        sw_io_cancel(io, s->id);
+    }
+    return false;
+}
+
 /* In a child with its own user and network namespace, where it may send events
  * and no real ones arrive. */
 static int devices_child(void) {
@@ -274,6 +284,13 @@ static int devices_child(void) {
     assert(run(&power.changes, before + 1, 5000));
 
     sw_io_cancel(&io, id);
+    struct state once = { 0 };
+    sw_io once_io = { .loop = &loop, .state = &once };
+    once.id = sw_io_watch_devices(&once_io, "power_supply", changed_twice);
+    assert(once.id && !run(&once.changes, 1, 30));
+    send_event(fd, "power_supply");
+    assert(run(&once.changes, 2, 5000) && !run(&once.changes, 3, 100));
+    assert(!io_active(&once_io, once.id));
     io_loop_close(&loop);
     close(fd);
     return 0;
@@ -360,10 +377,432 @@ static void test_display(void) {
     assert(io_wait(&loop, display[0], 0, &ready) == 0 && !ready);
 }
 
+/* Deferred work, scopes and their cleanups. trace gets one letter per call. */
+static char trace[256];
+
+static void mark(char c) {
+    size_t n = strlen(trace);
+
+    assert(n + 1 < sizeof trace);
+    trace[n] = c;
+    trace[n + 1] = 0;
+}
+
+static void clear(void) {
+    memset(trace, 0, sizeof trace);
+}
+
+static bool mark_a(sw_io *io, void *data) {
+    (void)io;
+    (void)data;
+    mark('a');
+    return false;
+}
+
+static bool mark_b(sw_io *io, void *data) {
+    (void)io;
+    (void)data;
+    mark('b');
+    return true;
+}
+
+/* Two producers that never finish. */
+static bool again_x(sw_io *io, void *data) {
+    (void)data;
+    mark('x');
+    assert(sw_io_defer(io, again_x));
+    return false;
+}
+
+static bool again_y(sw_io *io, void *data) {
+    (void)data;
+    mark('y');
+    assert(sw_io_defer(io, again_y));
+    return false;
+}
+
+static bool slow(sw_io *io, void *data) {
+    (void)io;
+    (void)data;
+    mark('s');
+    usleep(5000);
+    return false;
+}
+
+static bool start_timer(sw_io *io, void *data) {
+    (void)data;
+    mark('t');
+    assert(sw_io_every(io, 60000, mark_a) && sw_io_after(io, 0, mark_b));
+    return false;
+}
+
+static void cleanup_1(void *data) {
+    assert(data);
+    mark('1');
+}
+
+static void cleanup_2(void *data) {
+    assert(data);
+    mark('2');
+}
+
+static void release_scope(sw_io *io) {
+    (void)io;
+    mark('r');
+}
+
+static void detach_scope(sw_io *io) {
+    (void)io;
+    mark('d');
+}
+
+/* Without a ring, so nothing here depends on timing but the slow callback. */
+static void test_defer(void) {
+    struct io_loop l = { 0 };
+    int state = 0;
+    sw_io io = { .loop = &l, .state = &state };
+
+    clear();
+    assert(sw_io_state(&io) == &state);
+    assert(!sw_io_after(&io, -1, mark_a) && !l.ops);
+    assert(sw_io_defer(&io, mark_a) && sw_io_after(&io, 0, mark_b));
+    int id = sw_io_defer(&io, mark_a);
+    sw_io_cancel(&io, id);
+    assert(io_dispatch(&l) && !strcmp(trace, "ab") && !l.ops);
+    assert(!io_dispatch(&l));
+
+    /* Each producer gets one call a turn, and timers aren't starved. */
+    clear();
+    assert(sw_io_defer(&io, again_x) && sw_io_defer(&io, again_y));
+    assert(sw_io_every(&io, 60000, mark_a));
+    io_dispatch(&l);
+    assert(!strcmp(trace, "axy"));
+    io_dispatch(&l);
+    io_dispatch(&l);
+    assert(!strcmp(trace, "axyxyxy"));
+    io_loop_close(&l);
+
+    /* Work past the budget stays ahead of what was added since. */
+    io = (sw_io){ .loop = &l, .state = &state };
+    clear();
+    assert(sw_io_defer(&io, slow) && sw_io_defer(&io, slow));
+    assert(sw_io_defer(&io, mark_a));
+    io_dispatch(&l);
+    assert(!strcmp(trace, "s") && sw_io_defer(&io, mark_b));
+    io_dispatch(&l);
+    io_dispatch(&l);
+    assert(!strcmp(trace, "ssab") && !l.ops);
+
+    /* A repeating timer from a callback runs before the next draw, deferred
+     * work on the next turn. */
+    clear();
+    assert(sw_io_defer(&io, start_timer));
+    io_dispatch(&l);
+    assert(!strcmp(trace, "t") || !strcmp(trace, "ta"));
+    io_dispatch(&l);
+    assert(!strcmp(trace, "tab"));
+    io_loop_close(&l);
+
+    /* Shots don't wait, and run each once per tick. */
+    io = (sw_io){ .loop = &l, .state = &state };
+    clear();
+    assert(sw_io_after(&io, 60000, mark_a) && !io_dispatch(&l));
+    assert(!trace[0] && !io_tick(&l) && !strcmp(trace, "a") && !l.ops);
+    clear();
+    assert(sw_io_defer(&io, again_x));
+    io_tick(&l);
+    io_tick(&l);
+    assert(!strcmp(trace, "xx"));
+
+    /* Cleanups run last to first, also for the app's own scope. */
+    clear();
+    sw_io_cleanup(&io, cleanup_1);
+    sw_io_cleanup(&io, cleanup_2);
+    io_loop_close(&l);
+    assert(!strcmp(trace, "21"));
+}
+
+static bool retire_self(sw_io *io, void *data) {
+    (void)data;
+    mark('!');
+    io_retire(io);
+    io_retire(io);
+    assert(!sw_io_defer(io, mark_a) && !sw_io_every(io, 1, mark_a));
+    assert(!io_child(io, NULL));
+    /* Opened after the run was cancelled, but still to be closed. */
+    sw_io_cleanup(io, cleanup_1);
+    assert(!strchr(trace, '1'));
+    return false;
+}
+
+static void test_retire(void) {
+    struct io_loop l = { 0 };
+    int state = 0;
+    sw_io io = { .loop = &l, .state = &state };
+
+    clear();
+    sw_io *child = io_child(&io, &state);
+    child->detach = detach_scope;
+    child->release = release_scope;
+    sw_io *inner = io_child(child, &state);
+    sw_io_cleanup(child, cleanup_1);
+    sw_io_cleanup(inner, cleanup_2);
+    assert(sw_io_defer(inner, mark_a) && sw_io_every(child, 1, mark_a));
+    assert(sw_io_defer(&io, mark_b));
+    io_retire(child);
+    /* Detached at once; the rest waits for the loop. */
+    assert(!strcmp(trace, "d"));
+    io_dispatch(&l);
+    assert(!strcmp(trace, "db21r") && !l.scopes && !l.ops);
+
+    clear();
+    child = io_child(&io, &state);
+    child->release = release_scope;
+    assert(sw_io_defer(child, retire_self) && sw_io_defer(child, mark_a));
+    io_dispatch(&l);
+    assert(!strcmp(trace, "!1r") && !l.scopes && !l.ops);
+
+    /* Closing the loop finishes what is still open. */
+    clear();
+    child = io_child(&io, &state);
+    sw_io_cleanup(&io, cleanup_1);
+    sw_io_cleanup(child, cleanup_2);
+    assert(sw_io_defer(child, mark_a));
+    io_loop_close(&l);
+    assert(!strcmp(trace, "21"));
+}
+
+/* Turns of the real loop, until every scope has gone. */
+static void settle_scopes(void) {
+    int64_t end = io_now() + 5000;
+    bool ready;
+
+    while (loop.scopes && io_now() < end) {
+        assert(io_wait(&loop, display[0], 1000, &ready) == 0);
+        io_dispatch(&loop);
+    }
+    assert(!loop.scopes);
+}
+
+static bool marked_read(sw_io *io, void *data, ptrdiff_t n) {
+    (void)io;
+    (void)data;
+    (void)n;
+    mark('R');
+    return false;
+}
+
+/* The scope owns its buffer and descriptor, so either being released early
+ * would show up in ASan or as a failed close. */
+struct owned {
+    int fd;
+    char buf[16];
+};
+
+static void close_owned(void *data) {
+    struct owned *o = data;
+
+    assert(close(o->fd) == 0);
+    mark('c');
+}
+
+static void free_owned(sw_io *io) {
+    free(io->state);
+    mark('r');
+}
+
+static sw_io *open_owned(sw_io *parent, int fds[2], int flags) {
+    struct owned *o = calloc(1, sizeof *o);
+
+    assert(o && pipe2(fds, O_CLOEXEC | flags) == 0);
+    o->fd = fds[0];
+    sw_io *io = io_child(parent, o);
+    assert(io);
+    io->release = free_owned;
+    sw_io_cleanup(io, close_owned);
+    assert(sw_io_read(io, o->fd, o->buf, sizeof o->buf, marked_read));
+    return io;
+}
+
+static void test_retire_reads(int flags) {
+    int fds[2];
+    int state = 0;
+    bool ready;
+    sw_io io = { .loop = &loop, .state = &state };
+
+    /* Never submitted. */
+    clear();
+    io_retire(open_owned(&io, fds, flags));
+    settle_scopes();
+    assert(!strcmp(trace, "cr"));
+    close(fds[1]);
+
+    /* With the kernel. Data that comes after isn't delivered. */
+    clear();
+    sw_io *child = open_owned(&io, fds, flags);
+    for (int i = 0; i < 3; i++) {
+        assert(io_wait(&loop, display[0], 5, &ready) == 0);
+        io_dispatch(&loop);
+    }
+    io_retire(child);
+    assert(!trace[0] && write(fds[1], "late", 4) == 4);
+    settle_scopes();
+    assert(!strcmp(trace, "cr") && !loop.ops);
+    close(fds[1]);
+
+    /* Completed, but not delivered yet. */
+    clear();
+    child = open_owned(&io, fds, flags);
+    assert(write(fds[1], "x", 1) == 1);
+    for (int i = 0; i < 3; i++) {
+        assert(io_wait(&loop, display[0], 5, &ready) == 0);
+    }
+    io_retire(child);
+    settle_scopes();
+    assert(!strcmp(trace, "cr"));
+    close(fds[1]);
+
+    /* More than the ring has room for, some of them closed by force. */
+    enum { MANY = 100 };
+    static int all[MANY][2];
+    sw_io *scopes[MANY];
+    clear();
+    for (int i = 0; i < MANY; i++) {
+        scopes[i] = open_owned(&io, all[i], flags);
+    }
+    for (int i = 0; i < 10; i++) {
+        assert(io_wait(&loop, display[0], 1, &ready) == 0);
+        io_dispatch(&loop);
+    }
+    for (int i = 0; i < MANY; i++) {
+        if (i % 3) {
+            io_retire(scopes[i]);
+        } else {
+            sw_io_close(scopes[i]);
+        }
+    }
+    settle_scopes();
+    assert(strlen(trace) == 2 * MANY && !strchr(trace, 'R') && !loop.ops);
+    for (int i = 0; i < MANY; i++) {
+        close(all[i][1]);
+    }
+
+    /* Shutting down with reads both active and on their way out. */
+    clear();
+    child = open_owned(&io, fds, flags);
+    int other[2];
+    open_owned(&io, other, flags);
+    assert(io_wait(&loop, display[0], 5, &ready) == 0);
+    io_dispatch(&loop);
+    io_retire(child);
+    io_loop_close(&loop);
+    assert(!strcmp(trace, "crcr"));
+    close(fds[1]);
+    close(other[1]);
+    assert(io_loop_open(&loop) == 0);
+}
+
+/* An idle loop sleeps, and one with a listener wakes for it. */
+struct source {
+    int fd, calls, backlog, id;
+};
+
+static bool source_ready(sw_io *io, void *data) {
+    struct source *s = data;
+    char byte;
+
+    s->calls++;
+    while (read(s->fd, &byte, 1) == 1) {
+    }
+    if (s->backlog) {
+        s->backlog--;
+        io_again(io, s->id);
+    }
+    return false;
+}
+
+static void source_gone(void *data) {
+    (void)data;
+    mark('g');
+}
+
+static void test_source(void) {
+    struct source s = { 0 };
+    int state = 0, fds[2];
+    sw_io io = { .loop = &loop, .state = &state };
+
+    clear();
+    assert(pipe2(fds, O_CLOEXEC | O_NONBLOCK) == 0);
+    s.fd = fds[0];
+    s.id = io_source(&io, &s, fds[0], 0, source_ready, source_gone);
+    assert(s.id && io_active(&io, s.id));
+    assert(!run(&s.calls, 1, 30));
+    assert(write(fds[1], "x", 1) == 1 && run(&s.calls, 1, 5000));
+    assert(!run(&s.calls, 2, 30));
+    /* Asked for with nothing to read: three more calls, then quiet. */
+    s.backlog = 3;
+    assert(write(fds[1], "x", 1) == 1 && run(&s.calls, 5, 5000));
+    assert(!run(&s.calls, 6, 30) && !trace[0]);
+    sw_io_cancel(&io, s.id);
+    assert(!strcmp(trace, "g") && !loop.ops && !io_active(&io, s.id));
+    close(fds[1]);
+
+    /* Before the first wait, for messages that are already there. */
+    assert(pipe2(fds, O_CLOEXEC | O_NONBLOCK) == 0);
+    s = (struct source){ .fd = fds[0] };
+    s.id = io_source(&io, &s, fds[0], 0, source_ready, source_gone);
+    io_again(&io, s.id);
+    assert(run(&s.calls, 1, 5000));
+    assert(write(fds[1], "x", 1) == 1 && run(&s.calls, 2, 5000));
+    sw_io_cancel(&io, s.id);
+    close(fds[1]);
+}
+
+static bool spin(sw_io *io, void *data) {
+    ((struct state *)data)->ticks++;
+    return !sw_io_defer(io, spin);
+}
+
+/* Timers and reads get their turn beside work that never ends. */
+static void test_fairness(void) {
+    struct state s = { 0 }, producer = { 0 };
+    sw_io io = { .loop = &loop, .state = &s };
+    int fds[2];
+
+    assert(pipe2(fds, O_CLOEXEC) == 0);
+    s.fd = fds[0];
+    sw_io *busy = io_child(&io, &producer);
+    assert(sw_io_defer(busy, spin) && sw_io_defer(busy, spin));
+    assert(sw_io_every(&io, 5, tick));
+    assert(sw_io_read(&io, s.fd, s.buf, sizeof s.buf, got));
+    assert(run(&s.ticks, 5, 5000) && producer.ticks > 10);
+    assert(write(fds[1], "hello", 5) == 5 && run(&s.reads, 1, 5000));
+    io_retire(busy);
+    int before = producer.ticks;
+    assert(run(&s.ticks, s.ticks + 2, 5000) && producer.ticks == before);
+    settle_scopes();
+    /* Nothing left to do but wait for the timer. */
+    int turns = 0;
+    int64_t end = io_now() + 100;
+    bool ready;
+    while (io_now() < end) {
+        assert(io_wait(&loop, display[0], end - io_now(), &ready) == 0);
+        io_dispatch(&loop);
+        turns++;
+    }
+    assert(turns < 60);
+    io_loop_close(&loop);
+    assert(io_loop_open(&loop) == 0);
+    close(fds[0]);
+    close(fds[1]);
+}
+
 int main(void) {
     char dir[] = "/tmp/swan-io-test-XXXXXX";
 
     test_ticks();
+    test_defer();
+    test_retire();
     int error = io_loop_open(&loop);
     if (error) {
         printf("io-test: no io_uring here (%s); tested timers only\n",
@@ -382,6 +821,12 @@ int main(void) {
     test_watch();
     test_display();
     test_scopes();
+    io_loop_close(&loop);
+    assert(io_loop_open(&loop) == 0);
+    test_retire_reads(0);
+    test_retire_reads(O_NONBLOCK);
+    test_source();
+    test_fairness();
     io_loop_close(&loop);
     unlink("file");
     unlink("other");
