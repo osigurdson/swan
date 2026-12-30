@@ -63,7 +63,7 @@ LIB_OBJECTS := $(SOURCES:src/core/%.c=$(OBJ)/%.o) $(COMPONENTS:src/components/%.
 $(LIB_OBJECTS) $(SYSTEM_OBJECTS): CFLAGS += -ffunction-sections -fdata-sections
 # Keep the installed CLI templates independent of the checkout galleries.
 CLI_EXAMPLES := blink battery cpu monitor dashboard search
-EXAMPLES := $(CLI_EXAMPLES) counter cards departures swatches packing controls components player bar pictures
+EXAMPLES := $(CLI_EXAMPLES) counter find reader cards departures swatches packing controls components player bar pictures
 SHOWCASE := dashboard processes daw editor glow fractal nebula sparks shaders swan swan-monitor swan-themes
 SWAN_CLI := cli/swan
 # cli/build.sh compiles these, for cli/swan, make install and make package.
@@ -360,7 +360,7 @@ check-gc: dist
 		$(CC) -std=c11 -O2 -I$(DIST) -o $(BUILD)/gc-$$e $$source $(AMALGAMATION_O) \
 			$(WAYLAND_LIBS) -lm -Wl,--gc-sections; \
 		found=$$($(NM) --defined-only $(BUILD)/gc-$$e | \
-			awk '$$3 ~ /^(children_update|sw_(graph_with|waveform_with)|sw_sys_.*|(sw_)?keep_.*|desk_.*|(sw_)?dock_.*|act|act_.*|ui_report_overflow|ui_find_text|sw__shot_tools|(sw_)?img_.*|picture_.*|stbi_.*)$$/ {print $$3}' | sort | paste -sd ' ' -); \
+			awk '$$3 ~ /^(children_update|sw_(graph_with|waveform_with)|sw_sys_.*|(sw_)?keep_.*|desk_.*|(sw_)?dock_.*|act|act_.*|ui_report_overflow|ui_find_text|sw__shot_tools|(sw_)?task_.*|forget_task|sw_channel_.*|(sw_)?img_.*|picture_.*|stbi_.*)$$/ {print $$3}' | sort | paste -sd ' ' -); \
 		if [ "$$found" != "$$expected" ]; then \
 			echo "check: $$e linked [$$found], expected [$$expected]"; exit 1; \
 		fi; \

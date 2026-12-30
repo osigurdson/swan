@@ -261,6 +261,74 @@ static void check_limit_errors(void) {
     }
 }
 
+/* A search in batches of ten, as in the book: shots give it turns, not time. */
+struct finder {
+    char query[16], searched[16];
+    int end, searches, scanned;
+    sw_task_status status;
+};
+
+struct scan {
+    int next, end;
+};
+
+static bool scan_next(sw_io *io, void *data) {
+    struct scan *s = data;
+
+    s->next += 10;
+    sw_task_notify(io, &s->next);
+    if (s->next == s->end)
+        sw_task_done(io);
+    else if (!sw_io_defer(io, scan_next))
+        sw_task_fail(io, "can't go on");
+    return false;
+}
+
+static void scanned(void *data, const void *event) {
+    ((struct finder *)data)->scanned = *(const int *)event;
+}
+
+static void draw_finder(sw_ui *ui, void *state) {
+    struct finder *f = state;
+    sw_task *task = sw_task(ui);
+
+    if (sw_input(ui, f->query, sizeof f->query, sw_s.debounce(300),
+                 sw_s.autofocus)) {
+        snprintf(f->searched, sizeof f->searched, "%s", f->query);
+        f->searches++;
+        sw_io *io = sw_task_start(task, struct scan, scanned, f);
+        ((struct scan *)sw_io_state(io))->end = f->end;
+        assert(sw_io_defer(io, scan_next));
+    }
+    if (sw_btn(ui, "Cancel"))
+        sw_task_cancel(task);
+    f->status = task->status;
+}
+
+static struct finder find(const char *ticks, int end, const char *input) {
+    struct finder f = { .end = end };
+
+    setenv("SWAN_SHOT_TICKS", ticks, 1);
+    setenv("SWAN_SHOT_INPUT", input, 1);
+    assert(
+        sw_run_shot(&(sw_app){
+            .width = 300, .height = 200, .draw = draw_finder, .state = &f }) ==
+        0);
+    unsetenv("SWAN_SHOT_TICKS");
+    unsetenv("SWAN_SHOT_INPUT");
+    return f;
+}
+
+static void check_tasks(void) {
+    /* The typing settles once. */
+    struct finder f = find("10", 30, "type swan");
+    assert(f.searches == 1 && !strcmp(f.searched, "swan"));
+    assert(f.scanned == 30 && f.status == SW_TASK_DONE);
+    f = find("1", 10000, "type sw\ntype an\nclick Cancel");
+    assert(f.searches == 2 && !strcmp(f.searched, "swan"));
+    assert(f.scanned && f.scanned < 10000 && f.status == SW_TASK_CANCELLED);
+}
+
 int main(int argc, char **argv) {
     assert(sw_run(&(sw_app){ .draw = draw, .max_fps = -1 }) != 0);
     assert(sw_run(&(sw_app){ .draw = draw, .steps_per_second = 60 }) != 0);
@@ -277,6 +345,7 @@ int main(int argc, char **argv) {
     unsetenv("SWAN_SHOT_SIZE");
     unsetenv("SWAN_SHOT_INPUT");
     check_inputs();
+    check_tasks();
     check_steps(0, 30);
     check_steps(20, 10);
     check_steps(200, 40);

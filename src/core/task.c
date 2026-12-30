@@ -11,6 +11,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* For what is only called through pointers. In swan.c GCC guesses which
+ * function that is, and calls it directly, so every app would link it. */
+#if defined(__GNUC__) && !defined(__clang__)
+#define TASK_OPTIONAL __attribute__((noipa))
+#else
+#define TASK_OPTIONAL
+#endif
+
 struct ui_task {
     sw_task shown; /* first: the pointer that apps have */
     sw_ui *ui;
@@ -47,7 +55,7 @@ static void clear_error(struct ui_task *t) {
 }
 
 /* From io_retire, whoever called it: the app, a reload or the end of sw_run. */
-static void task_detach(sw_io *io) {
+TASK_OPTIONAL static void task_detach(sw_io *io) {
     struct task_run *run = io->task;
     struct ui_task *t = run->task;
 
@@ -59,13 +67,13 @@ static void task_detach(sw_io *io) {
     io->loop->redraw = true;
 }
 
-static void task_release(sw_io *io) {
+TASK_OPTIONAL static void task_release(sw_io *io) {
     free(io->task);
 }
 
 /* The state at bytes is about to be freed: a handle's, a receiver's, or
  * neither. */
-static void forget_task(sw_ui *ui, void *bytes) {
+TASK_OPTIONAL static void forget_task(sw_ui *ui, void *bytes) {
     for (struct ui_task **at = &ui->tasks; *at;) {
         struct ui_task *t = *at;
         bool gone = (void *)t == bytes;

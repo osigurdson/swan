@@ -1501,6 +1501,108 @@ don't have this setting. `swan shot` works without io\_uring. It runs the timers
 There is nothing to install. The code that talks to the ring is `src/core/io.c`, and the parts of the
 _liburing_ library that it needs are built into Swan.
 
+= Work that takes a while <chap:tasks>
+
+Your callbacks share one thread with the window. A search that looks at every file on the disk in one call
+would freeze it, and nobody could press Cancel. So long work is done a piece at a time, in a _task_.
+
+A task belongs to a part of the window, as `sw_state` does. Ask for both in every frame:
+
+```c
+struct panel *p = sw_state(ui, struct panel); /* what the window shows */
+sw_task *task = sw_task(ui);                  /* the work, and how it is going */
+```
+
+`task->status` is `SW_TASK_IDLE`, `SW_TASK_RUNNING`, `SW_TASK_DONE`, `SW_TASK_ERROR` or
+`SW_TASK_CANCELLED`, and after an error `task->error` says what went wrong. Try `examples/find.c`. It searches
+twenty million file names as you type.
+
+== Starting
+
+Each run has a struct of its own, which starts as zeros:
+
+#listing("../examples/find.c", lines: (18, 22), name: "examples/find.c", "find-run")
+
+#listing("../examples/find.c", lines: (68, 81), name: "examples/find.c", "find-start")
+
+`sw_task_start` gives the run its own `io`, for `sw_io_defer`, `sw_io_read` and the others, and `sw_io_state` is
+the new struct. If the task was still busy, that run is cancelled first. `updated` and `p` say who wants to hear
+about it.
+
+== A piece at a time
+
+#listing("../examples/find.c", lines: (35, 56), name: "examples/find.c", "find-next")
+
+`sw_io_defer` calls a function once, a moment later. In between, Swan handles the mouse, runs the timers and
+draws. `sw_io_after(io, ms, fn)` waits longer. `sw_task_notify` calls `updated` on the spot, so what it sends can be
+on the stack, and `updated` copies what the panel keeps:
+
+#listing("../examples/find.c", lines: (58, 66), name: "examples/find.c", "find-updated")
+
+End the run with `sw_task_done` or `sw_task_fail(io, "what went wrong")`. All three make the window draw again.
+
+== Waiting for the typing to stop
+
+`sw_s.debounce(300)` on a `sw_input` makes it return `true` once, when nothing has been typed for 300 milliseconds.
+The text itself still changes at once. Enter doesn't wait, and nor does emptying the field.
+
+== Stopping
+
+`sw_task_cancel(task)` stops the run and leaves what it has found. `sw_task_reset(task)` also goes back to
+`SW_TASK_IDLE`. A run is cancelled too when its part of the window is no longer drawn. In each case `updated` is
+not called again.
+
+A read may still be with the kernel at that point, so its buffer must not be in the panel. Keep it in the run's
+struct, which stays until the kernel is done, as `examples/reader.c` does:
+
+#listing("../examples/reader.c", lines: (16, 22), name: "examples/reader.c", "reader-run")
+
+What the run opened is closed by a function you give to `sw_io_cleanup(io, fn)`. It is called once, at the very end,
+however the run ended. With several, the last one goes first.
+
+== One step after another
+
+Some work has steps that need the one before: open a file, read it, then make a preview. Asking for all three at
+once would preview an empty buffer. Keep the next step in the run's struct, and give each step the
+same function to call when it is ready:
+
+```c
+static bool import_next(sw_io *io, void *data) {
+    struct import *s = data;
+    bool queued = false;
+
+    switch (s->next) {
+    case OPEN:
+        s->next = READ;
+        queued = open_file(io, s, import_next);
+        break;
+    case READ:
+        s->next = PREVIEW;
+        queued = read_samples(io, s, import_next);
+        break;
+    case PREVIEW:
+        s->next = FINISH;
+        queued = make_preview(io, s, import_next);
+        break;
+    case FINISH:
+        sw_task_done(io);
+        return true;
+    }
+    if (!queued)
+        sw_task_fail(io, "Couldn't schedule the next step");
+    return true;
+}
+```
+
+The three helpers are yours. Each returns `true` if it has asked for something, with `sw_io_read` or `sw_io_defer`,
+and calls `import_next` later, once, or `sw_task_fail`. If the task is cancelled, none of them is called again.
+
+== Older names
+
+The calls that take an `io` now all start with `sw_io_`. In an app from before that, `sw_every`, `sw_read`,
+`sw_watch`, `sw_watch_devices`, `sw_cancel` and `sw_keep_int` and its siblings need the new prefix: `sw_io_every`,
+`sw_io_keep_int` and so on. They work as before.
+
 = Bars and corners <chap:docks>
 
 A bar along the top of the screen, or a clock in a corner, isn't a window like the others. It has no title bar, it
