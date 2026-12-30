@@ -1623,20 +1623,17 @@ it together takes more than a tenth of a second, use a thread.
 == Keeping the processor busy <sec:work>
 
 `sw_io_work` calls a function on a thread of its own, and then another one back on the window's thread. `examples/worker.c` finds
-the smallest factor of a number, which takes about ten seconds for the one it starts with. The run's struct has the
-number, room for the answer, and a channel for telling the window how far it is:
+the smallest factor of a number, which takes about ten seconds for the one it starts with:
 
-#listing("../examples/worker.c", lines: (8, 17), name: "examples/worker.c", "worker-structs")
+#listing("../examples/worker.c", lines: (8, 44), name: "examples/worker.c", "worker-functions")
 
-#listing("../examples/worker.c", lines: (24, 44), name: "examples/worker.c", "worker-functions")
-
-#listing("../examples/worker.c", lines: (67, 81), name: "examples/worker.c", "worker-draw")
+#listing("../examples/worker.c", lines: (51, 62), name: "examples/worker.c", "worker-draw")
 
 `find_factor` gets the run's struct, and leaves the result in it. `found` runs like any other callback, so it can call
 `sw_task_notify`. There is nothing to lock, because the two take turns with the struct:
 
 - *Leave the data alone until the second function is called*, as with the buffer of a `sw_io_read`.
-- *The thread uses only its data*, and the channel in it. No `ui`, no `io`, and nothing that the rest of the app may change meanwhile. So
+- *The thread uses only its data.* No `ui`, no `io`, and nothing that the rest of the app may change meanwhile. So
   copy what it needs into the struct first, as with the number here.
 
 Nothing can stop a function from outside. When the task is cancelled, the window goes on at once and `found` isn't called, but the
@@ -1645,14 +1642,14 @@ thread keeps running, and its struct waits for it. Closing the window waits too.
 
 #heading(level: 3, numbering: none)[Showing progress]
 
-The function knows best how far it is, so it says so itself, here at each new percent. It can't call `sw_task_notify`, which is for
-the window's thread. It sends a copy of its report through a channel, and Swan wakes the window and calls `progressed` there:
+The function knows best how far it is, so it says so itself, here at each new percent. `sw_task_notify` is for the window's
+thread. From `find_factor`, use `sw_work_notify(work, job)`. It copies the struct and goes on at once. A moment later the
+window's thread calls `updated` with the copy:
 
-#listing("../examples/worker.c", lines: (46, 57), name: "examples/worker.c", "worker-progress")
+#listing("../examples/worker.c", lines: (46, 49), name: "examples/worker.c", "worker-progress")
 
-Call `sw_io_listen` before `sw_io_work`, and free the channel in a cleanup, which waits for the thread. If the channel is full,
-`sw_channel_send` drops the report. That is fine for progress, as a newer one follows, and the answer itself comes
-with `found`. Section~#num(<sec:channels>) has more about channels.
+The reports arrive in order, all of them before `found`, and none after a cancel. None is dropped either: they wait
+until the window has time, so send one for each percent and not for each step.
 
 #heading(level: 3, numbering: none)[Several at once]
 
@@ -1710,7 +1707,7 @@ There are two ways to receive:
   it depends on when the window had time.
 - *Decide what happens when it is full.* Here a beat is dropped, as the next one replaces it. The tempo on screen only
   changes if the command was sent.
-- *Don't call `sw_task_notify` from another thread.* Send a message, and call it from the function that receives.
+- *Don't call `sw_task_notify` from a thread of your own.* Send a message, and call it from the function that receives.
 
 When the window closes, `sw_run` returns, and Swan has stopped receiving. The other thread hasn't stopped, so end it before
 freeing the channels:
