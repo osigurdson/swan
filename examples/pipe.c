@@ -58,17 +58,18 @@ static void close_pipe(void *state) {
         close(r->to);
 }
 
-static void start(sw_task *task, struct panel *p) {
-    /* With p here, the run ends if the panel goes away. So got can use it. */
-    sw_io *io = sw_task_start(task, struct run, NULL, p);
-    struct run *r = sw_io_state(io);
+/* The task starts here. data is the panel. If it goes away, so does the run, so
+ * got can use it too. */
+static void start(sw_io *io, void *state, void *data) {
+    struct run *r = state;
     int ends[2];
 
     if (pipe(ends) < 0) {
         sw_task_fail(io, "Couldn't make a pipe");
         return;
     }
-    r->panel = p;
+    r->panel = data;
+    r->panel->text[0] = 0;
     r->from = ends[0];
     r->to = ends[1];
     sw_io_cleanup(io, close_pipe);
@@ -88,8 +89,7 @@ static void draw(sw_ui *ui, void *data) {
         if (sw_btn(ui, "Cancel"))
             sw_task_cancel(task);
     } else if (sw_btn(ui, "Start")) {
-        p->text[0] = 0;
-        start(task, p);
+        sw_task_run(task, struct run, start, p);
     }
     if (task->status == SW_TASK_ERROR)
         sw_label(ui, task->error, sw_s.text.error);

@@ -74,15 +74,15 @@ static bool got(sw_io *io, void *data, ptrdiff_t n) {
             r->line[r->length++] = r->buf[i] == '\t' ? ' ' : r->buf[i];
     }
     sw_task_notify(io, &(struct update){ .bytes = n });
-    if (!sw_io_read(io, r->fd, r->buf, sizeof r->buf, got))
-        sw_task_fail(io, "Couldn't read on");
+    sw_io_read(io, r->fd, r->buf, sizeof r->buf, got);
     return true;
 }
 
-static void read_file(sw_task *task, struct panel *p) {
-    sw_io *io = sw_task_start(task, struct reader, updated, p);
-    struct reader *r = sw_io_state(io);
+static void read_file(sw_io *io, void *state, void *data) {
+    struct reader *r = state;
+    struct panel *p = data;
 
+    sw_task_on_notify(io, updated);
     p->bytes = p->lines = 0;
     /* O_NONBLOCK, so that opening a named pipe doesn't wait for its writer. */
     r->fd = p->path[0] ? open(p->path, O_RDONLY | O_CLOEXEC | O_NONBLOCK)
@@ -92,8 +92,7 @@ static void read_file(sw_task *task, struct panel *p) {
         return;
     }
     sw_io_cleanup(io, close_file);
-    if (!sw_io_read(io, r->fd, r->buf, sizeof r->buf, got))
-        sw_task_fail(io, "Couldn't start reading");
+    sw_io_read(io, r->fd, r->buf, sizeof r->buf, got);
 }
 
 static void draw(sw_ui *ui, void *data) {
@@ -110,7 +109,7 @@ static void draw(sw_ui *ui, void *data) {
             if (sw_btn(ui, "Cancel"))
                 sw_task_cancel(task);
         } else if (sw_btn(ui, "Read") || sw_input_submitted(ui)) {
-            read_file(task, p);
+            sw_task_run(task, struct reader, read_file, p);
         }
     }
     if (task->status == SW_TASK_IDLE) {

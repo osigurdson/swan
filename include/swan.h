@@ -912,17 +912,20 @@ void *sw_state_bytes(sw_ui *ui, const char *site, const char *type,
  *
  *     struct panel *p = sw_state(ui, struct panel);
  *     sw_task *task = sw_task(ui);
- *     if (sw_btn(ui, "Search")) {
- *         sw_io *io = sw_task_start(task, struct search, updated, p);
- *         struct search *s = sw_io_state(io);
+ *     if (sw_btn(ui, "Search"))
+ *         sw_task_run(task, struct search, search, p);
+ *
+ *     static void search(sw_io *io, void *state, void *data) {
+ *         struct search *s = state;
+ *         struct panel *p = data;
  *         snprintf(s->query, sizeof s->query, "%s", p->query);
- *         if (!sw_io_work(io, search_all, s, search_done))
- *             sw_task_fail(io, "Couldn't start the search");
+ *         sw_task_on_notify(io, updated);
+ *         sw_io_work(io, search_all, s, search_done);
  *     }
  *
  * sw_task finds its task like sw_state, and lives as long: call it in every
  * frame. Only read the status and the error. It does one thing at a time, so
- * starting again cancels what it was doing. Cancelling leaves what the panel
+ * running it again cancels what it was doing. Cancelling leaves what the panel
  * has received. Resetting also forgets the error, and goes back to idle. */
 typedef enum {
     SW_TASK_IDLE,
@@ -934,7 +937,7 @@ typedef enum {
 
 typedef struct {
     sw_task_status status;
-    const char *error; /* owned by Swan until reset or restart */
+    const char *error; /* owned by Swan until reset or the next run */
 } sw_task;
 
 typedef void (*sw_notify_fn)(void *data, const void *event);
@@ -944,23 +947,32 @@ sw_task *sw_task_at(sw_ui *ui, const char *site);
 void sw_task_cancel(sw_task *task);
 void sw_task_reset(sw_task *task);
 
-/* Start a run. Returns its own io, for sw_io_defer, sw_io_read and the others.
- * Their callbacks get a zeroed type as their state, which lasts until the
- * kernel is done with the run, so keep the buffers of reads in it.
- * notify(data, event) gets what sw_task_notify sends. It can be NULL. data is
- * NULL, the app's state or a pointer from sw_state: this is the one case where
- * such a pointer can be kept after draw. If the task or that state goes away,
- * the run is cancelled and notify isn't called again. */
-#define sw_task_start(task, type, notify, data)                                \
-    sw_task_start_bytes((task), sizeof(type), (notify), (data))
-sw_io *sw_task_start_bytes(sw_task *task, size_t size, sw_notify_fn notify,
-                           void *data);
+/* Run a task, with a zeroed type as its state. Calls fn(io, state, data) at
+ * once to start the work: with sw_io_read, sw_io_defer or the others, on this
+ * io. Their callbacks get the same state. It lasts until the kernel is done
+ * with the run, so keep the buffers of reads in it.
+ *
+ * data is NULL, the app's state or a pointer from sw_state: this is the one
+ * case where such a pointer can be kept after draw. If the task or that state
+ * goes away, the run is cancelled, and none of its callbacks is called again.
+ *
+ * The run goes on until sw_task_done or sw_task_fail. If fn or a callback
+ * returns with nothing left to wait for, the task fails, so a request that
+ * can't be started needs no check of its own when there is only one. */
+typedef void (*sw_task_fn)(sw_io *io, void *state, void *data);
+#define sw_task_run(task, type, fn, data)                                      \
+    sw_task_run_bytes((task), sizeof(type), (fn), (data))
+void sw_task_run_bytes(sw_task *task, size_t size, sw_task_fn fn, void *data);
+
+/* For a run that sends events: notify(data, event) gets what sw_task_notify and
+ * sw_work_notify send, with the data of sw_task_run. Call it first in fn. */
+void sw_task_on_notify(sw_io *io, sw_notify_fn notify);
 
 /* sw_task_notify calls notify straight away, with an event that can be on the
- * stack. Only callbacks of io can call it. notify may cancel the task, or start
- * it again: then the rest of this run's calls do nothing. sw_task_done and
- * sw_task_fail end the run and whatever it was still waiting for. The message
- * is copied. All of them draw again, whatever the callback returns. */
+ * stack. Only fn and callbacks of io can call it. notify may cancel the task,
+ * or run it again: then the rest of this run's calls do nothing. sw_task_done
+ * and sw_task_fail end the run and whatever it was still waiting for. The
+ * message is copied. All of them draw again, whatever the callback returns. */
 void sw_task_notify(sw_io *io, const void *event);
 void sw_task_done(sw_io *io);
 void sw_task_fail(sw_io *io, const char *message);

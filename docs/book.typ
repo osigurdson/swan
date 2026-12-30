@@ -1523,20 +1523,27 @@ a file, or of whatever is piped into it.
 
 == Starting
 
-Each run has a struct of its own, which starts as zeros. The buffer for reading is in it:
+When the button is clicked, `draw` runs the task:
+
+```c
+sw_task_run(task, struct reader, read_file, p);
+```
+
+Each run has a struct of its own, here a `struct reader`, which starts as zeros. The buffer for reading is in it:
 
 #listing("../examples/reader.c", lines: (16, 22), name: "examples/reader.c", "reader-run")
 
-#listing("../examples/reader.c", lines: (82, 97), name: "examples/reader.c", "reader-start")
+`read_file` is the function that starts the work. Swan calls it at once, with the new struct and the `p` from above:
 
-`sw_task_start` gives the run its own `io`, for `sw_io_read` and the others, and `sw_io_state` is
-the new struct. If the task was still busy, that run is cancelled first. `updated` and `p` say who wants to hear
-about it. `sw_io_cleanup` says what to do at the very end, however the run ends: here, close the file. With
-several, the last one goes first.
+#listing("../examples/reader.c", lines: (81, 96), name: "examples/reader.c", "reader-start")
+
+The run has its own `io`, for `sw_io_read` and the others, and their callbacks get the same struct. If the task was
+still busy, that run is cancelled first. `sw_task_on_notify` says who wants to hear about it. `sw_io_cleanup` says what
+to do at the very end, however the run ends: here, close the file. With several, the last one goes first.
 
 == Telling the window
 
-#listing("../examples/reader.c", lines: (57, 80), name: "examples/reader.c", "reader-got")
+#listing("../examples/reader.c", lines: (57, 79), name: "examples/reader.c", "reader-got")
 
 `sw_task_notify` calls `updated` on the spot, so what it sends can be on the stack, and `updated` copies what the
 panel keeps:
@@ -1544,6 +1551,10 @@ panel keeps:
 #listing("../examples/reader.c", lines: (42, 49), name: "examples/reader.c", "reader-updated")
 
 End the run with `sw_task_done` or `sw_task_fail(io, "what went wrong")`. All three make the window draw again.
+
+A run goes on until you end it. So when one of its functions returns, there must be something left to wait for, or the
+run must be over. Otherwise nothing would ever call it again, so Swan fails the task and says why in the terminal. That is also what happens
+when `sw_io_read` can't start, so there is no need to check it here.
 
 == Stopping
 
@@ -1627,7 +1638,7 @@ the smallest factor of a number, which takes about ten seconds for the one it st
 
 #listing("../examples/worker.c", lines: (8, 44), name: "examples/worker.c", "worker-functions")
 
-#listing("../examples/worker.c", lines: (51, 62), name: "examples/worker.c", "worker-draw")
+#listing("../examples/worker.c", lines: (51, 63), name: "examples/worker.c", "worker-draw")
 
 `find_factor` gets the run's struct, and leaves the result in it. `found` runs like any other callback, so it can call
 `sw_task_notify`. There is nothing to lock, because the two take turns with the struct:

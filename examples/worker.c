@@ -48,17 +48,18 @@ static void updated(void *data, const void *event) {
     ((struct panel *)data)->last = *(const struct job *)event;
 }
 
-static void start(sw_task *task, struct panel *p) {
-    unsigned long long number = strtoull(p->text, NULL, 10);
+static void start(sw_io *io, void *state, void *data) {
+    struct job *job = state;
+    struct panel *p = data;
 
-    if (number < 2)
+    job->number = strtoull(p->text, NULL, 10);
+    if (job->number < 2) {
+        sw_task_fail(io, "Type a number from 2 up");
         return;
-    p->last = (struct job){ .number = number };
-    sw_io *io = sw_task_start(task, struct job, updated, p);
-    struct job *job = sw_io_state(io);
-    job->number = number;
-    if (!sw_io_work(io, find_factor, job, found))
-        sw_task_fail(io, "Couldn't start a thread");
+    }
+    p->last = *job;
+    sw_task_on_notify(io, updated);
+    sw_io_work(io, find_factor, job, found);
 }
 
 static void draw(sw_ui *ui, void *data) {
@@ -72,7 +73,7 @@ static void draw(sw_ui *ui, void *data) {
             if (sw_btn(ui, "Cancel"))
                 sw_task_cancel(task);
         } else if (sw_btn(ui, "Start") || sw_input_submitted(ui)) {
-            start(task, p);
+            sw_task_run(task, struct job, start, p);
         }
     }
     if (task->status == SW_TASK_RUNNING) {

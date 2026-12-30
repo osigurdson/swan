@@ -352,7 +352,9 @@ void io_retire(sw_io *io) {
     }
 }
 
-static bool scope_busy(sw_io *io) {
+bool io_busy(const sw_io *io) {
+    if (io->running)
+        return true;
     for (struct io_op *op = io->loop->ops; op; op = op->next)
         if (op->io == io)
             return true;
@@ -372,7 +374,9 @@ static void scope_reap(struct io_loop *loop) {
     }
     for (sw_io **at = &loop->scopes; *at;) {
         sw_io *io = *at;
-        if (io->closing && !scope_busy(io)) {
+        if (io->idle && !io->closing && !io_busy(io))
+            io->idle(io);
+        if (io->closing && !io_busy(io)) {
             *at = io->next;
             if (loop->keep_close)
                 loop->keep_close(loop, io); /* before its values go */

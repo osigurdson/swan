@@ -53,7 +53,7 @@ static void work_misuse(const char *text) {
 void sw_work_notify_bytes(sw_work *w, const void *event, size_t size) {
     if (!w->notifies)
         work_misuse("this work isn't part of a task; start it with the io from "
-                    "sw_task_start");
+                    "sw_task_run");
     if (sw_work_cancelled(w))
         return;
     struct work_note *note =

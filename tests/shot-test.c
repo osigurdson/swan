@@ -288,6 +288,12 @@ static void scanned(void *data, const void *event) {
     ((struct finder *)data)->scanned = *(const int *)event;
 }
 
+static void scan(sw_io *io, void *state, void *data) {
+    ((struct scan *)state)->end = ((struct finder *)data)->end;
+    sw_task_on_notify(io, scanned);
+    assert(sw_io_defer(io, scan_next));
+}
+
 static void draw_finder(sw_ui *ui, void *state) {
     struct finder *f = state;
     sw_task *task = sw_task(ui);
@@ -296,9 +302,7 @@ static void draw_finder(sw_ui *ui, void *state) {
                  sw_s.autofocus)) {
         snprintf(f->searched, sizeof f->searched, "%s", f->query);
         f->searches++;
-        sw_io *io = sw_task_start(task, struct scan, scanned, f);
-        ((struct scan *)sw_io_state(io))->end = f->end;
-        assert(sw_io_defer(io, scan_next));
+        sw_task_run(task, struct scan, scan, f);
     }
     if (sw_btn(ui, "Cancel"))
         sw_task_cancel(task);

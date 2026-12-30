@@ -98,15 +98,11 @@ static void updated(void *data, const void *event) {
     }
 }
 
-static void search_files(sw_task *task, struct panel *p) {
-    p->count = p->matches = p->scanned = 0;
-    snprintf(p->searched, sizeof p->searched, "%s", p->query);
-    if (!p->query[0]) {
-        sw_task_reset(task);
-        return;
-    }
-    sw_io *io = sw_task_start(task, struct search, updated, p);
-    struct search *s = sw_io_state(io);
+static void search(sw_io *io, void *state, void *data) {
+    struct search *s = state;
+    struct panel *p = data;
+
+    sw_task_on_notify(io, updated);
     /* A copy: the field can change while the search goes on. */
     snprintf(s->query, sizeof s->query, "%s", p->query);
     for (int i = 0; i < THREADS; i++)
@@ -120,8 +116,14 @@ static void draw(sw_ui *ui, void *data) {
     char text[128];
 
     if (sw_input(ui, p->query, sizeof p->query, sw_s.w_full, sw_s.autofocus,
-                 sw_s.debounce(300)))
-        search_files(task, p);
+                 sw_s.debounce(300))) {
+        p->count = p->matches = p->scanned = 0;
+        snprintf(p->searched, sizeof p->searched, "%s", p->query);
+        if (p->query[0])
+            sw_task_run(task, struct search, search, p);
+        else
+            sw_task_reset(task);
+    }
 
     if (!p->searched[0]) {
         sw_label(ui, "Try swan, river-000012 or .wav", sw_s.text.muted);

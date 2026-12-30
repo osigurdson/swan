@@ -177,38 +177,51 @@ static bool count_next(sw_io *io, void *data) {
     return false;
 }
 
-static struct count *count_start(sw_task *task, sw_notify_fn notify, void *data,
-                                 int end) {
-    sw_io *io = sw_task_start(task, struct count, notify, data);
-    struct count *c = sw_io_state(io);
+/* What the next run of count_begin gets. */
+static struct count setup;
+static sw_notify_fn listener;
 
-    assert(task->status == SW_TASK_RUNNING && !task->error);
-    assert(!c->next && !c->fail && (uintptr_t)c % _Alignof(max_align_t) == 0);
+static void count_begin(sw_io *io, void *state, void *data) {
+    struct count *c = state;
+
+    (void)data;
+    assert(sw_io_state(io) == state);
+    assert(!c->next && !c->end && !c->fail && !c->quiet);
+    assert((uintptr_t)c % _Alignof(max_align_t) == 0);
+    *c = setup;
+    if (listener)
+        sw_task_on_notify(io, listener);
     sw_io_cleanup(io, count_cleanup);
     assert(sw_io_defer(io, count_next));
-    c->end = end;
-    return c;
+}
+
+static void count_run(sw_task *task, sw_notify_fn notify, void *data,
+                      struct count count) {
+    setup = count;
+    listener = notify;
+    sw_task_run(task, struct count, count_begin, data);
+    assert(task->status == SW_TASK_RUNNING && !task->error);
 }
 
 static void count_3(sw_task *task, struct panel *p) {
-    count_start(task, updated, p, 3);
+    count_run(task, updated, p, (struct count){ .end = 3 });
 }
 
 static void count_forever(sw_task *task, struct panel *p) {
-    count_start(task, updated, p, 1 << 30);
+    count_run(task, updated, p, (struct count){ .end = 1 << 30 });
 }
 
 static void count_quietly(sw_task *task, struct panel *p) {
-    count_start(task, updated, p, 3)->quiet = true;
+    count_run(task, updated, p, (struct count){ .end = 3, .quiet = true });
 }
 
 static void count_and_fail(sw_task *task, struct panel *p) {
-    count_start(task, updated, p, 2)->fail = "stopped";
+    count_run(task, updated, p, (struct count){ .end = 2, .fail = "stopped" });
 }
 
 static void to_nobody(sw_task *task, struct panel *p) {
     (void)p;
-    count_start(task, NULL, NULL, 2);
+    count_run(task, NULL, NULL, (struct count){ .end = 2, .quiet = true });
 }
 
 static void app_updated(void *data, const void *event) {
@@ -218,13 +231,18 @@ static void app_updated(void *data, const void *event) {
 
 static void to_app(sw_task *task, struct panel *p) {
     (void)p;
-    count_start(task, app_updated, &app, 1 << 30);
+    count_run(task, app_updated, &app, (struct count){ .end = 1 << 30 });
+}
+
+static void begin_failed(sw_io *io, void *state, void *data) {
+    (void)state;
+    (void)data;
+    sw_task_fail(io, "no room");
+    assert(!sw_io_defer(io, count_next));
 }
 
 static void fail_at_once(sw_task *task, struct panel *p) {
-    sw_io *io = sw_task_start(task, struct count, updated, p);
-
-    sw_task_fail(io, "no room");
+    sw_task_run(task, struct count, begin_failed, p);
     assert(task->status == SW_TASK_ERROR && !strcmp(task->error, "no room"));
 }
 
@@ -340,7 +358,7 @@ static void replace_updated(void *data, const void *event) {
     updated(data, event);
     if (((struct panel *)data)->events == 2) {
         assert(!cleaned);
-        count_start(own, updated, data, 3);
+        count_run(own, updated, data, (struct count){ .end = 3 });
         assert(!cleaned); /* our caller still uses its state */
     }
 }
@@ -362,12 +380,18 @@ static bool ended_next(sw_io *io, void *data) {
     return false;
 }
 
-static void start_ended(sw_task *task, sw_notify_fn notify, struct panel *p) {
-    sw_io *io = sw_task_start(task, struct count, notify, p);
-
-    own = task;
+static void begin_ended(sw_io *io, void *state, void *data) {
+    (void)state;
+    (void)data;
+    sw_task_on_notify(io, listener);
     sw_io_cleanup(io, count_cleanup);
     assert(sw_io_defer(io, ended_next));
+}
+
+static void start_ended(sw_task *task, sw_notify_fn notify, struct panel *p) {
+    own = task;
+    listener = notify;
+    sw_task_run(task, struct count, begin_ended, p);
 }
 
 static void cancel_inside(sw_task *task, struct panel *p) {
@@ -393,6 +417,101 @@ static void test_notify(void) {
     drain();
     frame();
     assert(s->status == SW_TASK_DONE && s->events == 2 + 3 && cleaned == 2);
+    close_all();
+}
+
+/* Runs that nothing would ever call again. */
+
+static bool forgets(sw_io *io, void *data) {
+    (void)io;
+    (void)data;
+    return false;
+}
+
+static void begin_nothing(sw_io *io, void *state, void *data) {
+    (void)state;
+    (void)data;
+    sw_io_cleanup(io, count_cleanup);
+}
+
+static void begin_forgetful(sw_io *io, void *state, void *data) {
+    begin_nothing(io, state, data);
+    assert(sw_io_defer(io, forgets) && sw_io_after(io, 1, forgets));
+}
+
+static void run_nothing(sw_task *task, struct panel *p) {
+    sw_task_run(task, struct count, begin_nothing, p);
+    assert(task->status == SW_TASK_ERROR);
+}
+
+static void run_forgetful(sw_task *task, struct panel *p) {
+    sw_task_run(task, struct count, begin_forgetful, p);
+}
+
+/* The function that starts the work can notify, and end or replace its run. */
+static void begin_done(sw_io *io, void *state, void *data) {
+    (void)data;
+    sw_task_on_notify(io, updated);
+    sw_task_notify(io, &(int){ 7 });
+    begin_nothing(io, state, data);
+    sw_task_done(io);
+}
+
+static void run_done(sw_task *task, struct panel *p) {
+    sw_task_run(task, struct count, begin_done, p);
+    assert(task->status == SW_TASK_DONE && p->total == 7 && !cleaned);
+}
+
+static void begin_replaced(sw_io *io, void *state, void *data) {
+    begin_nothing(io, state, data);
+    count_run(own, updated, data, (struct count){ .end = 3 });
+    assert(!cleaned && !((struct count *)state)->next);
+    sw_task_done(io); /* of the old run, so nothing */
+}
+
+static void run_replaced(sw_task *task, struct panel *p) {
+    own = task;
+    sw_task_run(task, struct count, begin_replaced, p);
+    assert(task->status == SW_TASK_RUNNING);
+}
+
+static void test_begin(void) {
+    open_all();
+    struct seen *s = &app.seen[0];
+
+    act(0, run_done);
+    drain();
+    assert(cleaned == 1);
+    act(0, reset);
+    cleaned = 0;
+    act(0, run_replaced);
+    drain();
+    frame();
+    assert(s->status == SW_TASK_DONE && s->events == 1 + 3 && cleaned == 2);
+
+    /* Both print why. */
+    fflush(stderr);
+    int err = dup(STDERR_FILENO), null = open("/dev/null", O_WRONLY);
+    dup2(null, STDERR_FILENO);
+    act(0, run_nothing);
+    assert(s->status == SW_TASK_ERROR && loop.redraw);
+    drain();
+    assert(cleaned == 3);
+    /* Not while the timer is still to come. */
+    act(0, run_forgetful);
+    app.seen[0].status = SW_TASK_IDLE;
+    frame();
+    assert(s->status == SW_TASK_RUNNING);
+    int64_t end = io_now() + 5000;
+    while (loop.scopes && io_now() < end) {
+        if (turn(5))
+            frame();
+        assert(!loop.ops || s->status == SW_TASK_RUNNING);
+    }
+    dup2(err, STDERR_FILENO);
+    close(err);
+    close(null);
+    assert(s->status == SW_TASK_ERROR && s->error[0] && cleaned == 4);
     close_all();
 }
 
@@ -493,13 +612,18 @@ static bool reader_got(sw_io *io, void *data, ptrdiff_t n) {
     return false;
 }
 
-static void read_fd(sw_task *task, struct panel *p) {
-    sw_io *io = sw_task_start(task, struct reader, updated, p);
-    struct reader *r = sw_io_state(io);
+static void begin_read(sw_io *io, void *state, void *data) {
+    struct reader *r = state;
 
+    (void)data;
+    sw_task_on_notify(io, updated);
     r->fd = next_fd;
     sw_io_cleanup(io, reader_cleanup);
     assert(sw_io_read(io, r->fd, r->buf, sizeof r->buf, reader_got));
+}
+
+static void read_fd(sw_task *task, struct panel *p) {
+    sw_task_run(task, struct reader, begin_read, p);
 }
 
 /* Returns the end to write to. */
@@ -723,15 +847,20 @@ static void import_cleanup(void *data) {
     cleaned++;
 }
 
-static void import_take(sw_task *task, struct panel *p) {
-    sw_io *io = sw_task_start(task, struct import, updated, p);
-    struct import *s = sw_io_state(io);
+static void begin_import(sw_io *io, void *state, void *data) {
+    struct import *s = state;
 
-    own = task;
+    (void)data;
+    sw_task_on_notify(io, updated);
     s->fd = next_fd;
     sw_io_cleanup(io, import_cleanup);
     if (!sw_io_defer(io, import_next))
         sw_task_fail(io, "Couldn't start");
+}
+
+static void import_take(sw_task *task, struct panel *p) {
+    own = task;
+    sw_task_run(task, struct import, begin_import, p);
 }
 
 static void write_take(int fd) {
@@ -873,11 +1002,35 @@ static int local;
 
 static void bad_data(sw_task *task, struct panel *p) {
     (void)p;
-    sw_task_start(task, int, updated, &local);
+    sw_task_run(task, struct count, count_begin, &local);
+}
+
+/* Kept from the run, and used when none of its callbacks is running. */
+static sw_io *kept;
+
+static void begin_kept(sw_io *io, void *state, void *data) {
+    kept = io;
+    begin_read(io, state, data);
 }
 
 static void bad_notify(sw_task *task, struct panel *p) {
-    sw_task_notify(sw_task_start(task, int, updated, p), &local);
+    next_fd = STDIN_FILENO;
+    sw_task_run(task, struct reader, begin_kept, p);
+    sw_task_notify(kept, &local);
+}
+
+static void begin_nobody(sw_io *io, void *state, void *data) {
+    (void)state;
+    (void)data;
+    sw_task_notify(io, &local);
+}
+
+static void bad_nobody(sw_task *task, struct panel *p) {
+    sw_task_run(task, int, begin_nobody, p);
+}
+
+static void bad_fn(sw_task *task, struct panel *p) {
+    sw_task_run(task, int, NULL, p);
 }
 
 static void bad_io(sw_task *task, struct panel *p) {
@@ -886,13 +1039,20 @@ static void bad_io(sw_task *task, struct panel *p) {
     sw_task_done(&root);
 }
 
+static void begin_bad_message(sw_io *io, void *state, void *data) {
+    (void)state;
+    (void)data;
+    sw_task_fail(io, NULL);
+}
+
 static void bad_message(sw_task *task, struct panel *p) {
-    sw_task_fail(sw_task_start(task, int, updated, p), NULL);
+    sw_task_run(task, int, begin_bad_message, p);
 }
 
 static void test_misuse(void) {
-    void (*const acts[])(sw_task *, struct panel *) = { bad_data, bad_notify,
-                                                        bad_io, bad_message };
+    void (*const acts[])(sw_task *, struct panel *) = { bad_data,   bad_notify,
+                                                        bad_io,     bad_message,
+                                                        bad_nobody, bad_fn };
 
     for (size_t i = 0; i < sizeof acts / sizeof *acts; i++) {
         pid_t child = fork();
@@ -914,6 +1074,7 @@ static void test_all(void) {
     test_status();
     test_cancel();
     test_notify();
+    test_begin();
     test_removal();
     test_reload();
 }

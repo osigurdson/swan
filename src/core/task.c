@@ -44,7 +44,7 @@ static void task_misuse(const char *call, const char *text) {
 static struct task_run *run_of(sw_io *io, const char *call) {
     if (!io || !io->task)
         task_misuse(call, "this isn't the io of a task; pass the one from "
-                          "sw_task_start");
+                          "sw_task_run");
     return io->task;
 }
 
@@ -101,19 +101,29 @@ sw_task *sw_task_at(sw_ui *ui, const char *site) {
     return &t->shown;
 }
 
-sw_io *sw_task_start_bytes(sw_task *task, size_t size, sw_notify_fn notify,
-                           void *data) {
+/* Nothing would ever call it again. Usually a callback forgot to end the run,
+ * but starting something can also fail. */
+TASK_OPTIONAL static void task_idle(sw_io *io) {
+    fprintf(stderr, "swan: sw_task_run: a task has nothing left to wait for, "
+                    "but sw_task_done or sw_task_fail wasn't called\n");
+    sw_task_fail(io, "Stopped before it was done");
+}
+
+void sw_task_run_bytes(sw_task *task, size_t size, sw_task_fn fn, void *data) {
     struct ui_task *t = (struct ui_task *)task;
 
     if (!t)
-        task_misuse("sw_task_start", "task is NULL; pass the one from sw_task");
+        task_misuse("sw_task_run", "task is NULL; pass the one from sw_task");
+    if (!fn)
+        task_misuse("sw_task_run", "fn is NULL; pass the function that starts "
+                                   "the work");
     if (!t->parent)
-        task_misuse("sw_task_start", "this window has no event loop");
+        task_misuse("sw_task_run", "this window has no event loop");
     bool kept = data && ui_owns_state(t->ui, data);
     if (data && !kept && data != t->parent->state)
-        task_misuse("sw_task_start", "data can be NULL, the app's state or a "
-                                     "pointer from sw_state, so that Swan "
-                                     "knows when it goes away");
+        task_misuse("sw_task_run", "data can be NULL, the app's state or a "
+                                   "pointer from sw_state, so that Swan "
+                                   "knows when it goes away");
     if (t->io)
         io_retire(t->io);
     clear_error(t);
@@ -122,19 +132,30 @@ sw_io *sw_task_start_bytes(sw_task *task, size_t size, sw_notify_fn notify,
         size <= SIZE_MAX - sizeof *run ? calloc(1, sizeof *run + size) : NULL;
     sw_io *io = run ? io_child(t->parent, run->state) : NULL;
     if (!io)
-        task_misuse("sw_task_start", "out of memory");
+        task_misuse("sw_task_run", "out of memory");
     run->task = t;
-    run->notify = notify;
     run->data = data;
     io->task = run;
     io->detach = task_detach;
     io->release = task_release;
     io->notify = sw_task_notify;
+    io->idle = task_idle;
     t->io = io;
     t->receiver = kept ? data : NULL;
     t->shown.status = SW_TASK_RUNNING;
     io->loop->redraw = true;
-    return io;
+
+    /* fn may end the run or start another. This one's memory stays until the
+     * loop's next turn. */
+    io->running = true;
+    fn(io, run->state, data);
+    io->running = false;
+    if (run->task && !io_busy(io))
+        task_idle(io);
+}
+
+void sw_task_on_notify(sw_io *io, sw_notify_fn notify) {
+    run_of(io, "sw_task_on_notify")->notify = notify;
 }
 
 void sw_task_cancel(sw_task *task) {
@@ -164,11 +185,13 @@ void sw_task_notify(sw_io *io, const void *event) {
                     "to have one called soon");
     if (!run->task)
         return;
+    if (!run->notify)
+        task_misuse("sw_task_notify", "nobody to tell; call sw_task_on_notify "
+                                      "first");
     io->loop->redraw = true;
     /* This may cancel the run or start another. io_dispatch keeps the memory
      * of this one until the callback that called us has returned. */
-    if (run->notify)
-        run->notify(run->data, event);
+    run->notify(run->data, event);
 }
 
 void sw_task_done(sw_io *io) {

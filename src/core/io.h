@@ -52,6 +52,7 @@ struct sw_io {
     void (*detach)(sw_io *io);
     void (*release)(sw_io *io);
     void (*notify)(sw_io *io, const void *event);
+    void (*idle)(sw_io *io); /* it has nothing left to wait for */
 };
 
 /* Zero-initialize. Timers work without a ring, which is how screenshots run
@@ -86,6 +87,8 @@ struct io_loop {
  * and deferred for resources. Closing the loop or hot module drains both. */
 sw_io *io_child(sw_io *parent, void *state);
 void io_retire(sw_io *io);
+/* Something of it is pending or running, or a scope inside it is there. */
+bool io_busy(const sw_io *io);
 
 /* Recurring private source. On success owns fd (POLLIN, if nonnegative)
  * or schedules a timer every ms. release(data) detaches the listener. */

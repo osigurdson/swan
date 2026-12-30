@@ -84,23 +84,27 @@ static bool spun(sw_io *io, void *state, void *data) {
 static void updated(void *data, const void *event) {
     ((struct panel *)data)->bytes += *(const int *)event;
 }
+static void start(sw_io *io, void *state, void *data) {
+    struct reader *r = state;
+    (void)data;
+    sw_task_on_notify(io, updated);
+    r->left = 12;
+    if (pipe2(r->fds, O_CLOEXEC) < 0)
+        abort();
+    sw_io_cleanup(io, closed);
+    if (!sw_io_read(io, r->fds[0], r->buf, sizeof r->buf, got) ||
+        !sw_io_after(io, 20, more) || !sw_io_after(io, 40, more) ||
+        !sw_io_after(io, 60, more))
+        abort();
+    if (getenv("STAY") && !sw_io_work(io, spin, r, spun))
+        abort();
+}
 static void draw(sw_ui *ui, void *data) {
     (void)data;
     struct panel *p = sw_state(ui, struct panel);
     sw_task *task = sw_task(ui);
     if (task->status == SW_TASK_IDLE || (getenv("STAY") && task->status == SW_TASK_CANCELLED)) {
-        sw_io *io = sw_task_start(task, struct reader, updated, p);
-        struct reader *r = sw_io_state(io);
-        r->left = 12;
-        if (pipe2(r->fds, O_CLOEXEC) < 0)
-            abort();
-        sw_io_cleanup(io, closed);
-        if (!sw_io_read(io, r->fds[0], r->buf, sizeof r->buf, got) ||
-            !sw_io_after(io, 20, more) || !sw_io_after(io, 40, more) ||
-            !sw_io_after(io, 60, more))
-            abort();
-        if (getenv("STAY") && !sw_io_work(io, spin, r, spun))
-            abort();
+        sw_task_run(task, struct reader, start, p);
         p->bytes = 0;
         fprintf(stderr, "version 1 started\n");
     }
