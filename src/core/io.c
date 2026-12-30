@@ -36,6 +36,8 @@ enum op_stage {
     OP_POLLING,
     OP_DONE, /* finished, callback not run yet */
     OP_TIMER,
+    OP_AFTER,
+    OP_DEFER,
 };
 
 struct io_op {
@@ -43,7 +45,11 @@ struct io_op {
     sw_io *io;
     int id;
     enum op_stage stage;
-    bool running, cancelled, ticked;
+    bool running, cancelled, ticked, cancelling;
+
+    /* Listeners borrow a context distinct from io->state. */
+    void *source;
+    void (*release)(void *);
 
     bool (*fn)(sw_io *io, void *state);
     bool (*read_fn)(sw_io *io, void *state, ptrdiff_t n);
@@ -91,8 +97,19 @@ int io_loop_open(struct io_loop *loop) {
 
 /* Operations. */
 
+static void op_push(struct io_loop *loop, struct io_op *op) {
+    struct io_op **end = &loop->ops;
+    while (*end) {
+        end = &(*end)->next;
+    }
+    *end = op;
+}
+
 static struct io_op *op_new(sw_io *io, enum op_stage stage, size_t extra) {
     struct io_loop *loop = io->loop;
+    if (io->closing) {
+        return NULL;
+    }
     struct io_op *op = calloc(1, sizeof *op + extra);
 
     if (!op) {
@@ -103,22 +120,32 @@ static struct io_op *op_new(sw_io *io, enum op_stage stage, size_t extra) {
     op->io = io;
     op->stage = stage;
     op->fd = -1;
-    struct io_op **end = &loop->ops;
-    while (*end) {
-        end = &(*end)->next;
-    }
-    *end = op;
+    op->ticked = true; /* defer until the next dispatch snapshot */
+    op_push(loop, op);
     return op;
 }
 
-static void op_free(struct io_loop *loop, struct io_op *op) {
+static void op_unlink(struct io_loop *loop, struct io_op *op) {
     struct io_op **at = &loop->ops;
 
     while (*at != op) {
         at = &(*at)->next;
     }
     *at = op->next;
-    if (op->changed) {
+    op->next = NULL;
+}
+
+static void op_detach(struct io_op *op) {
+    if (op->release) {
+        op->release(op->source);
+        op->release = NULL;
+    }
+}
+
+static void op_free(struct io_loop *loop, struct io_op *op) {
+    op_unlink(loop, op);
+    op_detach(op);
+    if (op->changed || (op->source && op->fd >= 0)) {
         close(op->fd);
     }
     free(op->name);
@@ -148,11 +175,17 @@ static void reap(struct io_loop *loop) {
             loop->display_ready = true;
             continue;
         }
-        struct io_op *op = data;
-        if (!op) {
-            continue; /* a cancel request */
+        /* The address must stay unique until both requests finish, even
+         * when the read won the race with its cancellation. */
+        if ((uintptr_t)data & 1) {
+            struct io_op *op = (void *)((uintptr_t)data - 1);
+            op->cancelling = false;
+            continue;
         }
-        if (op->stage == OP_POLLING && result >= 0) {
+        struct io_op *op = data;
+        if (op->source && result == -EINTR) {
+            op->stage = OP_POLL;
+        } else if (!op->source && op->stage == OP_POLLING && result >= 0) {
             op->stage = OP_READ;
         } else if (op->stage == OP_READING && result == -EAGAIN) {
             op->stage = OP_POLL;
@@ -165,54 +198,171 @@ static void reap(struct io_loop *loop) {
     }
 }
 
-/* Take the operation back from the kernel, so its buffer is free again. */
-static bool op_stop(struct io_loop *loop, struct io_op *op) {
-    if (op->stage != OP_READING && op->stage != OP_POLLING) {
+static bool op_in_flight(const struct io_op *op) {
+    return op->stage == OP_READING || op->stage == OP_POLLING;
+}
+
+static bool op_cancel_submit(struct io_loop *loop, struct io_op *op) {
+    if (op->cancelling || !op_in_flight(op))
         return true;
-    }
     struct io_uring_sqe *sqe = get_sqe(loop);
-    if (sqe) {
-        io_uring_prep_cancel(sqe, op, 0);
-        io_uring_sqe_set_data(sqe, NULL);
-    }
-    while (op->stage == OP_READING || op->stage == OP_POLLING) {
-        int error = io_uring_submit_and_wait(&loop->ring, 1);
-        if (error < 0 && error != -EINTR && error != -EAGAIN &&
-            error != -EBUSY) {
-            return false;
-        }
-        reap(loop);
-    }
+    if (!sqe)
+        return false;
+    io_uring_prep_cancel(sqe, op, 0);
+    io_uring_sqe_set_data(sqe, (void *)((uintptr_t)op + 1));
+    op->cancelling = true;
     return true;
 }
 
+/* Explicit cancellation and shutdown return borrowed buffers to the caller.
+ * Task cancellation instead lets the normal loop collect both completions. */
 static void op_cancel(struct io_loop *loop, struct io_op *op) {
-    if (op->running) {
-        op->cancelled = true; /* freed when its callback returns */
-    } else if (op_stop(loop, op)) {
-        op_free(loop, op);
+    op->cancelled = true;
+    if (op->running)
+        return;
+    while (op_in_flight(op) || op->cancelling) {
+        bool submitted = op_cancel_submit(loop, op);
+        int error = io_uring_submit_and_wait(&loop->ring, submitted ? 1 : 0);
+        if (error < 0 && error != -EINTR && error != -EAGAIN &&
+            error != -EBUSY) {
+            /* Cannot give back a buffer the kernel might still be using. */
+            abort();
+        }
+        reap(loop);
+    }
+    op_free(loop, op);
+}
+
+/* Scopes. */
+
+struct io_cleanup {
+    struct io_cleanup *next;
+    void (*fn)(void *state);
+};
+
+void *sw_io_state(sw_io *io) {
+    return io->state;
+}
+
+void sw_io_cleanup(sw_io *io, void (*fn)(void *state)) {
+    if (io->closing)
+        return;
+    struct io_cleanup *c = malloc(sizeof *c);
+    if (!c)
+        abort();
+    if (!io->parent && !io->cleanups) {
+        io->next = io->loop->roots;
+        io->loop->roots = io;
+    }
+    *c = (struct io_cleanup){ .next = io->cleanups, .fn = fn };
+    io->cleanups = c;
+}
+
+static void scope_cleanup(void *data) {
+    sw_io *io = data;
+    while (io->cleanups) {
+        struct io_cleanup *c = io->cleanups;
+        io->cleanups = c->next;
+        c->fn(io->state);
+        free(c);
+    }
+    if (io->release)
+        io->release(io);
+}
+
+static void scope_finish(sw_io *io) {
+    if (io->cleanups && io->call)
+        io->call(io->data, scope_cleanup, io);
+    else
+        scope_cleanup(io);
+}
+
+sw_io *io_child(sw_io *parent, void *state) {
+    if (parent->closing)
+        return NULL;
+    sw_io *io = malloc(sizeof *io);
+    if (io) {
+        *io = (sw_io){
+            .loop = parent->loop,
+            .state = state,
+            .call = parent->call,
+            .data = parent->data,
+            .next = parent->loop->scopes,
+            .parent = parent,
+        };
+        parent->loop->scopes = io;
+    }
+    return io;
+}
+
+/* May be called in draw or from the scope's own callback. Never wait or
+ * enter the hot module's callback trampoline from here. */
+void io_retire(sw_io *io) {
+    if (io->closing)
+        return;
+    io->closing = true;
+    struct io_loop *loop = io->loop;
+    loop->retiring = true;
+    if (io->detach)
+        io->detach(io);
+    for (sw_io *child = loop->scopes; child; child = child->next)
+        if (child->parent == io)
+            io_retire(child);
+    for (struct io_op *op = loop->ops; op; op = op->next) {
+        if (op->io == io) {
+            op->cancelled = true;
+            if (!op->running)
+                op_detach(op);
+        }
+    }
+}
+
+static bool scope_busy(sw_io *io) {
+    for (struct io_op *op = io->loop->ops; op; op = op->next)
+        if (op->io == io)
+            return true;
+    for (sw_io *child = io->loop->scopes; child; child = child->next)
+        if (child->parent == io)
+            return true;
+    return false;
+}
+
+/* The list is newest first, so children always finish before their parent. */
+static void scope_reap(struct io_loop *loop) {
+    for (struct io_op *op = loop->ops, *next; op; op = next) {
+        next = op->next;
+        if (op->cancelled && !op->running && !op_in_flight(op) &&
+            !op->cancelling)
+            op_free(loop, op);
+    }
+    for (sw_io **at = &loop->scopes; *at;) {
+        sw_io *io = *at;
+        if (io->closing && !scope_busy(io)) {
+            *at = io->next;
+            scope_finish(io);
+            free(io);
+        } else {
+            at = &io->next;
+        }
     }
 }
 
 void io_loop_close(struct io_loop *loop) {
-    if (loop->keep_close) {
+    for (sw_io *io = loop->scopes; io; io = io->next)
+        io_retire(io);
+    if (loop->keep_close)
         loop->keep_close(loop, NULL);
+    while (loop->ops)
+        op_cancel(loop, loop->ops);
+    scope_reap(loop);
+    while (loop->roots) {
+        sw_io *root = loop->roots;
+        loop->roots = root->next;
+        root->closing = true;
+        scope_finish(root);
     }
-    while (loop->ops) {
-        struct io_op *op = loop->ops;
-        if (!op_stop(loop, op)) {
-            break; /* the ring is broken; closing it is all we can do */
-        }
-        op_free(loop, op);
-    }
-    while (loop->scopes) {
-        sw_io *next = loop->scopes->next;
-        free(loop->scopes);
-        loop->scopes = next;
-    }
-    if (loop->open) {
+    if (loop->open)
         io_uring_queue_exit(&loop->ring);
-    }
     *loop = (struct io_loop){ 0 };
 }
 
@@ -220,6 +370,11 @@ void io_loop_close(struct io_loop *loop) {
 
 static bool submit_reads(struct io_loop *loop) {
     for (struct io_op *op = loop->ops; op; op = op->next) {
+        if (op->cancelled) {
+            if (!op_cancel_submit(loop, op))
+                return false;
+            continue;
+        }
         if (op->stage != OP_READ && op->stage != OP_POLL) {
             continue;
         }
@@ -256,7 +411,8 @@ int io_wait(struct io_loop *loop, int display_fd, int64_t wake, bool *display) {
         }
     }
     /* With no room in the queue, submit what fits and come back. */
-    if (!submit_reads(loop) || !loop->display_armed) {
+    if (!submit_reads(loop) || !loop->display_armed || loop->redraw ||
+        loop->retiring) {
         wake = 0;
     }
     int64_t now = io_now();
@@ -267,9 +423,12 @@ int io_wait(struct io_loop *loop, int display_fd, int64_t wake, bool *display) {
         }
     }
     for (struct io_op *op = loop->ops; op; op = op->next) {
-        if (op->stage == OP_DONE) {
+        if (op->cancelled)
+            continue;
+        if (op->stage == OP_DONE || op->stage == OP_DEFER) {
             wake = 0;
-        } else if (op->stage == OP_TIMER || op->settling) {
+        } else if (op->stage == OP_TIMER || op->stage == OP_AFTER ||
+                   op->settling) {
             int64_t left = op->due > now ? op->due - now : 0;
             if (wake < 0 || left < wake) {
                 wake = left;
@@ -305,8 +464,9 @@ static void call_run(void *arg) {
     struct call *call = arg;
     struct io_op *op = call->op;
 
-    call->redraw = op->read_fn ? op->read_fn(op->io, op->io->state, op->result)
-                               : op->fn(op->io, op->io->state);
+    call->redraw =
+        op->read_fn ? op->read_fn(op->io, op->io->state, op->result)
+                    : op->fn(op->io, op->source ? op->source : op->io->state);
 }
 
 /* again: an extra call, not a completion. */
@@ -317,7 +477,14 @@ static bool op_run(struct io_loop *loop, struct io_op *op, bool again) {
     bool last = !again && (op->read_fn || (op->changed && op->result <= 0 &&
                                            op->result != -ENOBUFS));
 
-    if (again) {
+    if (op->source) {
+        if (op->fd >= 0) {
+            last = op->stage == OP_DONE && op->result < 0;
+            op->stage = OP_POLL;
+        }
+    } else if (op->stage == OP_DEFER || op->stage == OP_AFTER) {
+        last = true;
+    } else if (again) {
         op->settling--;
     } else if (op->changed && !last) {
         run = op->changed(op);
@@ -329,67 +496,143 @@ static bool op_run(struct io_loop *loop, struct io_op *op, bool again) {
     if (op->settling && run) {
         op->due = io_now() + settle[SETTLE_COUNT - op->settling];
     }
-    op->running = true;
+    op->running = op->io->running = true;
     if (run && op->io->call) {
         op->io->call(op->io->data, call_run, &call);
     } else if (run) {
         call_run(&call);
     }
-    op->running = false;
+    op->running = op->io->running = false;
     if (last || op->cancelled) {
         op_free(loop, op);
     }
     return call.redraw;
 }
 
-bool io_dispatch(struct io_loop *loop) {
+/* Snapshot once per turn. An operation created in a callback starts with
+ * ticked set, even if its deadline would be due immediately. */
+static bool dispatch_turn(struct io_loop *loop, bool shot) {
     bool redraw = false;
     int64_t now = io_now();
+    for (struct io_op *op = loop->ops; op; op = op->next)
+        op->ticked = false;
 
-    /* Callbacks can add and cancel operations, so look again from the
-     * start after each. Every pass uses up one completion or deadline. */
     for (struct io_op *op = loop->ops; op;) {
         bool again = false;
-        if (op->stage == OP_TIMER && op->due <= now) {
-            /* Keep to the schedule, but after falling behind (a
-             * slow callback, or the machine slept) don't catch up
-             * with a burst of calls. */
+        if (op->cancelled || op->ticked || op->stage == OP_DEFER) {
+            op = op->next;
+            continue;
+        }
+        if ((op->stage == OP_TIMER || op->stage == OP_AFTER) &&
+            (shot || op->due <= now)) {
+            /* Preserve the timer's phase but never deliver a catch-up burst. */
             op->due += op->ms;
-            if (op->due <= now) {
+            if (op->due <= now)
                 op->due = now + op->ms;
-            }
-        } else if (op->stage != OP_DONE) {
-            if (!op->settling || op->due > now) {
+        } else if (shot || op->stage != OP_DONE) {
+            if (shot || !op->settling || op->due > now) {
                 op = op->next;
                 continue;
             }
             again = true;
         }
+        op->ticked = true;
         redraw |= op_run(loop, op, again);
-        op = loop->ops;
+        op = loop->ops; /* callbacks may have cancelled other operations */
     }
-    return redraw;
-}
 
-bool io_tick(struct io_loop *loop) {
-    bool redraw = false;
-
-    for (struct io_op *op = loop->ops; op; op = op->next) {
-        op->ticked = false;
-    }
+    /* Deferred work runs after ready events, in registration order. A
+     * continuation goes to the tail, behind any work left for next time.
+     * Shots take one deterministic pass regardless of elapsed time. */
+    int64_t until = 0;
     for (struct io_op *op = loop->ops; op;) {
-        if (op->stage != OP_TIMER || op->ticked) {
+        if (op->stage != OP_DEFER || op->cancelled || op->ticked) {
             op = op->next;
             continue;
+        }
+        if (!shot) {
+            if (until && io_now() >= until)
+                break;
+            if (!until)
+                until = io_now() + 2;
         }
         op->ticked = true;
         redraw |= op_run(loop, op, false);
         op = loop->ops;
     }
+    loop->retiring = false;
+    scope_reap(loop);
+    redraw |= loop->redraw;
+    loop->redraw = false;
     return redraw;
 }
 
+bool io_dispatch(struct io_loop *loop) {
+    return dispatch_turn(loop, false);
+}
+
+bool io_tick(struct io_loop *loop) {
+    return dispatch_turn(loop, true);
+}
+
 /* The public calls. */
+
+int sw_io_defer(sw_io *io, bool (*fn)(sw_io *, void *)) {
+    struct io_op *op = op_new(io, OP_DEFER, 0);
+    if (!op)
+        return 0;
+    op->fn = fn;
+    return op->id;
+}
+
+int sw_io_after(sw_io *io, int ms, bool (*fn)(sw_io *, void *)) {
+    if (ms < 0)
+        return 0;
+    if (!ms)
+        return sw_io_defer(io, fn);
+    struct io_op *op = op_new(io, OP_AFTER, 0);
+    if (!op)
+        return 0;
+    op->due = io_now() + ms;
+    op->fn = fn;
+    return op->id;
+}
+
+int io_source(sw_io *io, void *data, int fd, int ms,
+              bool (*fn)(sw_io *, void *), void (*release)(void *)) {
+    struct io_op *op = op_new(io, fd >= 0 ? OP_POLL : OP_TIMER, 0);
+    if (!op)
+        return 0;
+    op->fd = fd;
+    op->ms = ms;
+    op->source = data;
+    op->release = release;
+    op->fn = fn;
+    return op->id;
+}
+
+static struct io_op *op_find(sw_io *io, int id) {
+    for (struct io_op *op = io->loop->ops; op; op = op->next)
+        if (op->id == id && op->io == io)
+            return op;
+    return NULL;
+}
+
+bool io_active(sw_io *io, int id) {
+    struct io_op *op = op_find(io, id);
+    return op && !op->cancelled;
+}
+
+/* A listener with backlog can request another bounded batch next turn,
+ * even after draining the wake-up descriptor. */
+void io_again(sw_io *io, int id) {
+    struct io_op *op = op_find(io, id);
+    if (op && op->running && !op->cancelled && op->source && op->fd >= 0) {
+        op_unlink(io->loop, op);
+        op->stage = OP_DEFER;
+        op_push(io->loop, op);
+    }
+}
 
 int sw_io_every(sw_io *io, int ms, bool (*fn)(sw_io *io, void *state)) {
     struct io_op *op = op_new(io, OP_TIMER, 0);
@@ -526,49 +769,39 @@ int sw_io_watch_devices(sw_io *io, const char *subsystem,
 }
 
 void sw_io_cancel(sw_io *io, int id) {
-    for (struct io_op *op = io->loop->ops; op; op = op->next) {
-        if (op->id == id && op->io == io) {
-            op_cancel(io->loop, op);
-            return;
-        }
-    }
+    struct io_op *op = op_find(io, id);
+    if (op)
+        op_cancel(io->loop, op);
 }
 
 #ifdef SWAN_BACKDROP
 sw_io *sw_io_open(sw_io *parent, void *state,
                   void (*call)(void *data, void (*run)(void *arg), void *arg),
                   void *data) {
-    sw_io *io = malloc(sizeof *io);
-
-    if (!io) {
-        return NULL;
+    sw_io *io = io_child(parent, state);
+    if (io) {
+        io->call = call;
+        io->data = data;
     }
-    *io = (sw_io){ .loop = parent->loop,
-                   .state = state,
-                   .call = call,
-                   .data = data,
-                   .next = parent->loop->scopes };
-    parent->loop->scopes = io;
     return io;
 }
 
 void sw_io_close(sw_io *io) {
     struct io_loop *loop = io->loop;
-
-    if (loop->keep_close) {
+    io_retire(io);
+    if (loop->keep_close)
         loop->keep_close(loop, io);
-    }
+    /* The host may unload this module as soon as we return. Drain only
+     * this subtree, leaving unrelated scopes asynchronous. */
     for (struct io_op *op = loop->ops, *next; op; op = next) {
         next = op->next;
-        if (op->io == io) {
-            op_cancel(loop, op);
+        for (sw_io *owner = op->io; owner; owner = owner->parent) {
+            if (owner == io) {
+                op_cancel(loop, op);
+                break;
+            }
         }
     }
-    sw_io **at = &loop->scopes;
-    while (*at != io) {
-        at = &(*at)->next;
-    }
-    *at = io->next;
-    free(io);
+    scope_reap(loop);
 }
 #endif

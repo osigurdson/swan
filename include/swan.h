@@ -280,6 +280,22 @@ float sw_time(sw_ui *ui);
  * they can change the state freely but shouldn't block. Return true to draw
  * again. Each call returns an id for sw_io_cancel, or 0 on failure. */
 
+/* The state passed to callbacks in this scope (the app's state for the io
+ * passed to start). */
+void *sw_io_state(sw_io *io);
+
+/* Call fn(state) once when this scope ends, after its events have stopped
+ * using state. Cleanups run in reverse registration order. Use them only to
+ * release resources, never to post notifications or start new work. */
+void sw_io_cleanup(sw_io *io, void (*fn)(void *state));
+
+/* Call fn once on a later turn of the loop. Defer the next batch of a long
+ * job to let input, timers and drawing run between batches. */
+int sw_io_defer(sw_io *io, bool (*fn)(sw_io *io, void *state));
+
+/* Call fn once after at least ms milliseconds. Zero defers. Negative fails. */
+int sw_io_after(sw_io *io, int ms, bool (*fn)(sw_io *io, void *state));
+
 /* Call fn before the next draw, then every ms milliseconds. */
 int sw_io_every(sw_io *io, int ms, bool (*fn)(sw_io *io, void *state));
 
@@ -308,7 +324,7 @@ int sw_io_watch(sw_io *io, const char *path,
 int sw_io_watch_devices(sw_io *io, const char *subsystem,
                         bool (*fn)(sw_io *io, void *state));
 
-/* Stop a timer, read or watch. Its callback isn't called again. Does nothing
+/* Stop an event by id. Its callback isn't called again. Does nothing
  * if it already finished. */
 void sw_io_cancel(sw_io *io, int id);
 
