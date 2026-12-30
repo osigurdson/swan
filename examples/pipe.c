@@ -29,9 +29,9 @@ static bool send_next(sw_io *io, void *state) {
         return false;
     }
     int length = snprintf(text, sizeof text, "Message %d", ++r->sent);
-    if (write(r->to, text, (size_t)length) < 0 ||
-        !sw_io_after(io, 400, send_next))
+    if (write(r->to, text, (size_t)length) < 0)
         sw_task_fail(io, "Couldn't send");
+    sw_io_after(io, 400, send_next);
     return false;
 }
 
@@ -47,8 +47,7 @@ static bool got(sw_io *io, void *state, ptrdiff_t n) {
     } else {
         snprintf(text, sizeof text, "%.*s", (int)n, r->buf);
         sw_task_notify(io, text);
-        if (!sw_io_read(io, r->from, r->buf, sizeof r->buf, got))
-            sw_task_fail(io, "Couldn't read on");
+        sw_io_read(io, r->from, r->buf, sizeof r->buf, got);
     }
     return true;
 }
@@ -77,9 +76,8 @@ static void start(sw_task *task, struct panel *p) {
     r->from = ends[0];
     r->to = ends[1];
     sw_io_cleanup(io, close_pipe);
-    if (!sw_io_read(io, r->from, r->buf, sizeof r->buf, got) ||
-        !sw_io_after(io, 400, send_next))
-        sw_task_fail(io, "Couldn't start");
+    sw_io_read(io, r->from, r->buf, sizeof r->buf, got);
+    sw_io_after(io, 400, send_next);
 }
 
 static void draw(sw_ui *ui, void *data) {
