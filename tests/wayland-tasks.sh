@@ -68,6 +68,19 @@ static bool more(sw_io *io, void *data) {
         abort();
     return false;
 }
+static void spin(sw_work *work, void *data) {
+    (void)data;
+    while (!sw_work_cancelled(work)) {
+    }
+    usleep(50000); /* the old code has to stay until this returns */
+    fprintf(stderr, "version 1 stopped\n");
+}
+static bool spun(sw_io *io, void *state, void *data) {
+    (void)io;
+    (void)state;
+    (void)data;
+    abort();
+}
 static void updated(void *data, const void *event) {
     ((struct panel *)data)->bytes += *(const int *)event;
 }
@@ -85,6 +98,8 @@ static void draw(sw_ui *ui, void *data) {
         if (!sw_io_read(io, r->fds[0], r->buf, sizeof r->buf, got) ||
             !sw_io_after(io, 20, more) || !sw_io_after(io, 40, more) ||
             !sw_io_after(io, 60, more))
+            abort();
+        if (getenv("STAY") && !sw_io_work(io, spin, r, spun))
             abort();
         p->bytes = 0;
         fprintf(stderr, "version 1 started\n");
@@ -148,6 +163,7 @@ waits() {
 }
 waits 'version 1 read 12'
 sed 's/version 1/version 2/' work.c >new && mv new work.c
+waits 'version 1 stopped'
 waits 'version 1 closed'
 waits 'version 2 started'
 [ "$(grep -c 'version 1 closed' log)" = 1 ] || fail 'closed twice'

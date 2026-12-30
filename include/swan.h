@@ -290,8 +290,9 @@ void *sw_io_state(sw_io *io);
  * release resources, never to post notifications or start new work. */
 void sw_io_cleanup(sw_io *io, void (*fn)(void *state));
 
-/* Call fn once on a later turn of the loop. Defer the next batch of a long
- * job to let input, timers and drawing run between batches. */
+/* Call fn once on a later turn of the loop. Defer the next batch of a job
+ * to let input, timers and drawing run between batches. If it takes more than
+ * 100 ms in all, sw_io_work is better. */
 int sw_io_defer(sw_io *io, bool (*fn)(sw_io *io, void *state));
 
 /* Call fn once after at least ms milliseconds. Zero defers. Negative fails. */
@@ -324,6 +325,27 @@ int sw_io_watch(sw_io *io, const char *path,
  * for those. */
 int sw_io_watch_devices(sw_io *io, const char *subsystem,
                         bool (*fn)(sw_io *io, void *state));
+
+/* Call run(work, data) on a thread of its own, then done(io, state, data) here,
+ * like any callback. For a function that needs the CPU for longer than a frame
+ * or two, or a library call that can't be divided. What waits for a file or a
+ * pipe is better off with sw_io_read.
+ *
+ * run works on data itself, not on a copy: leave it alone until done is called.
+ * In a sw_task, data is its struct or a part of it. run puts the result there
+ * too. It may not use a sw_ui, a sw_io or anything else that others can change
+ * meanwhile. Several calls with a part each use several cores. Each has a
+ * thread, so don't make many more calls at once than there are cores.
+ *
+ * When a task ends, its run continues but done isn't called, and the struct and
+ * its cleanups wait for it. sw_io_cancel, closing the window and a reload of
+ * swan run --watch wait until run returns. So if it takes long, it should look
+ * at sw_work_cancelled now and then, and return early. swan shot has no threads
+ * and calls run between frames. */
+typedef struct sw_work sw_work;
+int sw_io_work(sw_io *io, void (*run)(sw_work *work, void *data), void *data,
+               bool (*done)(sw_io *io, void *state, void *data));
+bool sw_work_cancelled(const sw_work *work);
 
 /* Stop an event by id. Its callback isn't called again. Does nothing
  * if it already finished. */
@@ -880,7 +902,7 @@ void *sw_state_bytes(sw_ui *ui, const char *site, const char *type,
  *         sw_io *io = sw_task_start(task, struct search, updated, p);
  *         struct search *s = sw_io_state(io);
  *         snprintf(s->query, sizeof s->query, "%s", p->query);
- *         if (!sw_io_defer(io, search_next))
+ *         if (!sw_io_work(io, search_all, s, search_done))
  *             sw_task_fail(io, "Couldn't start the search");
  *     }
  *

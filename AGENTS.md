@@ -7,7 +7,7 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
 - `include/`: the public API. `swan.h` (UI, `sw_ui` is opaque) and `swan-system.h`.
 - `src/core/`: the library's core. All of `src/` is built into `.build/libswan.a`.
   `swan.c` is the window, input and frames; `io.c` is the event loop, on io_uring; `task.c` is `sw_task`, work in
-  an I/O scope of its own; `channel.c` is a queue between two threads, which `channel-io.c` empties from the loop; `keep.c` saves settings; `compose.c` makes letters of several keys, such as dead keys; `ui.c` builds
+  an I/O scope of its own; `work.c` runs functions on threads of their own, for `sw_io_work`; `channel.c` is a queue between two threads, which `channel-io.c` empties from the loop; `keep.c` saves settings; `compose.c` makes letters of several keys, such as dead keys; `ui.c` builds
   the frame tree, `layout.c` does flex layout over a flat node array (no drawing), `themes.c` holds
   the themes, `palette.c` reads and writes Omarchy's `colors.toml`, `system-theme.c` follows the
   desktop's theme, `canvas.c` and

@@ -40,7 +40,7 @@ PROTOCOL_HEADERS := $(PROTOCOLS:%=$(GEN)/%-client-protocol.h)
 PROTOCOL_OBJECTS := $(PROTOCOLS:%=$(OBJ)/%-protocol.o)
 
 LIB := $(BUILD)/libswan.a
-SOURCES := src/core/channel.c src/core/channel-io.c src/core/swan.c src/core/dock.c src/core/io.c src/core/task.c src/core/keep.c src/core/surface.c src/core/img.c src/core/picture.c src/core/svg.c src/core/desktop.c src/core/shot.c src/core/clipboard.c src/core/compose.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
+SOURCES := src/core/channel.c src/core/channel-io.c src/core/swan.c src/core/dock.c src/core/io.c src/core/work.c src/core/task.c src/core/keep.c src/core/surface.c src/core/img.c src/core/picture.c src/core/svg.c src/core/desktop.c src/core/shot.c src/core/clipboard.c src/core/compose.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
 # The part of liburing that src/core/io.c uses, compiled in (third_party/liburing).
 URING := third_party/liburing
 URING_SOURCES := $(URING)/setup.c $(URING)/queue.c $(URING)/register.c
@@ -360,7 +360,7 @@ check-gc: dist
 		$(CC) -std=c11 -O2 -I$(DIST) -o $(BUILD)/gc-$$e $$source $(AMALGAMATION_O) \
 			$(WAYLAND_LIBS) -lm -Wl,--gc-sections; \
 		found=$$($(NM) --defined-only $(BUILD)/gc-$$e | \
-			awk '$$3 ~ /^(children_update|sw_(graph_with|waveform_with)|sw_sys_.*|(sw_)?keep_.*|desk_.*|(sw_)?dock_.*|act|act_.*|ui_report_overflow|ui_find_text|sw__shot_tools|(sw_)?task_.*|forget_task|sw_channel_.*|channel_.*|(sw_)?img_.*|picture_.*|stbi_.*)$$/ {print $$3}' | sort | paste -sd ' ' -); \
+			awk '$$3 ~ /^(children_update|sw_(graph_with|waveform_with)|sw_sys_.*|(sw_)?keep_.*|desk_.*|(sw_)?dock_.*|act|act_.*|ui_report_overflow|ui_find_text|sw__shot_tools|(sw_)?task_.*|forget_task|sw_channel_.*|channel_.*|sw_io_work|(sw_)?work_.*|(sw_)?img_.*|picture_.*|stbi_.*)$$/ {print $$3}' | sort | paste -sd ' ' -); \
 		if [ "$$found" != "$$expected" ]; then \
 			echo "check: $$e linked [$$found], expected [$$expected]"; exit 1; \
 		fi; \
@@ -470,6 +470,11 @@ $(TEST_BIN)/channel-io-test: tests/channel-io-test.c src/core/channel-io.c src/c
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -DSWAN_BACKDROP -Iinclude -Isrc/core $(URING_CFLAGS) \
 		-o $@ tests/channel-io-test.c src/core/channel-io.c src/core/channel.c src/core/io.c $(URING_OBJECTS) -pthread
 
+# Functions on other threads, and what is left when nobody waits for them.
+$(TEST_BIN)/work-test: tests/work-test.c src/core/work.c src/core/io.c $(HEADERS) $(URING_OBJECTS) | $(TEST_BIN)
+	$(CC) $(CFLAGS) $(TEST_SANITIZE) -DSWAN_BACKDROP -Iinclude -Isrc/core $(URING_CFLAGS) \
+		-o $@ tests/work-test.c src/core/work.c src/core/io.c $(URING_OBJECTS) -pthread
+
 # Dead keys and Compose, with a table of its own.
 $(TEST_BIN)/compose-test: tests/compose-test.c src/core/compose.c src/core/compose.h | $(TEST_BIN)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Isrc/core $(WAYLAND_CFLAGS) \
@@ -486,7 +491,7 @@ $(TEST_BIN)/system-test: tests/system-test.c tests/fake-libs.h $(SYSTEM_SOURCES)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -DSWAN_PULSE_LIBRARY='"./fake.so"' -DSWAN_SYSTEMD_LIBRARY='"./fake.so"' -DSWAN_PROC_ROOT='"proc"' -DSWAN_BLOCK_ROOT='"block"' -DSWAN_POWER_ROOT='"power"' \
 		-DSWAN_HWMON_ROOT='"hwmon"' -DSWAN_BACKLIGHT_ROOT='"backlight"' -o $@ tests/system-test.c $(SYSTEM_SOURCES)
 
-test: $(TEST_BIN)/channel-io-test $(TEST_BIN)/channel-test $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/keep-test $(TEST_BIN)/task-test $(TEST_BIN)/compose-test $(TEST_BIN)/theme-test $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/shot-test $(TEST_BIN)/img-test $(EXAMPLE_TEST_BINS)
+test: $(TEST_BIN)/work-test $(TEST_BIN)/channel-io-test $(TEST_BIN)/channel-test $(TEST_BIN)/system-test $(TEST_BIN)/io-test $(TEST_BIN)/keep-test $(TEST_BIN)/task-test $(TEST_BIN)/compose-test $(TEST_BIN)/theme-test $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/shot-test $(TEST_BIN)/img-test $(EXAMPLE_TEST_BINS)
 	@sh tests/cli-help.sh
 	@sh tests/hot-reload.sh
 	@sh tests/cli-install.sh
@@ -502,6 +507,7 @@ test: $(TEST_BIN)/channel-io-test $(TEST_BIN)/channel-test $(TEST_BIN)/system-te
 	$(TEST_BIN)/task-test
 	$(TEST_BIN)/channel-test
 	$(TEST_BIN)/channel-io-test
+	$(TEST_BIN)/work-test
 	$(TEST_BIN)/compose-test
 	$(TEST_BIN)/shot-test $(TEST_BIN)/shot.png
 	$(TEST_BIN)/text-test tests/golden $(TEST_BIN)

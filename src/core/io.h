@@ -8,10 +8,23 @@
 
 #include "liburing.h"
 #include "swan.h"
+#include <pthread.h>
+#include <stdatomic.h>
 
 struct io_loop;
 struct io_op;
 struct keep;
+
+/* One call of sw_io_work, with a thread of its own (work.c). */
+struct sw_work {
+    void (*run)(sw_work *work, void *data);
+    void *data;
+    bool (*done)(sw_io *io, void *state, void *data);
+    pthread_t thread;
+    int wake; /* the loop's work_fd */
+    bool started;
+    _Atomic bool cancelled, finished;
+};
 
 struct sw_io {
     struct io_loop *loop;
@@ -41,6 +54,12 @@ struct io_loop {
     int last_id;
     bool display_armed, display_ready;
 
+    /* Once an app has used sw_io_work. A function pointer, so others don't link
+     * it. Threads write to the eventfd when they are done. */
+    void (*work_join)(sw_work *work);
+    int work_fd;
+    bool work_armed;
+
     /* Settings (keep.c). Function pointers, so apps that keep none don't
      * link it. */
     struct keep *keeps;
@@ -60,6 +79,9 @@ void io_retire(sw_io *io);
 int io_source(sw_io *io, void *data, int fd, int ms,
               bool (*fn)(sw_io *, void *), void (*release)(void *));
 void io_again(sw_io *io, int id);
+/* Follow work, and free it in the end. The caller starts its thread, or
+ * without a ring the next turn runs it. An id, or 0 on failure. */
+int io_work(sw_io *io, sw_work *work);
 bool io_active(sw_io *io, int id);
 
 int64_t io_now(void); /* monotonic ms */

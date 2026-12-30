@@ -1474,6 +1474,12 @@ void close_window(struct window *win) {
 
 static void cleanup(struct app_run *run) {
     release_keyboard(run);
+    if (run->loop.work_join && run->window.surface) {
+        /* This can wait for the app's other threads: not in sight. */
+        wl_surface_attach(run->window.surface, NULL, 0, 0);
+        wl_surface_commit(run->window.surface);
+        wl_display_flush(run->shared.display);
+    }
     io_loop_close(&run->loop);
     clipboard_close(&run->clipboard);
     if (run->shared.close_desktop) {

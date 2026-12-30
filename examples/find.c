@@ -1,10 +1,10 @@
-/* Search twenty million file names as you type, with a Cancel button. A sw_task
- * looks through a few at a time, so that the window never waits for it. */
+/* Search a hundred million file names as you type, with a Cancel button. Four
+ * threads look through a piece each, so the window never waits for them. */
 #include "swan.h"
 #include <stdio.h>
 #include <string.h>
 
-enum { TOTAL = 20000000, BATCH = 2000, SHOWN = 8, NAME = 48 };
+enum { TOTAL = 100000000, PIECE = 250000, THREADS = 4, SHOWN = 8, NAME = 48 };
 
 /* Stands in for an index on the disk. */
 static void file_name(int i, char name[NAME]) {
@@ -15,15 +15,17 @@ static void file_name(int i, char name[NAME]) {
              ends[i % 5]);
 }
 
-/* One run of the search, from the first name to the last. */
-struct search {
-    char query[64];
-    int next;
+/* What one thread is looking through, and what it found. */
+struct piece {
+    const char *query;
+    int from, found[SHOWN], count, matches;
 };
 
-/* What a batch found. */
-struct update {
-    int found[SHOWN], count, matches, scanned;
+/* One run of the search. */
+struct search {
+    char query[64];
+    int next, scanned;
+    struct piece pieces[THREADS];
 };
 
 /* What the window shows. */
@@ -32,37 +34,68 @@ struct panel {
     int found[SHOWN], count, matches, scanned;
 };
 
-static bool search_next(sw_io *io, void *data) {
-    struct search *s = data;
-    struct update u = { 0 };
+/* On another thread: it uses only its piece. */
+static void scan(sw_work *work, void *data) {
+    struct piece *p = data;
     char name[NAME];
 
-    for (int i = 0; i < BATCH && s->next < TOTAL; i++, s->next++) {
-        file_name(s->next, name);
-        if (!strstr(name, s->query))
+    p->count = p->matches = 0;
+    for (int i = p->from; i < p->from + PIECE; i++) {
+        if (i % 1000 == 0 && sw_work_cancelled(work))
+            return;
+        file_name(i, name);
+        if (!strstr(name, p->query))
             continue;
-        u.matches++;
-        if (u.count < SHOWN)
-            u.found[u.count++] = s->next;
+        p->matches++;
+        if (p->count < SHOWN)
+            p->found[p->count++] = i;
     }
-    u.scanned = s->next;
-    sw_task_notify(io, &u);
+}
 
+static bool scanned(sw_io *io, void *state, void *data);
+
+static void scan_next(sw_io *io, struct search *s, struct piece *p) {
     if (s->next == TOTAL)
+        return;
+    p->query = s->query;
+    p->from = s->next;
+    s->next += PIECE;
+    if (!sw_io_work(io, scan, p, scanned))
+        sw_task_fail(io, "Couldn't start a thread");
+}
+
+/* Back on the window's thread: tell it, and give this piece more to do. */
+static bool scanned(sw_io *io, void *state, void *data) {
+    struct search *s = state;
+
+    s->scanned += PIECE;
+    sw_task_notify(io, data);
+    if (s->scanned == TOTAL)
         sw_task_done(io);
-    else if (!sw_io_defer(io, search_next))
-        sw_task_fail(io, "Couldn't continue the search");
+    else
+        scan_next(io, s, data);
     return true;
 }
 
+/* Pieces can finish in any order, so keep the first names of all. */
 static void updated(void *data, const void *event) {
     struct panel *p = data;
-    const struct update *u = event;
+    const struct piece *piece = event;
 
-    p->scanned = u->scanned;
-    p->matches += u->matches;
-    for (int i = 0; i < u->count && p->count < SHOWN; i++)
-        p->found[p->count++] = u->found[i];
+    p->scanned += PIECE;
+    p->matches += piece->matches;
+    for (int i = 0; i < piece->count; i++) {
+        int at = p->count;
+        while (at > 0 && p->found[at - 1] > piece->found[i])
+            at--;
+        if (at == SHOWN)
+            break;
+        if (p->count < SHOWN)
+            p->count++;
+        memmove(&p->found[at + 1], &p->found[at],
+                (size_t)(p->count - at - 1) * sizeof p->found[0]);
+        p->found[at] = piece->found[i];
+    }
 }
 
 static void search_files(sw_task *task, struct panel *p) {
@@ -76,8 +109,8 @@ static void search_files(sw_task *task, struct panel *p) {
     struct search *s = sw_io_state(io);
     /* A copy: the field can change while the search goes on. */
     snprintf(s->query, sizeof s->query, "%s", p->query);
-    if (!sw_io_defer(io, search_next))
-        sw_task_fail(io, "Couldn't start the search");
+    for (int i = 0; i < THREADS; i++)
+        scan_next(io, s, &s->pieces[i]);
 }
 
 static void draw(sw_ui *ui, void *data) {

@@ -11,6 +11,7 @@
 #include <poll.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/eventfd.h>
 #include <sys/inotify.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -38,6 +39,8 @@ enum op_stage {
     OP_TIMER,
     OP_AFTER,
     OP_DEFER,
+    OP_WORK,    /* sw_io_work without a ring: to run in place */
+    OP_WORKING, /* with a thread */
 };
 
 struct io_op {
@@ -46,6 +49,8 @@ struct io_op {
     int id;
     enum op_stage stage;
     bool running, cancelled, ticked, cancelling;
+
+    sw_work *work;
 
     /* Listeners borrow a context distinct from io->state. */
     void *source;
@@ -149,6 +154,9 @@ static void op_free(struct io_loop *loop, struct io_op *op) {
         close(op->fd);
     }
     free(op->name);
+    if (op->work && op->work->started)
+        loop->work_join(op->work); /* it has finished, so this is quick */
+    free(op->work);
     free(op);
 }
 
@@ -170,6 +178,13 @@ static void reap(struct io_loop *loop) {
         void *data = io_uring_cqe_get_data(cqe);
         int result = cqe->res;
         io_uring_cqe_seen(&loop->ring, cqe);
+        if (data == &loop->work_fd) {
+            eventfd_t count;
+            loop->work_armed = false;
+            /* Before looking at what has finished, so that none is missed. */
+            eventfd_read(loop->work_fd, &count);
+            continue;
+        }
         if (data == loop) {
             loop->display_armed = false;
             loop->display_ready = true;
@@ -199,11 +214,18 @@ static void reap(struct io_loop *loop) {
 }
 
 static bool op_in_flight(const struct io_op *op) {
-    return op->stage == OP_READING || op->stage == OP_POLLING;
+    return op->stage == OP_READING || op->stage == OP_POLLING ||
+           (op->work && op->stage == OP_WORKING &&
+            !atomic_load_explicit(&op->work->finished, memory_order_acquire));
+}
+
+static void work_cancel(struct io_op *op) {
+    if (op->work)
+        atomic_store_explicit(&op->work->cancelled, true, memory_order_relaxed);
 }
 
 static bool op_cancel_submit(struct io_loop *loop, struct io_op *op) {
-    if (op->cancelling || !op_in_flight(op))
+    if (op->cancelling || op->work || !op_in_flight(op))
         return true;
     struct io_uring_sqe *sqe = get_sqe(loop);
     if (!sqe)
@@ -222,6 +244,10 @@ static bool op_cancel(struct io_loop *loop, struct io_op *op) {
     op->cancelled = true;
     if (op->running)
         return true; /* freed when its callback returns */
+    if (op->stage == OP_WORKING) {
+        work_cancel(op);
+        loop->work_join(op->work);
+    }
     while (op_in_flight(op) || op->cancelling) {
         bool submitted = op_cancel_submit(loop, op);
         int error = io_uring_submit_and_wait(&loop->ring, submitted ? 1 : 0);
@@ -313,6 +339,7 @@ void io_retire(sw_io *io) {
     for (struct io_op *op = loop->ops; op; op = op->next) {
         if (op->io == io) {
             op->cancelled = true;
+            work_cancel(op);
             if (!op->running)
                 op_detach(op);
         }
@@ -357,6 +384,9 @@ void io_loop_close(struct io_loop *loop) {
         io_retire(io);
     if (loop->keep_close)
         loop->keep_close(loop, NULL);
+    /* Tell all of them to stop before waiting for the first. */
+    for (struct io_op *op = loop->ops; op; op = op->next)
+        work_cancel(op);
     while (loop->ops && op_cancel(loop, loop->ops)) {
     }
     scope_reap(loop);
@@ -369,6 +399,8 @@ void io_loop_close(struct io_loop *loop) {
     }
     if (loop->open)
         io_uring_queue_exit(&loop->ring);
+    if (loop->work_join && !loop->ops)
+        close(loop->work_fd);
     *loop = (struct io_loop){ 0 };
 }
 
@@ -416,9 +448,20 @@ int io_wait(struct io_loop *loop, int display_fd, int64_t wake, bool *display) {
             loop->display_armed = true;
         }
     }
+    bool full = !submit_reads(loop);
+    for (struct io_op *op = loop->ops; op && !loop->work_armed; op = op->next) {
+        if (op->stage != OP_WORKING)
+            continue;
+        struct io_uring_sqe *sqe = get_sqe(loop);
+        full |= !sqe;
+        if (!sqe)
+            break;
+        io_uring_prep_poll_add(sqe, loop->work_fd, POLLIN);
+        io_uring_sqe_set_data(sqe, &loop->work_fd);
+        loop->work_armed = true;
+    }
     /* With no room in the queue, submit what fits and come back. */
-    if (!submit_reads(loop) || !loop->display_armed || loop->redraw ||
-        loop->retiring) {
+    if (full || !loop->display_armed || loop->redraw || loop->retiring) {
         wake = 0;
     }
     int64_t now = io_now();
@@ -450,6 +493,9 @@ int io_wait(struct io_loop *loop, int display_fd, int64_t wake, bool *display) {
     int error = io_uring_submit_and_wait_timeout(&loop->ring, &cqe, 1,
                                                  wake < 0 ? NULL : &ts, NULL);
     reap(loop);
+    for (struct io_op *op = loop->ops; op; op = op->next)
+        if (op->stage == OP_WORKING && !op_in_flight(op))
+            op->stage = OP_DONE;
     *display = loop->display_ready;
     loop->display_ready = false;
     if (error < 0 && error != -ETIME && error != -EINTR && error != -EAGAIN &&
@@ -471,8 +517,9 @@ static void call_run(void *arg) {
     struct io_op *op = call->op;
 
     call->redraw =
-        op->read_fn ? op->read_fn(op->io, op->io->state, op->result)
-                    : op->fn(op->io, op->source ? op->source : op->io->state);
+        op->work      ? op->work->done(op->io, op->io->state, op->work->data)
+        : op->read_fn ? op->read_fn(op->io, op->io->state, op->result)
+                      : op->fn(op->io, op->source ? op->source : op->io->state);
 }
 
 /* again: an extra call, not a completion. */
@@ -488,7 +535,7 @@ static bool op_run(struct io_loop *loop, struct io_op *op, bool again) {
             last = op->stage == OP_DONE && op->result < 0;
             op->stage = OP_POLL;
         }
-    } else if (op->stage == OP_DEFER || op->stage == OP_AFTER) {
+    } else if (op->work || op->stage == OP_DEFER || op->stage == OP_AFTER) {
         last = true;
     } else if (again) {
         op->settling--;
@@ -543,6 +590,8 @@ static bool dispatch_turn(struct io_loop *loop, enum turn turn) {
             op->due += op->ms;
             if (op->due <= now)
                 op->due = now + op->ms;
+        } else if (shot && op->stage == OP_WORK) {
+            op->work->run(op->work, op->work->data);
         } else if (shot || op->stage != OP_DONE) {
             if (shot || !op->settling || op->due > now) {
                 op = op->next;
@@ -626,6 +675,14 @@ int io_source(sw_io *io, void *data, int fd, int ms,
     op->source = data;
     op->release = release;
     op->fn = fn;
+    return op->id;
+}
+
+int io_work(sw_io *io, sw_work *work) {
+    struct io_op *op = op_new(io, io->loop->open ? OP_WORKING : OP_WORK, 0);
+    if (!op)
+        return 0;
+    op->work = work;
     return op->id;
 }
 
