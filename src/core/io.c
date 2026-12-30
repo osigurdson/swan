@@ -107,7 +107,7 @@ static void op_push(struct io_loop *loop, struct io_op *op) {
 
 static struct io_op *op_new(sw_io *io, enum op_stage stage, size_t extra) {
     struct io_loop *loop = io->loop;
-    if (io->closing) {
+    if (io->closing || loop->closing) {
         return NULL;
     }
     struct io_op *op = calloc(1, sizeof *op + extra);
@@ -120,7 +120,7 @@ static struct io_op *op_new(sw_io *io, enum op_stage stage, size_t extra) {
     op->io = io;
     op->stage = stage;
     op->fd = -1;
-    op->ticked = true; /* defer until the next dispatch snapshot */
+    op->ticked = true; /* wait for the next dispatch */
     op_push(loop, op);
     return op;
 }
@@ -215,22 +215,24 @@ static bool op_cancel_submit(struct io_loop *loop, struct io_op *op) {
 }
 
 /* Explicit cancellation and shutdown return borrowed buffers to the caller.
- * Task cancellation instead lets the normal loop collect both completions. */
-static void op_cancel(struct io_loop *loop, struct io_op *op) {
+ * Task cancellation instead lets the normal loop collect both completions.
+ * False if the ring is broken: the operation then stays, as the kernel might
+ * still use it. */
+static bool op_cancel(struct io_loop *loop, struct io_op *op) {
     op->cancelled = true;
     if (op->running)
-        return;
+        return true; /* freed when its callback returns */
     while (op_in_flight(op) || op->cancelling) {
         bool submitted = op_cancel_submit(loop, op);
         int error = io_uring_submit_and_wait(&loop->ring, submitted ? 1 : 0);
         if (error < 0 && error != -EINTR && error != -EAGAIN &&
             error != -EBUSY) {
-            /* Cannot give back a buffer the kernel might still be using. */
-            abort();
+            return false;
         }
         reap(loop);
     }
     op_free(loop, op);
+    return true;
 }
 
 /* Scopes. */
@@ -244,9 +246,9 @@ void *sw_io_state(sw_io *io) {
     return io->state;
 }
 
+/* Also while closing: a callback can open a file after its notification
+ * cancelled the run, and the scope only ends once that callback returns. */
 void sw_io_cleanup(sw_io *io, void (*fn)(void *state)) {
-    if (io->closing)
-        return;
     struct io_cleanup *c = malloc(sizeof *c);
     if (!c)
         abort();
@@ -278,7 +280,7 @@ static void scope_finish(sw_io *io) {
 }
 
 sw_io *io_child(sw_io *parent, void *state) {
-    if (parent->closing)
+    if (parent->closing || parent->loop->closing)
         return NULL;
     sw_io *io = malloc(sizeof *io);
     if (io) {
@@ -339,6 +341,8 @@ static void scope_reap(struct io_loop *loop) {
         sw_io *io = *at;
         if (io->closing && !scope_busy(io)) {
             *at = io->next;
+            if (loop->keep_close)
+                loop->keep_close(loop, io); /* before its values go */
             scope_finish(io);
             free(io);
         } else {
@@ -348,14 +352,16 @@ static void scope_reap(struct io_loop *loop) {
 }
 
 void io_loop_close(struct io_loop *loop) {
+    loop->closing = true;
     for (sw_io *io = loop->scopes; io; io = io->next)
         io_retire(io);
     if (loop->keep_close)
         loop->keep_close(loop, NULL);
-    while (loop->ops)
-        op_cancel(loop, loop->ops);
+    while (loop->ops && op_cancel(loop, loop->ops)) {
+    }
     scope_reap(loop);
-    while (loop->roots) {
+    /* With a broken ring, closing it is all we can do. */
+    while (loop->roots && !loop->ops) {
         sw_io *root = loop->roots;
         loop->roots = root->next;
         root->closing = true;
@@ -503,14 +509,19 @@ static bool op_run(struct io_loop *loop, struct io_op *op, bool again) {
         call_run(&call);
     }
     op->running = op->io->running = false;
-    if (last || op->cancelled) {
+    if (op->cancelled && op->io->closing) {
+        op_detach(op); /* scope_reap frees it, once the kernel is done */
+    } else if (op->cancelled) {
+        /* An extra call of a device watch runs with a read in flight. */
+        op_cancel(loop, op);
+    } else if (last) {
         op_free(loop, op);
     }
     return call.redraw;
 }
 
-/* Snapshot once per turn. An operation created in a callback starts with
- * ticked set, even if its deadline would be due immediately. */
+/* Snapshot once per turn. An operation created in a callback waits for the
+ * next one, except sw_io_every, whose first call comes before the next draw. */
 static bool dispatch_turn(struct io_loop *loop, bool shot) {
     bool redraw = false;
     int64_t now = io_now();
@@ -623,11 +634,12 @@ bool io_active(sw_io *io, int id) {
     return op && !op->cancelled;
 }
 
-/* A listener with backlog can request another bounded batch next turn,
- * even after draining the wake-up descriptor. */
+/* A listener can ask for a call next turn without its descriptor: for a
+ * backlog, or for what arrived before it was registered. */
 void io_again(sw_io *io, int id) {
     struct io_op *op = op_find(io, id);
-    if (op && op->running && !op->cancelled && op->source && op->fd >= 0) {
+    if (op && !op_in_flight(op) && !op->cancelled && op->source &&
+        op->fd >= 0) {
         op_unlink(io->loop, op);
         op->stage = OP_DEFER;
         op_push(io->loop, op);
@@ -641,6 +653,7 @@ int sw_io_every(sw_io *io, int ms, bool (*fn)(sw_io *io, void *state)) {
         return 0;
     }
     op->ms = ms > 0 ? ms : 1;
+    op->ticked = false;
     op->fn = fn;
     return op->id;
 }
@@ -789,8 +802,6 @@ sw_io *sw_io_open(sw_io *parent, void *state,
 void sw_io_close(sw_io *io) {
     struct io_loop *loop = io->loop;
     io_retire(io);
-    if (loop->keep_close)
-        loop->keep_close(loop, io);
     /* The host may unload this module as soon as we return. Drain only
      * this subtree, leaving unrelated scopes asynchronous. */
     for (struct io_op *op = loop->ops, *next; op; op = next) {

@@ -37,7 +37,7 @@ struct io_loop {
     struct io_op *ops;
     sw_io *scopes; /* children before parents */
     sw_io *roots;  /* caller-owned scopes with cleanups */
-    bool redraw, retiring;
+    bool redraw, retiring, closing;
     int last_id;
     bool display_armed, display_ready;
 
