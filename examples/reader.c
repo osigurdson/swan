@@ -71,7 +71,7 @@ static bool got(sw_io *io, void *data, ptrdiff_t n) {
         if (r->buf[i] == '\n')
             end_line(io, r);
         else if (r->length < LINE - 1)
-            r->line[r->length++] = r->buf[i];
+            r->line[r->length++] = r->buf[i] == '\t' ? ' ' : r->buf[i];
     }
     sw_task_notify(io, &(struct update){ .bytes = n });
     if (!sw_io_read(io, r->fd, r->buf, sizeof r->buf, got))

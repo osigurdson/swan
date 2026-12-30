@@ -83,7 +83,7 @@ SOURCES["swan-themes"] = ROOT / "showcase/swan-themes.c"
 (HERE / "figures").mkdir(exist_ok=True)
 subprocess.run(["make", "-s", "-C", str(ROOT), "all", "dist"], check=True)
 lib = [HERE / "tutorial/shot.c", *sorted((ROOT / "src/components").glob("*.c")),
-       *(ROOT / "src/core" / f"{s}.c" for s in ("io", "work", "task", "channel", "channel-io", "ui", "edit", "layout", "themes", "palette", "system-theme",
+       *(ROOT / "src/core" / f"{s}.c" for s in ("io", "ui", "edit", "layout", "themes", "palette", "system-theme",
                                                     "canvas", "path", "tiny-font")),
        ROOT / ".build/generated/font-default.c"]
 env = {k: v for k, v in os.environ.items() if k != "SWAN_THEME"}

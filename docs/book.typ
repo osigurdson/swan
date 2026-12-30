@@ -1622,11 +1622,12 @@ it together takes more than a tenth of a second, use a thread.
 
 == Keeping the processor busy <sec:work>
 
-`sw_io_work` calls a function on a thread of its own, and then another one back on the window's thread:
+`sw_io_work` calls a function on a thread of its own, and then another one back on the window's thread. `examples/worker.c` finds
+the smallest factor of a number, which takes seconds for 1000000000000000003:
 
-#listing("listings/worker.c", lines: (16, 33), "worker-functions")
+#listing("../examples/worker.c", lines: (16, 33), name: "examples/worker.c", "worker-functions")
 
-#listing("listings/worker.c", lines: (46, 52), "worker-draw")
+#listing("../examples/worker.c", lines: (46, 52), name: "examples/worker.c", "worker-draw")
 
 `find_factor` gets the run's struct, and leaves the result in it. `found` runs like any other callback, so it can call
 `sw_task_notify`. There is nothing to lock, because the two take turns with the struct:
@@ -1662,22 +1663,22 @@ next 5 milliseconds of music on time, again and again, even while the window is 
 and it has to hear about a click while it runs. But two threads must not touch the same data.
 
 They send each other messages instead. A _channel_ is a queue with a fixed number of places: one thread sends, one other
-thread receives. For messages both ways, use two. This metronome gets its tempo from the window, and tells it about
-each beat:
+thread receives. For messages both ways, use two. The metronome in
+`examples/metronome.c` gets its tempo from the window, and tells it about each beat:
 
-#listing("listings/metronome.c", lines: (11, 23), "metronome-types")
+#listing("../examples/metronome.c", lines: (11, 23), name: "examples/metronome.c", "metronome-types")
 
 `sw_channel_new(struct beat, 64)` makes a channel with room for 64 beats. The engine looks for commands before each block of
 sound, and never waits:
 
-#listing("listings/metronome.c", lines: (30, 49), "metronome-engine")
+#listing("../examples/metronome.c", lines: (30, 49), name: "examples/metronome.c", "metronome-engine")
 
 `sw_channel_send` copies the message and returns `false` if the queue is full. `sw_channel_receive` returns `false` if it is
 empty. A pointer in a message is copied too, but not what it points to, so send numbers and small structs.
 
 In the window, Swan receives for you, and calls `heard` for each message in order:
 
-#listing("listings/metronome.c", lines: (51, 61), "metronome-heard")
+#listing("../examples/metronome.c", lines: (51, 61), name: "examples/metronome.c", "metronome-heard")
 
 There are two ways to receive:
 
@@ -1700,7 +1701,7 @@ There are two ways to receive:
 When the window closes, `sw_run` returns, and Swan has stopped receiving. The other thread hasn't stopped, so end it before
 freeing the channels:
 
-#listing("listings/metronome.c", lines: (94, 99), "metronome-stop")
+#listing("../examples/metronome.c", lines: (94, 99), name: "examples/metronome.c", "metronome-stop")
 
 == Which one?
 
