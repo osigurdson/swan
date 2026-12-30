@@ -36,43 +36,56 @@ static void updated(void *data, const void *event) {
     ((struct panel *)data)->last = *(const struct job *)event;
 }
 
+static void start(sw_task *task, struct panel *p) {
+    unsigned long long number = strtoull(p->text, NULL, 10);
+
+    if (number < 2)
+        return;
+    sw_io *io = sw_task_start(task, struct job, updated, p);
+    struct job *job = sw_io_state(io);
+    job->number = number;
+    if (!sw_io_work(io, find_factor, job, found))
+        sw_task_fail(io, "Couldn't start a thread");
+}
+
 static void draw(sw_ui *ui, void *data) {
-    (void)data;
-    struct panel *p = sw_state(ui, struct panel);
+    struct panel *p = data;
     sw_task *task = sw_task(ui);
     char text[96];
 
-    sw_input(ui, p->text, sizeof p->text, sw_s.w_full, sw_s.autofocus);
-    if (sw_input_submitted(ui) && strtoull(p->text, NULL, 10) > 1) {
-        sw_io *io = sw_task_start(task, struct job, updated, p);
-        struct job *job = sw_io_state(io);
-        job->number = strtoull(p->text, NULL, 10);
-        if (!sw_io_work(io, find_factor, job, found))
-            sw_task_fail(io, "Couldn't start a thread");
+    sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+        sw_input(ui, p->text, sizeof p->text, sw_s.grow(1), sw_s.autofocus);
+        if (task->status == SW_TASK_RUNNING) {
+            if (sw_btn(ui, "Cancel"))
+                sw_task_cancel(task);
+        } else if (sw_btn(ui, "Start") || sw_input_submitted(ui)) {
+            start(task, p);
+        }
     }
     if (task->status == SW_TASK_RUNNING) {
-        sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-            sw_label(ui, "Working...");
-            if (sw_btn(ui, "Cancel", sw_s.sm))
-                sw_task_cancel(task);
-        }
+        sw_label(ui, "Working...");
     } else if (task->status == SW_TASK_ERROR) {
         sw_label(ui, task->error, sw_s.text.error);
-    } else if (p->last.number) {
+    } else if (task->status == SW_TASK_CANCELLED) {
+        sw_label(ui, "Cancelled", sw_s.text.muted);
+    } else if (task->status == SW_TASK_DONE) {
         snprintf(text, sizeof text, "%llu: smallest factor %llu",
                  p->last.number, p->last.factor);
         sw_label(ui, text);
     } else {
-        sw_label(ui, "Type 1000000000000000003 and press Enter",
-                 sw_s.text.muted);
+        sw_label(ui, "Finds the smallest factor of a number", sw_s.text.muted);
     }
 }
 
 int main(void) {
+    /* A prime, so there is no factor to find early: about 10 seconds. */
+    struct panel panel = { .text = "4000000000000000037" };
+
     return sw_run(&(sw_app){
         .name = "worker",
-        .width = 400,
+        .width = 480,
         .height = 100,
+        .state = &panel,
         .draw = draw,
     });
 }

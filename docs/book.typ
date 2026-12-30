@@ -1623,11 +1623,12 @@ it together takes more than a tenth of a second, use a thread.
 == Keeping the processor busy <sec:work>
 
 `sw_io_work` calls a function on a thread of its own, and then another one back on the window's thread. `examples/worker.c` finds
-the smallest factor of a number, which takes seconds for 1000000000000000003:
+the smallest factor of a number, which takes about ten seconds for the one it
+starts with:
 
 #listing("../examples/worker.c", lines: (16, 33), name: "examples/worker.c", "worker-functions")
 
-#listing("../examples/worker.c", lines: (46, 52), name: "examples/worker.c", "worker-draw")
+#listing("../examples/worker.c", lines: (39, 49), name: "examples/worker.c", "worker-draw")
 
 `find_factor` gets the run's struct, and leaves the result in it. `found` runs like any other callback, so it can call
 `sw_task_notify`. There is nothing to lock, because the two take turns with the struct:
