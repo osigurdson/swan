@@ -111,10 +111,11 @@ static void draw(sw_ui *ui, void *data) {
         }
         return;
     }
-    /* Then nothing moves but the field, once, and later its deadline. */
+    /* Then nothing moves but the field, once, and later its deadline. That
+     * counts from the start of a frame, so it can look a little early here. */
     if (sw_input(ui, p->text, sizeof p->text, sw_s.debounce(300))) {
         fprintf(stderr, "settled %s after %ld ms, %d frames\n", p->text,
-                (now() - p->typed) / 100 * 100, p->frames);
+                (now() - p->typed + 50) / 100 * 100, p->frames);
         exit(0);
     }
     p->frames++;
