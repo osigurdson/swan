@@ -7,15 +7,16 @@
 
 enum { MESSAGES = 10 };
 
+struct panel {
+    char text[64];
+};
+
 /* One run. */
 struct run {
+    struct panel *panel;
     int from, to; /* the two ends of the pipe */
     int sent;
     char buf[64];
-};
-
-struct panel {
-    char text[64];
 };
 
 /* The other program: a message now and then, and in the end it hangs up. */
@@ -38,23 +39,16 @@ static bool send_next(sw_io *io, void *state) {
 /* Our side: n bytes have arrived in buf, or 0 when the other end is closed. */
 static bool got(sw_io *io, void *state, ptrdiff_t n) {
     struct run *r = state;
-    char text[64];
 
     if (n < 0) {
         sw_task_fail(io, strerror((int)-n));
     } else if (n == 0) {
         sw_task_done(io);
     } else {
-        snprintf(text, sizeof text, "%.*s", (int)n, r->buf);
-        sw_task_notify(io, text);
+        snprintf(r->panel->text, sizeof r->panel->text, "%.*s", (int)n, r->buf);
         sw_io_read(io, r->from, r->buf, sizeof r->buf, got);
     }
-    return true;
-}
-
-static void updated(void *data, const void *event) {
-    struct panel *p = data;
-    snprintf(p->text, sizeof p->text, "%s", (const char *)event);
+    return true; /* draw again */
 }
 
 static void close_pipe(void *state) {
@@ -65,7 +59,8 @@ static void close_pipe(void *state) {
 }
 
 static void start(sw_task *task, struct panel *p) {
-    sw_io *io = sw_task_start(task, struct run, updated, p);
+    /* With p here, the run ends if the panel goes away. So got can use it. */
+    sw_io *io = sw_task_start(task, struct run, NULL, p);
     struct run *r = sw_io_state(io);
     int ends[2];
 
@@ -73,6 +68,7 @@ static void start(sw_task *task, struct panel *p) {
         sw_task_fail(io, "Couldn't make a pipe");
         return;
     }
+    r->panel = p;
     r->from = ends[0];
     r->to = ends[1];
     sw_io_cleanup(io, close_pipe);
