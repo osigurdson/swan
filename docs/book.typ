@@ -1503,8 +1503,12 @@ _liburing_ library that it needs are built into Swan.
 
 = Work that takes a while <chap:tasks>
 
-Your callbacks share one thread with the window. A search that looks at every file on the disk in one call
-would freeze it, and nobody could press Cancel. So long work is done a piece at a time, in a _task_.
+Some work outlasts a frame: reading a long log, searching, unpacking a file. The window should stay awake
+meanwhile, show how far it is, and have a Cancel button that works. That is what a _task_ is for.
+
+Most of this work is waiting, for a disk or another program. Swan's one thread is good at that: the kernel
+does the reading, and your callbacks only look at what arrived. Work that keeps the processor busy is different, and gets a
+thread of its own in section~#num(<sec:work>).
 
 A task belongs to a part of the window, as `sw_state` does. Ask for both in every frame:
 
@@ -1514,37 +1518,32 @@ sw_task *task = sw_task(ui);                  /* the work, and how it is going *
 ```
 
 `task->status` is `SW_TASK_IDLE`, `SW_TASK_RUNNING`, `SW_TASK_DONE`, `SW_TASK_ERROR` or
-`SW_TASK_CANCELLED`, and after an error `task->error` says what went wrong. Try `examples/find.c`. It searches
-twenty million file names as you type.
+`SW_TASK_CANCELLED`, and after an error `task->error` says what went wrong. The example `examples/reader.c` counts the lines of
+a file, or of whatever is piped into it.
 
 == Starting
 
-Each run has a struct of its own, which starts as zeros:
+Each run has a struct of its own, which starts as zeros. The buffer for reading is in it:
 
-#listing("../examples/find.c", lines: (18, 22), name: "examples/find.c", "find-run")
+#listing("../examples/reader.c", lines: (16, 22), name: "examples/reader.c", "reader-run")
 
-#listing("../examples/find.c", lines: (68, 81), name: "examples/find.c", "find-start")
+#listing("../examples/reader.c", lines: (82, 97), name: "examples/reader.c", "reader-start")
 
-`sw_task_start` gives the run its own `io`, for `sw_io_defer`, `sw_io_read` and the others, and `sw_io_state` is
+`sw_task_start` gives the run its own `io`, for `sw_io_read` and the others, and `sw_io_state` is
 the new struct. If the task was still busy, that run is cancelled first. `updated` and `p` say who wants to hear
-about it.
+about it. `sw_io_cleanup` says what to do at the very end, however the run ends: here, close the file. With
+several, the last one goes first.
 
-== A piece at a time
+== Telling the window
 
-#listing("../examples/find.c", lines: (35, 56), name: "examples/find.c", "find-next")
+#listing("../examples/reader.c", lines: (57, 80), name: "examples/reader.c", "reader-got")
 
-`sw_io_defer` calls a function once, a moment later. In between, Swan handles the mouse, runs the timers and
-draws. `sw_io_after(io, ms, fn)` waits longer. `sw_task_notify` calls `updated` on the spot, so what it sends can be
-on the stack, and `updated` copies what the panel keeps:
+`sw_task_notify` calls `updated` on the spot, so what it sends can be on the stack, and `updated` copies what the
+panel keeps:
 
-#listing("../examples/find.c", lines: (58, 66), name: "examples/find.c", "find-updated")
+#listing("../examples/reader.c", lines: (42, 49), name: "examples/reader.c", "reader-updated")
 
 End the run with `sw_task_done` or `sw_task_fail(io, "what went wrong")`. All three make the window draw again.
-
-== Waiting for the typing to stop
-
-`sw_s.debounce(300)` on a `sw_input` makes it return `true` once, when nothing has been typed for 300 milliseconds.
-The text itself still changes at once. Enter doesn't wait, and nor does emptying the field.
 
 == Stopping
 
@@ -1552,13 +1551,13 @@ The text itself still changes at once. Enter doesn't wait, and nor does emptying
 `SW_TASK_IDLE`. A run is cancelled too when its part of the window is no longer drawn. In each case `updated` is
 not called again.
 
-A read may still be with the kernel at that point, so its buffer must not be in the panel. Keep it in the run's
-struct, which stays until the kernel is done, as `examples/reader.c` does:
+A read may still be with the kernel at that point. That is why its buffer is in the run's struct and not in the
+panel: Swan keeps the struct until the kernel is done with it, and only then calls the cleanup.
 
-#listing("../examples/reader.c", lines: (16, 22), name: "examples/reader.c", "reader-run")
+== Waiting for the typing to stop
 
-What the run opened is closed by a function you give to `sw_io_cleanup(io, fn)`. It is called once, at the very end,
-however the run ended. With several, the last one goes first.
+A search usually starts by itself. `sw_s.debounce(300)` on a `sw_input` makes it return `true` once, when nothing has been
+typed for 300 milliseconds. The text itself still changes at once. Enter doesn't wait, and nor does emptying the field.
 
 == One step after another
 
@@ -1597,11 +1596,70 @@ static bool import_next(sw_io *io, void *data) {
 The three helpers are yours. Each returns `true` if it has asked for something, with `sw_io_read` or `sw_io_defer`,
 and calls `import_next` later, once, or `sw_task_fail`. If the task is cancelled, none of them is called again.
 
+== A little at a time
+
+Sometimes the data is there and has to be gone through, such as a few thousand rows. That can take more than a frame, but not
+long enough to be worth a thread. Do some, and let Swan call you again for the rest:
+
+```c
+static bool parse_some(sw_io *io, void *data) {
+    struct parse *p = data;
+    for (int i = 0; i < 200 && p->next < p->count; i++)
+        parse_row(p, p->next++);
+    if (p->next == p->count)
+        sw_task_done(io);
+    else if (!sw_io_defer(io, parse_some))
+        sw_task_fail(io, "Couldn't go on");
+    return true;
+}
+```
+
+`sw_io_defer` calls a function once, a moment later. In between, Swan handles the mouse, runs the timers and
+draws. `sw_io_after(io, ms, fn)` waits longer.
+
+This keeps the window awake, but it saves no work. The processor is as busy as before, on the same thread that draws. If all of
+it together takes more than a tenth of a second, use a thread.
+
+== Keeping the processor busy <sec:work>
+
+`sw_io_work` calls a function on a thread of its own, and then another one back on the window's thread:
+
+#listing("listings/worker.c", lines: (16, 33), "worker-functions")
+
+#listing("listings/worker.c", lines: (46, 52), "worker-draw")
+
+`find_factor` gets the run's struct, and leaves the result in it. `found` runs like any other callback, so it can call
+`sw_task_notify`. There is nothing to lock, because the two take turns with the struct:
+
+- *Leave the data alone until the second function is called*, as with the buffer of a `sw_io_read`.
+- *The thread uses only its data.* No `ui`, no `io`, and nothing that the rest of the app may change meanwhile. So
+  copy what it needs into the struct first, as with the number here.
+
+Nothing can stop a function from outside. When the task is cancelled, the window goes on at once and `found` isn't called, but the
+thread keeps running, and its struct waits for it. Closing the window waits too. So look at
+`sw_work_cancelled(work)` now and then, and return if it is true. A call into a library can't do that, and runs to its end.
+
+#heading(level: 3, numbering: none)[Several at once]
+
+Each call has its own thread, so with a piece of the work each they use several cores. `examples/find.c` searches a hundred
+million file names as you type, with four threads:
+
+#listing("../examples/find.c", lines: (18, 29), name: "examples/find.c", "find-structs")
+
+#listing("../examples/find.c", lines: (38, 53), name: "examples/find.c", "find-scan")
+
+When a piece is finished, the window hears about it, and another thread starts on the next one:
+
+#listing("../examples/find.c", lines: (57, 78), name: "examples/find.c", "find-next")
+
+The pieces are small enough to show progress, and large enough that starting a thread for each costs next to nothing. They can
+finish in any order. More threads than the machine has cores don't make it faster.
+
 == Something with a clock of its own <sec:channels>
 
-A task shares the window's thread. That is right for a search, but not for sound: a sound card wants the next 5
-milliseconds of music on time, even while the window is busy drawing. Audio runs on a thread of its own, and then two
-threads must not touch the same data.
+`sw_io_work` suits a function that gets its data, does its work and returns. Sound never returns: a sound card wants the
+next 5 milliseconds of music on time, again and again, even while the window is busy drawing. Such a thread is the app's own,
+and it has to hear about a click while it runs. But two threads must not touch the same data.
 
 They send each other messages instead. A _channel_ is a queue with a fixed number of places: one thread sends, one other
 thread receives. For messages both ways, use two. This metronome gets its tempo from the window, and tells it about
@@ -1644,45 +1702,20 @@ freeing the channels:
 
 #listing("listings/metronome.c", lines: (94, 99), "metronome-stop")
 
-== A call that can't be divided <sec:worker>
-
-A task works when you can stop after a few milliseconds and go on later. Some calls don't let you: a library that
-unpacks a whole archive, or one that waits for a server. In a callback, such a call freezes the window until it
-is done. Give it a thread, and talk to that thread through channels.
-
-This program finds the smallest factor of a number. For 1000000000000000003 that takes seconds, and the window
-stays awake all the while. There is one worker thread for the whole app. It gets jobs and sends answers:
-
-#listing("listings/worker.c", lines: (11, 26), "worker-types")
-
-#listing("listings/worker.c", lines: (37, 58), "worker-thread")
-
-A channel wakes the window when you use `sw_io_listen`, but not another thread. The worker sleeps on a semaphore instead, and
-`send_job` wakes it.
-
-Each job has a number, its `id`. The app remembers the newest, and ignores an answer to any other:
-
-#listing("listings/worker.c", lines: (60, 68), "worker-answered")
-
-That is also how Cancel works: it moves on to an id that no answer will have. The worker still finishes the old job first,
-as nothing can stop a call from outside. A new job waits until then, and so does closing the window in this program. If the
-library has a way to stop early, use it.
-
-Everything the worker needs to know is in the job. Of the app's struct it uses only the channels and the semaphore, and it
-never calls anything that takes a `ui` or an `io`.
-
 == Which one?
 
 #columns-of(
   (auto, auto),
   heads: ([The work], [What to use]),
-  [Waits for a file, pipe or socket], [`sw_io_read`, in a task if a part of the window owns it],
-  [Can be done a piece at a time], [a task with `sw_io_defer`],
-  [One long call], [a worker thread, with `sw_io_listen` for the answers],
-  [Has to be on time, such as audio], [a thread of its own, with `sw_io_drain`],
+  [Waits for a file, pipe or socket], [`sw_io_read`],
+  [Takes a few milliseconds], [nothing special: do it in the callback],
+  [Takes up to a tenth of a second], [`sw_io_defer`, a little at a time],
+  [Takes longer, or is a library call that waits], [`sw_io_work`],
+  [Has to be on time, such as audio], [a thread and channels, with `sw_io_drain`],
 )
 
-Start at the top. The first two need no thread, so nothing can go wrong between threads.
+The times are for all of it together, on a slow machine you want to support. All but the last go well with a
+`sw_task`, which keeps track of the status and of cancelling.
 
 == Older names
 
