@@ -326,6 +326,106 @@ static void test_again(void) {
     assert(called == 1 && released == 1);
 }
 
+/* Reports on the way. */
+struct note {
+    int thread, number;
+};
+struct notes {
+    int counts[4], ended;
+    int ids[4];
+    bool cancel;
+};
+
+static struct notes heard;
+
+static void on_note(sw_io *io, const void *event) {
+    const struct note *n = event;
+
+    if (io->closing)
+        return; /* as sw_task_notify */
+    assert(n->number == heard.counts[n->thread]++);
+    if (heard.cancel && n->number == 10)
+        io_retire(io);
+}
+
+static void tell_many(sw_work *work, void *data) {
+    int thread = *(int *)data;
+
+    for (int i = 0; i < 20000; i++)
+        sw_work_notify(work, &(struct note){ .thread = thread, .number = i });
+}
+
+static bool told(sw_io *io, void *state, void *data) {
+    (void)io;
+    (void)state;
+    assert(heard.counts[*(int *)data] == 20000);
+    heard.ended++;
+    return true;
+}
+
+/* Says one thing, then waits to be let go. */
+static void tell_and_hold(sw_work *work, void *data) {
+    (void)data;
+    sw_work_notify(work, &(struct note){ 0 });
+    while (!go && !sw_work_cancelled(work))
+        usleep(200);
+    for (int i = 1; i < 5; i++)
+        sw_work_notify(work, &(struct note){ .number = i });
+    atomic_fetch_add(&returned, 1);
+}
+
+static bool told_five(sw_io *io, void *state, void *data) {
+    (void)io;
+    (void)state;
+    (void)data;
+    assert(heard.counts[0] == 5);
+    called++;
+    return true;
+}
+
+static void test_notify(void) {
+    int threads[4] = { 0, 1, 2, 3 };
+    sw_io io = { .loop = &loop, .state = threads, .notify = on_note };
+
+    /* In order, and all before the end. */
+    heard = (struct notes){ 0 };
+    for (int i = 0; i < 4; i++)
+        assert(sw_io_work(&io, tell_many, &threads[i], told));
+    while (heard.ended < 4)
+        turn(1000);
+    assert(!loop.ops);
+
+    /* Heard while the function goes on, and without waiting. */
+    clear();
+    heard = (struct notes){ 0 };
+    int64_t start = io_now();
+    assert(sw_io_work(&io, tell_and_hold, NULL, told_five));
+    while (!heard.counts[0])
+        turn(3000);
+    assert(io_now() - start < 1000 && !returned && !called);
+    go = true;
+    while (!called)
+        turn(3000);
+
+    /* One of them ends the scope: nothing more is heard. */
+    heard = (struct notes){ .cancel = true };
+    sw_io *child = io_child(&io, threads);
+    child->notify = on_note;
+    assert(sw_io_work(child, tell_many, &threads[0], told));
+    drain();
+    assert(heard.counts[0] == 11 && !heard.ended);
+
+    /* Cancelled with some waiting: ASan finds what isn't freed. */
+    clear();
+    heard = (struct notes){ 0 };
+    go = true;
+    int id = sw_io_work(&io, tell_and_hold, NULL, told_five);
+    until(&returned, 1);
+    sw_io_cancel(&io, id);
+    turn(2);
+    assert(!heard.counts[0] && !called && !loop.ops);
+}
+
 static _Atomic int signals;
 
 static void on_signal(int number) {
@@ -368,6 +468,11 @@ static void test_shot(void) {
     int id = sw_io_work(&io, sum, &s.parts[0], summed);
     sw_io_cancel(&io, id);
     assert(!headless.ops);
+    int thread = 0;
+    io.notify = on_note;
+    heard = (struct notes){ 0 };
+    assert(sw_io_work(&io, tell_many, &thread, told));
+    assert(io_tick(&headless) && heard.ended == 1 && !headless.ops);
     assert(sw_io_work(&io, sum, &s.parts[0], summed));
     io_loop_close(&headless);
     assert(s.done == PARTS);
@@ -389,6 +494,7 @@ int main(void) {
     test_cancel();
     test_again();
     test_signals();
+    test_notify();
     io_loop_close(&loop);
     puts("work-test: ok");
     return 0;

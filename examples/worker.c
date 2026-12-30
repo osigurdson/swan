@@ -1,30 +1,23 @@
-/* Find the smallest factor of a number on another thread. It stands in for a
- * call that takes seconds and can't be divided, such as one in a library. */
+/* Find the smallest factor of a number on another thread, which says how far it
+ * is. It stands in for any function that takes seconds. */
 #include "swan.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
-/* What the thread tells the window. */
-struct report {
+struct job {
     unsigned long long number, factor;
     int percent;
 };
 
-struct job {
-    struct report report;
-    sw_channel *reports;
-};
-
 struct panel {
     char text[20];
-    struct report last;
+    struct job last;
 };
 
 static void find_factor(sw_work *work, void *data) {
     struct job *job = data;
-    struct report *r = &job->report;
-    unsigned long long n = r->number, i = 3;
+    unsigned long long n = job->number, i = 3;
     double root = sqrt((double)n);
 
     if (n % 2 == 0)
@@ -35,33 +28,24 @@ static void find_factor(sw_work *work, void *data) {
         if (sw_work_cancelled(work))
             return;
         int percent = (int)(100 * (double)i / root);
-        if (percent > r->percent) {
-            r->percent = percent;
-            sw_channel_send(job->reports, r);
+        if (percent > job->percent) {
+            job->percent = percent;
+            sw_work_notify(work, job);
         }
     }
-    r->factor = n % i ? n : i;
-}
-
-static bool progressed(sw_io *io, void *state, const void *message) {
-    (void)state;
-    sw_task_notify(io, message);
-    return true;
+    job->factor = n % i ? n : i;
 }
 
 static bool found(sw_io *io, void *state, void *data) {
-    (void)data;
-    sw_task_notify(io, &((struct job *)state)->report);
+    (void)state;
+    sw_task_notify(io, data);
     sw_task_done(io);
     return true;
 }
 
+/* Hears from both: how far it is, and the answer. */
 static void updated(void *data, const void *event) {
-    ((struct panel *)data)->last = *(const struct report *)event;
-}
-
-static void free_reports(void *state) {
-    sw_channel_free(((struct job *)state)->reports);
+    ((struct panel *)data)->last = *(const struct job *)event;
 }
 
 static void start(sw_task *task, struct panel *p) {
@@ -69,14 +53,11 @@ static void start(sw_task *task, struct panel *p) {
 
     if (number < 2)
         return;
-    p->last = (struct report){ .number = number };
+    p->last = (struct job){ .number = number };
     sw_io *io = sw_task_start(task, struct job, updated, p);
     struct job *job = sw_io_state(io);
-    job->report.number = number;
-    job->reports = sw_channel_new(struct report, 16);
-    sw_io_cleanup(io, free_reports);
-    if (!job->reports || !sw_io_listen(io, job->reports, progressed) ||
-        !sw_io_work(io, find_factor, job, found))
+    job->number = number;
+    if (!sw_io_work(io, find_factor, job, found))
         sw_task_fail(io, "Couldn't start a thread");
 }
 

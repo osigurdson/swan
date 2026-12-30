@@ -156,6 +156,12 @@ static void op_free(struct io_loop *loop, struct io_op *op) {
     free(op->name);
     if (op->work && op->work->started)
         loop->work_join(op->work); /* it has finished, so this is quick */
+    /* What a cancelled run still had to tell. */
+    for (struct work_note *note = op->work ? op->work->notes : NULL, *next;
+         note; note = next) {
+        next = note->next;
+        free(note);
+    }
     free(op->work);
     free(op);
 }
@@ -509,22 +515,29 @@ int io_wait(struct io_loop *loop, int display_fd, int64_t wake, bool *display) {
 
 struct call {
     struct io_op *op;
-    bool redraw;
+    bool again, redraw;
 };
 
 static void call_run(void *arg) {
     struct call *call = arg;
     struct io_op *op = call->op;
 
+    if (op->work && op->work->notes) {
+        op->work->tell(op->io, op->work);
+        if (op->cancelled)
+            return;
+    }
+    if (op->work && call->again)
+        return;
     call->redraw =
         op->work      ? op->work->done(op->io, op->io->state, op->work->data)
         : op->read_fn ? op->read_fn(op->io, op->io->state, op->result)
                       : op->fn(op->io, op->source ? op->source : op->io->state);
 }
 
-/* again: an extra call, not a completion. */
+/* again: an extra call, or notes of work that goes on; not a completion. */
 static bool op_run(struct io_loop *loop, struct io_op *op, bool again) {
-    struct call call = { .op = op };
+    struct call call = { .op = op, .again = again };
     bool run = true;
     /* A read finishes once. A failed watch reports it, then stops too. */
     bool last = !again && (op->read_fn || (op->changed && op->result <= 0 &&
@@ -536,7 +549,7 @@ static bool op_run(struct io_loop *loop, struct io_op *op, bool again) {
             op->stage = OP_POLL;
         }
     } else if (op->work || op->stage == OP_DEFER || op->stage == OP_AFTER) {
-        last = true;
+        last = !again;
     } else if (again) {
         op->settling--;
     } else if (op->changed && !last) {
@@ -592,6 +605,8 @@ static bool dispatch_turn(struct io_loop *loop, enum turn turn) {
                 op->due = now + op->ms;
         } else if (shot && op->stage == OP_WORK) {
             op->work->run(op->work, op->work->data);
+        } else if (op->stage == OP_WORKING && op->work->notes) {
+            again = true;
         } else if (shot || op->stage != OP_DONE) {
             if (shot || !op->settling || op->due > now) {
                 op = op->next;

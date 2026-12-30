@@ -347,6 +347,20 @@ int sw_io_work(sw_io *io, void (*run)(sw_work *work, void *data), void *data,
                bool (*done)(sw_io *io, void *state, void *data));
 bool sw_work_cancelled(const sw_work *work);
 
+/* From run, in a sw_task: tell the task something on the way, such as how far
+ * the work is.
+ *
+ *     sw_work_notify(work, &(struct update){ .percent = 40 });
+ *
+ * As sw_task_notify, but the struct is copied, and notify(data, event) gets the
+ * copy a moment later in the window's thread. They arrive in order, all of them
+ * before done, and none after the task has ended. Never waits for the window.
+ * All are kept until it has time, so send one at every percent, not at every
+ * step. The copy is shallow: don't send pointers to what run changes. */
+#define sw_work_notify(work, ...)                                              \
+    sw_work_notify_bytes((work), (__VA_ARGS__), sizeof *(__VA_ARGS__))
+void sw_work_notify_bytes(sw_work *work, const void *event, size_t size);
+
 /* Stop an event by id. Its callback isn't called again. Does nothing
  * if it already finished. */
 void sw_io_cancel(sw_io *io, int id);

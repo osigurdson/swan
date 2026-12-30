@@ -10,10 +10,17 @@
 #include "swan.h"
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stddef.h>
 
 struct io_loop;
 struct io_op;
 struct keep;
+
+/* What a sw_work_notify sent, until the loop passes it on. */
+struct work_note {
+    struct work_note *next;
+    _Alignas(max_align_t) unsigned char event[];
+};
 
 /* One call of sw_io_work, with a thread of its own (work.c). */
 struct sw_work {
@@ -23,7 +30,11 @@ struct sw_work {
     pthread_t thread;
     int wake; /* the loop's work_fd */
     bool started;
+    bool notifies; /* in a task, so there is someone to notify */
     _Atomic bool cancelled, finished;
+    /* Newest first. The thread adds one, the loop takes them all. */
+    struct work_note *_Atomic notes;
+    void (*tell)(sw_io *io, sw_work *work); /* pass them on */
 };
 
 struct sw_io {
@@ -40,6 +51,7 @@ struct sw_io {
     void *task;
     void (*detach)(sw_io *io);
     void (*release)(sw_io *io);
+    void (*notify)(sw_io *io, const void *event);
 };
 
 /* Zero-initialize. Timers work without a ring, which is how screenshots run
@@ -55,7 +67,8 @@ struct io_loop {
     bool display_armed, display_ready;
 
     /* Once an app has used sw_io_work. A function pointer, so others don't link
-     * it. Threads write to the eventfd when they are done. */
+     * it. Threads write to the eventfd when they are done
+     * or have something to tell. */
     void (*work_join)(sw_work *work);
     int work_fd;
     bool work_armed;

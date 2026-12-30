@@ -129,6 +129,7 @@ sw_io *sw_task_start_bytes(sw_task *task, size_t size, sw_notify_fn notify,
     io->task = run;
     io->detach = task_detach;
     io->release = task_release;
+    io->notify = sw_task_notify;
     t->io = io;
     t->receiver = kept ? data : NULL;
     t->shown.status = SW_TASK_RUNNING;

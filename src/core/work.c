@@ -6,7 +6,9 @@
 #include <errno.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/eventfd.h>
 
 /* For what the loop only calls through a pointer. In swan.c GCC guesses which
@@ -17,14 +19,18 @@
 #define WORK_OPTIONAL
 #endif
 
+static void work_wake(sw_work *w) {
+    while (eventfd_write(w->wake, 1) < 0 && errno == EINTR) {
+    }
+}
+
 static void *work_thread(void *data) {
     sw_work *w = data;
 
     w->run(w, w->data);
     atomic_store_explicit(&w->finished, true, memory_order_release);
     /* w and the eventfd stay until this thread has been joined. */
-    while (eventfd_write(w->wake, 1) < 0 && errno == EINTR) {
-    }
+    work_wake(w);
     return NULL;
 }
 
@@ -37,6 +43,54 @@ WORK_OPTIONAL static void work_join(sw_work *w) {
 
 bool sw_work_cancelled(const sw_work *work) {
     return atomic_load_explicit(&work->cancelled, memory_order_relaxed);
+}
+
+static void work_misuse(const char *text) {
+    fprintf(stderr, "swan: sw_work_notify: %s\n", text);
+    abort();
+}
+
+void sw_work_notify_bytes(sw_work *w, const void *event, size_t size) {
+    if (!w->notifies)
+        work_misuse("this work isn't part of a task; start it with the io from "
+                    "sw_task_start");
+    if (sw_work_cancelled(w))
+        return;
+    struct work_note *note =
+        size <= SIZE_MAX - sizeof *note ? malloc(sizeof *note + size) : NULL;
+    if (!note)
+        work_misuse("out of memory");
+    memcpy(note->event, event, size);
+    struct work_note *before =
+        atomic_load_explicit(&w->notes, memory_order_relaxed);
+    do
+        note->next = before;
+    while (!atomic_compare_exchange_weak_explicit(
+        &w->notes, &before, note, memory_order_release, memory_order_relaxed));
+    /* From here the loop can free note. If others were waiting, it has been
+     * woken for those and takes them all at once. */
+    if (!before && w->wake >= 0)
+        work_wake(w);
+}
+
+/* On the loop's thread, from a callback of io. */
+WORK_OPTIONAL static void work_tell(sw_io *io, sw_work *w) {
+    struct work_note *note =
+        atomic_exchange_explicit(&w->notes, NULL, memory_order_acquire);
+    struct work_note *first = NULL;
+
+    while (note) {
+        struct work_note *next = note->next;
+        note->next = first;
+        first = note;
+        note = next;
+    }
+    while (first) {
+        struct work_note *next = first->next;
+        io->notify(io, first->event); /* does nothing once io has ended */
+        free(first);
+        first = next;
+    }
 }
 
 int sw_io_work(sw_io *io, void (*run)(sw_work *work, void *data), void *data,
@@ -55,7 +109,10 @@ int sw_io_work(sw_io *io, void (*run)(sw_work *work, void *data), void *data,
     w->run = run;
     w->data = data;
     w->done = done;
-    w->wake = loop->work_fd;
+    w->wake = loop->open ? loop->work_fd : -1;
+    w->notifies = io->notify;
+    w->tell = work_tell;
+    atomic_init(&w->notes, NULL);
     atomic_init(&w->cancelled, false);
     atomic_init(&w->finished, false);
     int id = io_work(io, w);
