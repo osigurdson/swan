@@ -1734,7 +1734,7 @@ static void show_frame(struct window *win) {
     sw_ui *ui = &win->ui;
     double now = now_seconds();
 
-    win->last_frame = io_now();
+    ui->frame_ms = win->last_frame = io_now();
     if (!ui->shared->clock_started) {
         ui->shared->clock_started = true;
         ui->shared->clock_start = now;
@@ -1848,6 +1848,10 @@ static bool wait_and_dispatch(struct app_run *run) {
     /* Wake for a frame held back by the cap, or the text field. io_wait
      * adds the app's timers. */
     int64_t wake = frame_wait(&run->window);
+    /* Once requested, let the frame cap or compositor set the next wake. */
+    int64_t debounce = run->window.ui.debounce_at;
+    if (debounce && !run->window.needs_redraw)
+        wake = sooner(wake, debounce);
     struct window *typing = run->keyboard_on;
     if (typing && typing->ui.focus) {
         wake = sooner(wake, run->repeat_at ? run->repeat_at : run->blink_at);
@@ -1891,6 +1895,8 @@ static bool wait_and_dispatch(struct app_run *run) {
             request_redraw(typing, CAUSE_KEY);
         }
     }
+    if (debounce && !run->window.needs_redraw && io_now() >= debounce)
+        request_redraw(&run->window, CAUSE_KEY);
     if (io_dispatch(&run->loop)) {
         request_redraw(&run->window, CAUSE_EVENT);
     }

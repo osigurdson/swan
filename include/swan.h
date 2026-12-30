@@ -137,6 +137,7 @@ struct sw_style {
     float value;
     union {
         uint32_t version;
+        int ms;
         const sw_style *list;
         struct sw_pointer *pointer;
         const char *id;
@@ -710,6 +711,12 @@ struct sw__styles {
      * leave focus to the user, even after Escape clears it. */
     sw_style autofocus;
 
+    /* sw_input edits the buffer immediately, but returns true once after
+     * ms without another edit. Enter and clearing the field flush a pending
+     * edit. Losing focus keeps it pending, removing the field forgets it.
+     * Pass 0 for the usual immediate return. */
+    sw_style (*debounce)(int ms);
+
     /* For a sw_textarea. field_sizing_content: as tall as its text, to
      * scroll along with what is beside it in a sw_div. tab_size(n): the Tab
      * key indents, with the tabs or spaces the text has already, and a tab
@@ -832,7 +839,8 @@ void sw_spacer(sw_ui *ui);
 #define sw_btn(...) SW__CALL3(sw_btn_at, SW__SITE, __VA_ARGS__, )
 
 /* Single-line UTF-8 editor. Pass a writable, NUL-terminated string and
- * its capacity in bytes including the terminator. Returns true on edit.
+ * its capacity in bytes including the terminator. Returns true on edit,
+ * or when the edit settles with sw_s.debounce(ms).
  * The buffer is borrowed only for the duration of the call.
  *
  * sw_s.text.right and center are for numbers and codes. sw_s.px is the space
@@ -1349,6 +1357,7 @@ enum sw__style_kind {
     SW__DISABLED,
     SW__OVERFLOW_Y_AUTO,
     SW__AUTOFOCUS,
+    SW__DEBOUNCE,
     SW__TRUNCATE,
     SW__NOWRAP,
     SW__FIELD_SIZING,
@@ -1463,6 +1472,9 @@ static inline sw_style sw__pointer(sw_pointer *p) {
 }
 static inline sw_style sw__press(sw_pointer *p) {
     return (sw_style){ .kind = SW__PRESS, .pointer = p };
+}
+static inline sw_style sw__debounce(int ms) {
+    return (sw_style){ .kind = SW__DEBOUNCE, .ms = ms };
 }
 static inline sw_style sw__tab_size(int n) {
     return sw__style(SW__TAB_SIZE, (float)n);
@@ -1630,6 +1642,7 @@ static const struct sw__styles sw_s SW__UNUSED = {
     .autofocus = SW__IS(SW__AUTOFOCUS, 1),
     .field_sizing_content = SW__IS(SW__FIELD_SIZING, 1),
     .tab_size = sw__tab_size,
+    .debounce = sw__debounce,
     .dotted = SW__IS(SW__DOTTED, 1),
     .filled = SW__IS(SW__FILLED, 1),
     .cache = sw__cache,

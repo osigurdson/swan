@@ -86,6 +86,7 @@ struct node {
     sw_pointer *pointers[MAX_POINTERS];
     unsigned char pointer_count;
     bool asks_all;    /* one is from sw_s.pointer */
+    int debounce;     /* ms */
     const char *id;   /* from sw_s.id */
     const char *site; /* the line that made it, or NULL */
     bool crowded;     /* ui_report_overflow has something in it already */
@@ -673,6 +674,11 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call) {
     case SW__HOVER_TEXT:
         set_hover(ui, n, s, call);
         break;
+    case SW__DEBOUNCE:
+        if (n->kind != K_INPUT || s.ms < 0)
+            misuse(call, "sw_s.debounce needs a sw_input and 0 or more ms");
+        n->debounce = s.ms;
+        break;
     case SW__AUTOFOCUS:
         if (n->kind != K_INPUT && !n->field)
             misuse(call, "sw_s.autofocus needs a sw_input or a sw_textarea");
@@ -1200,6 +1206,8 @@ static void field_padding(sw_ui *ui, int id, unsigned char size) {
     }
 }
 
+static void *remember(sw_ui *ui, uint64_t id, size_t size);
+
 bool sw_input_at(const char *site, sw_ui *ui, char *text, size_t capacity,
                  const sw_style *styles, int count) {
     check_frame(ui, "sw_input");
@@ -1234,7 +1242,24 @@ bool sw_input_at(const char *site, sw_ui *ui, char *text, size_t capacity,
         ui->focus = UI_NO_WIDGET;
     bool changed = ui_edit_buffer(ui, n->identity, text, capacity);
     n->text_at = copy_text(ui, text, "sw_input");
-    return changed;
+    if (!n->debounce)
+        return changed;
+
+    /* Field identity follows sw_key. The deadline disappears with the field,
+     * even if the editor keeps its undo history for later. */
+    int64_t *due = remember(ui, n->identity, sizeof *due);
+    if (changed)
+        *due = ui->frame_ms + n->debounce;
+    if (!*due)
+        return false;
+    if (ui->submitted || !text[0] || *due <= ui->frame_ms) {
+        *due = 0;
+        ui->acted = true;
+        return true;
+    }
+    if (!ui->debounce_at || *due < ui->debounce_at)
+        ui->debounce_at = *due;
+    return false;
 }
 
 bool sw_textarea_at(const char *site, sw_ui *ui, char *text, size_t capacity,
@@ -2310,6 +2335,10 @@ void *sw_state_bytes(sw_ui *ui, const char *site, const char *type,
     hash = mix_text(mix_id(hash ^ mix_id(size)), type);
     uint64_t id = next_identity(ui, mix_id(mix_text(hash, site)), false);
 
+    return remember(ui, id, size);
+}
+
+static void *remember(sw_ui *ui, uint64_t id, size_t size) {
     /* In the same order as last frame, as in last_hit. */
     for (int i = 0, at = ui->next_memory; i < ui->memory_count; i++, at++) {
         if (at >= ui->memory_count)
@@ -3901,6 +3930,7 @@ static void build_frame(sw_ui *ui) {
     ui->hit_count = 0;
     ui->hit_lookup.next = ui->hit_lookup.scanned = ui->hit_lookup.mask = 0;
     ui->size_lookup.next = ui->size_lookup.scanned = ui->size_lookup.mask = 0;
+    ui->debounce_at = 0;
     ui->has_inputs = ui->submitted = false;
     ui->last_field = ui->mark_count = 0;
     ui->previous_editor = ui->editor;
