@@ -4320,7 +4320,8 @@ static void clicks_draw(sw_ui *ui, void *data) {
         if (sw_btn(ui, "two", sw_s.h_px(20), sw_s.pointer(&s->btn)))
             s->inner++;
     }
-    sw_space(ui, 40, 20, sw_s.pointer(&s->space));
+    if (!s->disabled)
+        sw_space(ui, 40, 20, sw_s.pointer(&s->space));
     sw_div(ui, sw_s.h_px(20), sw_s.overflow_y_auto) {
         sw_space(ui, 40, s->changes, sw_s.pointer(&s->dial));
     }
@@ -4404,6 +4405,44 @@ static void test_clicks(void) {
     let_go(&ui);
     settle(&ui, pixels);
     CHECK(!s.space.dragged);
+
+    /* A second press cannot take the first drag's movement. */
+    move_to(&ui, 20, 58);
+    press(&ui);
+    move_to(&ui, 30, 58);
+    CHECK(ui_side_button(&ui, UI_RIGHT, true));
+    CHECK(ui_side_button(&ui, UI_RIGHT, false));
+    ui_render(&ui, pixels, 144, 112);
+    CHECK(s.space.down && s.space.right_down && s.space.dragged &&
+          s.space.dx == 10);
+    let_go(&ui);
+    settle(&ui, pixels);
+
+    for (int button = UI_RIGHT; button <= UI_MIDDLE; button++) {
+        move_to(&ui, 20, 58);
+        CHECK(ui_side_button(&ui, button, true));
+        move_to(&ui, 20, 38);
+        press(&ui);
+        move_to(&ui, 21, 38);
+        ui_render(&ui, pixels, 144, 112);
+        CHECK(s.space.dragged && s.space.dy == -20);
+        CHECK(!s.btn.dragged && s.btn.dy == 0 && s.btn.dx == 1);
+        s.disabled = true;
+        settle(&ui, pixels);
+        s.disabled = false;
+        settle(&ui, pixels);
+        CHECK(!s.space.right_down && !s.space.middle_down && s.btn.down);
+        move_to(&ui, 20, 58);
+        CHECK(!ui_side_button(&ui, button, false));
+        let_go(&ui);
+        ui_render(&ui, pixels, 144, 112);
+        CHECK(!s.space.right_clicked && !s.space.middle_clicked);
+        CHECK(s.btn.down && s.btn.dragged);
+        settle(&ui, pixels);
+        CHECK(!s.btn.down);
+    }
+    move_to(&ui, 37, 57);
+    settle(&ui, pixels);
 
     /* The wheel, with what is held at that moment. */
     CHECK(ui_mods(&ui, UI_SHIFT | UI_ALT) && !ui_mods(&ui, UI_SHIFT | UI_ALT));

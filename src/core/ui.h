@@ -176,6 +176,14 @@ struct lookup {
 
 struct image_store; /* the pictures that sw_img shows (img.c) */
 
+enum { UI_RIGHT, UI_MIDDLE, UI_LEFT, UI_BUTTONS };
+
+struct pointer_drag {
+    float x, y;   /* where the button went down */
+    float dx, dy; /* movement since the last frame */
+    bool dragged;
+};
+
 struct sw_ui {
     struct ui_shared *shared; /* NULL in tests */
     struct surface_host host;
@@ -219,9 +227,8 @@ struct sw_ui {
     uint64_t side_pressed[2], side_clicked[2], side_let_go[2];
     uint64_t click_id; /* the last click, to tell a double one */
     uint32_t click_time;
-    float press_x, press_y; /* where a button last went down */
-    bool dragged, double_clicked;
-    float drag_x, drag_y; /* a drag's movement since the last frame */
+    struct pointer_drag drag[UI_BUTTONS];
+    bool double_clicked;
     uint64_t wheel_on;
     float wheel_x, wheel_y; /* notches turned over wheel_on */
     bool wants_mods;     /* sw_s.pointer is in use, so Shift and such matter */
@@ -312,7 +319,6 @@ void ui_release(sw_ui *ui, uint64_t id, uint32_t ms);
 /* The pointer moved, in logical pixels. Does that need a new frame? */
 bool ui_move(sw_ui *ui, float x, float y);
 /* Another button went down or up, or the wheel turned: the same question. */
-enum { UI_RIGHT, UI_MIDDLE };
 bool ui_side_button(sw_ui *ui, int button, bool pressed);
 bool ui_wheel(sw_ui *ui, float x, float y);
 enum { UI_SHIFT = 1, UI_CTRL = 2, UI_ALT = 4 };

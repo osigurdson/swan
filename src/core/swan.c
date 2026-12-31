@@ -1259,8 +1259,8 @@ static void keyboard_modifiers(void *data, struct wl_keyboard *keyboard,
     /* These can also come without the keyboard, for the pointer. */
     if (!run->keys)
         return;
-    enum xkb_state_component changed =
-        xkb_state_update_mask(run->keys, depressed, latched, locked, 0, 0, group);
+    enum xkb_state_component changed = xkb_state_update_mask(
+        run->keys, depressed, latched, locked, 0, 0, group);
     /* The compositor sends the current layout just after enter. */
     if ((changed & XKB_STATE_LAYOUT_EFFECTIVE) && run->keyboard_on) {
         sw_ui *ui = &run->keyboard_on->ui;
@@ -1358,9 +1358,7 @@ static void seat_capabilities(void *data, struct wl_seat *seat,
         }
         wl_pointer_release(run->pointer);
         run->pointer = NULL;
-        if (run->pointer_on)
-            ui_leave(&run->pointer_on->ui);
-        run->pointer_on = NULL;
+        pointer_leave(run, NULL, 0, NULL);
     }
 }
 
