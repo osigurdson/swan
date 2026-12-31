@@ -67,6 +67,9 @@ Every app has all 30 themes. Pick one in the code, let people switch while it ru
 with [swan-themes](showcase/README.md#theme-picker), or else [Omarchy](https://omarchy.org)'s.
 `swan-themes toggle` goes between the light theme and the dark one you chose.
 
+Themes carry through to shaders too. A shader reads your theme's colors, such as `f.theme.primary`, so
+when the theme changes, the shader changes with the rest of the window. The ripples below are one:
+
 [![Themes as cards in their own colors, beside controls and a shader in the selected one](docs/gallery/swan-themes.png)](showcase/swan-themes.c)
 
 ## Examples and showcase
