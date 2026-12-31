@@ -7,15 +7,18 @@ building swan doesn't run this. It needs Python's fonttools. The source is
 JetBrainsMonoNerdFontMono-Regular.ttf from Nerd Fonts 3.5.1; the .json written next
 to the font has its SHA-256. Adapted from mib's tools/subset-font.py.
 
-The format is TVF2, little-endian:
+The format is TVF3, little-endian:
 
-  header   "TVF2", u16 units per em, u16 advance of every character, i16 ascender,
-           i16 descender, i16 line gap, u16 number of characters, u32 total size, u32 0
-  records  for each character, by code point: u32 code point, u32 where its outline
+  header   "TVF3", u16 units per em, u16 advance of every character, i16 ascender,
+           i16 descender, i16 line gap, u16 number of characters, u32 total size, u32
+           where the contours start
+  records  for each character, by code point: u16 code point, u16 where its outline
            starts, counted from the end of the records
-  outline  varint number of commands, then 2 bits for each: 0 start a contour, 1 line,
-           2 quadratic curve, 3 close it. Then their points (a curve has two), each
-           as x and y from the point before, starting from 0, 0.
+  outline  varint number of contours, then for each: u16 where it is, counted from the
+           start of the contours, and the x and y of its first point
+  contour  varint number of commands, then a bit for each: 0 line, 1 quadratic curve.
+           Then their points (a curve has two), each as x and y from the point before.
+           It closes itself. Characters share contours: É has those of E.
 
 A varint is 7 bits a byte, lowest first, with the top bit set if more follow. x and y are
 zigzag varints: 0, -1, 1, -2 and so on are 0, 1, 2, 3.
@@ -32,6 +35,7 @@ from fontTools.pens.recordingPen import DecomposingRecordingPen
 from fontTools.ttLib import TTFont
 
 MAX_COMMANDS = 1024  # as in src/core/tiny-font.c
+MAX_CONTOURS = 64
 
 CHARACTERS = sorted({
     *range(0x20, 0x7F),
@@ -67,37 +71,55 @@ def varint(value):
     return out
 
 
+def signed(*values):
+    return b"".join(varint(2 * n if n >= 0 else -2 * n - 1) for n in values)
+
+
 class OutlinePen(BasePen):
     """BasePen resolves components and implied TrueType on-curve points."""
 
     def __init__(self, glyphs):
         super().__init__(glyphs)
-        self.commands = []
-        self.points = bytearray()
-        self.at = (0, 0)
+        self.contours = []  # each its first point, commands and points
 
     def emit(self, command, *points):
-        self.commands.append(command)
+        _, commands, packed = self.contours[-1]
+        commands.append(command)
         for point in points:
-            point = tuple(map(round, point))
-            if any(not -32768 <= n <= 32767 for n in point):
-                raise SystemExit("an outline goes past 16 bits")
-            for n in (point[0] - self.at[0], point[1] - self.at[1]):
-                self.points += varint(2 * n if n >= 0 else -2 * n - 1)
+            point = self.rounded(point)
+            packed += signed(point[0] - self.at[0], point[1] - self.at[1])
             self.at = point
 
-    def _moveTo(self, p): self.emit(0, p)
-    def _lineTo(self, p): self.emit(1, p)
-    def _qCurveToOne(self, control, end): self.emit(2, control, end)
+    def rounded(self, point):
+        point = tuple(map(round, point))
+        if any(not -32768 <= n <= 32767 for n in point):
+            raise SystemExit("an outline goes past 16 bits")
+        return point
+
+    def _moveTo(self, p):
+        self.at = self.rounded(p)
+        self.contours.append((self.at, [], bytearray()))
+
+    def _lineTo(self, p): self.emit(0, p)
+    def _qCurveToOne(self, control, end): self.emit(1, control, end)
     def _curveToOne(self, *points): raise SystemExit("a cubic curve wasn't converted")
-    def _closePath(self): self.emit(3)
+    def _closePath(self): pass
     def _endPath(self): raise SystemExit("open contours aren't supported")
 
-    def data(self):
-        packed = bytearray((len(self.commands) + 3) // 4)
-        for i, command in enumerate(self.commands):
-            packed[i // 4] |= command << i % 4 * 2
-        return varint(len(self.commands)) + packed + self.points
+
+contours, places = bytearray(), {}
+
+
+def place(commands, points):
+    """Where a contour is among the contours, adding it if it is new."""
+    packed = bytearray((len(commands) + 7) // 8)
+    for i, command in enumerate(commands):
+        packed[i // 8] |= command << i % 8
+    data = bytes(varint(len(commands)) + packed + points)
+    if data not in places:
+        places[data] = len(contours)
+        contours.extend(data)
+    return places[data]
 
 
 source, output = Path(sys.argv[1]), Path(sys.argv[2])
@@ -117,18 +139,21 @@ for character in CHARACTERS:
     recording, pen = DecomposingRecordingPen(glyphs), OutlinePen(glyphs)
     glyphs[name].draw(recording)
     recording.replay(Cu2QuPen(pen, max_err=0.5, all_quadratic=True))
-    if len(pen.commands) > MAX_COMMANDS:
-        raise SystemExit(f"U+{character:04X} has more than {MAX_COMMANDS} commands")
-    records += struct.pack("<II", character, len(outlines))
-    outlines += pen.data()
+    if len(pen.contours) > MAX_CONTOURS or \
+            any(len(commands) > MAX_COMMANDS for _, commands, _ in pen.contours):
+        raise SystemExit(f"U+{character:04X} is too complex")
+    records += struct.pack("<HH", character, len(outlines))
+    outlines += varint(len(pen.contours))
+    for start, commands, points in pen.contours:
+        outlines += struct.pack("<H", place(commands, points)) + signed(*start)
     manifest.append({"codepoint": f"U+{character:04X}", "source_glyph": name,
-                     "commands": len(pen.commands)})
-size = 24 + len(records) + len(outlines)
+                     "commands": sum(len(c) + 2 for _, c, _ in pen.contours)})
+start = 24 + len(records) + len(outlines)
+size = start + len(contours)
 line = font["hhea"]
-header = struct.pack("<4sHHhhhHI", b"TVF2", font["head"].unitsPerEm, advance, line.ascent,
-                     line.descent, line.lineGap, len(CHARACTERS), size)
-header += bytes(24 - len(header))
-output.write_bytes(header + records + outlines)
+header = struct.pack("<4sHHhhhHII", b"TVF3", font["head"].unitsPerEm, advance, line.ascent,
+                     line.descent, line.lineGap, len(CHARACTERS), size, start)
+output.write_bytes(header + records + outlines + contours)
 output.with_suffix(".json").write_text(json.dumps({
     "family": "Swan Mono Subset",  # a changed font needs its own name; the OFL still applies
     "source_family": font["name"].getDebugName(1),

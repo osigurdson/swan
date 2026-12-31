@@ -13,7 +13,7 @@ struct tiny_glyph {
 	const uint8_t *alpha;
 };
 
-/* data must be TVF2 (see fonts/) and outlive the font. NULL if it is invalid. */
+/* data must be TVF3 (see fonts/) and outlive the font. NULL if it is invalid. */
 struct tiny_font *tiny_font_open(const unsigned char *data, size_t size);
 void tiny_font_close(struct tiny_font *font);
 /* Physical em size in 26.6 pixels; supported range 1..128 pixels. */
@@ -24,7 +24,5 @@ struct tiny_font_metrics tiny_font_metrics_at(const struct tiny_font *font,
 					      unsigned pixels64);
 /* Bitmap remains valid until a cache flush or close. */
 const struct tiny_glyph *tiny_font_glyph(struct tiny_font *font,
-					 uint32_t codepoint);
-/* Release temporary flattening/scanline workspace, retaining cached glyphs. */
-void tiny_font_end_frame(struct tiny_font *font);
+					 uint32_t codepoint, bool bold);
 #endif

@@ -524,14 +524,15 @@ struct text_line canvas_next_line(const struct tiny_font *font,
 }
 
 void canvas_text(struct canvas *canvas, struct tiny_font *font, int x, int y,
-                 const char *text, uint32_t argb) {
+                 const char *text, bool bold, uint32_t argb) {
     int advance = tiny_font_metrics(font).advance;
     uint32_t cp;
     struct rect area = canvas_bounds(
         canvas, (struct rect){ 0, 0, canvas->width, canvas->height });
+    bool rounded = canvas->clipped && canvas_rounded(canvas->clip_corners);
 
     while ((cp = utf8_next(&text))) {
-        const struct tiny_glyph *glyph = tiny_font_glyph(font, cp);
+        const struct tiny_glyph *glyph = tiny_font_glyph(font, cp, bold);
         if (glyph) {
             int left = x + glyph->left;
             int top = y - glyph->top;
@@ -546,7 +547,13 @@ void canvas_text(struct canvas *canvas, struct tiny_font *font, int x, int y,
                     if (px < area.x || px >= area.x + area.w || !alpha[gx]) {
                         continue;
                     }
-                    canvas_blend(canvas, px, py, argb, alpha[gx] / 255.0f);
+                    if (rounded) {
+                        canvas_blend(canvas, px, py, argb, alpha[gx] / 255.0f);
+                        continue;
+                    }
+                    uint32_t *pixel =
+                        canvas->pixels + (size_t)py * canvas->width + px;
+                    *pixel = over(premultiply(argb, alpha[gx]), *pixel);
                 }
             }
         }
