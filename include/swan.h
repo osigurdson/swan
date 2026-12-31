@@ -251,13 +251,14 @@ typedef struct sw_app {
  * shows it after that many seconds, with their steps done. SWAN_SHOT_SIZE is
  * another size for the window, such as 760x440, up to the app's max_width and
  * max_height. SWAN_SHOT_INPUT is what the user does first, a line for each:
- * "type 2+2", "key ctrl+s", "click OK" or "hover 40,120". Keys have the names
- * that sw_shortcut has for them. A click or the mouse goes to a place in the
- * window, or to the first text that says just that. It prints a warning about
- * what is outside the div or window around it, and about text that is cut off.
- * The input and the warnings are only in debug builds and those of swan agent.
- * SWAN_SHOT_RESULT names a file for what swan agent reads. A window that isn't
- * solid gives a picture with an alpha channel. */
+ * "type 2+2", "key ctrl+s", "click OK", "hover 40,120", or what else swan agent
+ * has: "wait 3" for time to pass, "tasks hold" and "tasks run". Keys have the
+ * names that sw_shortcut has for them. A click or the mouse goes to a place in
+ * the window, or to the first text that says just that. It prints a warning
+ * about what is outside the div or window around it, and about text that is cut
+ * off. The input and the warnings are only in debug builds and those of swan
+ * agent. SWAN_SHOT_RESULT names a file for what swan agent reads. A window that
+ * isn't solid gives a picture with an alpha channel. */
 int sw_run(const sw_app *app);
 /** @cond */
 /* What sw_run is in those builds, by -Dsw_run=sw_run_shot. Apps don't call it,
@@ -376,6 +377,15 @@ int sw_io_watch(sw_io *io, const char *path,
  * for those. */
 int sw_io_watch_devices(sw_io *io, const char *subsystem,
                         bool (*fn)(sw_io *io, void *state));
+
+/** The time now, in milliseconds, for how long something takes or when it ends.
+ * It starts anywhere, only goes forward, and can be used in any thread. Better
+ * than counting the calls of sw_io_every, as one can come late or not at all.
+ * swan agent check --wait moves it, which it can't with the system's clocks.
+ *
+ *     s->ends = sw_now_ms() + 25 * 60 * 1000; // in Start
+ *     s->left = s->ends - sw_now_ms();        // every 100 ms, in tick */
+int64_t sw_now_ms(void);
 
 /** Stop an event by id. Its callback isn't called again. Does nothing
  * if it already finished. */
@@ -1033,8 +1043,8 @@ void *sw_state_bytes(sw_ui *ui, const char *site, const char *type,
 /** @defgroup tasks Work that takes longer than a frame
  *
  * On a thread, see also sw_thread_cancelled and sw_thread_notify. swan agent
- * runs a task to its end between frames, so it shows what a task has done, but
- * not one that is running.
+ * runs a task to its end between frames. To see one that is running, and to
+ * cancel it, use its --tasks hold.
  * @{ */
 
 /** What a task is doing. */

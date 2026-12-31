@@ -23,6 +23,8 @@ static const struct {
     { "--key", "key", NULL, false },
     { "--click", "click", NULL, false },
     { "--hover", "hover", NULL, false },
+    { "--wait", "wait", NULL, false },
+    { "--tasks", "tasks", NULL, false },
     { "--expect", "expect", NULL, true },
     { "--absent", "absent", NULL, true },
     { "--expect-enabled", "enabled", NULL, true },
@@ -50,6 +52,10 @@ static bool tool_flag(struct run_args *run, const char *arg,
     if (TOOL_FLAGS[i].checks && project.tool != TOOL_CHECK) {
         die("%s is for swan agent check", arg);
     }
+    bool nothing = value && !*value && !strcmp(arg, "--type");
+    if (nothing) {
+        return true; /* an empty field */
+    }
     if (!value || !*value) {
         die("%s needs a value", arg);
     }
@@ -73,6 +79,11 @@ static struct run_args parse_run_args(const struct list *args) {
     }
     for (int i = 0; i < args->count; i++) {
         const char *arg = args->at[i], *value = args->at[i + 1];
+        const char *equals = starts(arg, "--") ? strchr(arg, '=') : NULL;
+        if (equals && tool_flag(&run, fmt("%.*s", (int)(equals - arg), arg),
+                                equals + 1)) {
+            continue;
+        }
         if (!strcmp(arg, "-w") || !strcmp(arg, "--watch")) {
             run.watch = true;
         } else if (!project.tool && (!strcmp(arg, "--no-sanitize") ||

@@ -96,6 +96,33 @@ fails 'label "Below" is out of view, at ' check all --expect Below
 fails 'label "Below" is out of view, but at ' check all --absent Below
 fails 'nothing says "Hidden"' check all --expect Hidden
 
+# Values after an =, too, so that one can begin with -.
+"$swan" agent check search --type=cal --expect=button:Calgary --absent=button:Banff --type "" >out 2>&1 || { cat out; exit 1; }
+cat >timer.c <<'C'
+#include "swan.h"
+#include <stdio.h>
+static int64_t ends;
+static int left = 60;
+static bool tick(sw_io *io, void *state) {
+    (void)io, (void)state;
+    if (ends) left = (int)((ends - sw_now_ms() + 999) / 1000);
+    return ends != 0;
+}
+static void start(sw_io *io, void *state) { (void)state; sw_io_every(io, 100, tick); }
+static void draw(sw_ui *ui, void *state) {
+    char text[16];
+    (void)state;
+    snprintf(text, sizeof text, "%d left", left);
+    sw_label(ui, text);
+    if (sw_btn(ui, "Start")) ends = sw_now_ms() + 60000;
+}
+int main(void) { return sw_run(&(sw_app){ .width = 200, .height = 200, .start = start, .draw = draw }); }
+C
+"$swan" agent check timer --wait 5 --expect "60 left" --click Start --wait 3 --expect "57 left" --wait 57 \
+	--expect "0 left" >out 2>&1 || { cat out; exit 1; }
+fails "can't wait \"long\"" check timer --wait long
+fails 'tasks can hold or run' check timer --tasks stop
+
 # An app that ends too soon, or whose main says that all is well.
 cat >quit.c <<'C'
 #include "swan.h"

@@ -273,6 +273,7 @@ The first eight return an id for `sw_io_cancel`, or 0 if they failed. Callbacks 
   [`sw_io_watch(io, path, fn)`], [call `fn` when a file or folder changes],
   [`sw_io_watch_devices(io, subsystem, fn)`], [call it when a device is added, removed or changed],
   [`sw_io_cancel(io, id)`], [stop one of these],
+  [`sw_now_ms()`], [the time in milliseconds, for how long something takes],
   [`sw_io_state(io)`], [the state that its callbacks get],
   [`sw_io_cleanup(io, fn)`], [call `fn` at the end, to free what is in the state],
 )

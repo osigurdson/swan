@@ -350,6 +350,137 @@ static void check_tasks(void) {
     assert(f.scanned && f.scanned < 10000 && f.status == SW_TASK_CANCELLED);
 }
 
+/* A clock and a task of each kind, for wait and hold. */
+struct waiter {
+    int64_t start, now;
+    int calls, steps;
+    int percent;
+    sw_task_status work, nap;
+    bool late;
+};
+
+struct part {
+    int percent;
+};
+
+static bool look_at_clock(sw_io *io, void *state) {
+    struct waiter *w = state;
+    (void)io;
+    w->now = sw_now_ms();
+    w->calls++;
+    return true;
+}
+
+static bool wait_done(sw_io *io, void *state) {
+    (void)io;
+    ((struct waiter *)state)->late = true;
+    return true;
+}
+
+static bool wait_step(void *state) {
+    return ++((struct waiter *)state)->steps < 30;
+}
+
+static void wait_start(sw_io *io, struct waiter *w) {
+    w->start = w->now = sw_now_ms();
+    assert(sw_io_every(io, 100, look_at_clock));
+    assert(sw_io_after(io, 700, wait_done));
+}
+
+static void work_part(sw_thread *thread, void *state) {
+    struct part *p = state;
+    int64_t end = sw_now_ms() + 2;
+    while (sw_now_ms() < end) { /* the clock goes on in here */
+    }
+    for (p->percent = 10; p->percent < 100; p->percent += 10) {
+        sw_thread_show(thread);
+        if (sw_thread_cancelled(thread))
+            return;
+    }
+}
+
+static bool nap_over(sw_io *io, void *state) {
+    (void)state;
+    sw_task_done(io);
+    return true;
+}
+
+static bool nap(sw_io *io, void *state) {
+    (void)state;
+    assert(sw_io_after(io, 2000, nap_over));
+    return true;
+}
+
+static sw_io *wait_io;
+
+static void begin(sw_io *io, void *state) {
+    (void)state;
+    wait_io = io;
+}
+
+static void draw_waiter(sw_ui *ui, void *state) {
+    struct waiter *w = state;
+    sw_task *work = sw_task(ui, struct part), *rest = sw_task(ui, struct part);
+
+    if (sw_btn(ui, "Start"))
+        wait_start(wait_io, w);
+    if (sw_btn(ui, "Work"))
+        sw_task_run_thread(work, work_part, NULL);
+    if (sw_btn(ui, "Nap"))
+        sw_task_run(rest, nap, NULL);
+    if (sw_btn(ui, "Cancel"))
+        sw_task_cancel(work);
+    w->work = work->status;
+    w->nap = rest->status;
+    w->percent = ((const struct part *)work->state)->percent;
+}
+
+static struct waiter wait_for(const char *input, bool ok) {
+    struct waiter w = { 0 };
+
+    setenv("SWAN_SHOT_INPUT", input, 1);
+    assert((sw_run_shot(&(sw_app){ .width = 300,
+                                   .height = 200,
+                                   .start = begin,
+                                   .step = wait_step,
+                                   .steps_per_second = 10,
+                                   .draw = draw_waiter,
+                                   .state = &w }) == 0) == ok);
+    unsetenv("SWAN_SHOT_INPUT");
+    return w;
+}
+
+static void check_wait(void) {
+    struct waiter w = wait_for("click Start", true);
+    assert(w.calls == 1 && w.now == w.start && !w.late);
+    w = wait_for("wait 1\nclick Start\nwait 0.5", true);
+    assert(w.calls == 6 && w.now - w.start == 500 && !w.late);
+    w = wait_for("click Start\nwait 0.5\nwait 0.5", true);
+    assert(w.calls == 11 && w.now - w.start == 1000 && w.late);
+    assert(w.steps == 10);
+    /* A long one draws less, but calls each. */
+    w = wait_for("click Start\nwait 3600", true);
+    assert(w.calls == 36001 && w.now - w.start == 3600000);
+    wait_for("wait soon", false);
+    wait_for("wait -1", false);
+}
+
+static void check_hold(void) {
+    struct waiter w = wait_for("click Work\nclick Nap", true);
+    assert(w.work == SW_TASK_DONE && w.percent == 100);
+    assert(w.nap == SW_TASK_DONE);
+    w = wait_for("tasks hold\nclick Work\nclick Nap\nwait 1", true);
+    assert(w.work == SW_TASK_RUNNING && w.percent == 10);
+    assert(w.nap == SW_TASK_RUNNING);
+    w = wait_for("tasks hold\nclick Nap\nwait 2", true);
+    assert(w.nap == SW_TASK_DONE);
+    w = wait_for("tasks hold\nclick Work\nclick Cancel", true);
+    assert(w.work == SW_TASK_CANCELLED && w.percent == 10);
+    w = wait_for("tasks hold\nclick Work\nclick Work\ntasks run", true);
+    assert(w.work == SW_TASK_DONE && w.percent == 100);
+    wait_for("tasks stop", false);
+}
+
 int main(int argc, char **argv) {
     assert(sw_run(&(sw_app){ .draw = draw, .max_fps = -1 }) != 0);
     assert(sw_run(&(sw_app){ .draw = draw, .steps_per_second = 60 }) != 0);
@@ -367,6 +498,8 @@ int main(int argc, char **argv) {
     unsetenv("SWAN_SHOT_INPUT");
     check_inputs();
     check_tasks();
+    check_wait();
+    check_hold();
     check_steps(0, 30);
     check_steps(20, 10);
     check_steps(200, 40);

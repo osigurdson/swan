@@ -1961,6 +1961,7 @@ static int run_app(const sw_app *app, const struct shot_tools *tools) {
             app->start(&run->app_io, app->state);
         }
         status = sw__shot(&win->ui, &run->loop, shot, tools) ? 0 : 1;
+        io_stop_clock(0);
         goto done;
     }
     win->ui.clipboard = &run->clipboard;
