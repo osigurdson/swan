@@ -2,7 +2,7 @@
  *
  *     journalctl -f | swan run reader
  *
- * A task reads a piece at a time with sw_io_read, and draw shows what it has.
+ * A task reads a piece at a time with sw_io_stream, and draw shows what it has.
  */
 #define _POSIX_C_SOURCE 200809L
 #include "swan.h"
@@ -16,9 +16,10 @@ enum { LINES = 6, LINE = 80 };
 
 /* One run. The kernel writes into buf, so it can't be a local variable. */
 struct reader {
+    const char *path; /* only until read_file returns */
     int fd, length;
     char line[LINE]; /* the one being read, until its end arrives */
-    char buf[4096];
+    char buf[65536];
     /* For draw. */
     char last[LINES][LINE];
     long bytes, lines;
@@ -42,44 +43,40 @@ static void end_line(struct reader *r) {
     snprintf(r->last[r->lines++ % LINES], LINE, "%s", r->line);
 }
 
-static bool got(sw_io *io, void *data, ptrdiff_t n) {
-    struct reader *r = data;
+/* n bytes have arrived in buf, or 0 at the end. */
+static bool got(sw_io *io, void *state, ptrdiff_t n) {
+    struct reader *r = state;
 
-    if (n < 0) {
-        sw_task_fail(io, strerror((int)-n));
-        return true;
-    }
-    if (n == 0) {
-        if (r->length)
-            end_line(r);
-        sw_task_done(io);
-        return true;
-    }
+    r->bytes += n;
     for (ptrdiff_t i = 0; i < n; i++) {
         if (r->buf[i] == '\n')
             end_line(r);
         else if (r->length < LINE - 1)
             r->line[r->length++] = r->buf[i] == '\t' ? ' ' : r->buf[i];
     }
-    r->bytes += n;
-    sw_io_read(io, r->fd, r->buf, sizeof r->buf, got);
+    if (n == 0) {
+        if (r->length) /* the last line had no end */
+            end_line(r);
+        sw_task_done(io);
+    }
     return true;
 }
 
-/* The task starts here. data is the path. */
-static void read_file(sw_io *io, void *state, void *data) {
+/* The task starts here. */
+static bool read_file(sw_io *io, void *state) {
     struct reader *r = state;
-    const char *path = data;
+    const char *path = r->path;
 
     /* O_NONBLOCK, so that opening a named pipe doesn't wait for its writer. */
     r->fd =
         path[0] ? open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK) : STDIN_FILENO;
     if (r->fd < 0) {
         sw_task_fail(io, strerror(errno));
-        return;
+        return true;
     }
     sw_io_cleanup(io, close_file);
-    sw_io_read(io, r->fd, r->buf, sizeof r->buf, got);
+    sw_io_stream(io, r->fd, r->buf, sizeof r->buf, got);
+    return true;
 }
 
 static void draw(sw_ui *ui, void *data) {
@@ -98,7 +95,8 @@ static void draw(sw_ui *ui, void *data) {
             if (sw_btn(ui, "Cancel"))
                 sw_task_cancel(task);
         } else if (sw_btn(ui, "Read") || sw_input_submitted(ui)) {
-            sw_task_run(task, read_file, field->path);
+            sw_task_run(task, read_file,
+                        &(struct reader){ .path = field->path });
         }
     }
     if (task->status == SW_TASK_IDLE) {

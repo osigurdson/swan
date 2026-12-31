@@ -16,15 +16,15 @@ struct io_loop;
 struct io_op;
 struct keep;
 
-/* What a sw_work_notify sent, until the loop passes it on. */
+/* What a sw_thread_notify sent, until the loop passes it on. */
 struct work_note {
     struct work_note *next;
     _Alignas(max_align_t) unsigned char event[];
 };
 
-/* One call of sw_io_work, with a thread of its own (work.c). */
-struct sw_work {
-    void (*run)(sw_work *work, void *data);
+/* One call of sw_io_thread, with a thread of its own (work.c). */
+struct sw_thread {
+    void (*run)(sw_thread *work, void *data);
     void *data;
     bool (*done)(sw_io *io, void *state, void *data);
     pthread_t thread;
@@ -34,8 +34,25 @@ struct sw_work {
     _Atomic bool cancelled, finished;
     /* Newest first. The thread adds one, the loop takes them all. */
     struct work_note *_Atomic notes;
-    void (*tell)(sw_io *io, sw_work *work); /* pass them on */
+    /* From sw_thread_show: a newer one replaces it. */
+    struct work_note *_Atomic latest;
+    void (*tell)(sw_io *io, sw_thread *work); /* pass them on */
 };
+
+/* What sw_task_run_thread (work.c) keeps in a run of a task (task.c). */
+struct task_thread {
+    void (*fn)(sw_thread *work, void *state);
+    size_t size;
+    void *copy;  /* of the state, for the thread */
+    char *error; /* from sw_thread_fail */
+};
+/* sw_task_run, with the function of the thread that fn will start. */
+void task_run_with(sw_task *task, bool (*fn)(sw_io *io, void *state),
+                   const void *init,
+                   void (*thread)(sw_thread *work, void *state));
+struct task_thread *task_thread_of(void *state);
+/* sw_thread_notify, but only the last one is kept (work.c). */
+void work_show(sw_thread *w, const void *event, size_t size);
 
 struct sw_io {
     struct io_loop *loop;
@@ -53,6 +70,11 @@ struct sw_io {
     void (*release)(sw_io *io);
     void (*notify)(sw_io *io, const void *event);
     void (*idle)(sw_io *io); /* it has nothing left to wait for */
+    void (*fail)(sw_io *io, const char *message);
+    /* For .max_fps of a task: at least gap ms between the frames that this
+     * scope asks for. redraw_at is when to ask, if one is held back, or 0. */
+    int gap;
+    int64_t drawn_at, redraw_at;
 };
 
 /* Zero-initialize. Timers work without a ring, which is how screenshots run
@@ -64,13 +86,14 @@ struct io_loop {
     sw_io *scopes; /* children before parents */
     sw_io *roots;  /* caller-owned scopes with cleanups */
     bool redraw, retiring, closing;
+    bool shot; /* dispatching for a screenshot, where no time passes */
     int last_id;
     bool display_armed, display_ready;
 
-    /* Once an app has used sw_io_work. A function pointer, so others don't link
-     * it. Threads write to the eventfd when they are done
-     * or have something to tell. */
-    void (*work_join)(sw_work *work);
+    /* Once an app has used sw_io_thread. A function pointer, so others don't
+     * link it. Threads write to the eventfd when they are done or have
+     * something to tell. */
+    void (*work_join)(sw_thread *work);
     int work_fd;
     bool work_armed;
 
@@ -87,6 +110,8 @@ struct io_loop {
  * and deferred for resources. Closing the loop or hot module drains both. */
 sw_io *io_child(sw_io *parent, void *state);
 void io_retire(sw_io *io);
+/* Ask for a frame, now or when its gap is over. */
+void io_redraw(sw_io *io);
 /* Something of it is pending or running, or a scope inside it is there. */
 bool io_busy(const sw_io *io);
 
@@ -97,7 +122,7 @@ int io_source(sw_io *io, void *data, int fd, int ms,
 void io_again(sw_io *io, int id);
 /* Follow work, and free it in the end. The caller starts its thread, or
  * without a ring the next turn runs it. An id, or 0 on failure. */
-int io_work(sw_io *io, sw_work *work);
+int io_work(sw_io *io, sw_thread *work);
 bool io_active(sw_io *io, int id);
 
 int64_t io_now(void); /* monotonic ms */

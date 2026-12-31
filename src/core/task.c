@@ -28,6 +28,7 @@ struct ui_task {
     sw_io *parent; /* for new runs: the app's scope, or the hot module's */
     sw_io *io;     /* the current run, or NULL */
     size_t size;   /* of the state */
+    int gap;       /* for .max_fps: ms between frames, or 0 */
     /* Newest first: the one in shown.state, then those that this frame's draw
      * may still have a pointer to. */
     struct task_run *runs;
@@ -38,6 +39,7 @@ struct task_run {
     struct ui_task *task; /* NULL once it is over */
     struct task_run *next;
     sw_notify_fn notify;
+    struct task_thread thread;
     bool used;         /* it has run, so its state isn't zeroed any more */
     bool held, scoped; /* by the handle, and by an I/O scope */
     _Alignas(max_align_t) unsigned char state[];
@@ -103,6 +105,9 @@ TASK_OPTIONAL static void task_detach(sw_io *io) {
 TASK_OPTIONAL static void task_release(sw_io *io) {
     struct task_run *run = io->task;
 
+    free(run->thread.copy);
+    free(run->thread.error);
+    run->thread = (struct task_thread){ 0 };
     run->scoped = false;
     run_free(run);
 }
@@ -123,8 +128,8 @@ TASK_OPTIONAL static void forget_task(sw_ui *ui, void *bytes) {
     }
 }
 
-sw_task *sw_task_at(sw_ui *ui, const char *site, const char *type,
-                    size_t size) {
+sw_task *sw_task_at(sw_ui *ui, const char *site, const char *type, size_t size,
+                    const sw_task_options *options) {
     struct ui_task *t = sw_state_bytes(ui, site, type, sizeof *t);
 
     if (!t->ui) {
@@ -138,6 +143,15 @@ sw_task *sw_task_at(sw_ui *ui, const char *site, const char *type,
     /* A new frame, so draw has no older pointers. */
     let_go(&t->runs->next);
     t->parent = ui->app_io;
+    if (options->max_fps < 0)
+        task_misuse("sw_task", "max_fps can't be negative; leave it 0 for no "
+                               "limit of its own");
+    t->gap = options->max_fps ? (999 + options->max_fps) / options->max_fps : 0;
+    if (t->io) {
+        t->io->gap = t->gap;
+        t->io->drawn_at = t->gap ? io_now() : 0; /* this frame shows it all */
+        t->io->redraw_at = 0;
+    }
     return &t->shown;
 }
 
@@ -149,7 +163,19 @@ TASK_OPTIONAL static void task_idle(sw_io *io) {
     sw_task_fail(io, "Stopped before it was done");
 }
 
-void sw_task_run(sw_task *task, sw_task_fn fn, void *data) {
+struct task_thread *task_thread_of(void *state) {
+    char *run = (char *)state - offsetof(struct task_run, state);
+    return &((struct task_run *)(void *)run)->thread;
+}
+
+void sw_task_run(sw_task *task, bool (*fn)(sw_io *io, void *state),
+                 const void *init) {
+    task_run_with(task, fn, init, NULL);
+}
+
+void task_run_with(sw_task *task, bool (*fn)(sw_io *io, void *state),
+                   const void *init,
+                   void (*thread)(sw_thread *work, void *state)) {
     struct ui_task *t = (struct ui_task *)task;
 
     if (!t)
@@ -169,6 +195,9 @@ void sw_task_run(sw_task *task, sw_task_fn fn, void *data) {
     sw_io *io = io_child(t->parent, run->state);
     if (!io)
         task_misuse("sw_task_run", "out of memory");
+    if (init)
+        memmove(run->state, init, t->size); /* could be this very state */
+    run->thread = (struct task_thread){ .fn = thread, .size = t->size };
     run->task = t;
     run->used = run->scoped = true;
     io->task = run;
@@ -176,6 +205,9 @@ void sw_task_run(sw_task *task, sw_task_fn fn, void *data) {
     io->release = task_release;
     io->notify = sw_task_notify;
     io->idle = task_idle;
+    io->fail = sw_task_fail;
+    io->gap = t->gap;
+    io->drawn_at = t->gap ? io_now() : 0;
     t->io = io;
     t->shown.status = SW_TASK_RUNNING;
     io->loop->redraw = true;
@@ -183,7 +215,7 @@ void sw_task_run(sw_task *task, sw_task_fn fn, void *data) {
     /* fn may end the run or start another. This one's memory stays until the
      * loop's next turn. */
     io->running = true;
-    fn(io, run->state, data);
+    fn(io, run->state); /* it is drawn again in any case */
     io->running = false;
     if (run->task && !io_busy(io))
         task_idle(io);
@@ -224,7 +256,7 @@ void sw_task_notify(sw_io *io, const void *event) {
     if (!run->notify)
         task_misuse("sw_task_notify", "nobody to tell; call sw_task_on_notify "
                                       "first");
-    io->loop->redraw = true;
+    io_redraw(io);
     /* This may cancel the run or start another. io_dispatch keeps the memory
      * of this one until the callback that called us has returned. */
     run->notify(sw_io_state(io), event);

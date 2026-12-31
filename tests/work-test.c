@@ -1,4 +1,4 @@
-/* sw_io_work: that functions run elsewhere and are heard of here, and that
+/* sw_io_thread: that functions run elsewhere and are heard of here, and that
  * nothing they use goes away before they return. */
 #define _GNU_SOURCE
 #include "io.h"
@@ -54,7 +54,7 @@ static void clear(void) {
     called = released = cleaned = 0;
 }
 
-static void sum(sw_work *work, void *data) {
+static void sum(sw_thread *work, void *data) {
     struct part *p = data;
 
     (void)work;
@@ -80,7 +80,7 @@ static struct state *add_parts(sw_io *io) {
 
     for (int i = 0; i < PARTS; i++) {
         s->parts[i] = (struct part){ .all = s, .from = i };
-        assert(sw_io_work(io, sum, &s->parts[i], summed));
+        assert(sw_io_thread(io, sum, &s->parts[i], summed));
     }
     return s;
 }
@@ -109,7 +109,7 @@ static void test_run(void) {
     for (int i = 0; i < 20; i++) {
         s.done = 0;
         int64_t start = io_now();
-        assert(sw_io_work(&io, sum, &s.parts[1], summed));
+        assert(sw_io_thread(&io, sum, &s.parts[1], summed));
         while (!s.done)
             turn(3000);
         assert(io_now() - start < 1000);
@@ -125,9 +125,9 @@ static void test_run(void) {
 }
 
 /* Runs until it is told to stop, or let go. */
-static void hold(sw_work *work, void *data) {
+static void hold(sw_thread *work, void *data) {
     atomic_fetch_add(&running, 1);
-    while (!go && !(*(bool *)data && sw_work_cancelled(work)))
+    while (!go && !(*(bool *)data && sw_thread_cancelled(work)))
         usleep(200);
     *(bool *)data = false; /* still there? ASan and TSan look */
     atomic_fetch_add(&returned, 1);
@@ -160,7 +160,7 @@ static sw_io *open_hold(sw_io *parent, bool listens) {
     *state = listens;
     io->release = release;
     sw_io_cleanup(io, cleanup);
-    assert(sw_io_work(io, hold, state, held));
+    assert(sw_io_thread(io, hold, state, held));
     return io;
 }
 
@@ -243,7 +243,7 @@ static void test_no_thread(void) {
     assert(pthread_attr_setstacksize(&huge, (size_t)1 << 46) == 0);
     assert(pthread_setattr_default_np(&huge) == 0);
     clear();
-    assert(!sw_io_work(&io, hold, &state, held) && !loop.ops);
+    assert(!sw_io_thread(&io, hold, &state, held) && !loop.ops);
     assert(pthread_setattr_default_np(&normal) == 0);
     pthread_attr_destroy(&normal);
     pthread_attr_destroy(&huge);
@@ -255,7 +255,7 @@ static void test_cancel(void) {
     sw_io io = { .loop = &loop, .state = &listens };
 
     clear();
-    int id = sw_io_work(&io, hold, &listens, held);
+    int id = sw_io_thread(&io, hold, &listens, held);
     until(&running, 1);
     sw_io_cancel(&io, id);
     assert(returned == 1 && !loop.ops && !listens);
@@ -265,7 +265,7 @@ static void test_cancel(void) {
     listens = true;
     sw_io *module = sw_io_open(&io, &listens, NULL, NULL);
     open_hold(module, true);
-    assert(sw_io_work(module, hold, &listens, held));
+    assert(sw_io_thread(module, hold, &listens, held));
     until(&running, 2);
     sw_io_close(module);
     assert(returned == 2 && released == 1 && !loop.scopes && !loop.ops);
@@ -291,9 +291,9 @@ static bool start_two(sw_io *io, void *state, void *data) {
     (void)data;
     called++;
     if (called < 20) {
-        assert(sw_io_work(io, sum, &parts[called], start_two));
+        assert(sw_io_thread(io, sum, &parts[called], start_two));
         if (called % 4 == 0)
-            assert(sw_io_work(io, sum, &parts[50 + called], start_two));
+            assert(sw_io_thread(io, sum, &parts[50 + called], start_two));
     }
     return false;
 }
@@ -304,7 +304,7 @@ static bool end_scope(sw_io *io, void *state, void *data) {
     (void)data;
     called++;
     io_retire(io);
-    assert(!sw_io_work(io, sum, data, start_two));
+    assert(!sw_io_thread(io, sum, data, start_two));
     return false;
 }
 
@@ -314,14 +314,14 @@ static void test_again(void) {
 
     clear();
     sw_io *child = io_child(&io, s);
-    assert(sw_io_work(child, sum, &s->parts[0], start_two));
+    assert(sw_io_thread(child, sum, &s->parts[0], start_two));
     while (loop.ops)
         turn(1000);
     assert(called >= 20);
     clear();
     child->release = release;
-    assert(sw_io_work(child, sum, &s->parts[0], end_scope));
-    assert(sw_io_work(child, sum, &s->parts[1], end_scope));
+    assert(sw_io_thread(child, sum, &s->parts[0], end_scope));
+    assert(sw_io_thread(child, sum, &s->parts[1], end_scope));
     drain();
     assert(called == 1 && released == 1);
 }
@@ -348,11 +348,11 @@ static void on_note(sw_io *io, const void *event) {
         io_retire(io);
 }
 
-static void tell_many(sw_work *work, void *data) {
+static void tell_many(sw_thread *work, void *data) {
     int thread = *(int *)data;
 
     for (int i = 0; i < 20000; i++)
-        sw_work_notify(work, &(struct note){ .thread = thread, .number = i });
+        sw_thread_notify(work, &(struct note){ .thread = thread, .number = i });
 }
 
 static bool told(sw_io *io, void *state, void *data) {
@@ -364,13 +364,13 @@ static bool told(sw_io *io, void *state, void *data) {
 }
 
 /* Says one thing, then waits to be let go. */
-static void tell_and_hold(sw_work *work, void *data) {
+static void tell_and_hold(sw_thread *work, void *data) {
     (void)data;
-    sw_work_notify(work, &(struct note){ 0 });
-    while (!go && !sw_work_cancelled(work))
+    sw_thread_notify(work, &(struct note){ 0 });
+    while (!go && !sw_thread_cancelled(work))
         usleep(200);
     for (int i = 1; i < 5; i++)
-        sw_work_notify(work, &(struct note){ .number = i });
+        sw_thread_notify(work, &(struct note){ .number = i });
     atomic_fetch_add(&returned, 1);
 }
 
@@ -390,7 +390,7 @@ static void test_notify(void) {
     /* In order, and all before the end. */
     heard = (struct notes){ 0 };
     for (int i = 0; i < 4; i++)
-        assert(sw_io_work(&io, tell_many, &threads[i], told));
+        assert(sw_io_thread(&io, tell_many, &threads[i], told));
     while (heard.ended < 4)
         turn(1000);
     assert(!loop.ops);
@@ -399,7 +399,7 @@ static void test_notify(void) {
     clear();
     heard = (struct notes){ 0 };
     int64_t start = io_now();
-    assert(sw_io_work(&io, tell_and_hold, NULL, told_five));
+    assert(sw_io_thread(&io, tell_and_hold, NULL, told_five));
     while (!heard.counts[0])
         turn(3000);
     assert(io_now() - start < 1000 && !returned && !called);
@@ -411,7 +411,7 @@ static void test_notify(void) {
     heard = (struct notes){ .cancel = true };
     sw_io *child = io_child(&io, threads);
     child->notify = on_note;
-    assert(sw_io_work(child, tell_many, &threads[0], told));
+    assert(sw_io_thread(child, tell_many, &threads[0], told));
     drain();
     assert(heard.counts[0] == 11 && !heard.ended);
 
@@ -419,7 +419,7 @@ static void test_notify(void) {
     clear();
     heard = (struct notes){ 0 };
     go = true;
-    int id = sw_io_work(&io, tell_and_hold, NULL, told_five);
+    int id = sw_io_thread(&io, tell_and_hold, NULL, told_five);
     until(&returned, 1);
     sw_io_cancel(&io, id);
     turn(2);
@@ -433,7 +433,7 @@ static void on_signal(int number) {
     signals++;
 }
 
-static void look_at_signals(sw_work *work, void *data) {
+static void look_at_signals(sw_thread *work, void *data) {
     sigset_t blocked;
 
     (void)work;
@@ -448,7 +448,7 @@ static void test_signals(void) {
 
     clear();
     signal(SIGUSR1, on_signal);
-    assert(sw_io_work(&io, look_at_signals, &open, held));
+    assert(sw_io_thread(&io, look_at_signals, &open, held));
     while (!called)
         turn(1000);
     pthread_sigmask(SIG_SETMASK, NULL, &mine);
@@ -465,15 +465,15 @@ static void test_shot(void) {
     assert(!headless.work_join && !s.done && io_tick(&headless));
     assert(s.done == PARTS && !headless.ops && !headless.work_join);
     assert(pthread_equal(s.parts[0].thread, pthread_self()));
-    int id = sw_io_work(&io, sum, &s.parts[0], summed);
+    int id = sw_io_thread(&io, sum, &s.parts[0], summed);
     sw_io_cancel(&io, id);
     assert(!headless.ops);
     int thread = 0;
     io.notify = on_note;
     heard = (struct notes){ 0 };
-    assert(sw_io_work(&io, tell_many, &thread, told));
+    assert(sw_io_thread(&io, tell_many, &thread, told));
     assert(io_tick(&headless) && heard.ended == 1 && !headless.ops);
-    assert(sw_io_work(&io, sum, &s.parts[0], summed));
+    assert(sw_io_thread(&io, sum, &s.parts[0], summed));
     io_loop_close(&headless);
     assert(s.done == PARTS);
 }

@@ -16,54 +16,31 @@ struct field {
     char text[20];
 };
 
-/* On another thread. It sends how far it is, and leaves the answer in job. */
-static void find_factor(sw_work *work, void *data) {
-    struct job *job = data;
+/* On another thread, with a copy of the struct. When it returns, draw gets what
+ * is in there, and the task is done. */
+static void find_factor(sw_thread *thread, void *state) {
+    struct job *job = state;
     unsigned long long n = job->number, i = 3;
     double root = sqrt((double)n);
-    int sent = 0;
 
+    if (n < 2) {
+        sw_thread_fail(thread, "Type a number from 2 up");
+        return;
+    }
     if (n % 2 == 0)
         i = 2;
     for (; n % i && i <= n / i; i += 2) {
         if (i % 65536 != 1)
             continue;
-        if (sw_work_cancelled(work))
+        if (sw_thread_cancelled(thread))
             return;
         int percent = (int)(100 * (double)i / root);
-        if (percent > sent) {
-            sent = percent;
-            sw_work_notify(work, &sent);
+        if (percent > job->percent) {
+            job->percent = percent;
+            sw_thread_show(thread); /* draw gets it as it is now */
         }
     }
     job->factor = n % i ? n : i;
-}
-
-/* Back on the window's thread, at each percent. */
-static void updated(void *state, const void *event) {
-    struct job *job = state;
-    job->percent = *(const int *)event;
-}
-
-/* And when find_factor has returned. */
-static bool found(sw_io *io, void *state, void *data) {
-    (void)state;
-    (void)data;
-    sw_task_done(io);
-    return true;
-}
-
-/* The task starts here. data is the text with the number. */
-static void start(sw_io *io, void *state, void *data) {
-    struct job *job = state;
-
-    job->number = strtoull(data, NULL, 10);
-    if (job->number < 2) {
-        sw_task_fail(io, "Type a number from 2 up");
-        return;
-    }
-    sw_task_on_notify(io, updated);
-    sw_io_work(io, find_factor, job, found);
 }
 
 static void draw(sw_ui *ui, void *data) {
@@ -79,7 +56,9 @@ static void draw(sw_ui *ui, void *data) {
             if (sw_btn(ui, "Cancel"))
                 sw_task_cancel(task);
         } else if (sw_btn(ui, "Start") || sw_input_submitted(ui)) {
-            sw_task_run(task, start, field->text);
+            unsigned long long number = strtoull(field->text, NULL, 10);
+            sw_task_run_thread(task, find_factor,
+                               &(struct job){ .number = number });
         }
     }
     if (task->status == SW_TASK_RUNNING) {

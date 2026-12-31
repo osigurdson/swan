@@ -1,4 +1,4 @@
-/* sw_io_work: a function on a thread of its own, for what needs the CPU for
+/* sw_io_thread: a function on a thread of its own, for what needs the CPU for
  * too long. Not a pool: what mostly waits belongs in the ring, and the app
  * knows best how many of these to have at once. */
 #define _GNU_SOURCE
@@ -19,13 +19,13 @@
 #define WORK_OPTIONAL
 #endif
 
-static void work_wake(sw_work *w) {
+static void work_wake(sw_thread *w) {
     while (eventfd_write(w->wake, 1) < 0 && errno == EINTR) {
     }
 }
 
 static void *work_thread(void *data) {
-    sw_work *w = data;
+    sw_thread *w = data;
 
     w->run(w, w->data);
     atomic_store_explicit(&w->finished, true, memory_order_release);
@@ -35,26 +35,26 @@ static void *work_thread(void *data) {
 }
 
 /* Waits for the function, if it hasn't returned. */
-WORK_OPTIONAL static void work_join(sw_work *w) {
+WORK_OPTIONAL static void work_join(sw_thread *w) {
     if (w->started)
         pthread_join(w->thread, NULL);
     w->started = false;
 }
 
-bool sw_work_cancelled(const sw_work *work) {
+bool sw_thread_cancelled(const sw_thread *work) {
     return atomic_load_explicit(&work->cancelled, memory_order_relaxed);
 }
 
 static void work_misuse(const char *text) {
-    fprintf(stderr, "swan: sw_work_notify: %s\n", text);
+    fprintf(stderr, "swan: sw_thread_notify: %s\n", text);
     abort();
 }
 
-void sw_work_notify_bytes(sw_work *w, const void *event, size_t size) {
+void sw_thread_notify_bytes(sw_thread *w, const void *event, size_t size) {
     if (!w->notifies)
         work_misuse("this work isn't part of a task; start it with the io from "
                     "sw_task_run");
-    if (sw_work_cancelled(w))
+    if (sw_thread_cancelled(w))
         return;
     struct work_note *note =
         size <= SIZE_MAX - sizeof *note ? malloc(sizeof *note + size) : NULL;
@@ -73,8 +73,24 @@ void sw_work_notify_bytes(sw_work *w, const void *event, size_t size) {
         work_wake(w);
 }
 
+void work_show(sw_thread *w, const void *event, size_t size) {
+    if (sw_thread_cancelled(w))
+        return;
+    struct work_note *note =
+        size <= SIZE_MAX - sizeof *note ? malloc(sizeof *note + size) : NULL;
+    if (!note)
+        work_misuse("out of memory");
+    memcpy(note->event, event, size);
+    /* The one before, if the loop hasn't taken it: it has been woken for it. */
+    struct work_note *before =
+        atomic_exchange_explicit(&w->latest, note, memory_order_acq_rel);
+    free(before);
+    if (!before && w->wake >= 0)
+        work_wake(w);
+}
+
 /* On the loop's thread, from a callback of io. */
-WORK_OPTIONAL static void work_tell(sw_io *io, sw_work *w) {
+WORK_OPTIONAL static void work_tell(sw_io *io, sw_thread *w) {
     struct work_note *note =
         atomic_exchange_explicit(&w->notes, NULL, memory_order_acquire);
     struct work_note *first = NULL;
@@ -91,10 +107,14 @@ WORK_OPTIONAL static void work_tell(sw_io *io, sw_work *w) {
         free(first);
         first = next;
     }
+    note = atomic_exchange_explicit(&w->latest, NULL, memory_order_acquire);
+    if (note)
+        io->notify(io, note->event);
+    free(note);
 }
 
-int sw_io_work(sw_io *io, void (*run)(sw_work *work, void *data), void *data,
-               bool (*done)(sw_io *io, void *state, void *data)) {
+int sw_io_thread(sw_io *io, void (*run)(sw_thread *work, void *data),
+                 void *data, bool (*done)(sw_io *io, void *state, void *data)) {
     struct io_loop *loop = io->loop;
 
     if (loop->open && !loop->work_join) {
@@ -103,7 +123,7 @@ int sw_io_work(sw_io *io, void (*run)(sw_work *work, void *data), void *data,
             return 0;
         loop->work_join = work_join;
     }
-    sw_work *w = calloc(1, sizeof *w);
+    sw_thread *w = calloc(1, sizeof *w);
     if (!w)
         return 0;
     w->run = run;
@@ -113,6 +133,7 @@ int sw_io_work(sw_io *io, void (*run)(sw_work *work, void *data), void *data,
     w->notifies = io->notify;
     w->tell = work_tell;
     atomic_init(&w->notes, NULL);
+    atomic_init(&w->latest, NULL);
     atomic_init(&w->cancelled, false);
     atomic_init(&w->finished, false);
     int id = io_work(io, w);

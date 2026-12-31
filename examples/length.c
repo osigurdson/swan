@@ -3,13 +3,13 @@
 #include "swan.h"
 #include <fcntl.h>
 #include <stdio.h>
-#include <string.h>
 #include <unistd.h>
 
 /* All about one run. The kernel writes into buf, and draw shows length. */
 struct load {
-    int fd, length;
-    char buf[4096];
+    int fd;
+    long long length;
+    char buf[65536];
 };
 
 static void close_file(void *state) {
@@ -21,34 +21,29 @@ static void close_file(void *state) {
 static bool got(sw_io *io, void *state, ptrdiff_t n) {
     struct load *l = state;
 
-    if (n < 0) {
-        sw_task_fail(io, strerror((int)-n));
-    } else if (n == 0) {
+    l->length += n;
+    if (n == 0)
         sw_task_done(io);
-    } else {
-        l->length += (int)n;
-        sw_io_read(io, l->fd, l->buf, sizeof l->buf, got);
-    }
     return true; /* draw again */
 }
 
 /* The task starts here. */
-static void load(sw_io *io, void *state, void *data) {
+static bool load(sw_io *io, void *state) {
     struct load *l = state;
 
-    (void)data;
     l->fd = open("/proc/self/exe", O_RDONLY);
     if (l->fd < 0) {
         sw_task_fail(io, "Couldn't open it");
-        return;
+        return true;
     }
     sw_io_cleanup(io, close_file);
-    sw_io_read(io, l->fd, l->buf, sizeof l->buf, got);
+    sw_io_stream(io, l->fd, l->buf, sizeof l->buf, got);
+    return true;
 }
 
 static void draw(sw_ui *ui, void *data) {
     (void)data;
-    sw_task *task = sw_task(ui, struct load);
+    sw_task *task = sw_task(ui, struct load, .max_fps = 5);
     const struct load *l = task->state;
     char text[64];
 
@@ -57,7 +52,7 @@ static void draw(sw_ui *ui, void *data) {
     if (task->status == SW_TASK_ERROR) {
         sw_label(ui, task->error, sw_s.text.error);
     } else if (task->status != SW_TASK_IDLE) {
-        snprintf(text, sizeof text, "%d bytes", l->length);
+        snprintf(text, sizeof text, "%lld bytes", l->length);
         sw_label(ui, text);
     }
 }

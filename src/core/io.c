@@ -39,7 +39,7 @@ enum op_stage {
     OP_TIMER,
     OP_AFTER,
     OP_DEFER,
-    OP_WORK,    /* sw_io_work without a ring: to run in place */
+    OP_WORK,    /* sw_io_thread without a ring: to run in place */
     OP_WORKING, /* with a thread */
 };
 
@@ -49,8 +49,9 @@ struct io_op {
     int id;
     enum op_stage stage;
     bool running, cancelled, ticked, cancelling;
+    bool stream; /* a read that goes on until the end */
 
-    sw_work *work;
+    sw_thread *work;
 
     /* Listeners borrow a context distinct from io->state. */
     void *source;
@@ -162,6 +163,8 @@ static void op_free(struct io_loop *loop, struct io_op *op) {
         next = note->next;
         free(note);
     }
+    if (op->work)
+        free(op->work->latest);
     free(op->work);
     free(op);
 }
@@ -335,6 +338,7 @@ void io_retire(sw_io *io) {
     if (io->closing)
         return;
     io->closing = true;
+    io->redraw_at = 0;
     struct io_loop *loop = io->loop;
     loop->retiring = true;
     if (io->detach)
@@ -350,6 +354,18 @@ void io_retire(sw_io *io) {
                 op_detach(op);
         }
     }
+}
+
+void io_redraw(sw_io *io) {
+    int64_t now = io->gap ? io_now() : 0;
+
+    if (io->gap && !io->loop->shot && now - io->drawn_at < io->gap) {
+        io->redraw_at = io->drawn_at + io->gap;
+        return;
+    }
+    io->drawn_at = now;
+    io->redraw_at = 0;
+    io->loop->redraw = true;
 }
 
 bool io_busy(const sw_io *io) {
@@ -495,6 +511,14 @@ int io_wait(struct io_loop *loop, int display_fd, int64_t wake, bool *display) {
         }
     }
 
+    for (const sw_io *io = loop->scopes; io; io = io->next) {
+        if (!io->redraw_at)
+            continue;
+        int64_t left = io->redraw_at > now ? io->redraw_at - now : 0;
+        if (wake < 0 || left < wake)
+            wake = left;
+    }
+
     struct __kernel_timespec ts = {
         .tv_sec = wake / 1000,
         .tv_nsec = wake % 1000 * 1000000,
@@ -526,13 +550,17 @@ static void call_run(void *arg) {
     struct call *call = arg;
     struct io_op *op = call->op;
 
-    if (op->work && op->work->notes) {
+    if (op->work && (op->work->notes || op->work->latest)) {
         op->work->tell(op->io, op->work);
         if (op->cancelled)
             return;
     }
     if (op->work && call->again)
         return;
+    if (op->stream && op->result < 0 && op->io->fail) {
+        op->io->fail(op->io, strerror(-op->result));
+        return;
+    }
     call->redraw =
         op->work      ? op->work->done(op->io, op->io->state, op->work->data)
         : op->read_fn ? op->read_fn(op->io, op->io->state, op->result)
@@ -540,12 +568,15 @@ static void call_run(void *arg) {
 }
 
 /* again: an extra call, or notes of work that goes on; not a completion. */
-static bool op_run(struct io_loop *loop, struct io_op *op, bool again) {
+static void op_run(struct io_loop *loop, struct io_op *op, bool again) {
     struct call call = { .op = op, .again = again };
+    sw_io *io = op->io;
     bool run = true;
-    /* A read finishes once. A failed watch reports it, then stops too. */
-    bool last = !again && (op->read_fn || (op->changed && op->result <= 0 &&
-                                           op->result != -ENOBUFS));
+    /* A read finishes once, and a stream at its end. A failed watch reports it,
+     * then stops too. */
+    bool last =
+        !again && ((op->read_fn && !(op->stream && op->result > 0)) ||
+                   (op->changed && op->result <= 0 && op->result != -ENOBUFS));
 
     if (op->source) {
         if (op->fd >= 0) {
@@ -554,6 +585,8 @@ static bool op_run(struct io_loop *loop, struct io_op *op, bool again) {
         }
     } else if (op->work || op->stage == OP_DEFER || op->stage == OP_AFTER) {
         last = !again;
+    } else if (op->stream) {
+        op->stage = OP_READ; /* submitted after the callback */
     } else if (again) {
         op->settling--;
     } else if (op->changed && !last) {
@@ -581,7 +614,8 @@ static bool op_run(struct io_loop *loop, struct io_op *op, bool again) {
     } else if (last) {
         op_free(loop, op);
     }
-    return call.redraw;
+    if (call.redraw)
+        io_redraw(io);
 }
 
 /* Snapshot once per turn. An operation created in a callback waits for the
@@ -590,8 +624,8 @@ enum turn { TURN_WINDOW, TURN_SHOT, TURN_SHOT_TASKS };
 
 static bool dispatch_turn(struct io_loop *loop, enum turn turn) {
     bool shot = turn != TURN_WINDOW;
-    bool redraw = false;
     int64_t now = io_now();
+    loop->shot = shot;
     for (struct io_op *op = loop->ops; op; op = op->next)
         op->ticked = turn == TURN_SHOT_TASKS && !op->io->parent;
 
@@ -609,7 +643,8 @@ static bool dispatch_turn(struct io_loop *loop, enum turn turn) {
                 op->due = now + op->ms;
         } else if (shot && op->stage == OP_WORK) {
             op->work->run(op->work, op->work->data);
-        } else if (op->stage == OP_WORKING && op->work->notes) {
+        } else if (op->stage == OP_WORKING &&
+                   (op->work->notes || op->work->latest)) {
             again = true;
         } else if (shot || op->stage != OP_DONE) {
             if (shot || !op->settling || op->due > now) {
@@ -619,7 +654,7 @@ static bool dispatch_turn(struct io_loop *loop, enum turn turn) {
             again = true;
         }
         op->ticked = true;
-        redraw |= op_run(loop, op, again);
+        op_run(loop, op, again);
         op = loop->ops; /* callbacks may have cancelled other operations */
     }
 
@@ -639,12 +674,16 @@ static bool dispatch_turn(struct io_loop *loop, enum turn turn) {
                 until = io_now() + 2;
         }
         op->ticked = true;
-        redraw |= op_run(loop, op, false);
+        op_run(loop, op, false);
         op = loop->ops;
     }
     loop->retiring = false;
     scope_reap(loop);
-    redraw |= loop->redraw;
+    now = io_now();
+    for (sw_io *io = loop->scopes; io; io = io->next)
+        if (io->redraw_at && io->redraw_at <= now)
+            io_redraw(io);
+    bool redraw = loop->redraw;
     loop->redraw = false;
     return redraw;
 }
@@ -697,7 +736,7 @@ int io_source(sw_io *io, void *data, int fd, int ms,
     return op->id;
 }
 
-int io_work(sw_io *io, sw_work *work) {
+int io_work(sw_io *io, sw_thread *work) {
     struct io_op *op = op_new(io, io->loop->open ? OP_WORKING : OP_WORK, 0);
     if (!op)
         return 0;
@@ -756,6 +795,15 @@ int sw_io_read(sw_io *io, int fd, void *buf, size_t len,
     op->len = len < INT_MAX ? len : INT_MAX;
     op->read_fn = fn;
     return op->id;
+}
+
+int sw_io_stream(sw_io *io, int fd, void *buf, size_t len,
+                 bool (*fn)(sw_io *io, void *state, ptrdiff_t n)) {
+    int id = sw_io_read(io, fd, buf, len, fn);
+
+    if (id)
+        op_find(io, id)->stream = true;
+    return id;
 }
 
 static bool watch_changed(const struct io_op *op) {

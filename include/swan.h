@@ -292,7 +292,7 @@ void sw_io_cleanup(sw_io *io, void (*fn)(void *state));
 
 /* Call fn once on a later turn of the loop. Defer the next batch of a job
  * to let input, timers and drawing run between batches. If it takes more than
- * 100 ms in all, sw_io_work is better. */
+ * 100 ms in all, sw_io_thread is better. */
 int sw_io_defer(sw_io *io, bool (*fn)(sw_io *io, void *state));
 
 /* Call fn once after at least ms milliseconds. Zero defers. Negative fails. */
@@ -307,6 +307,13 @@ int sw_io_every(sw_io *io, int ms, bool (*fn)(sw_io *io, void *state));
  * fn runs or sw_io_cancel returns. */
 int sw_io_read(sw_io *io, int fd, void *buf, size_t len,
                bool (*fn)(sw_io *io, void *state, ptrdiff_t n));
+
+/* Read to the end: the same, but calls fn for each piece, and with 0 at the
+ * end. It reads the next piece into buf after fn has returned. In a sw_task, an
+ * error fails the task, with the system's message, and fn isn't called for it.
+ * Elsewhere fn gets a negative errno, and that is the end too. */
+int sw_io_stream(sw_io *io, int fd, void *buf, size_t len,
+                 bool (*fn)(sw_io *io, void *state, ptrdiff_t n));
 
 /* Call fn each time the file at path is written, created, replaced or
  * deleted, or when an entry of the folder at path is. It isn't called for the
@@ -326,10 +333,10 @@ int sw_io_watch(sw_io *io, const char *path,
 int sw_io_watch_devices(sw_io *io, const char *subsystem,
                         bool (*fn)(sw_io *io, void *state));
 
-/* Call run(work, data) on a thread of its own, then done(io, state, data) here,
- * like any callback. For a function that needs the CPU for longer than a frame
- * or two, or a library call that can't be divided. What waits for a file or a
- * pipe is better off with sw_io_read.
+/* Call run(thread, data) on a thread of its own, then done(io, state, data)
+ * here, like any callback. For a function that needs the CPU for longer than a
+ * frame or two, or a library call that can't be divided. What waits for a file
+ * or a pipe is better off with sw_io_read.
  *
  * run works on data itself, not on a copy: leave it alone until done is called.
  * In a sw_task, data is its state or a part of it. run puts the result there
@@ -341,26 +348,26 @@ int sw_io_watch_devices(sw_io *io, const char *subsystem,
  * When a task ends, its run continues but done isn't called, and the struct and
  * its cleanups wait for it. sw_io_cancel, closing the window and a reload of
  * swan run --watch wait until run returns. So if it takes long, it should look
- * at sw_work_cancelled now and then, and return early. swan shot has no threads
- * and calls run between frames. */
-typedef struct sw_work sw_work;
-int sw_io_work(sw_io *io, void (*run)(sw_work *work, void *data), void *data,
-               bool (*done)(sw_io *io, void *state, void *data));
-bool sw_work_cancelled(const sw_work *work);
+ * at sw_thread_cancelled now and then, and return early. swan shot has no
+ * threads and calls run between frames. */
+typedef struct sw_thread sw_thread;
+int sw_io_thread(sw_io *io, void (*run)(sw_thread *thread, void *data),
+                 void *data, bool (*done)(sw_io *io, void *state, void *data));
+bool sw_thread_cancelled(const sw_thread *thread);
 
 /* From run, in a sw_task: tell the task something on the way, such as how far
  * the work is.
  *
- *     sw_work_notify(work, &(struct update){ .percent = 40 });
+ *     sw_thread_notify(thread, &(struct update){ .percent = 40 });
  *
  * As sw_task_notify, but the struct is copied, and notify(state, event) gets
  * the copy a moment later in the window's thread. They arrive in order, all of
  * them before done, and none after the task has ended. Never waits for the
  * window. All are kept until it has time, so send one at every percent, not at
  * every step. The copy is shallow: don't send pointers to what run changes. */
-#define sw_work_notify(work, ...)                                              \
-    sw_work_notify_bytes((work), (__VA_ARGS__), sizeof *(__VA_ARGS__))
-void sw_work_notify_bytes(sw_work *work, const void *event, size_t size);
+#define sw_thread_notify(thread, ...)                                          \
+    sw_thread_notify_bytes((thread), (__VA_ARGS__), sizeof *(__VA_ARGS__))
+void sw_thread_notify_bytes(sw_thread *thread, const void *event, size_t size);
 
 /* Stop an event by id. Its callback isn't called again. Does nothing
  * if it already finished. */
@@ -909,21 +916,15 @@ void sw_key_end(sw_ui *ui);
 void *sw_state_bytes(sw_ui *ui, const char *site, const char *type,
                      size_t size);
 
-/* Work for a component that takes longer than a frame, such as a search:
+/* Work for a component that takes longer than a frame, such as reading
+ * a file:
  *
- *     struct query *q = sw_state(ui, struct query);
- *     sw_task *task = sw_task(ui, struct search);
- *     const struct search *s = task->state;
- *     if (sw_btn(ui, "Search"))
- *         sw_task_run(task, search, q->text);
+ *     sw_task *task = sw_task(ui, struct load);
+ *     const struct load *l = task->state;
+ *     if (sw_btn(ui, "Load"))
+ *         sw_task_run(task, load, &(struct load){ .path = p->path });
  *     if (task->status == SW_TASK_DONE)
- *         show_matches(ui, s->matches);
- *
- *     static void search(sw_io *io, void *state, void *data) {
- *         struct search *s = state;
- *         snprintf(s->text, sizeof s->text, "%s", (const char *)data);
- *         sw_io_work(io, search_all, s, search_done);
- *     }
+ *         show(ui, l->text);
  *
  * sw_task finds its task like sw_state, and lives as long: call it in every
  * frame. Everything about the work is in one struct of the given type. The work
@@ -950,28 +951,57 @@ typedef struct {
 
 typedef void (*sw_notify_fn)(void *state, const void *event);
 
-#define sw_task(ui, type)                                                      \
-    sw_task_at((ui), SW__SITE, "sw_task " #type, sizeof(type))
-sw_task *sw_task_at(sw_ui *ui, const char *site, const char *type, size_t size);
+/* Optional settings, after the type:
+ *
+ *     sw_task(ui, struct load, .max_fps = 5)
+ *
+ * max_fps limits how often the work can cause a frame, for numbers that would
+ * change too fast to read. The last change is always drawn, and so is the end
+ * of the work, at once. 0 is no limit but the app's own. */
+typedef struct {
+    int max_fps;
+    int unused; /* lets sw_task fill in none */
+} sw_task_options;
+
+#define sw_task(ui, ...) SW__TASK((ui), __VA_ARGS__, )
+#define SW__TASK(ui, type, ...)                                                \
+    sw_task_at(ui, SW__SITE, "sw_task " #type, sizeof(type),                   \
+               &(sw_task_options){ .unused = 0, __VA_ARGS__ })
+sw_task *sw_task_at(sw_ui *ui, const char *site, const char *type, size_t size,
+                    const sw_task_options *options);
 void sw_task_cancel(sw_task *task);
 void sw_task_reset(sw_task *task);
 
-/* Run a task, with a new, zeroed state. Calls fn(io, state, data) at once to
- * start the work: with sw_io_read, sw_io_defer or the others, on this io. Their
+/* Run a task, with a new state: a copy of *init, or zeros if init is NULL. init
+ * has to be a struct of the task's type. Calls fn(io, state) at once to start
+ * the work: with sw_io_stream, sw_io_after or the others, on this io. Their
  * callbacks get the same state. It lasts until the kernel is done with the run,
  * even if the component goes away, so keep the buffers of reads in it.
- *
- * data is input for fn, such as the text to search for. It can be anything, or
- * NULL. Copy what is needed later, as it may be gone when fn has returned. What
- * a thread writes to in the state, draw must not read: see sw_io_work.
  *
  * The run goes on until sw_task_done or sw_task_fail. If fn or a callback
  * returns with nothing left to wait for, the task fails, so a request that
  * can't be started needs no check of its own when there is only one. */
-typedef void (*sw_task_fn)(sw_io *io, void *state, void *data);
-void sw_task_run(sw_task *task, sw_task_fn fn, void *data);
+void sw_task_run(sw_task *task, bool (*fn)(sw_io *io, void *state),
+                 const void *init);
 
-/* For a run that sends events: notify(state, event) gets what sw_work_notify
+/* The same for work that keeps the CPU busy: calls fn(thread, state) on a
+ * thread of its own. When it returns, the task is done.
+ *
+ * The state that fn gets is the thread's own copy. sw_thread_show copies it to
+ * task->state for draw, and so does returning. For what draw should see on the
+ * way, call it now and then, such as at every percent. Each call copies the
+ * state, and only the newest copy is kept for the window.
+ *
+ * Look at sw_thread_cancelled now and then and return if it is true, as closing
+ * the window waits for fn. After sw_thread_fail, return: the task fails with a
+ * copy of the message. */
+void sw_task_run_thread(sw_task *task,
+                        void (*fn)(sw_thread *thread, void *state),
+                        const void *init);
+void sw_thread_show(sw_thread *thread);
+void sw_thread_fail(sw_thread *thread, const char *message);
+
+/* For a run that sends events: notify(state, event) gets what sw_thread_notify
  * and sw_task_notify send. Call it first in fn. */
 void sw_task_on_notify(sw_io *io, sw_notify_fn notify);
 

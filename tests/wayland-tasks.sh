@@ -68,9 +68,9 @@ static bool more(sw_io *io, void *data) {
         abort();
     return false;
 }
-static void spin(sw_work *work, void *data) {
+static void spin(sw_thread *work, void *data) {
     (void)data;
-    while (!sw_work_cancelled(work)) {
+    while (!sw_thread_cancelled(work)) {
     }
     usleep(50000); /* the old code has to stay until this returns */
     fprintf(stderr, "version 1 stopped\n");
@@ -84,9 +84,8 @@ static bool spun(sw_io *io, void *state, void *data) {
 static void updated(void *state, const void *event) {
     ((struct reader *)state)->bytes += *(const int *)event;
 }
-static void start(sw_io *io, void *state, void *data) {
+static bool start(sw_io *io, void *state) {
     struct reader *r = state;
-    (void)data;
     sw_task_on_notify(io, updated);
     r->left = 12;
     if (pipe2(r->fds, O_CLOEXEC) < 0)
@@ -96,8 +95,9 @@ static void start(sw_io *io, void *state, void *data) {
         !sw_io_after(io, 20, more) || !sw_io_after(io, 40, more) ||
         !sw_io_after(io, 60, more))
         abort();
-    if (getenv("STAY") && !sw_io_work(io, spin, r, spun))
+    if (getenv("STAY") && !sw_io_thread(io, spin, r, spun))
         abort();
+    return true;
 }
 static void draw(sw_ui *ui, void *data) {
     (void)data;

@@ -2,16 +2,17 @@
  * place of another program, so the reads are real and only the source isn't. */
 #include "swan.h"
 #include <stdio.h>
-#include <string.h>
 #include <unistd.h>
 
 enum { MESSAGES = 10 };
 
-/* One run. draw shows text. */
+/* One run. */
 struct run {
     int from, to; /* the two ends of the pipe */
     int sent;
-    char buf[64], text[64];
+    char buf[64];
+    /* For draw. */
+    char text[64];
 };
 
 /* The other program: a message now and then, and in the end it hangs up. */
@@ -35,14 +36,10 @@ static bool send_next(sw_io *io, void *state) {
 static bool got(sw_io *io, void *state, ptrdiff_t n) {
     struct run *r = state;
 
-    if (n < 0) {
-        sw_task_fail(io, strerror((int)-n));
-    } else if (n == 0) {
+    if (n == 0)
         sw_task_done(io);
-    } else {
+    else
         snprintf(r->text, sizeof r->text, "%.*s", (int)n, r->buf);
-        sw_io_read(io, r->from, r->buf, sizeof r->buf, got);
-    }
     return true; /* draw again */
 }
 
@@ -54,20 +51,20 @@ static void close_pipe(void *state) {
 }
 
 /* The task starts here. */
-static void start(sw_io *io, void *state, void *data) {
+static bool start(sw_io *io, void *state) {
     struct run *r = state;
     int ends[2];
 
-    (void)data;
     if (pipe(ends) < 0) {
         sw_task_fail(io, "Couldn't make a pipe");
-        return;
+        return true;
     }
     r->from = ends[0];
     r->to = ends[1];
     sw_io_cleanup(io, close_pipe);
-    sw_io_read(io, r->from, r->buf, sizeof r->buf, got);
+    sw_io_stream(io, r->from, r->buf, sizeof r->buf, got);
     sw_io_after(io, 400, send_next);
+    return true;
 }
 
 static void draw(sw_ui *ui, void *data) {

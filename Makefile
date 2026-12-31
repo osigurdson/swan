@@ -40,7 +40,7 @@ PROTOCOL_HEADERS := $(PROTOCOLS:%=$(GEN)/%-client-protocol.h)
 PROTOCOL_OBJECTS := $(PROTOCOLS:%=$(OBJ)/%-protocol.o)
 
 LIB := $(BUILD)/libswan.a
-SOURCES := src/core/channel.c src/core/channel-io.c src/core/swan.c src/core/dock.c src/core/io.c src/core/work.c src/core/task.c src/core/keep.c src/core/surface.c src/core/img.c src/core/picture.c src/core/svg.c src/core/desktop.c src/core/shot.c src/core/clipboard.c src/core/compose.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
+SOURCES := src/core/channel.c src/core/channel-io.c src/core/swan.c src/core/dock.c src/core/io.c src/core/work.c src/core/task.c src/core/task-thread.c src/core/keep.c src/core/surface.c src/core/img.c src/core/picture.c src/core/svg.c src/core/desktop.c src/core/shot.c src/core/clipboard.c src/core/compose.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
 # The part of liburing that src/core/io.c uses, compiled in (third_party/liburing).
 URING := third_party/liburing
 URING_SOURCES := $(URING)/setup.c $(URING)/queue.c $(URING)/register.c
@@ -461,9 +461,9 @@ $(TEST_BIN)/channel-test: tests/channel-test.c src/core/channel.c src/core/chann
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -o $@ tests/channel-test.c src/core/channel.c -pthread
 
 # Tasks in components, with reads on a real ring.
-$(TEST_BIN)/task-test: tests/task-test.c src/core/task.c src/core/io.c $(UI_SOURCES) $(HEADERS) $(URING_OBJECTS) $(TEST_BIN)/stb.o | $(TEST_BIN)
+$(TEST_BIN)/task-test: tests/task-test.c src/core/task.c src/core/task-thread.c src/core/work.c src/core/io.c $(UI_SOURCES) $(HEADERS) $(URING_OBJECTS) $(TEST_BIN)/stb.o | $(TEST_BIN)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -DSWAN_BACKDROP -Iinclude -Isrc/core -Ithird_party/stb $(URING_CFLAGS) \
-		-o $@ tests/task-test.c src/core/task.c src/core/io.c $(UI_SOURCES) $(URING_OBJECTS) $(TEST_BIN)/stb.o -lm
+		-o $@ tests/task-test.c src/core/task.c src/core/task-thread.c src/core/work.c src/core/io.c $(UI_SOURCES) $(URING_OBJECTS) $(TEST_BIN)/stb.o -lm -pthread
 
 # Channels that Swan empties, on a real ring, with a thread at the other end.
 $(TEST_BIN)/channel-io-test: tests/channel-io-test.c src/core/channel-io.c src/core/channel.c src/core/io.c $(HEADERS) $(URING_OBJECTS) | $(TEST_BIN)
