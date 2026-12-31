@@ -30,6 +30,8 @@ live data from `/proc`, so the gallery omits its screenshot.
 Choose the theme of every Swan app that doesn't have one of its own. The arrow
 keys and the mouse show a theme in the window, on ordinary controls. **Enter**, a
 double click or **Apply** uses it, and running apps change at once. Type to search.
+The pond behind the theme's name is a shader. It is optional: without the shader tools
+or Vulkan the picker works all the same, and the name is on a plain background.
 
 There are two choices, a light theme and a dark one, such as gruvbox-light and nord.
 A theme you use becomes the one of its kind. **Light** and **Dark** switch between the
@@ -93,7 +95,8 @@ Screenshots skip audio setup.
 This experimental shader needs Python 3, Slang and Vulkan development
 headers to build. On Arch, install the tools with
 `sudo pacman -S --needed python shader-slang vulkan-headers vulkan-icd-loader`.
-Running it requires a working Vulkan 1.1 driver with compute support.
+Seeing it requires a working Vulkan 1.1 driver with compute support. Without
+one, the app runs with an empty space where the glow would be.
 
 From this folder, run `../cli/swan run glow --watch`. Pause the glow and
 use Prev and Next to compare themes at the same point in the pulse.

@@ -2178,8 +2178,12 @@ On a light theme `glow` goes from light to dark, so it still stands out.
 - *It can have its own file.* Move the Slang code to `pond.slang`, and in the C file write this instead: \
   `SW_SHADER_FILE(pond, "pond.slang");` \
   It still ends up inside your app.
-- *People who run your app need Vulkan too.* They don't need the tools, only the driver. Without one,
-  the app prints a message and closes.
+- *People who run your app need Vulkan to see it.* They don't need the tools, only the driver. Without one,
+  the app prints a message and runs without its shaders. What is behind a shader shows in its place, so give it a
+  background, such as `sw_s.bg.base_200`, if it would leave a hole.
+- *It can be optional.* If people should be able to build your app without `slangc`, put `swan-shaders: optional` in a
+  comment in its C file. Where a tool is missing, `swan build` then leaves the shaders out and says so.
+  `swan-themes.c` in the showcase does that.
 - *Standalone projects need one more thing.* Make them with `swan init --project --gpu`, and
   see Appendix~#num(<app:project>).
 
@@ -2867,15 +2871,15 @@ Workstation 45, and on Arch, which has no default, what GNOME and Plasma bring a
   [`libpulse`, for the volume], [], [✓], [yes], [yes], [yes],
   [`libsystemd`, to set the brightness], [], [✓], [yes], [yes], [yes],
   [*Shaders*], [], [], [], [], [],
-  [The Vulkan loader, `libvulkan`], [✓], [✓], [yes], [yes], [yes],
+  [The Vulkan loader, `libvulkan`], [], [✓], [yes], [yes], [yes],
   [A Vulkan driver for the GPU], [], [✓], [no], [yes], [yes],
   [The Vulkan headers], [✓], [], [no], [no], [no],
   [`slangc`, the shader compiler], [✓], [], [no], [no], [no],
   [Python 3], [✓], [], [yes], [yes], [yes],
 )
 
-On Arch the headers come with the libraries. An app loads `libpulse` and `libsystemd` when it first needs them, so it
-also runs where they are missing.
+On Arch the headers come with the libraries. An app loads `libpulse`, `libsystemd` and `libvulkan` when it first
+needs them, so it also runs where they are missing.
 
 == Installing what is missing
 

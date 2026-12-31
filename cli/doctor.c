@@ -181,9 +181,29 @@ static void check_basics(void) {
     }
 }
 
+static bool have_vulkan_headers(const char *flags) {
+    struct list args = { 0 };
+
+    add_compiler(&args);
+    add_words(&args, flags);
+    add_each(&args, "-E", "-x", "c", "-", NULL);
+    return run_with(&args, "#include <vulkan/vulkan.h>\n", RUN_BOTH, NULL) == 0;
+}
+
+/* The first thing that swan build lacks for a shader, or NULL. */
+const char *missing_for_shaders(void) {
+    if (!have("slangc")) {
+        return "slangc";
+    }
+    if (!have("python3")) {
+        return "python3";
+    }
+    return have_vulkan_headers(getenv("CFLAGS")) ? NULL : "Vulkan's headers";
+}
+
 /* What SW_SHADER needs. */
 static void check_gpu(missing_fn missing) {
-    struct list vulkan = { 0 }, args = { 0 };
+    struct list vulkan = { 0 };
     char *flags;
 
     if (have("slangc")) {
@@ -196,14 +216,7 @@ static void check_gpu(missing_fn missing) {
     const char *version = package_version("vulkan");
     add(&vulkan, "vulkan");
     bool found = version && package_flags("--cflags", &vulkan, &flags);
-    if (found) {
-        add_compiler(&args);
-        add_words(&args, flags);
-        add_each(&args, "-E", "-x", "c", "-", NULL);
-        found = run_with(&args, "#include <vulkan/vulkan.h>\n", RUN_BOTH,
-                         NULL) == 0;
-    }
-    if (found) {
+    if (found && have_vulkan_headers(flags)) {
         check_ok(fmt("Vulkan %s", version));
     } else {
         missing("vulkan", "Vulkan: headers or loader not found");
@@ -216,14 +229,16 @@ static void check_gpu(missing_fn missing) {
     }
 }
 
-/* Does the project use shaders? Its own swan.c doesn't count. */
-bool uses_gpu(void) {
+/* Does the project use shaders? Its own swan.c doesn't count, and apps that can
+ * do without them only if optional. */
+bool uses_gpu(bool optional) {
     struct list files = names_in(project.root, ".c");
     bool uses = is_dir(in_root("swan-gpu"));
 
     for (int i = 0; !uses && i < files.count; i++) {
-        uses = strcmp(files.at[i], "swan.c") &&
-               file_has(in_root(files.at[i]), "SW_SHADER");
+        const char *file = in_root(files.at[i]);
+        uses = strcmp(files.at[i], "swan.c") && file_has(file, "SW_SHADER") &&
+               (optional || !file_has(file, OPTIONAL_SHADERS));
     }
     return uses;
 }
@@ -385,7 +400,7 @@ void cmd_doctor(void) {
     } else {
         note("  not a swan project; start one with: swan init");
     }
-    if (uses_gpu()) {
+    if (uses_gpu(false)) {
         say("Shaders (this project uses them):");
         check_gpu(check_missing);
     } else {

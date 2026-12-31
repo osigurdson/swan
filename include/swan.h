@@ -1583,7 +1583,15 @@ void sw_canvas_blit(const sw_canvas *canvas, const uint32_t *pixels);
 /** @defgroup shaders Pictures drawn by the GPU
  *
  * Experimental. Shaders are in the Slang language. They need slangc to build
- * and Vulkan to run; an app without one needs neither.
+ * and Vulkan to be seen; an app without one needs neither. Where there is no
+ * Vulkan, the app says so in the terminal and runs without them: what is behind
+ * a shader shows in its place, such as its sw_s.bg.
+ *
+ * If the app is as good without its shaders, say so in a comment in its C file,
+ * and swan build leaves them out where slangc, Python or Vulkan's headers are
+ * missing, instead of failing:
+ *
+ *     swan-shaders: optional
  * @{ */
 
 /** A shader, for sw_shader to show in part of the window.
@@ -1640,9 +1648,25 @@ void sw_canvas_blit(const sw_canvas *canvas, const uint32_t *pixels);
  * follows from how long ago something happened, send the sw_time(ui) it did. If
  * the app has to work out each move from the last, do that in the app's step.
  */
+#ifndef SW_NO_SHADERS
 #define SW_SHADER(name, ...)                                                   \
     void sw_shader_##name##_draw(sw_ui *, float, uint32_t, const void *,       \
                                  size_t, const sw_style *, int)
+#else /* swan build left them out: they take up their space, and are empty */
+#define SW_SHADER(name, ...)                                                   \
+    static void sw_shader_##name##_paint(const sw_canvas *canvas,              \
+                                         const void *data, size_t bytes) {     \
+        (void)canvas, (void)data, (void)bytes;                                 \
+    }                                                                          \
+    SW__UNUSED static void sw_shader_##name##_draw(                            \
+        sw_ui *ui, float seconds, uint32_t steps, const void *data,            \
+        size_t bytes, const sw_style *styles, int count) {                     \
+        (void)seconds, (void)steps, (void)data, (void)bytes;                   \
+        sw_drawing empty = { 0, 0, sw_shader_##name##_paint, NULL, 0 };        \
+        sw_surface_with(ui, &empty, NULL, styles, count);                      \
+    }                                                                          \
+    _Static_assert(1, "takes the semicolon")
+#endif
 /** A shader from a file of its own: SW_SHADER_FILE(glow, "glow.slang"); */
 #define SW_SHADER_FILE(name, path) SW_SHADER(name, path)
 /** Show a shader: sw_shader(ui, name, styles...), or with a pointer to its

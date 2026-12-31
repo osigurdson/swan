@@ -18,7 +18,10 @@
  * two.
  *
  * On a desktop with Omarchy, swan apps follow its theme until one is set here,
- * and the settings of the other apps are left to it. */
+ * and the settings of the other apps are left to it.
+ *
+ * It has to work everywhere, so it can do without its shader.
+ * swan-shaders: optional */
 #define _GNU_SOURCE
 #include "swan-icons.h"
 #include "swan.h"
@@ -50,6 +53,11 @@ struct theme {
     sw_theme theme;
 };
 
+/* For the shader. */
+struct stone {
+    float age; /* seconds since it fell */
+};
+
 struct picker {
     struct theme *themes;
     int count;
@@ -69,6 +77,8 @@ struct picker {
     int volume, size, tab;
     bool wifi, start;
     char text[32];
+    int rippled; /* the theme that the ripple is for */
+    struct stone stone;
 };
 
 /* Files. */
@@ -849,15 +859,41 @@ static void choice(sw_ui *ui, const char *mode, const char *icon,
     }
 }
 
+/* A stone falls in a pond of the theme's main colours. The name is on the left,
+ * where the pond stays close to primary. */
+// clang-format off
+SW_SHADER(pond,
+    float4 main(SwanFragment f, stone s) {
+        float d = distance(f.at, float2(0.62 * f.size.x / f.size.y, 0.15));
+        float edge = d - 2.6 * s.age;
+        float wave = sin(13.0 * edge) * exp(-1.6 * abs(edge) - 1.1 * s.age) +
+                     sin(13.0 * d) * 0.16 * exp(-0.7 * d);
+        float3 c = mixOKLab(f.theme.primary, f.theme.secondary, 0.75 * smoothstep(0.35, 1.0, f.uv.x));
+        c = mixOKLab(c, f.theme.accent, saturate(1.3 * wave));
+        return float4(darken(c, 0.16 * saturate(-wave)), 1);
+    }
+);
+// clang-format on
+
+/* How shaders look in the theme. Without them it is plain primary. */
+static void banner(sw_ui *ui, const struct stone *stone) {
+    sw_div(ui, sw_s.h(24), sw_s.p(3), sw_s.bg.primary, sw_s.rounded.lg) {
+        sw_shader(ui, pond, stone, sw_s.absolute, sw_s.inset(0),
+                  sw_s.rounded.lg);
+        sw_spacer(ui);
+        sw_div(ui, sw_s.flex_row, sw_s.items.center) {
+            sw_icon(ui, sw_icon_palette);
+            sw_label(ui, sw_theme_name(ui), sw_s.text.lg, sw_s.font.bold,
+                     sw_s.truncate);
+        }
+    }
+}
+
 /* Ordinary controls, since the window is in the selected theme. */
 static void preview(sw_ui *ui, struct picker *s) {
     static const char *const tabs[] = { "Day", "Week", "Month" };
 
-    sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-        sw_icon(ui, sw_icon_palette, sw_s.text.primary);
-        sw_label(ui, sw_theme_name(ui), sw_s.text.lg, sw_s.font.bold,
-                 sw_s.truncate);
-    }
+    banner(ui, &s->stone);
     sw_label(ui, "Muted text on a panel", sw_s.text.muted);
     sw_div(ui, sw_s.flex_row) {
         sw_btn(ui, "Primary", sw_s.primary, sw_s.sm);
@@ -1055,6 +1091,19 @@ static bool look_again(sw_io *io, void *data) {
     return true;
 }
 
+/* Each theme that is looked at gets a stone. Then the pond is still. */
+static bool step(void *data) {
+    struct picker *s = data;
+    if (s->rippled != s->selected) {
+        s->rippled = s->selected;
+        s->stone.age = 0;
+    }
+    if (s->stone.age > 4)
+        return false;
+    s->stone.age += 1.0f / 60;
+    return true;
+}
+
 static bool settings_changed(sw_io *io, void *data) {
     (void)io;
     struct picker *s = data;
@@ -1168,7 +1217,8 @@ int main(int argc, char **argv) {
                                    .height = 600,
                                    .draw = draw,
                                    .state = &state,
-                                   .start = start });
+                                   .start = start,
+                                   .step = step });
     }
     for (int i = 0; i < state.count; i++)
         free(state.themes[i].file);
