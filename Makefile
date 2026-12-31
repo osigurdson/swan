@@ -350,6 +350,9 @@ check-gc: dist
 	@$(PYTHON) tests/field-guide.py docs/field-guide.typ > $(BUILD)/field-guide.c
 	@$(CC) -std=c11 -Wall -Wextra -Werror -Wno-unused -fsyntax-only -Iinclude $(BUILD)/field-guide.c
 	@echo "check: the code in the book's field guide compiles"
+	@$(PYTHON) tests/reference.py docs/reference.typ include/swan.h include/swan-system.h > $(BUILD)/reference.c
+	@$(CC) -std=c11 -Wall -Wextra -Werror -Wno-unused -fsyntax-only -Iinclude $(BUILD)/reference.c
+	@echo "check: the book's API reference has all that the public headers have"
 	@set -e; for e in blink battery monitor waveform; do \
 		source=examples/$$e.c; expected=; \
 		case $$e in \

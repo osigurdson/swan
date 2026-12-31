@@ -1,4 +1,4 @@
-// The one page at the end of the book. make check compiles the blocks marked c; see
+// The basics on one page. make check compiles the blocks marked c; see
 // tests/field-guide.py for the names that they can use.
 #import "book-style.typ": ink
 

@@ -2287,10 +2287,9 @@ Hyprland, that is `exec-once = NAME`. Other compositors have a similar setting.
 
 = Next steps
 
-- Keep the last page of this book at hand. Appendix~#num(<app:field-guide>) is the Field Guide,
-  with all the basics on one page.
-- Read `include/swan.h`. It documents the UI functions where they are declared.
-  For Linux readings, see `include/swan-system.h`.
+- Keep Appendix~#num(<app:field-guide>) at hand. It is the Field Guide, with all the basics on one page.
+- Look things up in Appendix~#num(<app:reference>), which has a line on every function and type.
+  The comments in `include/swan.h` and `include/swan-system.h` say more about each.
 - Read and run the examples, which put everything in this book together:
   #link("https://github.com/osigurdson/swan/tree/main/examples"). Start with `blink`,
   `battery`, `cpu`, `dashboard`, `monitor` or `search`.
@@ -2939,3 +2938,4 @@ the next `swan init`, which writes it again. Pass `--no-agents` each time you ru
 `swan init` in that folder.
 
 #include "field-guide.typ"
+#include "reference.typ"
