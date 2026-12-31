@@ -71,7 +71,8 @@ cd examples && ../cli/swan run blink   # SWAN_DEBUG=1 logs each frame
 ```
 
 Before calling a change done, run `make test && make check && make examples && make format-check`. The build
-uses `-Werror`. Before landing on `main`, run `make ci` on the commit: it takes its steps from
+uses `-Werror`. For a commit made directly on `main`, also run `make ci` (a pull request gets the same
+checks from GitHub): it takes its steps from
 `.github/workflows/ci.yml`, in a fresh checkout without tags, with an older compiler and older libraries
 than here. If it says that it doesn't know something in the workflow, teach `tools/ci.py` about it.
 
@@ -116,14 +117,22 @@ than here. If it says that it doesn't know something in the workflow, teach `too
 - Larger or parallel work gets a named branch in one of `1` to `4`. A folder is free when `git status`
   is clean and `git branch --show-current` prints nothing; if it isn't free, ask. Then run
   `git switch -c <name> main`, naming the branch after the plan if there is one.
-- To land it, when asked:
+- To open a pull request, when asked:
   1. `git rebase main`. If that brought in new commits, build and test again.
-  2. `make ci`. Then `git -C ../main merge --ff-only <name>`. If it refuses, main has moved: go back to step 1.
-  3. `git switch --detach && git branch -d <name>`. A branch that still exists is unfinished work.
+  2. `git push -u origin HEAD`, then `gh pr create`, with a title and body that say what changed and why.
+  3. `gh pr checks --watch`. If it says that no checks are reported, CI hasn't started: try again shortly.
+     Fix failures with new commits on the branch.
+- To land it, only when the user explicitly says to merge:
+  1. `gh pr checks --watch && gh pr merge --merge`. Don't use `--squash` or `--rebase`, which replace the
+     commits, or `--delete-branch`, which tries to switch to main here. GitHub deletes its copy of the branch.
+  2. `git -C ../main pull --ff-only --prune`. If it refuses, main has commits that aren't pushed: ask.
+  3. `git switch --detach main && git branch -d <name>`. A branch that still exists is unfinished work.
 - Branches named `keep-*` are the exception: they are kept on purpose, so never delete them, even if
   they are merged.
 - Plans (`swan-plan-*.md`) are gitignored, so never commit them. They are mostly written in `main`,
   then moved to the folder that will implement them.
 - Never re-write the history of main. A `reference-transaction` hook in `~/dev/swan/.git/hooks` refuses
   it; don't work around the hook.
-- Never push, allow the user to do that.
+- Never push to main, or push tags: allow the user to do that. Push a feature branch only when asked for a pull
+  request, or to update one that is open. Never force push, except `--force-with-lease` to your own pull
+  request's branch after a rebase.
