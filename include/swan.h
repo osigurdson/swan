@@ -1151,6 +1151,7 @@ bool sw_key_held(sw_ui *ui, const char *key);
 #define sw_collapse(...) SW__CALL4(sw_collapse_at, SW__SITE, __VA_ARGS__, )
 
 /* A whole number between - and + buttons, from min to max in steps of step.
+ * Returns true when it changed.
  * sw_s.sm, sw_s.lg, sw_s.outline and sw_s.ghost are for the buttons.
  *
  *     sw_stepper(ui, &s->guests, 1, 8, 1); */

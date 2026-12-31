@@ -1702,31 +1702,56 @@ To use several cores, or a thread next to some reading, start with `sw_task_run`
 the work. There the threads work on the struct itself, not on a copy, so `draw` has to leave alone what they
 write until they are done. `swan.h` has the details.
 
-== Something with a clock of its own <sec:channels>
+== Something that runs by itself <sec:channels>
 
-`sw_task_run_thread` suits a function that gets its data, does its work and returns. Sound never returns: a sound card wants the
-next 5 milliseconds of music on time, again and again, even while the window is busy drawing. Such a thread is the app's own,
-and it has to hear about a click while it runs. But two threads must not touch the same data.
+`sw_task_run_thread` suits a function that gets its data, does its work and returns. An audio engine is different. It never
+returns, and it has to be on time: a sound card wants the next 5 milliseconds of music, again and again, even while the window is busy drawing.
+It isn't work that a part of the window started, but a system of its own that the app talks to.
 
-They send each other messages instead. A _channel_ is a queue with a fixed number of places: one thread sends, one other
-thread receives. For messages both ways, use two. The metronome in
-`examples/metronome.c` gets its tempo from the window, and tells it about each beat:
+Two threads must not touch the same data, so each side keeps its own and they send each other messages. That is known
+as the _actor model_. A _channel_ carries the messages one way: it is a queue with a fixed number of places, with one thread that
+sends and one that receives. For both ways, use two.
 
-#listing("../examples/metronome.c", lines: (11, 23), name: "examples/metronome.c", "metronome-types")
+`examples/metronome.c` has three parts: the metronome, a wrapper around it, and the app.
 
-`sw_channel_new(struct beat, 64)` makes a channel with room for 64 beats. The engine looks for commands before each block of
-sound, and never waits:
+#heading(level: 3, numbering: none)[The metronome]
 
-#listing("../examples/metronome.c", lines: (30, 49), name: "examples/metronome.c", "metronome-engine")
+It gets commands, and sends beats:
 
-`sw_channel_send` copies the message and returns `false` if the queue is full. `sw_channel_receive` returns `false` if it is
-empty. A pointer in a message is copied too, but not what it points to, so send numbers and small structs.
+#listing("../examples/metronome.c", lines: (19, 32), name: "examples/metronome.c", "metronome-types")
 
-In the window, Swan receives for you, and calls `heard` for each message in order:
+It runs on a thread of its own. Its state is in local variables, so nobody else can reach it. Before each block of sound it
+reads its messages, and it never waits for any:
 
-#listing("../examples/metronome.c", lines: (51, 61), name: "examples/metronome.c", "metronome-heard")
+#listing("../examples/metronome.c", lines: (39, 59), name: "examples/metronome.c", "metronome-engine")
 
-There are two ways to receive:
+`sw_channel_receive` returns `false` if the queue is empty, and `sw_channel_send` if it is full. Both copy the message.
+What a pointer in it points to isn't copied, so send numbers and small structs.
+
+#heading(level: 3, numbering: none)[The wrapper]
+
+The app doesn't use the thread or the struct itself, but calls a few ordinary functions:
+
+#listing("../examples/metronome.c", lines: (65, 99), name: "examples/metronome.c", "metronome-wrapper")
+
+`metronome_set_tempo` only posts a message. The metronome gets it a moment later. `metronome_stop` waits for the thread to
+end before it frees what the thread was using.
+
+#heading(level: 3, numbering: none)[The app]
+
+The app listens to the beats, and keeps the last one in its own state for `draw`:
+
+#listing("../examples/metronome.c", lines: (103, 133), name: "examples/metronome.c", "metronome-app")
+
+`sw_io_drain` receives for you. It calls `heard` for each message, in order, on the window's thread. `heard` copies what it
+needs, as the message is gone when it returns. Swan calls `start` once, when the window opens, if it is in the `.start` of
+`sw_run`. This isn't a task, because it has no end: what is there as long as the window is belongs to the app.
+
+`main` starts the metronome before the window opens, and stops it when `sw_run` has returned:
+
+#listing("../examples/metronome.c", lines: (135, 150), name: "examples/metronome.c", "metronome-main")
+
+There are two ways to listen:
 
 #columns-of(
   (auto, auto),
@@ -1742,12 +1767,6 @@ There are two ways to receive:
   it depends on when the window had time.
 - *Decide what happens when it is full.* Here a beat is dropped, as the next one replaces it. The tempo on screen only
   changes if the command was sent.
-- *Don't call `sw_task_notify` from a thread of your own.* Send a message, and call it from the function that receives.
-
-When the window closes, `sw_run` returns, and Swan has stopped receiving. The other thread hasn't stopped, so end it before
-freeing the channels:
-
-#listing("../examples/metronome.c", lines: (94, 99), name: "examples/metronome.c", "metronome-stop")
 
 == Which one?
 
