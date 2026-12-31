@@ -153,7 +153,7 @@ static bool wrote(sw_io *io, void *data, ptrdiff_t n) {
 /* A write of far more than a pipe holds, to a slow reader. */
 static void test_writes(int flags) {
     enum { BIG = 1000003 };
-    static char big[BIG], back[BIG + 1];
+    static char big[BIG], back[BIG];
     struct state s = { 0 };
     sw_io io = { .loop = &loop, .state = &s };
     int fds[2];
@@ -166,7 +166,8 @@ static void test_writes(int flags) {
     assert(!run(&s.reads, 1, 30)); /* full, and nobody reads */
     fcntl(fds[0], F_SETFL, O_NONBLOCK);
     for (int64_t end = io_now() + 5000; total < BIG && io_now() < end;) {
-        ssize_t n = read(fds[0], back + total, 30011);
+        size_t room = BIG - total;
+        ssize_t n = read(fds[0], back + total, room < 30011 ? room : 30011);
         if (n > 0)
             total += (size_t)n;
         assert(total == BIG || !s.reads || total + 65536 >= BIG);
