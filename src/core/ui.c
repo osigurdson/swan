@@ -2362,13 +2362,6 @@ static void *remember(sw_ui *ui, uint64_t id, size_t size) {
     return bytes;
 }
 
-bool ui_owns_state(sw_ui *ui, const void *data) {
-    for (int i = 0; i < ui->memory_count; i++)
-        if (ui->memory[i].bytes == data)
-            return true;
-    return false;
-}
-
 static void release_memory(sw_ui *ui, void *bytes) {
     if (ui->tasks)
         ui->forget_task(ui, bytes);

@@ -5,20 +5,23 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+/* One run. */
 struct job {
     unsigned long long number, factor;
     int percent;
 };
 
-struct panel {
+/* What is typed. */
+struct field {
     char text[20];
-    struct job last;
 };
 
+/* On another thread. It sends how far it is, and leaves the answer in job. */
 static void find_factor(sw_work *work, void *data) {
     struct job *job = data;
     unsigned long long n = job->number, i = 3;
     double root = sqrt((double)n);
+    int sent = 0;
 
     if (n % 2 == 0)
         i = 2;
@@ -28,63 +31,66 @@ static void find_factor(sw_work *work, void *data) {
         if (sw_work_cancelled(work))
             return;
         int percent = (int)(100 * (double)i / root);
-        if (percent > job->percent) {
-            job->percent = percent;
-            sw_work_notify(work, job);
+        if (percent > sent) {
+            sent = percent;
+            sw_work_notify(work, &sent);
         }
     }
     job->factor = n % i ? n : i;
 }
 
+/* Back on the window's thread, at each percent. */
+static void updated(void *state, const void *event) {
+    struct job *job = state;
+    job->percent = *(const int *)event;
+}
+
+/* And when find_factor has returned. */
 static bool found(sw_io *io, void *state, void *data) {
     (void)state;
-    sw_task_notify(io, data);
+    (void)data;
     sw_task_done(io);
     return true;
 }
 
-/* Hears from both: how far it is, and the answer. */
-static void updated(void *data, const void *event) {
-    ((struct panel *)data)->last = *(const struct job *)event;
-}
-
+/* The task starts here. data is the text with the number. */
 static void start(sw_io *io, void *state, void *data) {
     struct job *job = state;
-    struct panel *p = data;
 
-    job->number = strtoull(p->text, NULL, 10);
+    job->number = strtoull(data, NULL, 10);
     if (job->number < 2) {
         sw_task_fail(io, "Type a number from 2 up");
         return;
     }
-    p->last = *job;
     sw_task_on_notify(io, updated);
     sw_io_work(io, find_factor, job, found);
 }
 
 static void draw(sw_ui *ui, void *data) {
-    struct panel *p = data;
-    sw_task *task = sw_task(ui);
+    struct field *field = data;
+    sw_task *task = sw_task(ui, struct job);
+    const struct job *job = task->state;
     char text[96];
 
     sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-        sw_input(ui, p->text, sizeof p->text, sw_s.grow(1), sw_s.autofocus);
+        sw_input(ui, field->text, sizeof field->text, sw_s.grow(1),
+                 sw_s.autofocus);
         if (task->status == SW_TASK_RUNNING) {
             if (sw_btn(ui, "Cancel"))
                 sw_task_cancel(task);
         } else if (sw_btn(ui, "Start") || sw_input_submitted(ui)) {
-            sw_task_run(task, struct job, start, p);
+            sw_task_run(task, start, field->text);
         }
     }
     if (task->status == SW_TASK_RUNNING) {
-        sw_progress(ui, (float)p->last.percent, sw_s.w_full);
+        sw_progress(ui, (float)job->percent, sw_s.w_full);
     } else if (task->status == SW_TASK_ERROR) {
         sw_label(ui, task->error, sw_s.text.error);
     } else if (task->status == SW_TASK_CANCELLED) {
         sw_label(ui, "Cancelled", sw_s.text.muted);
     } else if (task->status == SW_TASK_DONE) {
-        snprintf(text, sizeof text, "%llu: smallest factor %llu",
-                 p->last.number, p->last.factor);
+        snprintf(text, sizeof text, "%llu: smallest factor %llu", job->number,
+                 job->factor);
         sw_label(ui, text);
     } else {
         sw_label(ui, "Finds the smallest factor of a number", sw_s.text.muted);
@@ -93,13 +99,13 @@ static void draw(sw_ui *ui, void *data) {
 
 int main(void) {
     /* A prime, so there is no factor to find early: about 10 seconds. */
-    struct panel panel = { .text = "4000000000000000037" };
+    struct field field = { .text = "4000000000000000037" };
 
     return sw_run(&(sw_app){
         .name = "worker",
         .width = 480,
         .height = 100,
-        .state = &panel,
+        .state = &field,
         .draw = draw,
     });
 }

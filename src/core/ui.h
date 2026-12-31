@@ -374,7 +374,6 @@ extern const struct shot_tools sw__shot_tools;
 bool sw__shot(sw_ui *ui, struct io_loop *loop, const char *path,
               const struct shot_tools *tools); /* or NULL */
 void ui_free(sw_ui *ui);
-bool ui_owns_state(sw_ui *ui, const void *data);
 void ui_set_scale(sw_ui *ui, unsigned scale120);
 
 /* Run draw, lay out and paint into pixels (width x height buffer pixels). */

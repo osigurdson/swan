@@ -2,7 +2,8 @@
  *
  *     journalctl -f | swan run reader
  *
- * A task reads a piece at a time with sw_io_read, and tells the window. */
+ * A task reads a piece at a time with sw_io_read, and draw shows what it has.
+ */
 #define _POSIX_C_SOURCE 200809L
 #include "swan.h"
 #include <errno.h>
@@ -13,23 +14,19 @@
 
 enum { LINES = 6, LINE = 80 };
 
-/* One run. The kernel writes into buf, so it has to live here: the panel can
- * go away before the read does. */
+/* One run. The kernel writes into buf, so it can't be a local variable. */
 struct reader {
     int fd, length;
-    char line[LINE]; /* the last one, until its end arrives */
+    char line[LINE]; /* the one being read, until its end arrives */
     char buf[4096];
-};
-
-struct update {
-    long bytes;
-    const char *line; /* a whole line, or NULL */
-};
-
-struct panel {
-    char path[256];
+    /* For draw. */
     char last[LINES][LINE];
     long bytes, lines;
+};
+
+/* What is typed. */
+struct field {
+    char path[256];
 };
 
 static void close_file(void *data) {
@@ -39,19 +36,10 @@ static void close_file(void *data) {
         close(r->fd);
 }
 
-static void updated(void *data, const void *event) {
-    struct panel *p = data;
-    const struct update *u = event;
-
-    p->bytes += u->bytes;
-    if (u->line) /* gone when we return, so copy it */
-        snprintf(p->last[p->lines++ % LINES], LINE, "%s", u->line);
-}
-
-static void end_line(sw_io *io, struct reader *r) {
+static void end_line(struct reader *r) {
     r->line[r->length] = 0;
     r->length = 0;
-    sw_task_notify(io, &(struct update){ .line = r->line });
+    snprintf(r->last[r->lines++ % LINES], LINE, "%s", r->line);
 }
 
 static bool got(sw_io *io, void *data, ptrdiff_t n) {
@@ -63,30 +51,29 @@ static bool got(sw_io *io, void *data, ptrdiff_t n) {
     }
     if (n == 0) {
         if (r->length)
-            end_line(io, r);
+            end_line(r);
         sw_task_done(io);
         return true;
     }
     for (ptrdiff_t i = 0; i < n; i++) {
         if (r->buf[i] == '\n')
-            end_line(io, r);
+            end_line(r);
         else if (r->length < LINE - 1)
             r->line[r->length++] = r->buf[i] == '\t' ? ' ' : r->buf[i];
     }
-    sw_task_notify(io, &(struct update){ .bytes = n });
+    r->bytes += n;
     sw_io_read(io, r->fd, r->buf, sizeof r->buf, got);
     return true;
 }
 
+/* The task starts here. data is the path. */
 static void read_file(sw_io *io, void *state, void *data) {
     struct reader *r = state;
-    struct panel *p = data;
+    const char *path = data;
 
-    sw_task_on_notify(io, updated);
-    p->bytes = p->lines = 0;
     /* O_NONBLOCK, so that opening a named pipe doesn't wait for its writer. */
-    r->fd = p->path[0] ? open(p->path, O_RDONLY | O_CLOEXEC | O_NONBLOCK)
-                       : STDIN_FILENO;
+    r->fd =
+        path[0] ? open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK) : STDIN_FILENO;
     if (r->fd < 0) {
         sw_task_fail(io, strerror(errno));
         return;
@@ -99,17 +86,19 @@ static void draw(sw_ui *ui, void *data) {
     static const char *const says[] = { "", "Reading", "Done", "",
                                         "Cancelled" };
     (void)data;
-    struct panel *p = sw_state(ui, struct panel);
-    sw_task *task = sw_task(ui);
+    struct field *field = sw_state(ui, struct field);
+    sw_task *task = sw_task(ui, struct reader);
+    const struct reader *r = task->state;
     char text[96];
 
     sw_div(ui, sw_s.flex_row, sw_s.items.center) {
-        sw_input(ui, p->path, sizeof p->path, sw_s.grow(1), sw_s.autofocus);
+        sw_input(ui, field->path, sizeof field->path, sw_s.grow(1),
+                 sw_s.autofocus);
         if (task->status == SW_TASK_RUNNING) {
             if (sw_btn(ui, "Cancel"))
                 sw_task_cancel(task);
         } else if (sw_btn(ui, "Read") || sw_input_submitted(ui)) {
-            sw_task_run(task, struct reader, read_file, p);
+            sw_task_run(task, read_file, field->path);
         }
     }
     if (task->status == SW_TASK_IDLE) {
@@ -121,10 +110,10 @@ static void draw(sw_ui *ui, void *data) {
         sw_label(ui, task->error, sw_s.text.error);
     else
         sw_label(ui, says[task->status], sw_s.text.muted);
-    snprintf(text, sizeof text, "%ld lines, %ld bytes", p->lines, p->bytes);
+    snprintf(text, sizeof text, "%ld lines, %ld bytes", r->lines, r->bytes);
     sw_label(ui, text, sw_s.font.bold);
-    for (long i = p->lines > LINES ? p->lines - LINES : 0; i < p->lines; i++)
-        sw_label(ui, p->last[i % LINES], sw_s.text.xs, sw_s.truncate);
+    for (long i = r->lines > LINES ? r->lines - LINES : 0; i < r->lines; i++)
+        sw_label(ui, r->last[i % LINES], sw_s.text.xs, sw_s.truncate);
 }
 
 int main(void) {

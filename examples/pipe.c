@@ -7,16 +7,11 @@
 
 enum { MESSAGES = 10 };
 
-struct panel {
-    char text[64];
-};
-
-/* One run. */
+/* One run. draw shows text. */
 struct run {
-    struct panel *panel;
     int from, to; /* the two ends of the pipe */
     int sent;
-    char buf[64];
+    char buf[64], text[64];
 };
 
 /* The other program: a message now and then, and in the end it hangs up. */
@@ -45,7 +40,7 @@ static bool got(sw_io *io, void *state, ptrdiff_t n) {
     } else if (n == 0) {
         sw_task_done(io);
     } else {
-        snprintf(r->panel->text, sizeof r->panel->text, "%.*s", (int)n, r->buf);
+        snprintf(r->text, sizeof r->text, "%.*s", (int)n, r->buf);
         sw_io_read(io, r->from, r->buf, sizeof r->buf, got);
     }
     return true; /* draw again */
@@ -58,18 +53,16 @@ static void close_pipe(void *state) {
         close(r->to);
 }
 
-/* The task starts here. data is the panel. If it goes away, so does the run, so
- * got can use it too. */
+/* The task starts here. */
 static void start(sw_io *io, void *state, void *data) {
     struct run *r = state;
     int ends[2];
 
+    (void)data;
     if (pipe(ends) < 0) {
         sw_task_fail(io, "Couldn't make a pipe");
         return;
     }
-    r->panel = data;
-    r->panel->text[0] = 0;
     r->from = ends[0];
     r->to = ends[1];
     sw_io_cleanup(io, close_pipe);
@@ -82,20 +75,20 @@ static void draw(sw_ui *ui, void *data) {
                                         "The other end is closed", "",
                                         "Cancelled" };
     (void)data;
-    struct panel *p = sw_state(ui, struct panel);
-    sw_task *task = sw_task(ui);
+    sw_task *task = sw_task(ui, struct run);
+    const struct run *r = task->state;
 
     if (task->status == SW_TASK_RUNNING) {
         if (sw_btn(ui, "Cancel"))
             sw_task_cancel(task);
     } else if (sw_btn(ui, "Start")) {
-        sw_task_run(task, struct run, start, p);
+        sw_task_run(task, start, NULL);
     }
     if (task->status == SW_TASK_ERROR)
         sw_label(ui, task->error, sw_s.text.error);
     else
         sw_label(ui, says[task->status], sw_s.text.muted);
-    sw_label(ui, p->text);
+    sw_label(ui, r->text);
 }
 
 int main(void) {

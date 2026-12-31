@@ -30,11 +30,11 @@ cat >work.c <<'END'
 #include <time.h>
 #include <unistd.h>
 struct reader {
-    int fds[2], left;
+    int fds[2], left, bytes;
     char buf[8];
 };
 struct panel {
-    int bytes, frames;
+    int frames;
     char text[16];
     long typed;
     bool settled;
@@ -81,8 +81,8 @@ static bool spun(sw_io *io, void *state, void *data) {
     (void)data;
     abort();
 }
-static void updated(void *data, const void *event) {
-    ((struct panel *)data)->bytes += *(const int *)event;
+static void updated(void *state, const void *event) {
+    ((struct reader *)state)->bytes += *(const int *)event;
 }
 static void start(sw_io *io, void *state, void *data) {
     struct reader *r = state;
@@ -102,16 +102,16 @@ static void start(sw_io *io, void *state, void *data) {
 static void draw(sw_ui *ui, void *data) {
     (void)data;
     struct panel *p = sw_state(ui, struct panel);
-    sw_task *task = sw_task(ui);
+    sw_task *task = sw_task(ui, struct reader);
+    const struct reader *r = task->state;
     if (task->status == SW_TASK_IDLE || (getenv("STAY") && task->status == SW_TASK_CANCELLED)) {
-        sw_task_run(task, struct reader, start, p);
-        p->bytes = 0;
+        sw_task_run(task, start, NULL);
         fprintf(stderr, "version 1 started\n");
     }
     if (getenv("STAY")) {
-        if (p->bytes >= 12 && !p->settled) {
+        if (r->bytes >= 12 && !p->settled) {
             p->settled = true;
-            fprintf(stderr, "version 1 read %d\n", p->bytes);
+            fprintf(stderr, "version 1 read %d\n", r->bytes);
         }
         return;
     }
@@ -124,7 +124,7 @@ static void draw(sw_ui *ui, void *data) {
     }
     p->frames++;
     if (task->status == SW_TASK_DONE && !p->typed) {
-        fprintf(stderr, "done %d\n", p->bytes);
+        fprintf(stderr, "done %d\n", r->bytes);
         p->typed = now();
         p->frames = 0;
         sw_input_insert(ui, "x");

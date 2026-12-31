@@ -6,15 +6,9 @@
 #include <string.h>
 #include <unistd.h>
 
-struct panel {
-    int length;
-};
-
-/* One run. The kernel writes into buf, so it lives here and not in the panel.
- */
+/* All about one run. The kernel writes into buf, and draw shows length. */
 struct load {
-    struct panel *panel;
-    int fd;
+    int fd, length;
     char buf[4096];
 };
 
@@ -32,19 +26,17 @@ static bool got(sw_io *io, void *state, ptrdiff_t n) {
     } else if (n == 0) {
         sw_task_done(io);
     } else {
-        l->panel->length += (int)n;
+        l->length += (int)n;
         sw_io_read(io, l->fd, l->buf, sizeof l->buf, got);
     }
     return true; /* draw again */
 }
 
-/* The task starts here. data is the panel. If it goes away, so does the run, so
- * got can use it too. */
+/* The task starts here. */
 static void load(sw_io *io, void *state, void *data) {
     struct load *l = state;
 
-    l->panel = data;
-    l->panel->length = 0;
+    (void)data;
     l->fd = open("/proc/self/exe", O_RDONLY);
     if (l->fd < 0) {
         sw_task_fail(io, "Couldn't open it");
@@ -56,16 +48,16 @@ static void load(sw_io *io, void *state, void *data) {
 
 static void draw(sw_ui *ui, void *data) {
     (void)data;
-    struct panel *p = sw_state(ui, struct panel);
-    sw_task *task = sw_task(ui);
+    sw_task *task = sw_task(ui, struct load);
+    const struct load *l = task->state;
     char text[64];
 
     if (sw_btn(ui, "Load"))
-        sw_task_run(task, struct load, load, p);
+        sw_task_run(task, load, NULL);
     if (task->status == SW_TASK_ERROR) {
         sw_label(ui, task->error, sw_s.text.error);
     } else if (task->status != SW_TASK_IDLE) {
-        snprintf(text, sizeof text, "%d bytes", p->length);
+        snprintf(text, sizeof text, "%d bytes", l->length);
         sw_label(ui, text);
     }
 }

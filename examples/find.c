@@ -1,10 +1,10 @@
-/* Search a hundred million file names as you type, with a Cancel button. Four
- * threads look through a piece each, so the window never waits for them. */
+/* Search ten million file names as you type, with a Cancel button. The
+ * search has a thread of its own, so the window never waits for it. */
 #include "swan.h"
 #include <stdio.h>
 #include <string.h>
 
-enum { TOTAL = 100000000, PIECE = 250000, THREADS = 4, SHOWN = 8, NAME = 48 };
+enum { TOTAL = 10000000, STEP = TOTAL / 100, SHOWN = 8, NAME = 48 };
 
 /* Stands in for an index on the disk. */
 static void file_name(int i, char name[NAME]) {
@@ -15,126 +15,94 @@ static void file_name(int i, char name[NAME]) {
              ends[i % 5]);
 }
 
-/* What one thread is looking through, and what it found. */
-struct piece {
-    const char *query;
-    int from, found[SHOWN], count, matches;
-};
-
-/* One run of the search. */
-struct search {
-    char query[64];
-    int next, scanned;
-    struct piece pieces[THREADS];
-};
-
-/* What the window shows. */
-struct panel {
-    char query[64], searched[64];
+/* The first names found so far, and how many there are. */
+struct result {
     int found[SHOWN], count, matches, scanned;
 };
 
-/* On another thread: it uses only its piece. */
+/* One search. */
+struct search {
+    char query[64];
+    struct result result;
+};
+
+/* What is typed. It stays when a new search starts. */
+struct field {
+    char text[64];
+};
+
+/* On another thread. It sends a copy of what it has, at each percent. */
 static void scan(sw_work *work, void *data) {
-    struct piece *p = data;
+    const char *query = data;
+    struct result r = { 0 };
     char name[NAME];
 
-    p->count = p->matches = 0;
-    for (int i = p->from; i < p->from + PIECE; i++) {
-        if (i % 1000 == 0 && sw_work_cancelled(work))
-            return;
+    for (int i = 0; i < TOTAL; i++) {
         file_name(i, name);
-        if (!strstr(name, p->query))
-            continue;
-        p->matches++;
-        if (p->count < SHOWN)
-            p->found[p->count++] = i;
+        if (strstr(name, query)) {
+            r.matches++;
+            if (r.count < SHOWN)
+                r.found[r.count++] = i;
+        }
+        r.scanned = i + 1;
+        if (r.scanned % STEP == 0) {
+            if (sw_work_cancelled(work))
+                return;
+            sw_work_notify(work, &r);
+        }
     }
 }
 
-static bool scanned(sw_io *io, void *state, void *data);
-
-static void scan_next(sw_io *io, struct search *s, struct piece *p) {
-    if (s->next == TOTAL)
-        return;
-    p->query = s->query;
-    p->from = s->next;
-    s->next += PIECE;
-    if (!sw_io_work(io, scan, p, scanned))
-        sw_task_fail(io, "Couldn't start a thread");
+/* Back on the window's thread, with the copy. */
+static void updated(void *state, const void *event) {
+    struct search *s = state;
+    s->result = *(const struct result *)event;
 }
 
-/* Back on the window's thread: tell it, and give this piece more to do. */
+/* And when scan has returned. */
 static bool scanned(sw_io *io, void *state, void *data) {
-    struct search *s = state;
-
-    s->scanned += PIECE;
-    sw_task_notify(io, data);
-    if (s->scanned == TOTAL)
-        sw_task_done(io);
-    else
-        scan_next(io, s, data);
+    (void)state;
+    (void)data;
+    sw_task_done(io);
     return true;
 }
 
-/* Pieces can finish in any order, so keep the first names of all. */
-static void updated(void *data, const void *event) {
-    struct panel *p = data;
-    const struct piece *piece = event;
-
-    p->scanned += PIECE;
-    p->matches += piece->matches;
-    for (int i = 0; i < piece->count; i++) {
-        int at = p->count;
-        while (at > 0 && p->found[at - 1] > piece->found[i])
-            at--;
-        if (at == SHOWN)
-            break;
-        if (p->count < SHOWN)
-            p->count++;
-        memmove(&p->found[at + 1], &p->found[at],
-                (size_t)(p->count - at - 1) * sizeof p->found[0]);
-        p->found[at] = piece->found[i];
-    }
-}
-
+/* The task starts here. data is the text to look for. */
 static void search(sw_io *io, void *state, void *data) {
     struct search *s = state;
-    struct panel *p = data;
 
+    /* A copy, as the field can change while the search goes on. */
+    snprintf(s->query, sizeof s->query, "%s", (const char *)data);
     sw_task_on_notify(io, updated);
-    /* A copy: the field can change while the search goes on. */
-    snprintf(s->query, sizeof s->query, "%s", p->query);
-    for (int i = 0; i < THREADS; i++)
-        scan_next(io, s, &s->pieces[i]);
+    sw_io_work(io, scan, s->query, scanned);
 }
 
 static void draw(sw_ui *ui, void *data) {
     (void)data;
-    struct panel *p = sw_state(ui, struct panel);
-    sw_task *task = sw_task(ui);
+    struct field *field = sw_state(ui, struct field);
+    sw_task *task = sw_task(ui, struct search);
+    const struct search *s = task->state;
+    const struct result *r = &s->result;
     char text[128];
 
-    if (sw_input(ui, p->query, sizeof p->query, sw_s.w_full, sw_s.autofocus,
-                 sw_s.debounce(300))) {
-        p->count = p->matches = p->scanned = 0;
-        snprintf(p->searched, sizeof p->searched, "%s", p->query);
-        if (p->query[0])
-            sw_task_run(task, struct search, search, p);
+    if (sw_input(ui, field->text, sizeof field->text, sw_s.w_full,
+                 sw_s.autofocus, sw_s.debounce(300))) {
+        if (field->text[0])
+            sw_task_run(task, search, field->text);
         else
             sw_task_reset(task);
     }
 
-    if (!p->searched[0]) {
+    if (task->status == SW_TASK_IDLE) {
         sw_label(ui, "Try swan, river-000012 or .wav", sw_s.text.muted);
         return;
     }
     sw_div(ui, sw_s.flex_row, sw_s.items.center, sw_s.h(8)) {
-        snprintf(text, sizeof text, "%d for %s", p->matches, p->searched);
+        snprintf(text, sizeof text, "%d for %s", r->matches, s->query);
         sw_label(ui, text, sw_s.font.bold);
         sw_spacer(ui);
         if (task->status == SW_TASK_RUNNING) {
-            sw_progress(ui, 100.0f * (float)p->scanned / TOTAL, sw_s.w(24));
+            sw_progress(ui, 100.0f * (float)r->scanned / TOTAL, sw_s.w(24));
             if (sw_btn(ui, "Cancel", sw_s.sm))
                 sw_task_cancel(task);
         } else if (task->status == SW_TASK_CANCELLED) {
@@ -143,8 +111,8 @@ static void draw(sw_ui *ui, void *data) {
             sw_label(ui, task->error, sw_s.text.error);
         }
     }
-    for (int i = 0; i < p->count; i++) {
-        file_name(p->found[i], text);
+    for (int i = 0; i < r->count; i++) {
+        file_name(r->found[i], text);
         sw_label(ui, text);
     }
 }

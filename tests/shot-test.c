@@ -269,7 +269,7 @@ struct finder {
 };
 
 struct scan {
-    int next, end;
+    int next, end, told;
 };
 
 static bool scan_next(sw_io *io, void *data) {
@@ -284,8 +284,8 @@ static bool scan_next(sw_io *io, void *data) {
     return false;
 }
 
-static void scanned(void *data, const void *event) {
-    ((struct finder *)data)->scanned = *(const int *)event;
+static void scanned(void *state, const void *event) {
+    ((struct scan *)state)->told = *(const int *)event;
 }
 
 static void scan(sw_io *io, void *state, void *data) {
@@ -296,17 +296,18 @@ static void scan(sw_io *io, void *state, void *data) {
 
 static void draw_finder(sw_ui *ui, void *state) {
     struct finder *f = state;
-    sw_task *task = sw_task(ui);
+    sw_task *task = sw_task(ui, struct scan);
 
     if (sw_input(ui, f->query, sizeof f->query, sw_s.debounce(300),
                  sw_s.autofocus)) {
         snprintf(f->searched, sizeof f->searched, "%s", f->query);
         f->searches++;
-        sw_task_run(task, struct scan, scan, f);
+        sw_task_run(task, scan, f);
     }
     if (sw_btn(ui, "Cancel"))
         sw_task_cancel(task);
     f->status = task->status;
+    f->scanned = ((const struct scan *)task->state)->told;
 }
 
 static struct finder find(const char *ticks, int end, const char *input) {

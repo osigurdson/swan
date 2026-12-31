@@ -1510,11 +1510,12 @@ Most of this work is waiting, for a disk or another program. Swan's one thread i
 does the reading, and your callbacks only look at what arrived. Work that keeps the processor busy is different, and gets a
 thread of its own in section~#num(<sec:work>).
 
-A task belongs to a part of the window, as `sw_state` does. Ask for both in every frame:
+A task belongs to a part of the window, as `sw_state` does. Ask for it in every frame, with the struct that the work
+fills in:
 
 ```c
-struct panel *p = sw_state(ui, struct panel); /* what the window shows */
-sw_task *task = sw_task(ui);                  /* the work, and how it is going */
+sw_task *task = sw_task(ui, struct reader);  /* the work, and how it is going */
+const struct reader *r = task->state;        /* what it has so far */
 ```
 
 `task->status` is `SW_TASK_IDLE`, `SW_TASK_RUNNING`, `SW_TASK_DONE`, `SW_TASK_ERROR` or
@@ -1526,44 +1527,50 @@ a file, or of whatever is piped into it.
 When the button is clicked, `draw` runs the task:
 
 ```c
-sw_task_run(task, struct reader, read_file, p);
+sw_task_run(task, read_file, field->path);
 ```
 
-Each run has a struct of its own, here a `struct reader`, which starts as zeros. The buffer for reading is in it:
+Each run gets a new struct, which starts as zeros. Everything about the run is in it: what only the work needs, such as the
+buffer for reading, and what `draw` shows.
 
-#listing("../examples/reader.c", lines: (16, 22), name: "examples/reader.c", "reader-run")
+#listing("../examples/reader.c", lines: (17, 25), name: "examples/reader.c", "reader-run")
 
-`read_file` is the function that starts the work. Swan calls it at once, with the new struct and the `p` from above:
+`read_file` is the function that starts the work. Swan calls it at once, with the new struct and the path:
 
-#listing("../examples/reader.c", lines: (81, 96), name: "examples/reader.c", "reader-start")
+#listing("../examples/reader.c", lines: (69, 83), name: "examples/reader.c", "reader-start")
+
+The last argument is only for this function. It can be anything, or `NULL`. Copy what is needed later into the struct,
+as the field can change while the work goes on.
 
 The run has its own `io`, for `sw_io_read` and the others, and their callbacks get the same struct. If the task was
-still busy, that run is cancelled first. `sw_task_on_notify` says who wants to hear about it. `sw_io_cleanup` says what
-to do at the very end, however the run ends: here, close the file. With several, the last one goes first.
+still busy, that run is cancelled first. `sw_io_cleanup` says what to do at the very end, however the run ends: here,
+close the file. With several, the last one goes first.
 
-== Telling the window
+== Showing it
 
-#listing("../examples/reader.c", lines: (57, 79), name: "examples/reader.c", "reader-got")
+#listing("../examples/reader.c", lines: (39, 67), name: "examples/reader.c", "reader-got")
 
-`sw_task_notify` calls `updated` on the spot, so what it sends can be on the stack, and `updated` copies what the
-panel keeps:
+`got` changes the struct and returns `true` to draw again. `draw` shows what is in it by then, with `r->lines` and
+`r->last`. The two never run at the same time, so there is nothing to lock.
 
-#listing("../examples/reader.c", lines: (42, 49), name: "examples/reader.c", "reader-updated")
-
-End the run with `sw_task_done` or `sw_task_fail(io, "what went wrong")`. All three make the window draw again.
+End the run with `sw_task_done` or `sw_task_fail(io, "what went wrong")`. Both draw again by themselves. The struct
+stays, so `draw` can go on showing the result until the task is run again.
 
 A run goes on until you end it. So when one of its functions returns, there must be something left to wait for, or the
 run must be over. Otherwise nothing would ever call it again, so Swan fails the task and says why in the terminal. That is also what happens
 when `sw_io_read` can't start, so there is no need to check it here.
 
+What should outlast a run is not for this struct: running the task again starts with an empty one. The path is in a
+`sw_state`. So is an old result that you want to show until there is a new one: copy it.
+
 == Stopping
 
 `sw_task_cancel(task)` stops the run and leaves what it has found. `sw_task_reset(task)` also goes back to
-`SW_TASK_IDLE`. A run is cancelled too when its part of the window is no longer drawn. In each case `updated` is
-not called again.
+`SW_TASK_IDLE`, with an empty struct. A run is cancelled too when its part of the window is no longer drawn. In each
+case none of its functions is called again.
 
-A read may still be with the kernel at that point. That is why its buffer is in the run's struct and not in the
-panel: Swan keeps the struct until the kernel is done with it, and only then calls the cleanup.
+A read may still be with the kernel at that point. Swan keeps the struct until the kernel is done with it, and only then
+calls the cleanup. That is why the buffer is in there, and not in a `sw_state`.
 
 == Waiting for the typing to stop
 
@@ -1636,14 +1643,19 @@ it together takes more than a tenth of a second, use a thread.
 `sw_io_work` calls a function on a thread of its own, and then another one back on the window's thread. `examples/worker.c` finds
 the smallest factor of a number, which takes about ten seconds for the one it starts with:
 
-#listing("../examples/worker.c", lines: (8, 44), name: "examples/worker.c", "worker-functions")
+#listing("../examples/worker.c", lines: (8, 12), name: "examples/worker.c", "worker-job")
 
-#listing("../examples/worker.c", lines: (51, 63), name: "examples/worker.c", "worker-draw")
+#listing("../examples/worker.c", lines: (19, 40), name: "examples/worker.c", "worker-functions")
 
-`find_factor` gets the run's struct, and leaves the result in it. `found` runs like any other callback, so it can call
-`sw_task_notify`. There is nothing to lock, because the two take turns with the struct:
+#listing("../examples/worker.c", lines: (48, 67), name: "examples/worker.c", "worker-start")
 
-- *Leave the data alone until the second function is called*, as with the buffer of a `sw_io_read`.
+`sw_io_work` is the line that makes the thread. `find_factor` gets the run's struct, and leaves the answer in it. `found`
+is an ordinary callback again. A function that gets a `sw_work` is on a thread, and one that gets an `io` isn't.
+
+There is nothing to lock, because the two sides take turns:
+
+- *Leave what the thread writes alone until the second function is called*, as with the buffer of a `sw_io_read`. Here
+  `draw` looks at `factor` only when the task is done.
 - *The thread uses only its data.* No `ui`, no `io`, and nothing that the rest of the app may change meanwhile. So
   copy what it needs into the struct first, as with the number here.
 
@@ -1653,30 +1665,28 @@ thread keeps running, and its struct waits for it. Closing the window waits too.
 
 #heading(level: 3, numbering: none)[Showing progress]
 
-The function knows best how far it is, so it says so itself, here at each new percent. `sw_task_notify` is for the window's
-thread. From `find_factor`, use `sw_work_notify(work, job)`. It copies the struct and goes on at once. A moment later the
-window's thread calls `updated` with the copy:
+The function knows best how far it is, so it says so itself, here at each new percent. It can't write that to the struct,
+as `draw` may be reading it. `sw_work_notify(work, &sent)` sends a copy instead, and goes on at once. A moment later the
+window's thread calls `updated` with the copy, as `start` asked for with `sw_task_on_notify`:
 
-#listing("../examples/worker.c", lines: (46, 49), name: "examples/worker.c", "worker-progress")
+#listing("../examples/worker.c", lines: (42, 46), name: "examples/worker.c", "worker-progress")
 
 The reports arrive in order, all of them before `found`, and none after a cancel. None is dropped either: they wait
 until the window has time, so send one for each percent and not for each step.
 
-#heading(level: 3, numbering: none)[Several at once]
+#heading(level: 3, numbering: none)[Results on the way]
 
-Each call has its own thread, so with a piece of the work each they use several cores. `examples/find.c` searches a hundred
-million file names as you type, with four threads:
+What it sends can be any struct. `examples/find.c` searches ten million file names as you type, and shows the first ones
+while it is still looking:
 
-#listing("../examples/find.c", lines: (18, 29), name: "examples/find.c", "find-structs")
+#listing("../examples/find.c", lines: (18, 27), name: "examples/find.c", "find-structs")
 
-#listing("../examples/find.c", lines: (38, 53), name: "examples/find.c", "find-scan")
+The thread has a `struct result` of its own, and sends a copy at each percent:
 
-When a piece is finished, the window hears about it, and another thread starts on the next one:
+#listing("../examples/find.c", lines: (34, 60), name: "examples/find.c", "find-scan")
 
-#listing("../examples/find.c", lines: (57, 78), name: "examples/find.c", "find-next")
-
-The pieces are small enough to show progress, and large enough that starting a thread for each costs next to nothing. They can
-finish in any order. More threads than the machine has cores don't make it faster.
+Each call of `sw_io_work` has its own thread. To use several cores, call it several times, with a part of the work each.
+They can finish in any order. More threads than the machine has cores don't make it faster.
 
 == Something with a clock of its own <sec:channels>
 

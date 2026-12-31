@@ -1,8 +1,10 @@
 /* Tasks: one run of work at a time for a component, with its status.
  *
  * The handle is a sw_state of its own, and lives as long as the component.
- * Each run has an I/O scope and memory of its own, which the kernel may still
- * use after the component has gone. The two only know each other through
+ * Each run has an I/O scope and memory of its own. Both the handle and the
+ * scope use that memory: draw shows what is in it, also when the run is over,
+ * and the kernel may still write to it when the component has gone. So it is
+ * freed when both have let go. Otherwise the two only know each other through
  * run->task and task->io, and task_detach cuts both at once. */
 #define _GNU_SOURCE
 #include "io.h"
@@ -23,16 +25,21 @@ struct ui_task {
     sw_task shown; /* first: the pointer that apps have */
     sw_ui *ui;
     struct ui_task *next;
-    sw_io *parent;  /* for new runs: the app's scope, or the hot module's */
-    sw_io *io;      /* the current run, or NULL */
-    void *receiver; /* the run's data, if that is a sw_state */
-    char *message;  /* shown.error, unless copying it failed */
+    sw_io *parent; /* for new runs: the app's scope, or the hot module's */
+    sw_io *io;     /* the current run, or NULL */
+    size_t size;   /* of the state */
+    /* Newest first: the one in shown.state, then those that this frame's draw
+     * may still have a pointer to. */
+    struct task_run *runs;
+    char *message; /* shown.error, unless copying it failed */
 };
 
 struct task_run {
     struct ui_task *task; /* NULL once it is over */
+    struct task_run *next;
     sw_notify_fn notify;
-    void *data;
+    bool used;         /* it has run, so its state isn't zeroed any more */
+    bool held, scoped; /* by the handle, and by an I/O scope */
     _Alignas(max_align_t) unsigned char state[];
 };
 
@@ -48,6 +55,33 @@ static struct task_run *run_of(sw_io *io, const char *call) {
     return io->task;
 }
 
+static void run_free(struct task_run *run) {
+    if (!run->held && !run->scoped)
+        free(run);
+}
+
+static void new_state(struct ui_task *t, const char *call) {
+    struct task_run *run = t->size <= SIZE_MAX - sizeof *run
+                               ? calloc(1, sizeof *run + t->size)
+                               : NULL;
+    if (!run)
+        task_misuse(call, "out of memory");
+    run->held = true;
+    run->next = t->runs;
+    t->runs = run;
+    t->shown.state = run->state;
+}
+
+/* All of them from *at on. */
+static void let_go(struct task_run **at) {
+    while (*at) {
+        struct task_run *run = *at;
+        *at = run->next;
+        run->held = false;
+        run_free(run);
+    }
+}
+
 static void clear_error(struct ui_task *t) {
     free(t->message);
     t->message = NULL;
@@ -61,26 +95,27 @@ TASK_OPTIONAL static void task_detach(sw_io *io) {
 
     run->task = NULL;
     t->io = NULL;
-    t->receiver = NULL;
     if (t->shown.status == SW_TASK_RUNNING)
         t->shown.status = SW_TASK_CANCELLED;
     io->loop->redraw = true;
 }
 
 TASK_OPTIONAL static void task_release(sw_io *io) {
-    free(io->task);
+    struct task_run *run = io->task;
+
+    run->scoped = false;
+    run_free(run);
 }
 
-/* The state at bytes is about to be freed: a handle's, a receiver's, or
- * neither. */
+/* The state at bytes is about to be freed: a handle's, or another. */
 TASK_OPTIONAL static void forget_task(sw_ui *ui, void *bytes) {
     for (struct ui_task **at = &ui->tasks; *at;) {
         struct ui_task *t = *at;
-        bool gone = (void *)t == bytes;
-        if (t->io && (gone || t->receiver == bytes))
-            io_retire(t->io);
-        if (gone) {
+        if ((void *)t == bytes) {
+            if (t->io)
+                io_retire(t->io);
             clear_error(t);
+            let_go(&t->runs);
             *at = t->next;
         } else {
             at = &t->next;
@@ -88,15 +123,20 @@ TASK_OPTIONAL static void forget_task(sw_ui *ui, void *bytes) {
     }
 }
 
-sw_task *sw_task_at(sw_ui *ui, const char *site) {
-    struct ui_task *t = sw_state_bytes(ui, site, "sw_task", sizeof *t);
+sw_task *sw_task_at(sw_ui *ui, const char *site, const char *type,
+                    size_t size) {
+    struct ui_task *t = sw_state_bytes(ui, site, type, sizeof *t);
 
     if (!t->ui) {
         t->ui = ui;
         t->next = ui->tasks;
         ui->tasks = t;
         ui->forget_task = forget_task;
+        t->size = size;
+        new_state(t, "sw_task");
     }
+    /* A new frame, so draw has no older pointers. */
+    let_go(&t->runs->next);
     t->parent = ui->app_io;
     return &t->shown;
 }
@@ -109,7 +149,7 @@ TASK_OPTIONAL static void task_idle(sw_io *io) {
     sw_task_fail(io, "Stopped before it was done");
 }
 
-void sw_task_run_bytes(sw_task *task, size_t size, sw_task_fn fn, void *data) {
+void sw_task_run(sw_task *task, sw_task_fn fn, void *data) {
     struct ui_task *t = (struct ui_task *)task;
 
     if (!t)
@@ -119,29 +159,24 @@ void sw_task_run_bytes(sw_task *task, size_t size, sw_task_fn fn, void *data) {
                                    "the work");
     if (!t->parent)
         task_misuse("sw_task_run", "this window has no event loop");
-    bool kept = data && ui_owns_state(t->ui, data);
-    if (data && !kept && data != t->parent->state)
-        task_misuse("sw_task_run", "data can be NULL, the app's state or a "
-                                   "pointer from sw_state, so that Swan "
-                                   "knows when it goes away");
     if (t->io)
         io_retire(t->io);
     clear_error(t);
 
-    struct task_run *run =
-        size <= SIZE_MAX - sizeof *run ? calloc(1, sizeof *run + size) : NULL;
-    sw_io *io = run ? io_child(t->parent, run->state) : NULL;
+    if (t->runs->used)
+        new_state(t, "sw_task_run");
+    struct task_run *run = t->runs;
+    sw_io *io = io_child(t->parent, run->state);
     if (!io)
         task_misuse("sw_task_run", "out of memory");
     run->task = t;
-    run->data = data;
+    run->used = run->scoped = true;
     io->task = run;
     io->detach = task_detach;
     io->release = task_release;
     io->notify = sw_task_notify;
     io->idle = task_idle;
     t->io = io;
-    t->receiver = kept ? data : NULL;
     t->shown.status = SW_TASK_RUNNING;
     io->loop->redraw = true;
 
@@ -172,6 +207,7 @@ void sw_task_reset(sw_task *task) {
         return;
     sw_task_cancel(task);
     clear_error(t);
+    new_state(t, "sw_task_reset");
     t->shown.status = SW_TASK_IDLE;
     t->parent->loop->redraw = true;
 }
@@ -191,7 +227,7 @@ void sw_task_notify(sw_io *io, const void *event) {
     io->loop->redraw = true;
     /* This may cancel the run or start another. io_dispatch keeps the memory
      * of this one until the callback that called us has returned. */
-    run->notify(run->data, event);
+    run->notify(sw_io_state(io), event);
 }
 
 void sw_task_done(sw_io *io) {

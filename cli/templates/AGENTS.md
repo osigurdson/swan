@@ -55,12 +55,12 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
 - For what one part of the UI needs, such as whether it is open, use `bool *open = sw_state(ui, bool);`,
   like `useState` in React. It starts as 0 and is forgotten when that part isn't drawn. What the app
   would save, or show in two places, goes in the app's own struct.
-- Work that takes longer than a frame goes in a `sw_task`, started with `sw_task_run`; `swan.h` has an example. The
-  run goes on until `sw_task_done` or `sw_task_fail`; if nothing is left to wait for before that, the task fails.
-  Waiting for files and pipes is `sw_io_read`. More than about 100 ms of CPU, or a library call that blocks, is
-  `sw_io_work`, which has a thread of its own and reports progress with `sw_work_notify`; less is `sw_io_defer`, a
-  batch at a time. Buffers, copies of the input and results go in the run's own struct, not in `sw_state`. For a
-  search as you type, add `sw_s.debounce(300)` to the `sw_input`.
+- Work that takes longer than a frame goes in a `sw_task(ui, struct search)`, started with `sw_task_run`; `swan.h` has
+  an example. The run goes on until `sw_task_done` or `sw_task_fail`; if nothing is left to wait for before that, the
+  task fails. Waiting for files and pipes is `sw_io_read`. More than about 100 ms of CPU, or a library call that
+  blocks, is `sw_io_work`, which has a thread of its own and reports progress with `sw_work_notify`; less is
+  `sw_io_defer`, a batch at a time. Buffers, copies of the input and results all go in that struct, which `draw` reads
+  as `task->state`. For a search as you type, add `sw_s.debounce(300)` to the `sw_input`.
 - Only make a thread yourself for something with a clock of its own, such as audio. Talk to it through `sw_channel`s,
   one for each direction, and receive with `sw_io_drain`, or `sw_io_listen` if the sender may make system calls.
 - In loops over items that can change, wrap each item in `sw_key(ui, item->id) { ... }`. Without it
