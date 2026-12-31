@@ -2,13 +2,18 @@
 
 <!-- folder -->
 Each `NAME.c` here is a Wayland app built with swan, a small C11 library. Read `swan.h` first
-(`swan path` prints its folder).
+(`swan path` prints its folder), and test with `swan agent`.
 
 ## Build
 
-- Before finishing, run `swan shot NAME` and inspect `NAME.png` for clipping and alignment. Fix what
-  it warns about. Look at other sizes too, with `--size 400x300`, and at what the app does, with
-  `--type 2+2 --key enter --click OK`: they are done in order, and a click finds its text.
+- Test with `swan agent`, which needs no window. `swan agent --help` and the help of each command say the rest:
+  - `swan agent inspect NAME` lists every control and text that is shown, with its state.
+  - `swan agent check NAME --type 2+2 --key enter --expect label:4` uses the app and fails if it doesn't show
+    that, if something doesn't fit, or for a bug that the sanitizers find. Check each thing the app does.
+  - `swan agent shot NAME` writes `NAME.png`. Look at it before finishing, for what only eyes can judge.
+  - All take `--size 400x300`. Try the sizes that the app has to support.
+- To start from something close, run `swan init --example NAME`: `form` has fields and errors, `list` adds,
+  removes and filters, `search` filters as you type, and `dashboard` and `monitor` show live data.
 - `swan build` builds every app with warnings shown. Fix them all.
 - `swan run NAME` runs a debug build with sanitizers. It opens a window and blocks, so leave
   running to the user. `--watch` leaves the sanitizers out, unless you add `--sanitize`.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# swan shot: other sizes, input before the picture, and warnings about what doesn't fit.
+# swan agent shot: other sizes, input before the picture, and warnings about what doesn't fit.
 set -eu
 repo=$PWD
 swan=$repo/cli/swan
@@ -38,7 +38,7 @@ int main(void) {
 }
 C
 
-"$swan" shot pad --size 400x90 --type 'a  b' --key enter --click Clear --click Pi --key left \
+"$swan" agent shot pad --size 400x90 --type 'a  b' --key enter --click Clear --click Pi --key left \
 	--key backspace --key ctrl+s >out 2>err || { cat out err; exit 1; }
 grep -qx 'entered a  b' out
 grep -qx 'saved 3.4 in 400 x 90' out
@@ -47,12 +47,12 @@ if grep '^swan: pad' err; then exit 1; fi
 [ "$(od -An -tu1 -j16 -N8 pad.png | tr -s ' ')" = ' 0 0 1 144 0 0 0 90' ]
 
 # "Pi" ends at 8 + 100 + 8 + 100, and the window's padding is at 192.
-"$swan" shot pad --size 200x90 >out 2>err
+"$swan" agent shot pad --size 200x90 >out 2>err
 grep -q 'pad.c:14: "Pi" is 24 px past the right of the div around it$' err
 
 for wrong in '--click Nothing' '--key nokey' '--size 20'; do
 	# shellcheck disable=SC2086
-	if "$swan" shot pad $wrong >out 2>&1; then
+	if "$swan" agent shot pad $wrong >out 2>&1; then
 		echo "cli-shot: shot pad $wrong should fail"
 		exit 1
 	fi

@@ -1,4 +1,4 @@
-/* swan run, shot and build. */
+/* swan run, agent and build. */
 #include "cli.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,43 +8,86 @@
 struct run_args {
     bool watch;
     const char *sanitize; /* the last of the two flags, or NULL */
-    const char *picture, *size;
-    char *input; /* for the app in a picture, one per line */
+    const char *picture;
+    char *input; /* what swan agent does, one per line */
     struct list files, app;
 };
 
+/* The flags that swan agent has, and what they are for the app: a line of
+ * SWAN_SHOT_INPUT, or a variable. */
+static const struct {
+    const char *flag, *line, *variable;
+    bool checks;
+} TOOL_FLAGS[] = {
+    { "--type", "type", NULL, false },
+    { "--key", "key", NULL, false },
+    { "--click", "click", NULL, false },
+    { "--hover", "hover", NULL, false },
+    { "--expect", "expect", NULL, true },
+    { "--absent", "absent", NULL, true },
+    { "--expect-enabled", "enabled", NULL, true },
+    { "--size", NULL, "SWAN_SHOT_SIZE", false },
+    { "--theme", NULL, "SWAN_THEME", false },
+    { "--scale", NULL, "SWAN_SHOT_SCALE", false },
+    { "--ticks", NULL, "SWAN_SHOT_TICKS", false },
+    { "--time", NULL, "SWAN_SHOT_TIME", false },
+};
+
+/* Whether arg is one of those, with its value. */
+static bool tool_flag(struct run_args *run, const char *arg,
+                      const char *value) {
+    size_t i = 0, count = sizeof TOOL_FLAGS / sizeof *TOOL_FLAGS;
+
+    while (i < count && strcmp(arg, TOOL_FLAGS[i].flag)) {
+        i++;
+    }
+    if (i == count) {
+        return false;
+    }
+    if (!project.tool) {
+        die("%s is for swan agent", arg);
+    }
+    if (TOOL_FLAGS[i].checks && project.tool != TOOL_CHECK) {
+        die("%s is for swan agent check", arg);
+    }
+    if (!value || !*value) {
+        die("%s needs a value", arg);
+    }
+    if (TOOL_FLAGS[i].variable) {
+        setenv(TOOL_FLAGS[i].variable, value, 1);
+        return true;
+    }
+    if (strchr(value, '\n')) {
+        die("%s takes one line", arg);
+    }
+    run->input = fmt("%s%s %s\n%s", run->input, TOOL_FLAGS[i].line, value,
+                     TOOL_FLAGS[i].checks ? "layout\n" : "");
+    return true;
+}
+
 static struct run_args parse_run_args(const struct list *args) {
     struct run_args run = { .input = "" };
-    bool shot = !strcmp(project.command, "shot");
 
+    if (project.tool == TOOL_CHECK) {
+        run.input = "layout\n";
+    }
     for (int i = 0; i < args->count; i++) {
         const char *arg = args->at[i], *value = args->at[i + 1];
         if (!strcmp(arg, "-w") || !strcmp(arg, "--watch")) {
             run.watch = true;
-        } else if (!strcmp(arg, "--no-sanitize") ||
-                   (!shot && !strcmp(arg, "--sanitize"))) {
+        } else if (!project.tool && (!strcmp(arg, "--no-sanitize") ||
+                                     !strcmp(arg, "--sanitize"))) {
             run.sanitize = arg;
-        } else if (!strcmp(arg, "--size") || !strcmp(arg, "--type") ||
-                   !strcmp(arg, "--key") || !strcmp(arg, "--click") ||
-                   !strcmp(arg, "--hover")) {
-            if (!shot) {
-                die("%s is for swan shot", arg);
-            }
-            if (!value) {
-                die("%s needs a value", arg);
-            }
-            if (!strcmp(arg, "--size")) {
-                run.size = value;
-            } else {
-                run.input = fmt("%s%s %s\n", run.input, arg + 2, value);
-            }
+        } else if (tool_flag(&run, arg, value)) {
             i++;
         } else if (!strcmp(arg, "-o")) {
             if (!value) {
                 die("-o needs a name");
             }
-            if (shot) {
+            if (project.tool == TOOL_SHOT) {
                 run.picture = value;
+            } else if (project.tool) {
+                die("-o is for swan agent shot");
             } else {
                 project.name = value;
             }
@@ -57,7 +100,7 @@ static struct run_args parse_run_args(const struct list *args) {
             help(project.command);
             quit(0);
         } else if (*arg == '-') {
-            die("unknown option %s (see: swan help)", arg);
+            die("unknown option %s (see: swan help %s)", arg, project.command);
         } else if (*arg) {
             add(&run.files, arg);
         }
@@ -65,68 +108,136 @@ static struct run_args parse_run_args(const struct list *args) {
     return run;
 }
 
-static void check_shot(const struct run_args *run) {
-    const char *header = fmt("%s/swan.h", project.inc);
-
+static void check_tool(const struct run_args *run) {
     if (run->watch) {
-        die("shot doesn't support --watch");
+        die("swan %s doesn't support --watch", project.command);
     }
-    if (!file_has(header, "SWAN_SHOT")) {
-        die("this Swan library lacks screenshot support. Rebuild it from the "
-            "current checkout.");
-    }
-    if ((run->size || *run->input) && !file_has(header, "SWAN_SHOT_SIZE")) {
-        die("this Swan library can't do --size or input yet. Update it.");
+    if (!file_has(fmt("%s/swan.h", project.inc), "SWAN_SHOT_RESULT")) {
+        die("this Swan library is too old for swan %s. Update it, with swan "
+            "init --update",
+            project.command);
     }
 }
 
-/* What was asked for here, or else in the environment. */
-static void set_or_keep(const char *name, const char *value) {
-    const char *before = getenv(name);
+/* Keep the fault location and call stack without a full register dump.
+ * Explicit sanitizer settings and SWAN_DEBUG=1 retain full diagnostics. */
+static void shorten_reports(void) {
+    const char *debug = getenv("SWAN_DEBUG"), *asan = getenv("ASAN_OPTIONS");
 
-    setenv(name, value && *value ? value : before ? before : "", 1);
+    if (!(debug && !strcmp(debug, "1")) && !(asan && *asan)) {
+        setenv("ASAN_OPTIONS",
+               "dump_registers=0:stack_trace_format='  #%n %F %L'", 1);
+    }
 }
 
-static void take_picture(const struct run_args *args, const char *app) {
+/* What the library wrote while the app ran. */
+struct result {
+    bool done, failed, warned;
+    const char *at; /* the last step that began, or NULL */
+    struct list items;
+};
+
+static struct result read_result(const char *path) {
+    struct result result = { 0 };
+    const char *at = read_file(path, NULL);
+    char *line;
+
+    while (at && (line = next_line(&at))) {
+        if (starts(line, "item ")) {
+            add(&result.items, line + 5);
+        } else if (starts(line, "at ")) {
+            result.at = line + 3;
+        }
+        result.failed |= !strcmp(line, "failed");
+        result.warned |= !strcmp(line, "warned");
+        result.done |= !strcmp(line, "done");
+    }
+    return result;
+}
+
+/* Runs the app without a window. Its exit status doesn't say whether that
+ * worked: it may quit by itself, or return something else from main. */
+static void use_tool(const struct run_args *args, const char *app) {
     const char *picture = args->picture && *args->picture
                               ? args->picture
                               : fmt("%s.png", app_name());
+    const char *report = in_root(fmt(".build/result.%d.new", getpid()));
+    /* Beside it and then moved there, so that an old one isn't taken for the
+     * new. Anything else, such as a pipe, is written to directly. */
+    bool shot = project.tool == TOOL_SHOT;
+    bool replace = shot && (!exists(picture) || is_file(picture));
+    const char *out = !shot     ? "/dev/null"
+                      : replace ? fmt("%s.%d.new", picture, getpid())
+                                : picture;
     struct list command = { 0 };
 
-    setenv("SWAN_SHOT", picture, 1);
-    set_or_keep("SWAN_SHOT_SIZE", args->size);
-    set_or_keep("SWAN_SHOT_INPUT", args->input);
+    if (project.tool != TOOL_SHOT) {
+        shorten_reports();
+    }
+    write_file(report, "");
+    temp_add(report);
+    if (replace) {
+        temp_add(out);
+    }
+    setenv("SWAN_SHOT", out, 1);
+    setenv("SWAN_SHOT_RESULT", report, 1);
+    if (*args->input) {
+        setenv("SWAN_SHOT_INPUT", args->input, 1);
+    }
     add(&command, app);
     add_list(&command, &args->app);
-    int status = run(&command, RUN_SHOWN, NULL);
+    int status = run(&command, shot ? RUN_SHOWN : RUN_ASIDE, NULL);
+    struct result result = read_result(report);
+    const char *when = result.at ? fmt("at %s", result.at) : "at its start";
+
     if (status > 128) {
-        error("the app crashed: %s", strsignal(status - 128));
+        error("the app crashed %s: %s", when, strsignal(status - 128));
+    } else if (!result.done && !result.failed && !status) {
+        error("the app quit %s, so there is nothing to show", when);
+    } else if (!result.done && !result.failed) {
+        error("the app failed %s", when);
+    } else if (result.done && status) {
+        error("the app ended with status %d", status);
     }
-    if (status) {
-        quit(status);
+    if (!result.done || status) {
+        if (replace && exists(picture)) {
+            say("%s is from an earlier run", picture);
+        }
+        quit(status ? status : 1);
     }
-    if (file_size(picture) <= 0) {
-        die("the app didn't write %s", picture);
+    if (project.tool == TOOL_INSPECT) {
+        for (int i = 0; i < result.items.count; i++) {
+            printf("%s\n", result.items.at[i]);
+        }
+    } else if (project.tool == TOOL_CHECK && result.warned) {
+        quit(1);
+    } else if (shot) {
+        if (replace && file_size(out) <= 0) {
+            die("the app didn't write %s", picture);
+        }
+        if (replace) {
+            move_file(out, picture);
+            temp_done(out);
+        }
+        say("wrote %s", picture);
     }
-    say("wrote %s", picture);
 }
 
 void cmd_run(const struct list *args) {
     struct run_args run = parse_run_args(args);
-    bool shot = !strcmp(project.command, "shot");
     /* Sanitizers are most of the time that a compile takes, and with --watch
      * you wait for each one. */
     bool sanitize =
         run.sanitize ? !strcmp(run.sanitize, "--sanitize") : !run.watch;
-    enum mode mode = shot       ? MODE_RELEASE
-                     : sanitize ? MODE_DEBUG
-                                : MODE_PLAIN_DEBUG;
+    enum mode mode = project.tool == TOOL_SHOT ? MODE_RELEASE
+                     : sanitize                ? MODE_DEBUG
+                                               : MODE_PLAIN_DEBUG;
 
     find_root();
     collect_sources(&run.files);
-    resolve_lib(false);
-    if (shot) {
-        check_shot(&run);
+    resolve_lib(project.tool == TOOL_INSPECT || project.tool == TOOL_CHECK);
+    if (project.tool) {
+        check_tool(&run);
     }
     if (run.watch) {
         watch_open(); /* before the build, to notice what is saved during it */
@@ -137,17 +248,12 @@ void cmd_run(const struct list *args) {
     if (!hot && !compile(mode, app, NULL)) {
         quit(1);
     }
-    if (shot) {
-        take_picture(&run, app);
+    if (project.tool) {
+        use_tool(&run, app);
         return;
     }
-    /* Keep the fault location and call stack without a full register dump.
-     * Explicit sanitizer settings and SWAN_DEBUG=1 retain full diagnostics. */
-    const char *debug = getenv("SWAN_DEBUG"), *asan = getenv("ASAN_OPTIONS");
-    if (mode == MODE_DEBUG && !(debug && !strcmp(debug, "1")) &&
-        !(asan && *asan)) {
-        setenv("ASAN_OPTIONS",
-               "dump_registers=0:stack_trace_format='  #%n %F %L'", 1);
+    if (mode == MODE_DEBUG) {
+        shorten_reports();
     }
     if (run.watch) {
         watch(mode, hot, &run.app);

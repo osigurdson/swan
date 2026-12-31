@@ -12,7 +12,7 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
   the frame tree, `layout.c` does flex layout over a flat node array (no drawing), `themes.c` holds
   the themes, `palette.c` reads and writes Omarchy's `colors.toml`, `system-theme.c` follows the
   desktop's theme, `canvas.c` and
-  `tiny-font.c` draw pixels and glyphs, `shot.c` makes headless PNGs. `surface.c` puts drawings on
+  `tiny-font.c` draw pixels and glyphs, `shot.c` runs an app without a window, for `swan agent`, and `shot-controls.c` tells it what each control is. `surface.c` puts drawings on
   Wayland surfaces of their own, below the window and seen through holes in it; only apps with
   shaders link it. `desktop.c` has the workspaces and the active window's title, for apps that ask.
 - `src/system/`: optional Linux metrics under `sw_sys_*`. One public function per source file, so
@@ -66,7 +66,8 @@ make test-volume   # if you touched the volume; needs pipewire-pulse and bwrap
 make format        # clang-format (make format-check only reports)
 make ci            # what GitHub runs, for the last commit, on its Ubuntu; needs podman or docker
 make golden        # rewrite golden images, only after a deliberate visual change
-cd examples && ../cli/swan shot blink  # writes blink.png without Wayland; see --help for sizes and input
+cd examples && ../cli/swan agent check search --type cal --expect button:Calgary  # or inspect, to list what is shown
+cd examples && ../cli/swan agent shot blink  # writes blink.png without Wayland; see --help for sizes and input
 cd examples && ../cli/swan run blink   # SWAN_DEBUG=1 logs each frame
 ```
 

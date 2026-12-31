@@ -18,6 +18,7 @@ static const char USAGE[] =
     "  swan [command]\n"
     "\n"
     "Available Commands:\n"
+    "  agent       Picture, list or check what an app shows, without a window\n"
     "  build       Compile one app or every app in the project\n"
     "  doctor      Check build tools and dependencies\n"
     "  help        Show help for a command\n"
@@ -25,7 +26,6 @@ static const char USAGE[] =
     "  install     Add, update, remove and list apps in ~/.local/bin\n"
     "  path        Print the directory containing the active headers\n"
     "  run         Build and run an app\n"
-    "  shot        Save a PNG without opening a window\n"
     "  version     Show CLI and library versions\n"
     "\n"
     "Flags:\n"
@@ -33,6 +33,17 @@ static const char USAGE[] =
     "  -V, --version   Show CLI and library versions\n"
     "\n"
     "Use \"swan [command] --help\" for more information about a command.\n";
+
+#define INPUT_FLAGS                                                            \
+    "      --type TEXT      Type. Input is done in the order given\n"            \
+    "      --key NAME       Press a key, such as enter or ctrl+z\n"              \
+    "      --click WHERE    Click on some text or at a place, such as 40,120\n"  \
+    "      --hover WHERE    Move the mouse there\n"                              \
+    "      --size WxH       Set the window size, such as 760x440\n"              \
+    "      --theme NAME     Use a theme, such as light\n"                        \
+    "      --scale N        Draw N pixels for each logical one, from 1 to 8\n"   \
+    "      --ticks N        Run the app's timers N times first\n"                \
+    "      --time SECONDS   Show it after that long, with its steps done"
 
 /* Help is independent of the project, installed versions and build tools. */
 static const struct help {
@@ -50,7 +61,8 @@ static const struct help {
       "  swan init myapp --project\n"
       "  swan init myapp --project --gpu\n"
       "  swan init --update",
-      "      --example NAME   Start with a bundled example\n"
+      "      --example NAME   Start with a bundled example: form, list, search,\n"
+      "                       dashboard, monitor, cpu, battery or blink\n"
       "      --gpu            Include the shader build files with --project\n"
       "      --no-agents      Skip creating AGENTS.md\n"
       "      --no-git         Skip Git setup with --project\n"
@@ -69,24 +81,54 @@ static const struct help {
       "                       build faster\n"
       "  -o NAME              Set the executable name\n"
       "  -w, --watch          Hot reload with fresh state, otherwise restart" },
-    { "shot",
-      "Render an app to NAME.png in the current directory without Wayland.\n"
-      "Omit NAME for a single app. It warns about anything too big for its place.\n"
-      "Set SWAN_SHOT_SCALE for higher resolution\n"
-      "SWAN_SHOT_TICKS to run its timers several times before drawing, or\n"
-      "SWAN_SHOT_TIME to show it after that many seconds.",
+    { "agent",
+      "See and test what an app shows, without Wayland or a window. For coding\n"
+      "agents, and as good for scripts and CI.\n"
+      "\n"
+      "  check       Do some input and check what is shown. Fails if it is wrong,\n"
+      "              or if something doesn't fit\n"
+      "  inspect     List the controls and texts, with their state and place\n"
+      "  shot        Save a PNG",
+      " <check|inspect|shot> [NAME] [flags]",
+      "  swan agent inspect search --type cal\n"
+      "  swan agent check search --type cal --key enter --expect label:Calgary\n"
+      "  swan agent shot search --type cal",
+      "" },
+    { "agent check",
+      "Use an app and check what it shows. Everything is done in the order given.\n"
+      "It also fails if something doesn't fit, at the start, at each check and at the\n"
+      "end, and for what the sanitizers find. It prints nothing if all is well.\n"
+      "\n"
+      "TEXT is what a control or label says, all of it. A role before it, as in\n"
+      "button:OK, asks for that kind; inspect prints them. WHERE is a TEXT or a\n"
+      "place in logical pixels, such as 40,120.",
       " [NAME] [more.c...] [flags] [-- app args...]",
-      "  swan shot monitor\n"
-      "  swan shot bar -o preview.png\n"
-      "  swan shot search --size 600x400 --click Banff\n"
-      "  swan shot search --type cal --key enter\n"
-      "  SWAN_SHOT_SCALE=2 SWAN_SHOT_TICKS=10 swan shot cpu",
+      "  swan agent check\n"
+      "  swan agent check search --type cal --expect button:Calgary \\\n"
+      "      --absent button:Banff --key enter --expect label:Calgary",
+      "      --expect TEXT    This is in sight\n"
+      "      --absent TEXT    This isn't there, nor scrolled out of sight\n"
+      "      --expect-enabled TEXT\n"
+      "                       This is in sight, and not disabled\n"
+      INPUT_FLAGS },
+    { "agent inspect",
+      "List the controls and texts that an app shows, a line for each: its role,\n"
+      "what it says, its state, x,y and size in logical pixels, and the line of the\n"
+      "app that made it. Input is done first.",
+      " [NAME] [more.c...] [flags] [-- app args...]",
+      "  swan agent inspect search\n"
+      "  swan agent inspect search --type cal --key enter",
+      INPUT_FLAGS },
+    { "agent shot",
+      "Render an app to NAME.png in the current directory. Omit NAME for a single\n"
+      "app. Input is done first. It warns about anything too big for its place.",
+      " [NAME] [more.c...] [flags] [-- app args...]",
+      "  swan agent shot monitor\n"
+      "  swan agent shot bar -o preview.png\n"
+      "  swan agent shot search --size 600x400 --theme light --click Banff\n"
+      "  swan agent shot cpu --scale 2 --ticks 10",
       "  -o FILE              Set the output PNG path\n"
-      "      --size WxH       Set the window size, such as 760x440\n"
-      "      --type TEXT      Type first. Input flags are done in the order given\n"
-      "      --key NAME       Press a key first, such as enter or ctrl+z\n"
-      "      --click WHERE    Click first, on some text or at a place, such as 40,120\n"
-      "      --hover WHERE    Move the mouse there first" },
+      INPUT_FLAGS },
     { "build",
       "Build a release executable next to its source. With no NAME, build\n"
       "every app in the project. Additional .c files link into the named app.",
@@ -228,8 +270,29 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (!strcmp(command, "help")) {
-        help(asks ? "help" : first);
+        help(asks ? "help" : argc > 3 ? fmt("%s %s", first, argv[3]) : first);
         return 0;
+    }
+    if (!strcmp(command, "shot")) {
+        die("swan shot is now swan agent shot, with the same flags");
+    }
+    if (!strcmp(command, "agent")) {
+        if (asks || !*first) {
+            help(command);
+            return 0;
+        }
+        project.tool = !strcmp(first, "shot")      ? TOOL_SHOT
+                       : !strcmp(first, "inspect") ? TOOL_INSPECT
+                       : !strcmp(first, "check")   ? TOOL_CHECK
+                                                   : TOOL_NONE;
+        if (!project.tool) {
+            die("unknown command: agent %s (see: swan help agent)", first);
+        }
+        project.command = fmt("agent %s", first);
+        args = (struct list){ 0 };
+        for (int i = 3; i < argc; i++) {
+            add(&args, argv[i]);
+        }
     }
     /* Commands without an option parser must also honour help before doing
      * work. */
@@ -243,7 +306,7 @@ int main(int argc, char **argv) {
     signals_open();
     if (!strcmp(command, "init")) {
         cmd_init(&args);
-    } else if (!strcmp(command, "run") || !strcmp(command, "shot")) {
+    } else if (!strcmp(command, "run") || project.tool) {
         cmd_run(&args);
     } else if (!strcmp(command, "build")) {
         cmd_build(&args);

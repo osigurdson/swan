@@ -225,21 +225,163 @@ static bool act_key(struct actor *a, const char *keys) {
     return true;
 }
 
+/* What swan agent reads afterwards: a line for each thing, "done" last. An app
+ * can end at any moment, so each is in the file before the next. */
+static FILE *result_open(void) {
+    const char *path = getenv("SWAN_SHOT_RESULT");
+
+    return path && *path ? fopen(path, "ae") : NULL;
+}
+
+static void result_line(const char *kind, const char *text) {
+    FILE *f = result_open();
+
+    if (f) {
+        fprintf(f, "%s%s%s\n", kind, *text ? " " : "", text);
+        fclose(f);
+    }
+}
+
+/* "button:OK" is an OK with that role. Before the colon has to be a role, as
+ * "12:34" is only text. */
+struct want {
+    int role; /* the length of the role at where, or 0 */
+    const char *where, *text;
+};
+
+static struct want read_want(const char *where) {
+    static const char *const roles[] = {
+        "button", "checkbox", "collapse", "custom", "div",   "input",
+        "label",  "pad",      "radio",    "range",  "space", "stepper",
+        "tab",    "text",     "textarea", "toggle",
+    };
+    int len = (int)strcspn(where, ":");
+
+    for (size_t i = 0; where[len] && i < sizeof roles / sizeof *roles; i++)
+        if ((int)strlen(roles[i]) == len && !strncmp(where, roles[i], len))
+            return (struct want){ len, where, where + len + 1 };
+    return (struct want){ 0, where, where };
+}
+
+/* The best item with this text: in sight and enabled, if there is one. */
+struct search {
+    struct want want;
+    int rank, other_rank;
+    struct ui_item item;  /* if rank */
+    struct ui_item other; /* if other_rank: with another role */
+};
+
+static bool in_sight_of(const struct ui_item *item) {
+    return item->shown.w > 0 && item->shown.h > 0;
+}
+
+static bool look_at_item(void *data, const struct ui_item *item) {
+    struct search *s = data;
+    const struct want *want = &s->want;
+    int rank = 1 + 2 * in_sight_of(item) + !item->disabled;
+
+    if (strcmp(item->text, want->text) != 0)
+        return false;
+    if (want->role && ((int)strlen(item->role) != want->role ||
+                       strncmp(item->role, want->where, want->role) != 0)) {
+        if (rank > s->other_rank) {
+            s->other_rank = rank;
+            s->other = *item;
+        }
+    } else if (rank > s->rank) {
+        s->rank = rank;
+        s->item = *item;
+    }
+    return false;
+}
+
+static struct search find_item(sw_ui *ui, const char *where) {
+    struct search s = { .want = read_want(where) };
+
+    ui_items(ui, look_at_item, &s);
+    return s;
+}
+
+/* 'button "OK" is at 8,40 (form.c:12)' */
+static void say_place(const struct ui_item *item, const char *is) {
+    fprintf(stderr, "%s \"%.60s\" %s at %d,%d", item->role, item->text, is,
+            item->box.x, item->box.y);
+    if (item->site)
+        fprintf(stderr, " (%s)", item->site);
+}
+
+/* What was expected isn't there: say why, after the step. */
+static void say_missing(sw_ui *ui, const char *step, const struct search *s,
+                        bool enabled) {
+    fprintf(stderr, "swan: %s: ", step);
+    if (s->rank && !in_sight_of(&s->item))
+        say_place(&s->item, "is out of view,");
+    else if (s->rank && enabled)
+        say_place(&s->item, "is disabled,");
+    else if (s->other_rank)
+        say_place(&s->other, "is the only one,");
+    else
+        fprintf(stderr, "nothing says \"%s\"", s->want.text);
+    fprintf(stderr, ", in %d x %d with %s\n", ui->width, ui->height,
+            ui->theme->name ? ui->theme->name : "the desktop's theme");
+}
+
+static bool act_expect(struct actor *a, const char *step, const char *what,
+                       const char *where) {
+    struct search s = find_item(a->ui, where);
+    bool enabled = !strcmp(what, "enabled");
+
+    if (!strcmp(what, "absent")) {
+        if (!s.rank)
+            return true;
+        fprintf(stderr, "swan: %s: ", step);
+        say_place(&s.item, in_sight_of(&s.item) ? "is" : "is out of view, but");
+        fprintf(stderr, ", in %d x %d with %s\n", a->ui->width, a->ui->height,
+                a->ui->theme->name ? a->ui->theme->name
+                                   : "the desktop's theme");
+        return false;
+    }
+    if (s.rank && in_sight_of(&s.item) && !(enabled && s.item.disabled))
+        return true;
+    say_missing(a->ui, step, &s, enabled);
+    return false;
+}
+
+/* The middle of what has this text, or of what has it as its title or with a
+ * role. Without a role, a text comes first, as part of a control has one. */
+static bool find_place(sw_ui *ui, const char *where, bool click, float *x,
+                       float *y) {
+    if (!read_want(where).role && ui_find_text(ui, where, click, x, y))
+        return true;
+    struct search s = find_item(ui, where);
+    if (s.rank && in_sight_of(&s.item) && !(click && s.item.disabled)) {
+        *x = (float)s.item.shown.x + (float)s.item.shown.w / 2;
+        *y = (float)s.item.shown.y + (float)s.item.shown.h / 2;
+        if (!click || ui_widget_at(ui, (int)*x, (int)*y))
+            return true;
+    }
+    fprintf(stderr, "swan: SWAN_SHOT_INPUT: %s says \"%s\"",
+            click ? "nothing to click" : "nothing in sight", where);
+    if (s.rank && !in_sight_of(&s.item)) {
+        fprintf(stderr, "; ");
+        say_place(&s.item, "is out of view,");
+    } else if (s.rank && click && s.item.disabled) {
+        fprintf(stderr, "; ");
+        say_place(&s.item, "is disabled,");
+    }
+    fprintf(stderr, "; or give a place, such as 40,120\n");
+    return false;
+}
+
 /* On "x,y", or on what has this text. */
 static bool act_pointer(struct actor *a, const char *where, bool click) {
     sw_ui *ui = a->ui;
     float x, y;
     int end = 0;
 
-    if (sscanf(where, "%f ,%f%n", &x, &y, &end) != 2 || where[end]) {
-        if (!ui_find_text(ui, where, click, &x, &y)) {
-            fprintf(stderr,
-                    "swan: SWAN_SHOT_INPUT: %s says \"%s\"; or give a place, "
-                    "such as 40,120\n",
-                    click ? "nothing to click" : "nothing in sight", where);
-            return false;
-        }
-    }
+    if ((sscanf(where, "%f ,%f%n", &x, &y, &end) != 2 || where[end]) &&
+        !find_place(ui, where, click, &x, &y))
+        return false;
     ui->pointer_inside = true;
     ui_move(ui, x, y);
     settle_input(a);
@@ -273,6 +415,8 @@ SHOT_OPTIONAL static bool act(sw_ui *ui, struct io_loop *loop, int ticks,
     struct actor *a = &actor;
     bool ok = true;
     char *lines = strdup(script), *rest = lines, *line;
+    char name[160] = "";
+    int step = 0;
 
     if (!lines)
         return false;
@@ -281,6 +425,16 @@ SHOT_OPTIONAL static bool act(sw_ui *ui, struct io_loop *loop, int ticks,
         char *what = strchr(line, ' ');
         if (!*line)
             continue;
+        if (!strcmp(line, "layout")) {
+            ok = ui_report_overflow(ui) == 0;
+            if (!ok && step)
+                fprintf(stderr, "swan: that is after %s\n", name);
+            continue;
+        }
+        /* By their flags. */
+        snprintf(name, sizeof name, "step %d, --%s%s", ++step,
+                 !strncmp(line, "enabled", 7) ? "expect-" : "", line);
+        result_line("at", name);
         if (what)
             *what++ = 0;
         if (what && !strcmp(line, "type")) {
@@ -289,6 +443,10 @@ SHOT_OPTIONAL static bool act(sw_ui *ui, struct io_loop *loop, int ticks,
             ok = act_key(a, what);
         } else if (what && (!strcmp(line, "click") || !strcmp(line, "hover"))) {
             ok = act_pointer(a, what, *line == 'c');
+        } else if (what &&
+                   (!strcmp(line, "expect") || !strcmp(line, "enabled") ||
+                    !strcmp(line, "absent"))) {
+            ok = act_expect(a, name, line, what);
         } else {
             fprintf(stderr,
                     "swan: SWAN_SHOT_INPUT: can't do \"%s\"; each line is type "
@@ -300,11 +458,64 @@ SHOT_OPTIONAL static bool act(sw_ui *ui, struct io_loop *loop, int ticks,
             settle_debounce(a);
     }
     free(lines);
+    if (!ok)
+        result_line("failed", "");
     return ok;
 }
 
+static void write_quoted(FILE *f, const char *text) {
+    enum { MOST = 200 };
+    const char *at = text;
+
+    putc('"', f);
+    while (*at && at - text < MOST) {
+        const char *letter = at;
+        utf8_next(&at);
+        if (*letter == '\n')
+            fputs("\\n", f);
+        else if (*letter == '"' || *letter == '\\')
+            fprintf(f, "\\%c", *letter);
+        else
+            fwrite(letter, 1, (size_t)(at - letter), f);
+    }
+    fputs(*at ? "...\"" : "\"", f);
+}
+
+/* 'item button "OK" disabled 8,40 64x32 form.c:12' */
+static bool write_item(void *data, const struct ui_item *item) {
+    const struct rect *box = &item->box, *shown = &item->shown;
+    FILE *f = data;
+
+    fprintf(f, "item %s ", item->role);
+    write_quoted(f, item->text);
+    if (*item->state)
+        fprintf(f, " %s", item->state);
+    if (item->disabled)
+        fputs(" disabled", f);
+    if (item->focused)
+        fputs(" focused", f);
+    if (!in_sight_of(item))
+        fputs(" out-of-view", f);
+    else if (shown->w < box->w || shown->h < box->h)
+        fputs(" clipped", f);
+    fprintf(f, " %d,%d %dx%d", box->x, box->y, box->w, box->h);
+    if (item->site)
+        fprintf(f, " %s", item->site);
+    putc('\n', f);
+    return false;
+}
+
 SHOT_OPTIONAL static void report(sw_ui *ui) {
-    ui_report_overflow(ui);
+    int warnings = ui_report_overflow(ui);
+    FILE *f = result_open();
+
+    if (!f)
+        return;
+    ui_items(ui, write_item, f);
+    if (warnings)
+        fputs("warned\n", f);
+    fputs("done\n", f);
+    fclose(f);
 }
 
 const struct shot_tools sw__shot_tools = { act, report };
@@ -314,7 +525,7 @@ bool sw__shot(sw_ui *ui, struct io_loop *loop, const char *path,
     const char *input = getenv("SWAN_SHOT_INPUT");
     if (input && *input && !tools) {
         fprintf(stderr,
-                "swan: SWAN_SHOT_INPUT needs a debug build, or swan shot\n");
+                "swan: SWAN_SHOT_INPUT needs a debug build, or swan agent\n");
         return false;
     }
     int scale = shot_option("SWAN_SHOT_SCALE", 8);

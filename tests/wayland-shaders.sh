@@ -1,6 +1,6 @@
 #!/bin/sh
 # Optional live test. Start a private GPU-backed compositor, then compare two
-# simultaneous child surfaces with the same app rendered by swan shot.
+# simultaneous child surfaces with the same app rendered by swan agent shot.
 set -eu
 root=$PWD
 dir=$(mktemp -d)

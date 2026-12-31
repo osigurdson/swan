@@ -199,8 +199,9 @@ int run_with(const struct list *args, const char *input, enum run how,
              char **output) {
     int out[2] = { -1, -1 }, in[2] = { -1, -1 };
     struct text text = { 0 };
+    bool kept = how == RUN_BOTH || how == RUN_OUTPUT;
 
-    if ((how != RUN_SHOWN && pipe2(out, O_CLOEXEC) < 0) ||
+    if ((kept && pipe2(out, O_CLOEXEC) < 0) ||
         (input && pipe2(in, O_CLOEXEC) < 0)) {
         die("can't make a pipe: %s", strerror(errno));
     }
@@ -217,26 +218,28 @@ int run_with(const struct list *args, const char *input, enum run how,
     }
     /* One that is shown may read from the terminal, which only the group in
      * front can. Set on both sides, as either can be first. */
-    if (how != RUN_SHOWN) {
+    if (kept) {
         setpgid(child, 0);
     }
     if (!child) {
         if (input) {
             dup2(in[0], STDIN_FILENO);
         }
-        if (how != RUN_SHOWN) {
+        if (kept) {
             dup2(out[1], STDOUT_FILENO);
             int null = open("/dev/null", O_WRONLY | O_CLOEXEC);
             dup2(how == RUN_BOTH ? out[1] : null, STDERR_FILENO);
+        } else if (how == RUN_ASIDE) {
+            dup2(STDERR_FILENO, STDOUT_FILENO);
         }
         execute(args);
     }
-    running_group = how != RUN_SHOWN;
+    running_group = kept;
     running = child;
     if (input) {
         close(in[0]);
     }
-    if (how != RUN_SHOWN) {
+    if (kept) {
         close(out[1]);
         fcntl(out[0], F_SETFL, O_NONBLOCK);
     }

@@ -102,7 +102,7 @@ Both directories build against this checkout through `.swan-local`:
 Needs `wayland-client`, `xkbcommon`, `wayland-protocols` and `wayland-scanner`. liburing is included.
 
 Apps need io_uring: Linux 5.11 or later, and not blocked by the `kernel.io_uring_disabled` sysctl or a
-container's seccomp profile. `swan shot` works without it.
+container's seccomp profile. `swan agent shot` works without it.
 
 ```sh
 make            # .build/libswan.a and compile_commands.json
@@ -117,7 +117,7 @@ make package    # the release archive and SHA256SUMS in .build/release/
 make install    # the swan command and this version: ~/.local, or /usr/local as root; compiles what apps share
 make golden     # rewrite golden images after a deliberate visual change
 make format     # clang-format; format-check only reports
-make gallery    # refresh the screenshots with swan shot (needs libpulse-simple and ImageMagick)
+make gallery    # refresh the screenshots with swan agent shot (needs libpulse-simple and ImageMagick)
 ```
 
 The `swan` command is C as well, in `cli/`. `cli/swan` compiles it when it has changed, and runs it.

@@ -3,7 +3,7 @@
 Start with [counter.c](counter.c). Each file contains one complete app and uses
 only the public Swan header and system headers. From this directory run
 `../cli/swan run counter --watch` to see edits as you save them, or
-`../cli/swan shot counter` to write a PNG without opening a window.
+`../cli/swan agent shot counter` to write a PNG without opening a window.
 
 | Example | What to try |
 | --- | --- |
@@ -14,6 +14,8 @@ only the public Swan header and system headers. From this directory run
 | [departures](departures.c) | Watch a route. Its key keeps the selection with the route as rows move. |
 | [swatches](swatches.c) | Switch themes and compare six colour roles. |
 | [search](search.c) | Type in a field, filter towns and press Enter to select a result. |
+| [form](form.c) | Save too early to see the errors, then fill it in with Tab and Enter. |
+| [list](list.c) | Add, tick, remove and filter tasks, in a list that scrolls. |
 | [cpu](cpu.c) | Plot a rolling history from Linux CPU counters. |
 | [packing](packing.c) | Keep a trip list in a fixed header and footer while scrolling the middle. |
 | [controls](controls.c) | Drag a range, and build your own controls with `sw_s.pointer`: dragging, the wheel and every button. |

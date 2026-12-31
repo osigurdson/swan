@@ -563,11 +563,11 @@ temperature, large and in the middle. `h_full` makes the div as tall as the wind
 
 #step("window-tiny", 2)
 
-You don't have to resize a window to check all this. `swan shot` takes a picture at any size, and warns
+You don't have to resize a window to check all this. `swan agent shot` takes a picture at any size, and warns
 about what doesn't fit, with the line that drew it:
 
 ```console
-$ swan shot weather --size 300x200
+$ swan agent shot weather --size 300x200
 swan: weather.c:31: "Tomorrow" is 24 px past the right of the window
 ```
 
@@ -575,7 +575,16 @@ It can also use the app first. `--type`, `--key`, `--click` and `--hover` are do
 the order you give them:
 
 ```console
-$ swan shot search --type cal --key enter --click Calgary
+$ swan agent shot search --type cal --key enter --click Calgary
+```
+
+Two more commands need no eyes. `swan agent inspect` lists what is shown, and `swan agent check` fails if
+something isn't as you say, or doesn't fit. In front of a text you can say what it has to be, here a button and then
+a label:
+
+```console
+$ swan agent inspect search --type cal
+$ swan agent check search --type cal --expect button:Calgary --key enter --expect label:Calgary
 ```
 
 A click finds the first button or other control with that text, or give it a place in the window, such as
@@ -1496,7 +1505,7 @@ kernel.io_uring_disabled = 0
 ```
 
 0 means that every program may use it, 1 that only some may, and 2 that none may. Kernels before 6.6
-don't have this setting. `swan shot` works without io\_uring. It runs the timers but no reads, so
+don't have this setting. `swan agent shot` works without io\_uring. It runs the timers but no reads, so
 `ping.c` would show "Waiting...".
 
 There is nothing to install. The code that talks to the ring is `src/core/io.c`, and the parts of the
@@ -2902,11 +2911,11 @@ x86\_64. `ldd ./helloswan` lists the libraries that an app is linked to.
 
 `swan init` writes a file called `AGENTS.md` into the folder. Coding agents read a file by
 that name for instructions about a project. Swan's version tells an agent what `swan.h` does not:
-how to build an app and check its result, such as rendering it with `swan shot` and looking at the
+how to build an app and check its result, such as rendering it with `swan agent shot` and looking at the
 PNG, and the conventions it would otherwise guess at.
 
 There are two versions. A folder made with `swan init` gets one that uses `swan run`,
-`swan build` and `swan shot`. A `--project` folder gets one that uses `make`,
+`swan build` and `swan agent`. A `--project` folder gets one that uses `make`,
 `NAME_SOURCES` and `SWAN_SHOT`, to match how that folder builds.
 
 == Why agents do well with swan
@@ -2916,7 +2925,7 @@ There are two versions. A folder made with `swan init` gets one that uses `swan 
 - *Names it already knows.* Layout follows Tailwind and color follows DaisyUI, which
   agents have seen a great deal of. Names such as `sw_s.items.center`, `sw_s.gap(2)`
   and `sw_s.bg.base_200` mean what an agent expects them to mean.
-- *It can see its work.* `swan shot` renders an app to a PNG without opening a
+- *It can check its work.* `swan agent check` says whether the app does what it should, and `swan agent shot` renders an app to a PNG without opening a
   window, at any size and after any input, so an agent can look at what it built and fix clipping or
   alignment before it hands the
   app back. In a `--project` folder, `make DEBUG=1` and then
