@@ -17,9 +17,9 @@
 
 You only need to know a little C, and it is easy to get started. Download the swan cli and build your first app in 30 seconds.
 
-[![Four pages of the Swan book, with code beside the window it makes](docs/gallery/book.png)](docs/book.pdf)
+[![Four pages of the Swan book, with code beside the window it makes](docs/gallery/book.png)](https://osigurdson.github.io/swan/book.pdf)
 
-**[Read the Swan book](docs/book.pdf)** (PDF). It starts with your first window and goes one
+**[Read the Swan book](https://osigurdson.github.io/swan/book.pdf)** (PDF). It starts with your first window and goes one
 small step at a time, with a picture of what each step makes. It covers layout, themes,
 controls, reading the system, drawing with shaders and installing your finished app.
 

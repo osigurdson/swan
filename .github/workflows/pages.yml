@@ -1,40 +1,72 @@
 name: Pages
 
-# Publishes the releases page and install.sh at https://osigurdson.github.io/swan/.
+# Builds the book, and publishes it with the releases page and install.sh at
+# https://osigurdson.github.io/swan/. For a pull request it only builds: the PDF is
+# at the bottom of the run's page, under Artifacts.
 # Needs Settings > Pages > Source set to "GitHub Actions".
 on:
   push:
     branches: [main]
-    paths: [site/**, install.sh, .github/workflows/pages.yml]
+    paths: [site/**, install.sh, docs/**, examples/**, .github/workflows/pages.yml]
+  pull_request:
+    paths: [site/**, install.sh, docs/**, examples/**, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-24.04
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install Typst
+        env:
+          VERSION: 0.15.1
+          SHA256: a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c
+        run: |
+          name=typst-x86_64-unknown-linux-musl
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/typst.tar.xz" \
+            "https://github.com/typst/typst/releases/download/v$VERSION/$name.tar.xz"
+          echo "$SHA256  $RUNNER_TEMP/typst.tar.xz" | sha256sum -c
+          tar -xJf "$RUNNER_TEMP/typst.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$name" >>"$GITHUB_PATH"
+
+      - name: Build the book
+        run: make book
 
       - name: Assemble the site
         run: |
           mkdir _site
           cp -R site/. _site/
           cp install.sh _site/install.sh
+          cp .build/book.pdf _site/book.pdf
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swan-book
+          path: _site/book.pdf
 
       - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
         with:
           path: _site
 
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4

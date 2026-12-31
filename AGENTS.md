@@ -64,6 +64,7 @@ make wayland-tasks # if you touched sw_task, sw_io or sw_s.debounce; needs sway
 make wayland-dock  # if you touched sw_dock or opening windows; needs sway and grim
 make wayland-max-size  # if you touched max_width or window sizes; needs slangc, Vulkan and sway
 make test-volume   # if you touched the volume; needs pipewire-pulse and bwrap
+make book          # the book, as .build/book.pdf; needs typst
 make format        # clang-format (make format-check only reports)
 make ci            # what GitHub runs, for the last commit, on its Ubuntu; needs podman or docker
 make golden        # rewrite golden images, only after a deliberate visual change
@@ -120,6 +121,8 @@ than here. If it says that it doesn't know something in the workflow, teach `too
   leaves it alone); an empty `sw_div` has `{ }`, not `;`; and a chain of `? :` that drifts to the
   right becomes an `if`. Put `/* clang-format off */` and `on`, with nothing else in the comment,
   around shaders. The book's `docs/tutorial/steps/` are wrapped by hand.
+- The book's PDF isn't in git: GitHub builds it from `docs/` and publishes it when that lands on main. Its
+  screenshots are, so if a change alters one, run `python3 docs/figures.py NAME` and commit it.
 - Keep release binaries small. Check the size of anything that adds weight; the README gives the
   expected size of an optimised example.
 
