@@ -58,7 +58,7 @@ struct io_op {
 
     /* Listeners borrow a context distinct from io->state. */
     void *source;
-    void (*release)(void *);
+    void (*volatile release)(void *);
 
     bool (*fn)(sw_io *io, void *state);
     bool (*read_fn)(sw_io *io, void *state, ptrdiff_t n);
@@ -282,7 +282,7 @@ static bool op_in_flight(const struct io_op *op) {
             !atomic_load_explicit(&op->work->finished, memory_order_acquire));
 }
 
-static void work_cancel(struct io_op *op) {
+static void op_cancel_work(struct io_op *op) {
     if (!op->work)
         return;
     atomic_store_explicit(&op->work->cancelled, true, memory_order_relaxed);
@@ -311,7 +311,7 @@ static bool op_cancel(struct io_loop *loop, struct io_op *op) {
     if (op->running)
         return true; /* freed when its callback returns */
     if (op->stage == OP_WORKING) {
-        work_cancel(op);
+        op_cancel_work(op);
         loop->work_join(op->work);
     }
     while (op_in_flight(op) || op->cancelling) {
@@ -406,7 +406,7 @@ void io_retire(sw_io *io) {
     for (struct io_op *op = loop->ops; op; op = op->next) {
         if (op->io == io) {
             op->cancelled = true;
-            work_cancel(op);
+            op_cancel_work(op);
             if (!op->running)
                 op_detach(op);
         }
@@ -469,7 +469,7 @@ void io_loop_close(struct io_loop *loop) {
         loop->keep_close(loop, NULL);
     /* Tell all of them to stop before waiting for the first. */
     for (struct io_op *op = loop->ops; op; op = op->next)
-        work_cancel(op);
+        op_cancel_work(op);
     while (loop->ops && op_cancel(loop, loop->ops)) {
     }
     scope_reap(loop);

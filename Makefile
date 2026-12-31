@@ -175,13 +175,15 @@ gallery:
 	@mkdir -p $(BUILD)/gallery docs/gallery
 	@set -e; unset SWAN_THEME SWAN_SHOT_SCALE SWAN_SHOT_TICKS SWAN_SHOT_SIZE SWAN_SHOT_INPUT XDG_STATE_HOME; \
 	export HOME=$(abspath $(BUILD))/gallery; \
-	for src in examples/departures examples/swatches examples/packing showcase/daw showcase/editor; do \
+	for src in examples/departures examples/swatches examples/packing showcase/daw showcase/editor showcase/swan-themes; do \
 		name=$${src##*/}; png=$(abspath $(BUILD))/gallery/$$name.png; \
 		if [ "$$name" = editor ]; then \
 			(cd showcase && $(CURDIR)/$(SWAN_CLI) build editor && HOME=$(CURDIR) SWAN_SHOT="$$png" ./editor ../cli/templates/starter.c); \
 			magick "$$png" -strip "docs/gallery/$$name.png"; continue; \
 		fi; \
-		(cd "$${src%/*}" && $(CURDIR)/$(SWAN_CLI) agent shot "$$name" -o "$$png"); \
+		state=; \
+		if [ "$$name" = swan-themes ]; then state="--key end --key up --key left --wait 0.7 --scale 2"; fi; \
+		(cd "$${src%/*}" && $(CURDIR)/$(SWAN_CLI) agent shot "$$name" $$state -o "$$png"); \
 		magick "$$png" -strip "docs/gallery/$$name.png"; \
 	done
 
@@ -361,6 +363,12 @@ check-gc: dist
 	@echo "check: the book's API reference has all that the public headers have"
 	@$(PYTHON) tests/header-docs.py $(SWAN_CLI) $(PUBLIC_HEADERS)
 	@echo "check: swan agent docs has all that the public headers have"
+	@# See io.h. The two of stb_image are only for apps with pictures, or that set the brightness.
+	@found=$$(objdump -r -j .data.rel.ro.local $(AMALGAMATION_O) 2>/dev/null | \
+		awk '$$3 ~ /^\.text\./ && $$3 !~ /^\.text\.stbi_/ {print $$3}' | paste -sd ' ' -); \
+	if [ -n "$$found" ]; then \
+		echo "check: the compiler put these in one table, so apps link all or none: $$found"; exit 1; \
+	fi
 	@set -e; for e in blink battery monitor waveform; do \
 		source=examples/$$e.c; expected=; \
 		case $$e in \
@@ -454,7 +462,7 @@ $(TEST_BIN)/shot-test: $(SHOT_SOURCES) $(HEADERS) $(PROTOCOL_HEADERS) $(PROTOCOL
 # Pictures: what they look like, broken ones, and the thread that reads them.
 # It includes img.c, and gives up on an SVG sooner. Its own pictures are embedded from the root of the project.
 IMG_TEST_SOURCES := tests/img-test.c tests/golden.c $(filter-out src/core/img.c,$(SOURCES)) $(COMPONENTS) $(FONT_SOURCE)
-$(TEST_BIN)/img-test: $(IMG_TEST_SOURCES) src/core/img.c tests/picture.svg $(HEADERS) tests/golden.h $(PROTOCOL_HEADERS) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o | $(TEST_BIN)
+$(TEST_BIN)/img-test: $(IMG_TEST_SOURCES) src/core/img.c tests/picture.svg docs/gallery/swatches.png $(HEADERS) tests/golden.h $(PROTOCOL_HEADERS) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o | $(TEST_BIN)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) '-DSVG_MOST_WORK=(20 << 20)' -Iinclude -Isrc/core -I$(GEN) -I$(STB) $(URING_CFLAGS) $(WAYLAND_CFLAGS) \
 		-o $@ $(IMG_TEST_SOURCES) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o $(WAYLAND_LIBS) -lm -pthread
 
