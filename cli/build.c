@@ -284,7 +284,7 @@ static const char *shader_runtime(const char *kind, const struct list *flags,
 /* Turns SW_SHADER blocks into C, and adds what builds them. Only shader apps
  * compile the Vulkan runtime. The scanner can find that every marker was inside
  * a comment, and make an empty file. */
-static bool add_shaders(struct list *args, struct list *libs, const char *kind,
+static bool add_shaders(struct list *args, const char *kind,
                         const struct list *flags, const struct list *includes,
                         const char *generated) {
     const char *lib = project.lib ? project.lib : "";
@@ -309,7 +309,6 @@ static bool add_shaders(struct list *args, struct list *libs, const char *kind,
         add_each(args, "-DSWAN_SHADER_RUNTIME_OBJECT", runtime, NULL);
     }
     add_each(args, fmt("-I%s/templates", lib), generated, NULL);
-    add(libs, "-lvulkan");
     return true;
 }
 
@@ -438,9 +437,9 @@ static bool compile_with(enum mode mode, const char *out, const char *hot,
     for (int i = 0; i < project.sources.count; i++) {
         shaders = shaders || file_has(project.sources.at[i], "SW_SHADER");
     }
-    if (shaders && !add_shaders(&inputs, &libs,
-                                fmt("%s-%s", modes[mode], hot ? "hot" : "exe"),
-                                &flags, &includes, generated)) {
+    if (shaders &&
+        !add_shaders(&inputs, fmt("%s-%s", modes[mode], hot ? "hot" : "exe"),
+                     &flags, &includes, generated)) {
         return false;
     }
 

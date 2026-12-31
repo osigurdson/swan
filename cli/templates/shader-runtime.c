@@ -1,12 +1,112 @@
 /* Draws shaders with Vulkan. Each app or hot module owns one compute queue,
- * submitted from Swan's UI thread. */
+ * submitted from Swan's UI thread. Vulkan is loaded for the first shader that
+ * is drawn. Without it the app runs all the same, and shaders draw nothing. */
 #include "shader-runtime.h"
+#include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #define VK_USE_PLATFORM_WAYLAND_KHR
+#define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
+
+/* The functions of libvulkan used here, each a pointer of the same name. */
+// clang-format off
+#define VULKAN(X) \
+    X(vkAcquireNextImageKHR) \
+    X(vkAllocateCommandBuffers) \
+    X(vkAllocateDescriptorSets) \
+    X(vkAllocateMemory) \
+    X(vkBeginCommandBuffer) \
+    X(vkBindBufferMemory) \
+    X(vkCmdBindDescriptorSets) \
+    X(vkCmdBindPipeline) \
+    X(vkCmdCopyBufferToImage) \
+    X(vkCmdDispatch) \
+    X(vkCmdFillBuffer) \
+    X(vkCmdPipelineBarrier) \
+    X(vkCmdPushConstants) \
+    X(vkCmdUpdateBuffer) \
+    X(vkCreateBuffer) \
+    X(vkCreateCommandPool) \
+    X(vkCreateComputePipelines) \
+    X(vkCreateDescriptorPool) \
+    X(vkCreateDescriptorSetLayout) \
+    X(vkCreateDevice) \
+    X(vkCreateFence) \
+    X(vkCreateImageView) \
+    X(vkCreateInstance) \
+    X(vkCreatePipelineLayout) \
+    X(vkCreateSemaphore) \
+    X(vkCreateShaderModule) \
+    X(vkCreateSwapchainKHR) \
+    X(vkCreateWaylandSurfaceKHR) \
+    X(vkDestroyBuffer) \
+    X(vkDestroyCommandPool) \
+    X(vkDestroyDescriptorPool) \
+    X(vkDestroyDescriptorSetLayout) \
+    X(vkDestroyDevice) \
+    X(vkDestroyFence) \
+    X(vkDestroyImageView) \
+    X(vkDestroyInstance) \
+    X(vkDestroyPipeline) \
+    X(vkDestroyPipelineLayout) \
+    X(vkDestroySemaphore) \
+    X(vkDestroyShaderModule) \
+    X(vkDestroySurfaceKHR) \
+    X(vkDestroySwapchainKHR) \
+    X(vkDeviceWaitIdle) \
+    X(vkEndCommandBuffer) \
+    X(vkEnumeratePhysicalDevices) \
+    X(vkFreeMemory) \
+    X(vkGetBufferMemoryRequirements) \
+    X(vkGetDeviceQueue) \
+    X(vkGetPhysicalDeviceFormatProperties) \
+    X(vkGetPhysicalDeviceMemoryProperties) \
+    X(vkGetPhysicalDeviceProperties) \
+    X(vkGetPhysicalDeviceQueueFamilyProperties) \
+    X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) \
+    X(vkGetPhysicalDeviceSurfaceFormatsKHR) \
+    X(vkGetPhysicalDeviceSurfaceSupportKHR) \
+    X(vkGetPhysicalDeviceWaylandPresentationSupportKHR) \
+    X(vkGetSwapchainImagesKHR) \
+    X(vkMapMemory) \
+    X(vkQueuePresentKHR) \
+    X(vkQueueSubmit) \
+    X(vkResetCommandPool) \
+    X(vkResetFences) \
+    X(vkUnmapMemory) \
+    X(vkUpdateDescriptorSets) \
+    X(vkWaitForFences)
+// clang-format on
+#define VULKAN_POINTER(name) static PFN_##name name;
+VULKAN(VULKAN_POINTER)
+
+static bool load_vulkan(void) {
+#define VULKAN_SYMBOL(name) { #name, &name },
+    static const struct {
+        const char *name;
+        void *to;
+    } symbols[] = { VULKAN(VULKAN_SYMBOL) };
+    static void *library; /* kept, since drivers don't like being unloaded */
+    if (library)
+        return true;
+    void *found = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
+    if (!found)
+        return false;
+    for (size_t i = 0; i < sizeof symbols / sizeof *symbols; i++) {
+        void *symbol = dlsym(found, symbols[i].name);
+        if (!symbol) {
+            dlclose(found);
+            return false;
+        }
+        /* C has no cast from an object to a function. */
+        memcpy(symbols[i].to, &symbol, sizeof symbol);
+    }
+    library = found;
+    return true;
+}
 
 /* On the GPU only: the CPU never reads these. */
 struct shader_buffer {
@@ -87,6 +187,16 @@ static struct {
     size_t capacity;
     uint32_t limit;
 } gpu;
+
+/* Shaders draw nothing from now on. Not in gpu, which is cleared when the
+ * window closes. */
+static bool without_gpu;
+
+static void give_up(const char *why) {
+    if (!without_gpu)
+        fprintf(stderr, "swan: shaders are left out: %s\n", why);
+    without_gpu = true;
+}
 
 static void free_buffer(void) {
     if (gpu.pixels)
@@ -184,7 +294,7 @@ static bool find_queue(uint32_t *family, struct wl_display *display) {
     return gpu.physical != VK_NULL_HANDLE;
 }
 
-static bool init_gpu(struct wl_display *display) {
+static bool init_device(struct wl_display *display) {
     VkApplicationInfo app = {
         .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
         .apiVersion = VK_API_VERSION_1_1,
@@ -211,7 +321,8 @@ static bool init_gpu(struct wl_display *display) {
         instance.enabledExtensionCount = 0;
         result = vkCreateInstance(&instance, NULL, &gpu.instance);
     }
-    VK_CHECK(result);
+    if (result != VK_SUCCESS) /* there may be no driver at all */
+        return false;
     uint32_t family = 0;
     if (!find_queue(&family, display)) {
         if (!display || !find_queue(&family, NULL))
@@ -306,6 +417,21 @@ static bool init_gpu(struct wl_display *display) {
         .pPushConstantRanges = &range,
     };
     VK_CHECK(vkCreatePipelineLayout(d, &info, NULL, &gpu.pipeline_layout));
+    return true;
+}
+
+static bool init_gpu(struct wl_display *display) {
+    if (without_gpu)
+        return false;
+    if (!load_vulkan()) {
+        give_up("there is no libvulkan.so.1");
+        return false;
+    }
+    if (!init_device(display)) {
+        shutdown_gpu();
+        give_up("they need a driver with Vulkan 1.1 compute");
+        return false;
+    }
     return true;
 }
 
@@ -510,6 +636,8 @@ static struct shader_program *program_of(struct shader_code *code) {
 static bool dispatch(const struct shader_frame *frame, const void *data,
                      struct shader_inputs inputs,
                      struct shader_window *window) {
+    if (without_gpu)
+        return false;
     bool pushed = data_fits(frame->code);
     if (pushed && frame->code->data_bytes)
         memcpy(inputs.data, data, frame->code->data_bytes);
@@ -654,8 +782,9 @@ static bool dispatch(const struct shader_frame *frame, const void *data,
     }
     VK_CHECK(vkResetFences(gpu.device, 1, &gpu.fence));
     if (vkQueueSubmit(gpu.queue, 1, &submit, gpu.fence) != VK_SUCCESS) {
-        fprintf(stderr, "swan: Vulkan submission failed\n");
-        exit(EXIT_FAILURE);
+        /* Its fence is never signalled, so don't wait for it again. */
+        give_up("the driver refused one");
+        return false;
     }
     if (window)
         return present_image(window);
@@ -664,12 +793,12 @@ static bool dispatch(const struct shader_frame *frame, const void *data,
 }
 
 static bool presentation_available(struct wl_display *display) {
+    if (without_gpu)
+        return false;
     if (gpu.device)
         return gpu.wsi;
-    if (!init_gpu(display)) {
-        fprintf(stderr, "swan: Vulkan initialization failed\n");
-        exit(EXIT_FAILURE);
-    }
+    if (!init_gpu(display))
+        return false;
     if (!gpu.wsi && gpu.debug)
         fprintf(stderr, "swan: using shader canvas fallback\n");
     return gpu.wsi;
@@ -737,10 +866,9 @@ static void paint_shader(const sw_canvas *canvas, const void *data,
     struct shader_inputs inputs = { w, h, frame.seconds, 0, { 0 } };
     if (!dispatch(&frame, (const unsigned char *)data + sizeof frame, inputs,
                   NULL)) {
-        fprintf(
-            stderr,
-            "swan: shader rendering failed (requires Vulkan 1.1 compute)\n");
-        exit(EXIT_FAILURE);
+        /* What is behind the shader shows instead. */
+        give_up("one couldn't be drawn");
+        return;
     }
     sw_canvas_blit(canvas, gpu.pixels + OUTPUT_AT);
 }
@@ -775,7 +903,7 @@ void sw__draw_shader(sw_ui *ui, struct shader_code *code, float seconds,
         exit(EXIT_FAILURE);
     }
     /* Without f.time every frame is the same, so leave the time out. */
-    bool live = seconds < 0 && code->moves;
+    bool live = seconds < 0 && code->moves && !without_gpu;
     if (seconds < 0)
         seconds = live ? sw_time(ui) : 0;
     struct shader_frame frame = {

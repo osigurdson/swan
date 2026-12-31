@@ -18,8 +18,10 @@ cp "$repo/examples/blink.c" .
 "$repo/cli/swan" init --project --no-git --gpu >out 2>&1 || { cat out; exit 1; }
 
 make CFLAGS=-Werror >out 2>&1 || { cat out; exit 1; }
-readelf -d app | grep -q libvulkan
-if readelf -d blink | grep -q libvulkan; then exit 1; fi
+# Vulkan is loaded when it is needed.
+if readelf -d app blink | grep -q libvulkan; then exit 1; fi
+if grep -q libvulkan blink; then exit 1; fi
+grep -q libvulkan app
 # Nothing changed, so nothing rebuilds.
 make CFLAGS=-Werror >out 2>&1
 if grep -q -e shaders.py -e ' -o ' out; then cat out; exit 1; fi

@@ -93,7 +93,8 @@ Screenshots skip audio setup.
 This experimental shader needs Python 3, Slang and Vulkan development
 headers to build. On Arch, install the tools with
 `sudo pacman -S --needed python shader-slang vulkan-headers vulkan-icd-loader`.
-Running it requires a working Vulkan 1.1 driver with compute support.
+Seeing it requires a working Vulkan 1.1 driver with compute support. Without
+one, the app runs with an empty space where the glow would be.
 
 From this folder, run `../cli/swan run glow --watch`. Pause the glow and
 use Prev and Next to compare themes at the same point in the pulse.

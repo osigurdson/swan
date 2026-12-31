@@ -1583,7 +1583,9 @@ void sw_canvas_blit(const sw_canvas *canvas, const uint32_t *pixels);
 /** @defgroup shaders Pictures drawn by the GPU
  *
  * Experimental. Shaders are in the Slang language. They need slangc to build
- * and Vulkan to run; an app without one needs neither.
+ * and Vulkan to be seen; an app without one needs neither. Where there is no
+ * Vulkan, the app says so in the terminal and runs without them: what is behind
+ * a shader shows in its place, such as its sw_s.bg.
  * @{ */
 
 /** A shader, for sw_shader to show in part of the window.

@@ -346,7 +346,18 @@ sed 's/f.theme.glow/f.missing/' inline.c >bad.c
 if "$swan" build bad >log 2>&1; then exit 1; fi
 line=$(grep -n f.missing bad.c | cut -d: -f1)
 grep -F "bad.c:$line:" log
+# Without a driver or the library, only the shader is missing.
+: >count/libvulkan.so.1
+VK_DRIVER_FILES=/nonexistent VK_ICD_FILENAMES=/nonexistent SWAN_SHOT=driver.png ./inline 2>log
+test "$(grep -c 'shaders are left out: they need a driver' log)" = 1
+LD_LIBRARY_PATH=$dir/count SWAN_SHOT=library.png ./inline 2>log
+test "$(grep -c 'shaders are left out: there is no libvulkan' log)" = 1
+cmp driver.png library.png
+magick inline.png -crop 296x240+240+0 +repage rgb:shader.rgb
+magick library.png -crop 296x240+240+0 +repage rgb:cpu.rgb
+cmp cpu.rgb shader.rgb
+test "$(magick library.png -crop 200x200+20+20 +repage -format %k info:)" = 1
 cp "$root/examples/blink.c" cpu.c
 echo '/* SW_SHADER(ignore, invalid) */' >>cpu.c
 "$swan" build cpu
-if readelf -d cpu | grep -q libvulkan; then exit 1; fi
+if grep -q libvulkan cpu; then exit 1; fi

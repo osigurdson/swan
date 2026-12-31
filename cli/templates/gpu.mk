@@ -1,7 +1,8 @@
 # Compiles the SW_SHADER blocks of the apps in APPS. The Makefile includes
 # this when the project has a swan-gpu folder (swan init --project --gpu).
 # shaders.py wraps each block in an entry point, compiles it with slangc and
-# embeds the SPIR-V in .build/gpu/NAME.c, so built apps need only Vulkan.
+# embeds the SPIR-V in .build/gpu/NAME.c, so built apps need only
+# Vulkan, which they load when they first draw a shader.
 
 PYTHON ?= python3
 
@@ -13,7 +14,6 @@ GPU_SLANG := $(shell find . -name .build -prune -o -name '*.slang' -print)
 define gpu_app
 .build/gpu/$(1).c: $(call gpu_sources,$(1))
 $(1)_SOURCES += .build/gpu/$(1).o .build/gpu/shader-runtime.o
-$(1)_PKGS += vulkan
 endef
 $(foreach app,$(GPU_APPS),$(eval $(call gpu_app,$(app))))
 
