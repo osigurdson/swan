@@ -1,43 +1,35 @@
 /* Copied from mib's src/tiny-font.c. Changes for swan: the font data is passed
  * to tiny_font_open instead of being compiled in (so an app can bring its own
- * font later), it is a smaller format, TVF2, which tools/subset-font.py describes,
+ * font later), it is a smaller format, TVF3, which tools/subset-font.py describes,
  * and allocation uses calloc and free. */
 #include "tiny-font.h"
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* Deliberately fixed bounds: no per-glyph malloc, growing arrays, or font VM. */
+/* Deliberately fixed bounds: no growing arrays or font VM. A glyph that is not in
+ * the cache allocates its cells once, and frees them when it is drawn. */
 #define CACHE_SLOTS 256
 #define CACHE_BYTES (48 * 1024)
-#define MAX_EDGES 2048
 #define MAX_DIMENSION 256
-#define SAMPLES 8
 #define MAX_COMMANDS 1024
-#define RECORD_BYTES 8
+#define MAX_CONTOURS 64
+#define RECORD_BYTES 4
 #define HEADER_BYTES 24
 
-struct edge {
-	float x0, y0, x1, y1;
-};
-struct crossing {
-	float x;
-	int direction;
-};
+/* Signed area and height of the edges in each pixel, summed along a row later. */
 struct workspace {
-	struct edge edges[MAX_EDGES];
-	struct crossing crossings[MAX_EDGES];
-	unsigned count;
+	float *cells;
+	int width, height;
 };
 struct entry {
 	uint32_t codepoint, pixels64;
 	struct tiny_glyph glyph;
 };
 struct tiny_font {
-	const unsigned char *data; /* TVF2, checked by tiny_font_open */
+	const unsigned char *data; /* TVF3, checked by tiny_font_open */
 	size_t size;
 	unsigned pixels64, count, used;
-	struct workspace *workspace;
 	struct entry entries[CACHE_SLOTS];
 	uint8_t cache[CACHE_BYTES];
 };
@@ -73,10 +65,12 @@ static float absolute(float value)
 
 enum command { MOVE, LINE, CURVE, CLOSE, DONE, BAD };
 
-/* Reads an outline, one command at a time. */
+/* Reads an outline, one command at a time. Its contours are shared: an accent is
+ * stored once, and each letter that has it says where it starts. */
 struct outline {
-	const unsigned char *commands, *points, *end;
-	unsigned at, count;
+	const unsigned char *places, *contours, *commands, *points, *end;
+	unsigned left, at, count;
+	bool open;
 	int x, y; /* the last point */
 	int control_x, control_y; /* of a CURVE */
 };
@@ -96,24 +90,24 @@ static bool varint(const unsigned char **p, const unsigned char *end,
 	return false;
 }
 
-static bool open_outline(struct outline *o, const unsigned char *p,
-			 const unsigned char *end)
+static bool open_outline(struct outline *o, const unsigned char *data,
+			 size_t size, size_t at)
 {
-	uint32_t count;
-	*o = (struct outline){ .end = end };
-	if (!varint(&p, end, &count) || count > MAX_COMMANDS ||
-	    (count + 3) / 4 > (size_t)(end - p))
+	uint32_t left;
+	*o = (struct outline){ .places = data + at,
+			       .contours = data + u32(data + 20),
+			       .end = data + size };
+	if (!varint(&o->places, o->contours, &left) || left > MAX_CONTOURS)
 		return false;
-	o->count = count;
-	o->commands = p;
-	o->points = p + (count + 3) / 4;
+	o->left = left;
 	return true;
 }
 
-static bool next_point(struct outline *o)
+static bool next_point(struct outline *o, const unsigned char **p,
+		       const unsigned char *end)
 {
 	uint32_t x, y;
-	if (!varint(&o->points, o->end, &x) || !varint(&o->points, o->end, &y))
+	if (!varint(p, end, &x) || !varint(p, end, &y))
 		return false;
 	o->x += x & 1 ? -(int)(x >> 1) - 1 : (int)(x >> 1);
 	o->y += y & 1 ? -(int)(y >> 1) - 1 : (int)(y >> 1);
@@ -121,62 +115,82 @@ static bool next_point(struct outline *o)
 	       o->y <= 32767;
 }
 
+static bool next_contour(struct outline *o)
+{
+	uint32_t count;
+	if (o->contours - o->places < 2)
+		return false;
+	size_t at = u16(o->places);
+	o->places += 2;
+	o->x = o->y = 0;
+	if (!next_point(o, &o->places, o->contours) ||
+	    at >= (size_t)(o->end - o->contours))
+		return false;
+	const unsigned char *p = o->contours + at;
+	if (!varint(&p, o->end, &count) || count > MAX_COMMANDS ||
+	    (count + 7) / 8 > (size_t)(o->end - p))
+		return false;
+	o->commands = p;
+	o->points = p + (count + 7) / 8;
+	o->at = 0;
+	o->count = count;
+	return true;
+}
+
 static enum command next_command(struct outline *o)
 {
-	if (o->at == o->count)
-		return DONE;
-	enum command c = o->commands[o->at / 4] >> o->at % 4 * 2 & 3;
-	o->at++;
-	if (c == CLOSE)
-		return c;
-	if (!next_point(o))
-		return BAD;
-	if (c == CURVE) {
-		o->control_x = o->x;
-		o->control_y = o->y;
-		if (!next_point(o))
-			return BAD;
+	if (!o->open) {
+		if (!o->left)
+			return DONE;
+		o->left--;
+		o->open = true;
+		return next_contour(o) ? MOVE : BAD;
 	}
-	return c;
+	if (o->at == o->count) {
+		o->open = false;
+		return CLOSE;
+	}
+	bool curve = o->commands[o->at / 8] >> o->at % 8 & 1;
+	o->at++;
+	if (!next_point(o, &o->points, o->end))
+		return BAD;
+	if (!curve)
+		return LINE;
+	o->control_x = o->x;
+	o->control_y = o->y;
+	return next_point(o, &o->points, o->end) ? CURVE : BAD;
 }
 
 /* The font is generated, but check every record and outline before trusting it. */
 static bool valid_font(const unsigned char *data, size_t size)
 {
-	if (size < HEADER_BYTES || memcmp(data, "TVF2", 4) || !u16(data + 4) ||
+	if (size < HEADER_BYTES || memcmp(data, "TVF3", 4) || !u16(data + 4) ||
 	    !u16(data + 6) || s16(data + 8) <= s16(data + 10) ||
-	    !u16(data + 14) || u32(data + 16) != size || u32(data + 20))
+	    !u16(data + 14) || u32(data + 16) != size || u32(data + 20) > size)
 		return false;
 	unsigned count = u16(data + 14);
 	size_t outlines = HEADER_BYTES + (size_t)count * RECORD_BYTES;
-	if (outlines > size)
+	if (outlines > u32(data + 20))
 		return false;
-	const unsigned char *p = data + outlines, *end = data + size;
+	size_t at = outlines;
 	uint32_t previous = 0;
 	for (unsigned i = 0; i < count; ++i) {
 		const unsigned char *record =
 			data + HEADER_BYTES + i * RECORD_BYTES;
-		uint32_t cp = u32(record);
+		uint32_t cp = u16(record);
 		struct outline o;
 		/* One follows another, with nothing between them. */
-		if (cp <= previous || cp > 0x10ffff ||
-		    (cp >= 0xd800 && cp <= 0xdfff) ||
-		    u32(record + 4) != (size_t)(p - data) - outlines ||
-		    !open_outline(&o, p, end))
+		if (cp <= previous || (cp >= 0xd800 && cp <= 0xdfff) ||
+		    u16(record + 2) != at - outlines ||
+		    !open_outline(&o, data, size, at))
 			return false;
 		previous = cp;
-		bool open = false;
-		for (enum command c; (c = next_command(&o)) != DONE;) {
-			/* A contour starts, goes on and is closed. */
-			if (c == BAD || open == (c == MOVE))
+		for (enum command c; (c = next_command(&o)) != DONE;)
+			if (c == BAD)
 				return false;
-			open = c != CLOSE;
-		}
-		if (open)
-			return false;
-		p = o.points;
+		at = (size_t)(o.places - data);
 	}
-	return p == end;
+	return at == u32(data + 20);
 }
 
 struct tiny_font *tiny_font_open(const unsigned char *data, size_t size)
@@ -191,19 +205,10 @@ struct tiny_font *tiny_font_open(const unsigned char *data, size_t size)
 	return font;
 }
 
-void tiny_font_end_frame(struct tiny_font *font)
-{
-	if (font && font->workspace) {
-		free(font->workspace);
-		font->workspace = NULL;
-	}
-}
-
 void tiny_font_close(struct tiny_font *font)
 {
 	if (!font)
 		return;
-	tiny_font_end_frame(font);
 	free(font);
 }
 
@@ -248,7 +253,7 @@ static const unsigned char *lookup(const unsigned char *font_data, uint32_t cp)
 		unsigned middle = low + (high - low) / 2;
 		const unsigned char *record =
 			font_data + HEADER_BYTES + middle * RECORD_BYTES;
-		uint32_t value = u32(record);
+		uint32_t value = u16(record);
 		if (cp == value)
 			return record;
 		if (cp < value)
@@ -259,28 +264,70 @@ static const unsigned char *lookup(const unsigned char *font_data, uint32_t cp)
 	return NULL;
 }
 
-static bool edge(struct workspace *work, float x0, float y0, float x1, float y1)
+/* Add an edge's exact coverage. The glyph's box is around every point, so only
+ * rounding can put one outside it. */
+static void edge(struct workspace *work, float x0, float y0, float x1, float y1)
 {
 	if (y0 == y1)
-		return true;
-	if (work->count == MAX_EDGES)
-		return false;
-	work->edges[work->count++] = (struct edge){ x0, y0, x1, y1 };
-	return true;
+		return;
+	float sign = 1, slope = (x1 - x0) / (y1 - y0);
+	if (y0 > y1) {
+		float x = x0, y = y0;
+		x0 = x1, y0 = y1, x1 = x, y1 = y;
+		sign = -1;
+	}
+	if (y0 < 0) {
+		x0 -= y0 * slope;
+		y0 = 0;
+	}
+	for (int row = (int)y0; row < work->height && row < y1; ++row) {
+		float *cells = work->cells + (size_t)row * (work->width + 2);
+		float bottom = y1 < row + 1 ? y1 : row + 1;
+		float dy = bottom - y0, next = x0 + dy * slope;
+		float a = x0 < next ? x0 : next, b = x0 < next ? next : x0;
+		a = a < 0 ? 0 : a > work->width ? work->width : a;
+		b = b < a ? a : b > work->width ? work->width : b;
+		float d = dy * sign, before = 0;
+		int first = (int)a, last = ceil_int(b);
+		if (last <= first + 1) {
+			float part = d * (first + 1 - (a + b) / 2);
+			cells[first] += part;
+			cells[first + 1] += d - part;
+		} else {
+			/* before: the area to the right of the edge, up to here. */
+			float per = 1 / (b - a), sum = 0;
+			for (int x = first; x < last; ++x) {
+				float l = x > a ? x : a, r = x + 1 < b ? x + 1 : b;
+				float h = (r - l) * per;
+				float area = sum + h * (x + 1 - (l + r) / 2);
+				cells[x] += d * (area - before);
+				before = area;
+				sum += h;
+			}
+			cells[last] += d * (1 - before);
+		}
+		x0 = next;
+		y0 = bottom;
+	}
 }
 
-static bool quadratic(struct workspace *work, float x0, float y0, float cx,
-		      float cy, float x1, float y1, unsigned depth)
+static void quadratic(struct workspace *work, float x0, float y0, float cx,
+		      float cy, float x1, float y1)
 {
-	/* Midpoint deviation <= 1/8 physical pixel, with an explicit depth bound. */
-	if (depth == 10 || (absolute(x0 - 2 * cx + x1) <= 0.5f &&
-			    absolute(y0 - 2 * cy + y1) <= 0.5f))
-		return edge(work, x0, y0, x1, y1);
-	float ax = (x0 + cx) / 2, ay = (y0 + cy) / 2;
-	float bx = (cx + x1) / 2, by = (cy + y1) / 2;
-	float mx = (ax + bx) / 2, my = (ay + by) / 2;
-	return quadratic(work, x0, y0, ax, ay, mx, my, depth + 1) &&
-	       quadratic(work, mx, my, bx, by, x1, y1, depth + 1);
+	/* Halving the step quarters the deviation: at most 1/16 pixel. */
+	float stray = absolute(x0 - 2 * cx + x1) + absolute(y0 - 2 * cy + y1);
+	int n = 1;
+	while (n < 64 && stray > 0.25f * n * n)
+		++n;
+	float x = x0, y = y0;
+	for (int i = 1; i <= n; ++i) {
+		float t = (float)i / n, s = 1 - t;
+		float nx = s * s * x0 + 2 * s * t * cx + t * t * x1;
+		float ny = s * s * y0 + 2 * s * t * cy + t * t * y1;
+		edge(work, x, y, nx, ny);
+		x = nx;
+		y = ny;
+	}
 }
 
 /* The outline of a record in a checked font. */
@@ -290,8 +337,7 @@ static struct outline outline_of(const struct tiny_font *font,
 	size_t outlines =
 		HEADER_BYTES + (size_t)u16(font->data + 14) * RECORD_BYTES;
 	struct outline o;
-	open_outline(&o, font->data + outlines + u32(record + 4),
-		     font->data + font->size);
+	open_outline(&o, font->data, font->size, outlines + u16(record + 2));
 	return o;
 }
 
@@ -317,111 +363,47 @@ static struct box bounds_of(struct outline o)
 		if (c != CLOSE)
 			include(&b, o.x, o.y);
 	}
-	return o.count ? b : (struct box){ 0 };
+	return b.left <= b.right ? b : (struct box){ 0 };
 }
 
-static bool flatten(struct outline o, struct workspace *work, float scale,
+static void flatten(struct outline o, struct workspace *work, float scale,
 		    int left, int top)
 {
 	float x = 0, y = 0, start_x = 0, start_y = 0;
-	work->count = 0;
 	for (enum command c; (c = next_command(&o)) != DONE;) {
-		if (c == CLOSE) {
-			if (!edge(work, x, y, start_x, start_y))
-				return false;
-			x = start_x;
-			y = start_y;
-			continue;
+		float px = start_x, py = start_y;
+		if (c != CLOSE) {
+			px = o.x * scale - left;
+			py = top - o.y * scale;
 		}
-		float px = o.x * scale - left, py = top - o.y * scale;
 		if (c == MOVE) {
 			start_x = px;
 			start_y = py;
-		} else if (c == LINE) {
-			if (!edge(work, x, y, px, py))
-				return false;
-		} else if (!quadratic(work, x, y, o.control_x * scale - left,
-				      top - o.control_y * scale, px, py, 0)) {
-			return false;
+		} else if (c == CURVE) {
+			quadratic(work, x, y, o.control_x * scale - left,
+				  top - o.control_y * scale, px, py);
+		} else {
+			edge(work, x, y, px, py);
 		}
 		x = px;
 		y = py;
 	}
-	return true;
 }
 
-static void span(uint8_t *row, int width, float x0, float x1)
+static void resolve(const struct workspace *work, uint8_t *alpha)
 {
-	int begin = ceil_int(x0 * SAMPLES - 0.5f),
-	    end = ceil_int(x1 * SAMPLES - 0.5f);
-	if (begin < 0)
-		begin = 0;
-	if (end > width * SAMPLES)
-		end = width * SAMPLES;
-	while (begin < end) {
-		int pixel = begin / SAMPLES;
-		int next = (pixel + 1) * SAMPLES;
-		if (next > end)
-			next = end;
-		row[pixel] += (uint8_t)(next - begin);
-		begin = next;
-	}
-}
-
-static void rasterize(struct workspace *work, uint8_t *alpha, int width,
-		      int height)
-{
-	memset(alpha, 0, (size_t)width * height);
-	for (int row = 0; row < height; ++row) {
-		for (int sample = 0; sample < SAMPLES; ++sample) {
-			float y = row + (sample + 0.5f) / SAMPLES;
-			unsigned count = 0;
-			for (unsigned i = 0; i < work->count; ++i) {
-				struct edge e = work->edges[i];
-				/* Half-open intervals avoid counting contour vertices twice. */
-				if ((e.y0 <= y && y < e.y1) ||
-				    (e.y1 <= y && y < e.y0)) {
-					work->crossings[count++] =
-						(struct crossing){
-							e.x0 + (y - e.y0) *
-									(e.x1 -
-									 e.x0) /
-									(e.y1 -
-									 e.y0),
-							e.y1 > e.y0 ? 1 : -1,
-						};
-				}
-			}
-			/* In-place sort: small crossing lists, no libc sorting allocations. */
-			for (unsigned i = 1; i < count; ++i) {
-				struct crossing value = work->crossings[i];
-				unsigned at = i;
-				while (at &&
-				       work->crossings[at - 1].x > value.x) {
-					work->crossings[at] =
-						work->crossings[at - 1];
-					--at;
-				}
-				work->crossings[at] = value;
-			}
-			int winding = 0;
-			float start = 0;
-			for (unsigned i = 0; i < count; ++i) {
-				if (!winding)
-					start = work->crossings[i].x;
-				winding += work->crossings[i].direction;
-				if (!winding)
-					span(alpha + (size_t)row * width, width,
-					     start, work->crossings[i].x);
-			}
+	const float *cells = work->cells;
+	for (int row = 0; row < work->height; ++row, cells += 2) {
+		float sum = 0;
+		for (int x = 0; x < work->width; ++x) {
+			sum += *cells++;
+			float cover = absolute(sum);
+			*alpha++ = (uint8_t)((cover < 1 ? cover : 1) * 255 + 0.5f);
 		}
 	}
-	for (int i = 0; i < width * height; ++i)
-		alpha[i] = (uint8_t)((alpha[i] * 255u + SAMPLES * SAMPLES / 2) /
-				     (SAMPLES * SAMPLES));
 }
 
-const struct tiny_glyph *tiny_font_glyph(struct tiny_font *font, uint32_t cp)
+  const struct tiny_glyph *tiny_font_glyph(struct tiny_font *font, uint32_t cp)
 {
 	if (!font || !font->pixels64)
 		return NULL;
@@ -431,7 +413,7 @@ const struct tiny_glyph *tiny_font_glyph(struct tiny_font *font, uint32_t cp)
 		record = lookup(font_data, 0xfffd);
 	if (!record)
 		return NULL;
-	cp = u32(record);
+	cp = u16(record);
 	for (unsigned i = 0; i < font->count; ++i)
 		if (font->entries[i].codepoint == cp &&
 		    font->entries[i].pixels64 == font->pixels64)
@@ -453,15 +435,13 @@ const struct tiny_glyph *tiny_font_glyph(struct tiny_font *font, uint32_t cp)
 			0; /* Simple bounded arena: flush, never grow. */
 	uint8_t *alpha = font->cache + font->used;
 	if (bytes) {
-		if (!font->workspace) {
-			void *p = calloc(1, sizeof(*font->workspace));
-			if (!p)
-				return NULL;
-			font->workspace = p;
-		}
-		if (!flatten(outline, font->workspace, scale, left, top))
+		struct workspace work = { .width = width, .height = height };
+		work.cells = calloc((size_t)(width + 2) * height, sizeof(float));
+		if (!work.cells)
 			return NULL;
-		rasterize(font->workspace, alpha, width, height);
+		flatten(outline, &work, scale, left, top);
+		resolve(&work, alpha);
+		free(work.cells);
 	}
 	struct entry *entry = &font->entries[font->count++];
 	*entry = (struct entry){ cp,

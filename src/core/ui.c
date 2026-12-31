@@ -4305,7 +4305,6 @@ static void paint_frame(sw_ui *ui, struct frame_cache *cache) {
             paint_node_title(ui);
     }
     ui->canvas.limited = false;
-    tiny_font_end_frame(ui->font); /* free the glyph workspace */
 }
 
 void ui_render_cached(sw_ui *ui, uint32_t *pixels, int width, int height,

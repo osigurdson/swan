@@ -389,7 +389,6 @@ static void test_pill(struct tiny_font *font, unsigned scale120,
     canvas_text(&canvas, font, pill.x + (pill.w - text_width) / 2,
                 pill.y + (pill.h - (m.ascender - m.descender)) / 2 + m.ascender,
                 "12:34", 0xfffafafa);
-    tiny_font_end_frame(font);
 
     golden(&canvas, name, golden_dir, out_dir);
     free(pixels);
@@ -429,7 +428,6 @@ static void test_label_and_button(struct tiny_font *font, unsigned scale120,
     canvas_outline(&canvas, button, scale_length(1, scale120), 0xff6a6a7a);
     canvas_text(&canvas, font, button.x + (button.w - text_width) / 2, baseline,
                 "Toggle", 0xffe0e2e8);
-    tiny_font_end_frame(font);
 
     /* Some text was drawn: the label area isn't all background. */
     size_t lit = 0;
@@ -460,7 +458,7 @@ int main(int argc, char **argv) {
     CHECK(tiny_font_set_size(font, 14 * 64));
 
     /* Corrupt data is refused, not trusted. */
-    unsigned char broken[64] = "TVF2";
+    unsigned char broken[64] = "TVF3";
     CHECK(!tiny_font_open(broken, sizeof broken));
     CHECK(!tiny_font_open(NULL, 0));
 
