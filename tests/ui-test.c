@@ -1410,6 +1410,48 @@ static void test_fit(void) {
 
 /* Everything that can have text, in sizes of its own. It all has an H, whose
  * feet are where the text stands. */
+static void wrap_limits_draw(sw_ui *ui, void *data) {
+    int size = *(int *)data;
+    for (int i = 0; i < 3; i++) {
+        sw_div(ui, sw_s.flex_row, sw_s.flex_wrap,
+               sw_s.w_px(size == 30 ? 99 : 100)) {
+            sw_space(ui, 1, 10, sw_s.w_full,
+                     i == 0 ? sw_s.max_w_px(60) : SW_STYLE(),
+                     i == 2 ? sw_s.flex_1 : SW_STYLE());
+            sw_space(ui, 32, 10);
+        }
+    }
+    sw_div(ui, sw_s.flex_row, sw_s.items.baseline) {
+        sw_label(ui, "H");
+        sw_div(ui, sw_s.flex_row, sw_s.items.baseline, sw_s.flex_wrap,
+               sw_s.p(1), sw_s.w_px(size == 50 ? 200 : 40)) {
+            sw_label(ui, "H");
+            sw_label(ui, "HH", sw_s.text.px(size));
+        }
+    }
+}
+
+static void test_wrap_limits(void) {
+    uint32_t pixels[300 * 300];
+    for (int size = 30; size <= 50; size += 10) {
+        sw_app app = { .draw = wrap_limits_draw,
+                       .state = &size,
+                       .width = 300,
+                       .height = 300 };
+        sw_ui ui;
+        CHECK(ui_init(&ui, &app));
+        ui_render_settled(&ui, pixels, 300, 300, NULL);
+        struct layout_node *l = ui.layout;
+        CHECK(l[2].width == 60);
+        CHECK((l[2].y == l[3].y) == (size != 30));
+        CHECK(l[5].y < l[6].y);
+        CHECK(l[8].y == l[9].y);
+        CHECK(NEAR(l[11].y, l[13].y));
+        CHECK((l[14].y > l[13].y) == (size != 50));
+        ui_free(&ui);
+    }
+}
+
 static void baseline_draw(sw_ui *ui, void *data) {
     static char text[] = "H", note[] = "H";
     bool wrap = *(bool *)data;
@@ -5366,6 +5408,7 @@ int main(int argc, char **argv) {
     test_window_sizes();
     test_room();
     test_baseline();
+    test_wrap_limits();
     test_invisible();
     test_fit();
     test_title();
