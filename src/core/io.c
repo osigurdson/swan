@@ -1,4 +1,5 @@
-/* The event loop's sources: timers, reads and watched files, on io_uring.
+/* The event loop's sources: timers, reads, writes and watched files, on
+ * io_uring.
  *
  * Public calls only record what the app wants. io_wait submits it and
  * collects completions, and io_dispatch runs the callbacks, so app code never
@@ -9,6 +10,7 @@
 #include <limits.h>
 #include <linux/netlink.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/eventfd.h>
@@ -31,7 +33,7 @@ static const int settle[] = { SETTLE_MS, 2 * SETTLE_MS, 4 * SETTLE_MS,
 enum { SETTLE_COUNT = sizeof settle / sizeof settle[0] };
 
 enum op_stage {
-    OP_READ,    /* a read to submit */
+    OP_READ,    /* a read or write to submit */
     OP_POLL,    /* a nonblocking fd had no data: a poll to submit */
     OP_READING, /* with the kernel */
     OP_POLLING,
@@ -50,6 +52,7 @@ struct io_op {
     enum op_stage stage;
     bool running, cancelled, ticked, cancelling;
     bool stream; /* a read that goes on until the end */
+    bool write;  /* buf goes to fd, until all of it is written */
 
     sw_thread *work;
 
@@ -71,6 +74,7 @@ struct io_op {
     void *buf;
     size_t len;
     int result;
+    size_t written; /* of a write, before what is left in buf and len */
 
     /* Watches read their own inotify fd or netlink socket. A function pointer,
      * so apps that never watch a file don't link this. */
@@ -179,6 +183,19 @@ static struct io_uring_sqe *get_sqe(struct io_loop *loop) {
     return sqe;
 }
 
+/* A pipe or socket can take a part. False when there is more to write. */
+static bool write_done(struct io_op *op, int result) {
+    if (result <= 0) {
+        /* Nothing at all, without an error: don't try forever. */
+        op->result = !result && op->len ? -EIO : result;
+        return true;
+    }
+    op->written += (size_t)result;
+    op->buf = (char *)op->buf + result;
+    op->len -= (size_t)result;
+    return !op->len;
+}
+
 /* Collect completions. Callbacks run later, from io_dispatch. */
 static void reap(struct io_loop *loop) {
     struct io_uring_cqe *cqe;
@@ -215,6 +232,8 @@ static void reap(struct io_loop *loop) {
             op->stage = OP_POLL;
         } else if (result == -EINTR) {
             op->stage = OP_READ;
+        } else if (op->write && result != -ECANCELED) {
+            op->stage = write_done(op, result) ? OP_DONE : OP_READ;
         } else {
             op->result = result;
             op->stage = OP_DONE;
@@ -446,13 +465,16 @@ static bool submit_reads(struct io_loop *loop) {
         if (!sqe) {
             return false;
         }
+        unsigned len = op->len < INT_MAX ? (unsigned)op->len : INT_MAX;
         if (op->stage == OP_READ) {
             /* Offset -1 is the file's own position, like read(). */
-            io_uring_prep_read(sqe, op->fd, op->buf, (unsigned)op->len,
-                               (uint64_t)-1);
+            if (op->write)
+                io_uring_prep_write(sqe, op->fd, op->buf, len, (uint64_t)-1);
+            else
+                io_uring_prep_read(sqe, op->fd, op->buf, len, (uint64_t)-1);
             op->stage = OP_READING;
         } else {
-            io_uring_prep_poll_add(sqe, op->fd, POLLIN);
+            io_uring_prep_poll_add(sqe, op->fd, op->write ? POLLOUT : POLLIN);
             op->stage = OP_POLLING;
         }
         io_uring_sqe_set_data(sqe, op);
@@ -557,13 +579,15 @@ static void call_run(void *arg) {
     }
     if (op->work && call->again)
         return;
-    if (op->stream && op->result < 0 && op->io->fail) {
+    if (op->read_fn && op->result < 0 && op->io->fail) {
         op->io->fail(op->io, strerror(-op->result));
         return;
     }
+    ptrdiff_t n =
+        op->write && op->result >= 0 ? (ptrdiff_t)op->written : op->result;
     call->redraw =
         op->work      ? op->work->done(op->io, op->io->state, op->work->data)
-        : op->read_fn ? op->read_fn(op->io, op->io->state, op->result)
+        : op->read_fn ? op->read_fn(op->io, op->io->state, n)
                       : op->fn(op->io, op->source ? op->source : op->io->state);
 }
 
@@ -792,7 +816,7 @@ int sw_io_read(sw_io *io, int fd, void *buf, size_t len,
     }
     op->fd = fd;
     op->buf = buf;
-    op->len = len < INT_MAX ? len : INT_MAX;
+    op->len = len;
     op->read_fn = fn;
     return op->id;
 }
@@ -803,6 +827,38 @@ int sw_io_stream(sw_io *io, int fd, void *buf, size_t len,
 
     if (id)
         op_find(io, id)->stream = true;
+    return id;
+}
+
+static void broken_pipe(int signal) {
+    (void)signal;
+}
+
+/* Writing to a pipe or socket that the other end has closed raises SIGPIPE,
+ * which ends the program. The kernel writes when there is room, which can be at
+ * any time, so blocking the signal around our own calls isn't enough. With a
+ * handler the write only fails, and unlike SIG_IGN, programs that the app
+ * starts don't inherit it. A choice of the app's own stays. */
+static void survive_broken_pipes(void) {
+    struct sigaction now;
+
+    if (sigaction(SIGPIPE, NULL, &now) == 0 && !(now.sa_flags & SA_SIGINFO) &&
+        now.sa_handler == SIG_DFL) {
+        struct sigaction ours = { .sa_handler = broken_pipe,
+                                  .sa_flags = SA_RESTART };
+        sigemptyset(&ours.sa_mask);
+        sigaction(SIGPIPE, &ours, NULL);
+    }
+}
+
+int sw_io_write(sw_io *io, int fd, const void *buf, size_t len,
+                bool (*fn)(sw_io *io, void *state, ptrdiff_t n)) {
+    int id = sw_io_read(io, fd, (void *)buf, len, fn); /* never written to */
+
+    if (id) {
+        op_find(io, id)->write = true;
+        survive_broken_pipes();
+    }
     return id;
 }
 

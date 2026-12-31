@@ -221,10 +221,10 @@ typedef struct sw_app {
  *
  * SWAN_SHOT=out.png renders the initial content without Wayland or io_uring
  * and exits. It runs each timer SWAN_SHOT_TICKS times first, and doesn't wait
- * for sw_io_read or sw_io_watch. A sw_task gets as many turns of its own.
- * SWAN_SHOT_SCALE and SWAN_SHOT_TICKS default to 1. SWAN_SHOT_TIME shows it
- * after that many seconds, with their steps done. SWAN_SHOT_SIZE is another
- * size for the window, such as 760x440, up to the app's max_width and
+ * for sw_io_read, sw_io_write or sw_io_watch. A sw_task gets as many turns of
+ * its own. SWAN_SHOT_SCALE and SWAN_SHOT_TICKS default to 1. SWAN_SHOT_TIME
+ * shows it after that many seconds, with their steps done. SWAN_SHOT_SIZE is
+ * another size for the window, such as 760x440, up to the app's max_width and
  * max_height. SWAN_SHOT_INPUT is what the user does first, a line for each:
  * "type 2+2", "key ctrl+s", "click OK" or "hover 40,120". Keys have the names
  * that sw_shortcut has for them. A click or the mouse goes to a place in the
@@ -302,18 +302,30 @@ int sw_io_after(sw_io *io, int ms, bool (*fn)(sw_io *io, void *state));
 int sw_io_every(sw_io *io, int ms, bool (*fn)(sw_io *io, void *state));
 
 /* Read up to len bytes from a file, pipe or socket without blocking, then
- * call fn once. n is the number of bytes, 0 at the end, or a negative errno.
- * Call sw_io_read again from fn for more. Keep fd open and buf in place until
- * fn runs or sw_io_cancel returns. */
+ * call fn once. n is the number of bytes, or 0 at the end. Call sw_io_read
+ * again from fn for more. Keep fd open and buf in place until fn runs or
+ * sw_io_cancel returns. In a sw_task, an error fails the task, with the
+ * system's message, and fn isn't called. Elsewhere fn gets a negative errno. */
 int sw_io_read(sw_io *io, int fd, void *buf, size_t len,
                bool (*fn)(sw_io *io, void *state, ptrdiff_t n));
 
 /* Read to the end: the same, but calls fn for each piece, and with 0 at the
- * end. It reads the next piece into buf after fn has returned. In a sw_task, an
- * error fails the task, with the system's message, and fn isn't called for it.
- * Elsewhere fn gets a negative errno, and that is the end too. */
+ * end. It reads the next piece into buf after fn has returned. An error is the
+ * end too. */
 int sw_io_stream(sw_io *io, int fd, void *buf, size_t len,
                  bool (*fn)(sw_io *io, void *state, ptrdiff_t n));
+
+/* Write all len bytes to a file, pipe or socket without blocking, then call fn
+ * once, with n the same as len. If the other end is slow, that takes as long as
+ * it does. Keep fd open and buf as it is until then. Errors are as for
+ * sw_io_read. A part may have been written by then, and also after sw_io_cancel
+ * or when the window closes.
+ *
+ * Start the next write to the same fd from fn, so that they stay in order. An
+ * app that uses this isn't ended by SIGPIPE when the other end has gone, unless
+ * it has set that signal itself. */
+int sw_io_write(sw_io *io, int fd, const void *buf, size_t len,
+                bool (*fn)(sw_io *io, void *state, ptrdiff_t n));
 
 /* Call fn each time the file at path is written, created, replaced or
  * deleted, or when an entry of the folder at path is. It isn't called for the

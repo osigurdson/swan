@@ -129,12 +129,13 @@ int64_t io_now(void); /* monotonic ms */
 
 /* 0, or a negative errno. */
 int io_loop_open(struct io_loop *loop);
-/* Saves settings and cancels everything. No buffer passed to sw_io_read is used
- * afterwards. */
+/* Saves settings and cancels everything. No buffer passed to sw_io_read or
+ * sw_io_write is used afterwards. */
 void io_loop_close(struct io_loop *loop);
 
-/* Submit reads, then wait until something is ready or wake ms pass (-1 for no
- * limit). *display is set when display_fd has input. 0 or a negative errno. */
+/* Submit reads and writes, then wait until something is ready or wake ms pass
+ * (-1 for no limit). *display is set when display_fd has input. 0 or a negative
+ * errno. */
 int io_wait(struct io_loop *loop, int display_fd, int64_t wake, bool *display);
 /* Run the callbacks that are due. True if any of them asked for a redraw. */
 bool io_dispatch(struct io_loop *loop);

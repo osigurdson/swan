@@ -1352,7 +1352,7 @@ Some things can tell you when they change, and then you don't need a timer:
   `"block"` and `"net"`.
 - `sw_io_read(io, fd, buf, len, fn)` reads from a pipe, socket or file without blocking, and
   calls `fn` when the data is in `buf`. Call it again from `fn` for more, or use `sw_io_stream`, which goes on
-  by itself until the end.
+  by itself until the end. `sw_io_write` writes in the same way.
 
 The kernel does not report changes in `/proc` and `/sys`, so CPU and memory readings
 still need a timer. A battery reports its charger at once but perhaps not every percent. So the battery
@@ -1773,7 +1773,7 @@ There are two ways to listen:
 #columns-of(
   (auto, auto),
   heads: ([The work], [What to use]),
-  [Waits for a file, pipe or socket], [`sw_io_stream`],
+  [Waits for a file, pipe or socket], [`sw_io_stream` to read, `sw_io_write` to write],
   [Takes a few milliseconds], [nothing special: do it in the callback],
   [Takes up to a tenth of a second], [`sw_io_defer`, a little at a time],
   [Takes longer, or is a library call that waits], [`sw_task_run_thread`],

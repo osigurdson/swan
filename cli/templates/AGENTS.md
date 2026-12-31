@@ -57,7 +57,7 @@ A Wayland app built with swan, a small C11 library. Read `swan.h` first. `swan.c
   would save, or show in two places, goes in the app's own struct.
 - Work that takes longer than a frame goes in a `sw_task(ui, struct load)`, whose struct holds everything
   about it: starting values, buffers and results. `draw` reads it as `task->state`. For waiting, use
-  `sw_task_run` and callbacks: `sw_io_stream` for files and pipes, until `sw_task_done` or `sw_task_fail`. If
+  `sw_task_run` and callbacks: `sw_io_stream` and `sw_io_write` for files and pipes, until `sw_task_done` or `sw_task_fail`. If
   nothing is left to wait for before that, the task fails. For more than about 100 ms of CPU, or a library
   call that blocks, use `sw_task_run_thread`: its function gets a copy of the struct, so put values in it and
   not pointers, call `sw_thread_show` for progress, and return if `sw_thread_cancelled`. Add `.max_fps = 5` to

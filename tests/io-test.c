@@ -8,6 +8,7 @@
 #include <linux/netlink.h>
 #include <pthread.h>
 #include <sched.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -138,6 +139,98 @@ static void test_reads(int flags) {
     s = (struct state){ .fd = -1 };
     assert(sw_io_read(&io, s.fd, s.buf, sizeof s.buf, got));
     assert(run(&s.reads, 1, 5000) && s.n == -EBADF);
+}
+
+static bool wrote(sw_io *io, void *data, ptrdiff_t n) {
+    struct state *s = data;
+
+    (void)io;
+    s->reads++;
+    s->n = n;
+    return true;
+}
+
+/* A write of far more than a pipe holds, to a slow reader. */
+static void test_writes(int flags) {
+    enum { BIG = 1000003 };
+    static char big[BIG], back[BIG + 1];
+    struct state s = { 0 };
+    sw_io io = { .loop = &loop, .state = &s };
+    int fds[2];
+    size_t total = 0;
+
+    for (int i = 0; i < BIG; i++)
+        big[i] = (char)(i * 7 + i / 251);
+    assert(pipe2(fds, O_CLOEXEC | flags) == 0);
+    assert(sw_io_write(&io, fds[1], big, BIG, wrote));
+    assert(!run(&s.reads, 1, 30)); /* full, and nobody reads */
+    fcntl(fds[0], F_SETFL, O_NONBLOCK);
+    for (int64_t end = io_now() + 5000; total < BIG && io_now() < end;) {
+        ssize_t n = read(fds[0], back + total, 30011);
+        if (n > 0)
+            total += (size_t)n;
+        assert(total == BIG || !s.reads || total + 65536 >= BIG);
+        run(&s.reads, 1, 1);
+    }
+    assert(run(&s.reads, 1, 5000) && s.reads == 1 && s.n == BIG);
+    assert(total == BIG && !memcmp(big, back, BIG) && !loop.ops);
+
+    /* Cancelled halfway: the buffer is ours again, and no more arrives. */
+    int id = sw_io_write(&io, fds[1], big, BIG, wrote);
+    assert(!run(&s.reads, 2, 30));
+    sw_io_cancel(&io, id);
+    assert(!loop.ops);
+    while (read(fds[0], back, BIG) > 0) {
+    }
+    assert(!run(&s.reads, 2, 30) && read(fds[0], back, 1) < 0);
+
+    /* The reader goes away while it waits, and then was gone from the start.
+     * SIGPIPE would end this test. */
+    assert(sw_io_write(&io, fds[1], big, BIG, wrote));
+    assert(!run(&s.reads, 2, 30));
+    close(fds[0]);
+    assert(run(&s.reads, 2, 5000) && s.n == -EPIPE && !loop.ops);
+    assert(sw_io_write(&io, fds[1], "x", 1, wrote));
+    assert(run(&s.reads, 3, 5000) && s.n == -EPIPE && !loop.ops);
+    close(fds[1]);
+
+    /* A socket whose other end has gone, too. */
+    assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fds) == 0);
+    close(fds[0]);
+    assert(sw_io_write(&io, fds[1], "x", 1, wrote));
+    assert(run(&s.reads, 4, 5000) && s.n == -EPIPE);
+    close(fds[1]);
+
+    /* Files go on from their position. Nothing at all is fine. */
+    int fd = open("file", O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    assert(sw_io_write(&io, fd, "abc", 3, wrote));
+    assert(run(&s.reads, 5, 5000) && s.n == 3);
+    assert(sw_io_write(&io, fd, "", 0, wrote));
+    assert(run(&s.reads, 6, 5000) && s.n == 0);
+    assert(sw_io_write(&io, fd, "de", 2, wrote));
+    assert(run(&s.reads, 7, 5000) && s.n == 2);
+    assert(pread(fd, back, 9, 0) == 5 && !memcmp(back, "abcde", 5));
+    close(fd);
+    assert(sw_io_write(&io, -1, "x", 1, wrote));
+    assert(run(&s.reads, 8, 5000) && s.n == -EBADF && !loop.ops);
+    fd = open("/dev/full", O_WRONLY | O_CLOEXEC);
+    assert(sw_io_write(&io, fd, "x", 1, wrote));
+    assert(run(&s.reads, 9, 5000) && s.n == -ENOSPC && !loop.ops);
+    close(fd);
+}
+
+/* Only the default for SIGPIPE is replaced. */
+static void test_broken_pipe_choice(void) {
+    struct state s = { 0 };
+    sw_io io = { .loop = &loop, .state = &s };
+    struct sigaction now;
+
+    assert(sigaction(SIGPIPE, NULL, &now) == 0);
+    assert(now.sa_handler != SIG_DFL && now.sa_handler != SIG_IGN);
+    signal(SIGPIPE, SIG_IGN);
+    sw_io_cancel(&io, sw_io_write(&io, display[1], "x", 1, wrote));
+    assert(sigaction(SIGPIPE, NULL, &now) == 0 && now.sa_handler == SIG_IGN);
+    signal(SIGPIPE, SIG_DFL);
 }
 
 /* More reads than the ring has room for. */
@@ -817,6 +910,9 @@ int main(void) {
     test_timers();
     test_reads(0);
     test_reads(O_NONBLOCK);
+    test_writes(0);
+    test_writes(O_NONBLOCK);
+    test_broken_pipe_choice();
     test_many();
     test_watch();
     test_display();

@@ -261,7 +261,7 @@ Those that end in `_argb` take a number, `0xAARRGGBB`, instead of a theme's colo
 
 == Events
 
-The first seven return an id for `sw_io_cancel`, or 0 if they failed. Callbacks return true to draw again.
+The first eight return an id for `sw_io_cancel`, or 0 if they failed. Callbacks return true to draw again.
 
 #fns(
   [`sw_io_defer(io, fn)`], [call `fn` once, on a later turn of the loop],
@@ -269,6 +269,7 @@ The first seven return an id for `sw_io_cancel`, or 0 if they failed. Callbacks 
   [`sw_io_every(io, ms, fn)`], [call it now, and then every so many milliseconds],
   [`sw_io_read(io, fd, buf, len, fn)`], [read once from a file, pipe or socket],
   [`sw_io_stream(io, fd, buf, len, fn)`], [read until the end, a piece at a time],
+  [`sw_io_write(io, fd, buf, len, fn)`], [write all of it, then call `fn` once],
   [`sw_io_watch(io, path, fn)`], [call `fn` when a file or folder changes],
   [`sw_io_watch_devices(io, subsystem, fn)`], [call it when a device is added, removed or changed],
   [`sw_io_cancel(io, id)`], [stop one of these],

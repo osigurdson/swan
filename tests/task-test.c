@@ -1035,6 +1035,94 @@ static void test_stream(void) {
     close_all();
 }
 
+/* Writing: the task gets on with it, or fails without calling back. */
+struct writer {
+    int fd, calls;
+};
+
+static bool all_written(sw_io *io, void *state, ptrdiff_t n) {
+    struct writer *w = state;
+
+    assert(n == 5);
+    if (++w->calls == 2)
+        sw_task_done(io);
+    else
+        assert(sw_io_write(io, w->fd, "world", 5, all_written));
+    return true;
+}
+
+static void writer_cleanup(void *state) {
+    close(((struct writer *)state)->fd);
+    cleaned++;
+}
+
+static bool begin_write(sw_io *io, void *state) {
+    struct writer *w = state;
+
+    w->fd = next_fd;
+    sw_io_cleanup(io, writer_cleanup);
+    assert(sw_io_write(io, w->fd, "hello", 5, all_written));
+    return true;
+}
+
+static void run_write(sw_task *task, struct panel *p) {
+    (void)p;
+    sw_task_run(task, begin_write, NULL);
+}
+
+static bool begin_read_error(sw_io *io, void *state) {
+    static char buf[4];
+    struct writer *w = state;
+
+    w->fd = next_fd;
+    sw_io_cleanup(io, writer_cleanup);
+    assert(sw_io_read(io, w->fd, buf, sizeof buf, all_written));
+    return true;
+}
+
+static void run_read_error(sw_task *task, struct panel *p) {
+    (void)p;
+    sw_task_run(task, begin_read_error, NULL);
+}
+
+static void test_write(void) {
+    open_all();
+    struct seen *s = &app.seen[0];
+    const struct writer *w;
+    int fds[2];
+    char text[11] = "";
+
+    assert(pipe2(fds, O_CLOEXEC) == 0);
+    next_fd = fds[1];
+    act(0, run_write);
+    drain();
+    frame();
+    w = s->task->state;
+    assert(s->status == SW_TASK_DONE && w->calls == 2 && cleaned == 1);
+    assert(read(fds[0], text, 10) == 10 && !strcmp(text, "helloworld"));
+    close(fds[0]);
+
+    assert(pipe2(fds, O_CLOEXEC) == 0);
+    close(fds[0]);
+    next_fd = fds[1];
+    act(0, run_write);
+    drain();
+    frame();
+    w = s->task->state;
+    assert(s->status == SW_TASK_ERROR && !strcmp(s->error, strerror(EPIPE)));
+    assert(!w->calls && cleaned == 2);
+
+    /* sw_io_read has the same rule. */
+    next_fd = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    act(0, run_read_error);
+    drain();
+    frame();
+    w = s->task->state;
+    assert(s->status == SW_TASK_ERROR && !strcmp(s->error, strerror(EISDIR)));
+    assert(!w->calls && cleaned == 3);
+    close_all();
+}
+
 /* .max_fps: many changes, few frames, and the last one is always drawn. */
 struct ticks {
     int count, end;
@@ -1471,6 +1559,7 @@ int main(void) {
     test_all();
     test_reads();
     test_stream();
+    test_write();
     test_max_fps();
     test_import();
     test_thread();
