@@ -9,7 +9,8 @@ struct run_args {
     bool watch;
     const char *sanitize; /* the last of the two flags, or NULL */
     const char *picture;
-    char *input; /* what swan agent does, one per line */
+    const char *seconds; /* to explore for */
+    char *input;         /* what swan agent does, one per line */
     struct list files, app;
 };
 
@@ -24,7 +25,10 @@ static const struct {
     { "--click", "click", NULL, false },
     { "--hover", "hover", NULL, false },
     { "--wait", "wait", NULL, false },
+    { "--sleep", "sleep", NULL, false },
     { "--tasks", "tasks", NULL, false },
+    { "--try", "try", NULL, false },
+    { "--skip", "skip", NULL, false },
     { "--expect", "expect", NULL, true },
     { "--absent", "absent", NULL, true },
     { "--expect-enabled", "enabled", NULL, true },
@@ -48,6 +52,10 @@ static bool tool_flag(struct run_args *run, const char *arg,
     }
     if (!project.tool) {
         die("%s is for swan agent", arg);
+    }
+    if ((!strcmp(arg, "--try") || !strcmp(arg, "--skip")) &&
+        project.tool != TOOL_EXPLORE) {
+        die("%s is for swan agent explore", arg);
     }
     if (TOOL_FLAGS[i].checks && project.tool != TOOL_CHECK) {
         die("%s is for swan agent check", arg);
@@ -89,6 +97,12 @@ static struct run_args parse_run_args(const struct list *args) {
         } else if (!project.tool && (!strcmp(arg, "--no-sanitize") ||
                                      !strcmp(arg, "--sanitize"))) {
             run.sanitize = arg;
+        } else if (project.tool == TOOL_EXPLORE && !strcmp(arg, "--for")) {
+            if (!value || atof(value) <= 0) {
+                die("--for needs a number of seconds");
+            }
+            run.seconds = value;
+            i++;
         } else if (tool_flag(&run, arg, value)) {
             i++;
         } else if (!strcmp(arg, "-o")) {
@@ -115,6 +129,10 @@ static struct run_args parse_run_args(const struct list *args) {
         } else if (*arg) {
             add(&run.files, arg);
         }
+    }
+    if (project.tool == TOOL_EXPLORE) {
+        run.input =
+            fmt("%sexplore %s\n", run.input, run.seconds ? run.seconds : "5");
     }
     return run;
 }
@@ -246,7 +264,7 @@ void cmd_run(const struct list *args) {
 
     find_root();
     collect_sources(&run.files);
-    resolve_lib(project.tool == TOOL_INSPECT || project.tool == TOOL_CHECK);
+    resolve_lib(project.tool && project.tool != TOOL_SHOT);
     if (project.tool) {
         check_tool(&run);
     }

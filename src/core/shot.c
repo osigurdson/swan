@@ -1,8 +1,7 @@
 /* Headless first frame. PNG with one stored deflate block per scanline,
  * so we only need one row of scratch space and no compression library. */
 #define _GNU_SOURCE
-#include "io.h"
-#include "ui.h"
+#include "shot.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -154,14 +153,11 @@ static void hold_work(struct io_loop *loop, sw_thread *w) {
 }
 
 /* What a shot does before the picture is taken: the input, a line for each. */
-struct actor {
-    sw_ui *ui;
-    struct io_loop *loop;
-    int ticks;
-    uint32_t *pixels;
-    int width, height; /* of pixels */
-    uint32_t ms;
-};
+
+const char *shot_broken(const struct actor *a) {
+    const sw_app *app = a->ui->app;
+    return app->rules ? app->rules(app->state) : NULL;
+}
 
 static void settle_input(struct actor *a) {
     ui_settle(a->ui, a->pixels, a->width, a->height);
@@ -223,6 +219,8 @@ static bool act_wait(struct actor *a, const char *text) {
         woke |= io_tick_time(a->loop);
         redraw |= woke;
         now = io_now(); /* a thread's function took some */
+        if (shot_broken(a) || (a->turns && !--a->turns))
+            break;
         if (redraw && now - drawn >= gap) {
             ui_settle(ui, a->pixels, a->width, a->height);
             drawn = now;
@@ -234,6 +232,26 @@ static bool act_wait(struct actor *a, const char *text) {
         }
     }
     ui_settle(ui, a->pixels, a->width, a->height);
+    return true;
+}
+
+/* The computer sleeps: the clock goes on, but no timer is called until after.
+ */
+static bool act_sleep(struct actor *a, const char *text) {
+    char *rest;
+    double seconds = strtod(text, &rest);
+
+    if (rest == text || *rest || !(seconds >= 0 && seconds <= 86400)) {
+        fprintf(stderr,
+                "swan: SWAN_SHOT_INPUT: can't sleep \"%s\"; give seconds, from "
+                "0 to 86400\n",
+                text);
+        return false;
+    }
+    int64_t ms = (int64_t)(seconds * 1000 + 0.5);
+    io_stop_clock(io_now() + ms);
+    a->ui->frame_ms += ms;
+    settle_input(a);
     return true;
 }
 
@@ -531,6 +549,45 @@ static bool act_pointer(struct actor *a, const char *where, bool click) {
     return true;
 }
 
+/* What the user pauses for afterwards is done too, so the rules have to hold.
+ */
+bool shot_line(struct actor *a, const char *name, char *line) {
+    char *what = strchr(line, ' ');
+    bool ok;
+
+    if (what)
+        *what++ = 0;
+    if (what && !strcmp(line, "type")) {
+        ok = act_type(a, what);
+    } else if (what && !strcmp(line, "key")) {
+        ok = act_key(a, what);
+    } else if (what && (!strcmp(line, "click") || !strcmp(line, "hover"))) {
+        ok = act_pointer(a, what, *line == 'c');
+    } else if (what && !strcmp(line, "wait")) {
+        ok = act_wait(a, what);
+    } else if (what && !strcmp(line, "sleep")) {
+        ok = act_sleep(a, what);
+    } else if (what && !strcmp(line, "tasks")) {
+        ok = act_tasks(a, what);
+    } else if (what && (!strcmp(line, "expect") || !strcmp(line, "enabled") ||
+                        !strcmp(line, "absent"))) {
+        ok = act_expect(a, name, line, what);
+    } else {
+        fprintf(stderr,
+                "swan: SWAN_SHOT_INPUT: can't do \"%s\"; each line is type "
+                "TEXT, key NAME, click WHERE, hover WHERE, wait SECONDS, tasks "
+                "hold or tasks run\n",
+                line);
+        ok = false;
+    }
+    if (ok)
+        settle_debounce(a);
+    const char *broken = ok ? shot_broken(a) : NULL;
+    if (broken)
+        fprintf(stderr, "swan: %s: the app's rules: %s\n", name, broken);
+    return ok && !broken;
+}
+
 /* For what is only called through shot_tools. In swan.c GCC guesses which
  * function that is, and calls it directly, so every app would link it. */
 #if defined(__GNUC__) && !defined(__clang__)
@@ -542,18 +599,17 @@ static bool act_pointer(struct actor *a, const char *where, bool click) {
 SHOT_OPTIONAL static bool act(sw_ui *ui, struct io_loop *loop, int ticks,
                               uint32_t *pixels, int width, int height,
                               const char *script) {
-    struct actor actor = { ui, loop, ticks, pixels, width, height, 0 };
+    struct actor actor = { ui, loop, ticks, pixels, width, height, 0, 0 };
     struct actor *a = &actor;
     bool ok = true;
     char *lines = strdup(script), *rest = lines, *line;
-    char name[160] = "";
+    char name[160] = "", *texts = NULL, *skip = NULL;
     int step = 0;
 
     if (!lines)
         return false;
     settle_input(a);
     while (ok && (line = strsep(&rest, "\n"))) {
-        char *what = strchr(line, ' ');
         if (!*line)
             continue;
         if (!strcmp(line, "layout")) {
@@ -562,44 +618,33 @@ SHOT_OPTIONAL static bool act(sw_ui *ui, struct io_loop *loop, int ticks,
                 fprintf(stderr, "swan: that is after %s\n", name);
             continue;
         }
+        if (!strncmp(line, "try ", 4) || !strncmp(line, "skip ", 5)) {
+            char **list = *line == 't' ? &texts : &skip, *more;
+            if (asprintf(&more, "%s%s\n", *list ? *list : "",
+                         strchr(line, ' ') + 1) < 0)
+                abort();
+            free(*list);
+            *list = more;
+            continue;
+        }
+        if (!strncmp(line, "explore ", 8)) {
+            ok = shot_explore(a, atof(line + 8), texts ? texts : "",
+                              skip ? skip : "");
+            continue;
+        }
         /* By their flags. */
         snprintf(name, sizeof name, "step %d, --%s%s", ++step,
                  !strncmp(line, "enabled", 7) ? "expect-" : "", line);
         result_line("at", name);
-        if (what)
-            *what++ = 0;
-        if (what && !strcmp(line, "type")) {
-            ok = act_type(a, what);
-        } else if (what && !strcmp(line, "key")) {
-            ok = act_key(a, what);
-        } else if (what && (!strcmp(line, "click") || !strcmp(line, "hover"))) {
-            ok = act_pointer(a, what, *line == 'c');
-        } else if (what && !strcmp(line, "wait")) {
-            ok = act_wait(a, what);
-        } else if (what && !strcmp(line, "tasks")) {
-            ok = act_tasks(a, what);
-        } else if (what &&
-                   (!strcmp(line, "expect") || !strcmp(line, "enabled") ||
-                    !strcmp(line, "absent"))) {
-            ok = act_expect(a, name, line, what);
-        } else {
-            fprintf(
-                stderr,
-                "swan: SWAN_SHOT_INPUT: can't do \"%s\"; each line is type "
-                "TEXT, key NAME, click WHERE, hover WHERE, wait SECONDS, tasks "
-                "hold or tasks run\n",
-                line);
-            ok = false;
-        }
-        if (ok)
-            settle_debounce(a);
+        ok = shot_line(a, name, line);
     }
     free(lines);
+    free(texts);
+    free(skip);
     if (!ok)
         result_line("failed", "");
     return ok;
 }
-
 static void write_quoted(FILE *f, const char *text) {
     enum { MOST = 200 };
     const char *at = text;

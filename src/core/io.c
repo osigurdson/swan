@@ -802,6 +802,13 @@ int64_t io_next(const struct io_loop *loop, int64_t end) {
     return end;
 }
 
+bool io_holds(const struct io_loop *loop) {
+    for (const struct io_op *op = loop->ops; op; op = op->next)
+        if (op->stage == OP_WORKING && op->work->hold && !op->cancelled)
+            return true;
+    return false;
+}
+
 void io_finish_held(struct io_loop *loop) {
     bool stopped = clock_go();
     for (struct io_op *op = loop->ops; op; op = op->next) {

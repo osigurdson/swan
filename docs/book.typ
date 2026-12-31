@@ -587,6 +587,14 @@ $ swan agent inspect search --type cal
 $ swan agent check search --type cal --expect button:Calgary --key enter --expect label:Calgary
 ```
 
+Neither thinks of what you didn't. `swan agent explore` tries what a user could do in every order, for a few seconds,
+and says which steps make the app crash. Give `sw_app` a `rules` function that says what is wrong with the state, and it
+looks for a way to break those too:
+
+```console
+$ swan agent explore search
+```
+
 A click finds the first button or other control with that text, or give it a place in the window, such as
 `40,120`.
 

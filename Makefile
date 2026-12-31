@@ -40,7 +40,7 @@ PROTOCOL_HEADERS := $(PROTOCOLS:%=$(GEN)/%-client-protocol.h)
 PROTOCOL_OBJECTS := $(PROTOCOLS:%=$(OBJ)/%-protocol.o)
 
 LIB := $(BUILD)/libswan.a
-SOURCES := src/core/channel.c src/core/channel-io.c src/core/swan.c src/core/dock.c src/core/io.c src/core/work.c src/core/task.c src/core/task-thread.c src/core/keep.c src/core/surface.c src/core/img.c src/core/picture.c src/core/svg.c src/core/desktop.c src/core/shot.c src/core/shot-controls.c src/core/clipboard.c src/core/compose.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
+SOURCES := src/core/channel.c src/core/channel-io.c src/core/swan.c src/core/dock.c src/core/io.c src/core/work.c src/core/task.c src/core/task-thread.c src/core/keep.c src/core/surface.c src/core/img.c src/core/picture.c src/core/svg.c src/core/desktop.c src/core/shot.c src/core/explore.c src/core/shot-controls.c src/core/clipboard.c src/core/compose.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
 # The part of liburing that src/core/io.c uses, compiled in (third_party/liburing).
 URING := third_party/liburing
 URING_SOURCES := $(URING)/setup.c $(URING)/queue.c $(URING)/register.c
@@ -365,7 +365,7 @@ check-gc: dist
 		$(CC) -std=c11 -O2 -I$(DIST) -o $(BUILD)/gc-$$e $$source $(AMALGAMATION_O) \
 			$(WAYLAND_LIBS) -lm -Wl,--gc-sections; \
 		found=$$($(NM) --defined-only $(BUILD)/gc-$$e | \
-			awk '$$3 ~ /^(children_update|sw_(graph_with|waveform_with)|sw_sys_.*|(sw_)?keep_.*|desk_.*|(sw_)?dock_.*|act|act_.*|sw_shot_.*|ui_items|ui_note|ui_report_overflow|ui_find_text|sw__shot_tools|(sw_)?task_.*|forget_task|sw_channel_.*|channel_.*|sw_io_work|(sw_)?work_.*|(sw_)?img_.*|picture_.*|stbi_.*)$$/ {print $$3}' | sort | paste -sd ' ' -); \
+			awk '$$3 ~ /^(children_update|sw_(graph_with|waveform_with)|sw_sys_.*|(sw_)?keep_.*|desk_.*|(sw_)?dock_.*|act|act_.*|shot_explore|shot_line|sw_shot_.*|ui_items|ui_note|ui_report_overflow|ui_find_text|sw__shot_tools|(sw_)?task_.*|forget_task|sw_channel_.*|channel_.*|sw_io_work|(sw_)?work_.*|(sw_)?img_.*|picture_.*|stbi_.*)$$/ {print $$3}' | sort | paste -sd ' ' -); \
 		if [ "$$found" != "$$expected" ]; then \
 			echo "check: $$e linked [$$found], expected [$$expected]"; exit 1; \
 		fi; \

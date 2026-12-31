@@ -1,10 +1,31 @@
 /* The controls as swan agent's builds call them, from the end of swan.h: each
  * makes the control and notes what it is, which its drawing doesn't say. */
-#include "ui.h"
+#define _GNU_SOURCE
+#include "shot.h"
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 static const char *on_off(bool on) {
     return on ? "on" : "off";
+}
+
+static const char *shortcuts[32];
+static int shortcut_count;
+
+int shot_shortcuts(const char *const **names) {
+    *names = shortcuts;
+    return shortcut_count;
+}
+
+bool sw_shot_shortcut(sw_ui *ui, const char *keys) {
+    int most = (int)(sizeof shortcuts / sizeof *shortcuts), i = 0;
+
+    while (keys && i < shortcut_count && strcmp(shortcuts[i], keys))
+        i++;
+    if (keys && i == shortcut_count && i < most)
+        shortcuts[shortcut_count++] = strdup(keys);
+    return sw_shortcut(ui, keys);
 }
 
 static void note_number(sw_ui *ui, int node, const char *role, int value) {

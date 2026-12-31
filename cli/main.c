@@ -41,6 +41,7 @@ static const char USAGE[] =
     "      --hover WHERE    Move the mouse there\n"                              \
     "      --wait SECONDS   Let time pass, at once: timers are called when due,\n" \
     "                       and sw_now_ms and sw_time go on\n" \
+    "      --sleep SECONDS  The same, but the computer sleeps: timers come late\n" \
     "      --tasks hold     From here, leave tasks running: a thread waits at its\n" \
     "                       first sw_thread_show, the rest goes on with --wait\n" \
     "      --tasks run      Let them finish, as they do otherwise\n" \
@@ -92,10 +93,12 @@ static const struct help {
       "\n"
       "  check       Do some input and check what is shown. Fails if it is wrong,\n"
       "              or if something doesn't fit\n"
+      "  explore     Try clicks, keys, timers and tasks in every order, to find\n"
+      "              crashes and what breaks the app's rules\n"
       "  docs        Look up topics, calls and styles, or search them\n"
       "  inspect     List the controls and texts, with their state and place\n"
       "  shot        Save a PNG",
-      " <check|docs|inspect|shot> [flags]",
+      " <check|docs|explore|inspect|shot> [flags]",
       "  swan agent docs layout\n"
       "  swan agent inspect search --type cal\n"
       "  swan agent check search --type cal --key enter --expect label:Calgary\n"
@@ -136,6 +139,26 @@ static const struct help {
       "  swan agent docs save preferences\n"
       "  swan agent docs icons battery wifi",
       "" },
+    { "agent explore",
+      "Try what a user could do, in every order: click the controls, type, press the\n"
+      "app's shortcuts, let time pass, and let tasks finish or not. It reports crashes,\n"
+      "what the sanitizers find, what doesn't fit, and what breaks the app's rules,\n"
+      "with the fewest steps that lead there, as flags for swan agent check.\n"
+      "\n"
+      "The rules are a function in the app, .rules of its sw_app, that says what is\n"
+      "wrong with the state, if anything: see swan agent docs sw_app. It can't tell\n"
+      "what is wrong only because of what came before, so check that with check.\n"
+      "\n"
+      "It really clicks. Leave out what deletes files or sends something, with --skip.",
+      " [NAME] [more.c...] [flags] [-- app args...]",
+      "  swan agent explore timer\n"
+      "  swan agent explore find --try 1000 --try x --for 20\n"
+      "  swan agent explore mail --skip Send",
+      "      --for SECONDS    Stop after that long, 5 if not given\n"
+      "      --try TEXT       Type this in text fields, instead of a few numbers and\n"
+      "                       words. Give it again for more\n"
+      "      --skip TEXT      Don't click what says this, or press this shortcut\n"
+      INPUT_FLAGS },
     { "agent inspect",
       "List the controls and texts that an app shows, a line for each: its role,\n"
       "what it says, its state, x,y and size in logical pixels, and the line of the\n"
@@ -310,6 +333,7 @@ int main(int argc, char **argv) {
         project.tool = !strcmp(first, "shot")      ? TOOL_SHOT
                        : !strcmp(first, "inspect") ? TOOL_INSPECT
                        : !strcmp(first, "check")   ? TOOL_CHECK
+                       : !strcmp(first, "explore") ? TOOL_EXPLORE
                        : !strcmp(first, "docs")    ? TOOL_DOCS
                                                    : TOOL_NONE;
         if (!project.tool) {

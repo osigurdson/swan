@@ -203,6 +203,19 @@ typedef struct sw_app {
     bool (*step)(void *state);
     int steps_per_second;
 
+    /** Optional, for swan agent: what must always be true of the state. Return
+     * NULL if all is well, or else say what is wrong. swan agent explore looks
+     * for an order of clicks, keys, timers and tasks that breaks it, and
+     * check looks after each step. sw_run itself never calls it.
+     *
+     *     static const char *rules(const void *state) {
+     *         const struct timer *t = state;
+     *         if (t->left < 0) return "less than no time left";
+     *         if (t->running && !t->left) return "it runs with no time left";
+     *         return NULL;
+     *     } */
+    const char *(*rules)(const void *state);
+
     /** Optional. The most frames a second to draw, never more than the
      * display shows. 0 means 30, plenty for panels. For smooth motion set
      * 60. swan still draws only when something changes. */
@@ -2245,9 +2258,11 @@ bool sw_shot_stepper_at(const char *site, sw_ui *ui, int *value, int min,
                         int max, int step, const sw_style *styles, int count);
 bool sw_shot_pad_at(const char *site, sw_ui *ui, float *x, float *y,
                     const sw_style *styles, int count);
+bool sw_shot_shortcut(sw_ui *ui, const char *keys);
 #define SW__SHOT_sw_run_shot 1
 #if SW__JOIN(SW__SHOT_, sw_run)
 #define sw_btn_at sw_shot_btn_at
+#define sw_shortcut sw_shot_shortcut
 #define sw_range_at sw_shot_range_at
 #define sw_checkbox_at sw_shot_checkbox_at
 #define sw_radio_at sw_shot_radio_at

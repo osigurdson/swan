@@ -123,6 +123,36 @@ C
 fails "can't wait \"long\"" check timer --wait long
 fails 'tasks can hold or run' check timer --tasks stop
 
+# Every order: two clicks in one that breaks a rule, a crash after a timer, and nothing in a good one.
+cat >orders.c <<'C'
+#include "swan.h"
+#include <stdlib.h>
+static int coins = 1, unused;
+static int64_t ends;
+static bool late(sw_io *io, void *state) { (void)io, (void)state; if (sw_now_ms() > ends + 1000) abort(); return true; }
+static sw_io *app_io;
+static void start(sw_io *io, void *state) { (void)state; app_io = io; }
+static const char *rules(const void *state) { (void)state; return coins < 0 ? "a debt" : NULL; }
+static void draw(sw_ui *ui, void *state) {
+    (void)state;
+    if (sw_btn(ui, "Other")) unused++;
+    if (sw_btn(ui, "Pay")) coins--;
+    if (sw_btn(ui, "Wait")) { ends = sw_now_ms() + 500; sw_io_after(app_io, 500, late); }
+}
+int main(void) {
+    return sw_run(&(sw_app){ .width = 200, .height = 200, .start = start, .rules = rules, .draw = draw });
+}
+C
+fails "the app's rules: a debt" explore orders --for 2
+grep -qF -- '--click button:Pay --click button:Pay' out
+grep -qF 'the app crashed' out
+grep -qF -- '--click button:Wait --sleep 3600.123' out
+grep -qF '2 problems' out
+fails "step 2, --click Pay: the app's rules: a debt" check orders --click Pay --click Pay
+"$swan" agent explore orders --for 1 --skip Pay --skip Wait >out 2>&1 || { cat out; exit 1; }
+grep -qF '0 problems' out
+fails 'is for swan agent explore' check orders --skip Pay
+
 # An app that ends too soon, or whose main says that all is well.
 cat >quit.c <<'C'
 #include "swan.h"

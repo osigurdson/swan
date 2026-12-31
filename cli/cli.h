@@ -164,6 +164,7 @@ extern struct project {
         TOOL_SHOT,
         TOOL_INSPECT,
         TOOL_CHECK,
+        TOOL_EXPLORE,
         TOOL_DOCS
     } tool;
     const char *name; /* -o, or NULL */

@@ -14,7 +14,7 @@ Every function and type in `swan.h` and `swan-system.h`, by what it is for. `swa
 == The app and its window
 
 #fns(
-  [`sw_app`], [what to run: `name`, `width`, `height`, `max_width`, `max_height`, `state`, `draw`, `start`, `step`, `steps_per_second`, `max_fps`, `theme`, `custom_theme`, `style`],
+  [`sw_app`], [what to run: `name`, `width`, `height`, `max_width`, `max_height`, `state`, `draw`, `start`, `step`, `steps_per_second`, `max_fps`, `theme`, `custom_theme`, `style`, `rules`],
   [`sw_run(app)`], [open the window, and run until it is closed; 0 if all went well],
   [`sw_ui`], [what `draw` gets, for everything that is drawn],
   [`sw_io`], [what `start` and callbacks get, for events],
@@ -401,6 +401,7 @@ Its name ends in `_with`, or in `_at` if it also takes a text for the place in t
   [`sw_shot_collapse_at(site, ui, text, open, styles, count)`], [`sw_collapse`],
   [`sw_shot_stepper_at(site, ui, value, min, max, step, styles, count)`], [`sw_stepper`],
   [`sw_shot_pad_at(site, ui, x, y, styles, count)`], [`sw_pad`],
+  [`sw_shot_shortcut(ui, keys)`], [`sw_shortcut`],
   [`sw_io_open(parent, state, call, data)`], [for `swan run --watch`: events with their own state],
   [`sw_io_bind(ui, io)`], [draw with those],
   [`sw_io_close(io)`], [end them],

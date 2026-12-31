@@ -167,5 +167,7 @@ bool io_tick_time(struct io_loop *loop);
 int64_t io_next(const struct io_loop *loop, int64_t end);
 /* Let what loop->hold holds return. The next turn calls done. */
 void io_finish_held(struct io_loop *loop);
+/* Is one held? */
+bool io_holds(const struct io_loop *loop);
 
 #endif

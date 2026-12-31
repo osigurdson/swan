@@ -19,6 +19,11 @@ Each `NAME.c` here is a Wayland app built with swan, a small C11 library.
     that, if something doesn't fit, or for a bug that the sanitizers find. Check each thing the app does.
   - `swan agent shot NAME` writes `NAME.png`. Look at it before finishing, for what only eyes can judge.
   - `--wait 3` lets time pass for timers, and `--tasks hold` leaves tasks running, to check progress and Cancel.
+  - `swan agent explore NAME` tries clicks, keys, timers and tasks in every order for 5 seconds, and finds
+    crashes and broken rules. The rules are a function, `.rules` in `sw_app`, that says what is wrong with the
+    state: write the two or three things that must always be true, no more. Use it where the order matters, such
+    as with a timer, a task or a list. It isn't for what only shows data. `--skip TEXT` what would delete files or send
+    something, as it really clicks.
   - All take `--size 400x300`. Try the sizes that the app has to support.
 - To start from something close, run `swan init --example NAME`: `form` has fields and errors, `list` adds,
   removes and filters, `search` filters as you type, and `dashboard` and `monitor` show live data.
