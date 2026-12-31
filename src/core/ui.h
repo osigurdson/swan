@@ -412,7 +412,23 @@ bool ui_see_through(const sw_ui *ui);
 bool ui_find_text(const sw_ui *ui, const char *text, bool clicks, float *x,
                   float *y);
 /* Print what doesn't fit in what is around it, and text that is cut off. */
-void ui_report_overflow(sw_ui *ui);
+int ui_report_overflow(sw_ui *ui);
+/* What a control said it is, from shot-controls.c: its node in this frame, its
+ * role and its state. Both are copied or stay. */
+void ui_note(sw_ui *ui, int node, const char *role, const char *state);
+/* A control or a text of its own, for swan agent. */
+struct ui_item {
+    int node;
+    const char *role;       /* such as "button" */
+    const char *text;       /* what it says, its value or its title, or "" */
+    const char *state;      /* such as "on", or "" */
+    const char *site;       /* the app's line, or NULL */
+    struct rect box, shown; /* logical pixels; shown is empty out of view */
+    bool disabled, focused;
+};
+/* Each of them in the last frame, in order, until found returns true. */
+void ui_items(sw_ui *ui, bool (*found)(void *, const struct ui_item *),
+              void *data);
 
 /* The drawing just added goes on a child surface, if it can. */
 void sw__default_size(sw_ui *ui, float w, float h); /* it fills its box too */

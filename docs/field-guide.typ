@@ -136,7 +136,7 @@ sw_sys_read_battery(&battery);  // battery.percent
 #part[The command][
 ```console
 swan init myapps         swan run hello --watch
-swan shot hello          swan build hello
+swan agent shot hello          swan build hello
 swan install add hello   swan doctor
 ```]
 ]

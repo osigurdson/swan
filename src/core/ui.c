@@ -4489,18 +4489,22 @@ static bool is_app_line(const char *site) {
            strncmp(site, __FILE__, sizeof __FILE__ - 1) != 0;
 }
 
-/* "src/bar.c:12: " and the text that is there, as far as they are known. A
- * label has no line of its own, so it gets that of the div around it. */
+/* The app's line that made this node, or NULL. A label has none of its own, so
+ * it gets that of the div around it. */
+static const char *app_line(const sw_ui *ui, int id) {
+    while (id > 0 && !is_app_line(ui->nodes[id].site))
+        id = ui->layout[id].parent;
+    return id > 0 ? ui->nodes[id].site : NULL;
+}
+
+/* "src/bar.c:12: " and the text that is there, as far as they are known. */
 static void report_place(const sw_ui *ui, int id) {
     const struct layout_node *l = &ui->layout[id];
-    int at = id;
-    const char *text = NULL;
+    const char *text = NULL, *line = app_line(ui, id);
 
-    while (at > 0 && !is_app_line(ui->nodes[at].site))
-        at = ui->layout[at].parent;
     fprintf(stderr, "swan: ");
-    if (at > 0)
-        fprintf(stderr, "%s: ", ui->nodes[at].site);
+    if (line)
+        fprintf(stderr, "%s: ", line);
     for (int i = 0; i < ui->paint_count && !text; i++)
         if (ui->paint[i].node == id)
             text = painted_text(ui, &ui->paint[i]);
@@ -4516,14 +4520,14 @@ static void report_place(const sw_ui *ui, int id) {
 /* Only the first in each div, as the others are pushed out by the same. What
  * is in a scrolling div may be above or below it, and what is absolute is where
  * the app put it. */
-static void report_outside(sw_ui *ui, int id) {
+static bool report_outside(sw_ui *ui, int id) {
     static const char *const sides[] = { "left", "top", "right", "bottom" };
     const struct layout_node *l = &ui->layout[id], *p;
     struct node *parent = &ui->nodes[l->parent];
 
     p = &ui->layout[l->parent];
     if (l->absolute || parent->crowded || l->width <= 0 || l->height <= 0)
-        return;
+        return false;
     const float out[] = {
         p->x - l->x,
         p->scroll ? 0 : p->y - l->y,
@@ -4538,14 +4542,18 @@ static void report_outside(sw_ui *ui, int id) {
                 (double)ceilf(out[side]), sides[side],
                 l->parent ? "div around it" : "window");
         parent->crowded = true;
-        return;
+        return true;
     }
+    return false;
 }
 
-void ui_report_overflow(sw_ui *ui) {
+/* Returns how many it found. */
+int ui_report_overflow(sw_ui *ui) {
+    int found = 0;
+
     for (int id = 1; id < ui->count; id++) {
         if (!ui->nodes[id].many)
-            report_outside(ui, id);
+            found += report_outside(ui, id);
     }
     for (int i = 0; i < ui->paint_count; i++) {
         const struct paint *p = &ui->paint[i];
@@ -4564,7 +4572,109 @@ void ui_report_overflow(sw_ui *ui) {
             fprintf(stderr,
                     " is cut off: it needs %d x %d px, and has %d x %d\n",
                     (int)ceilf(w), p->px, iround(l->width), iround(l->height));
+            found++;
         }
+    }
+    return found;
+}
+
+/* In the order of their nodes. A new frame starts again, and what is left of
+ * the last one no longer has the same site. */
+static struct ui_note {
+    int node;
+    const char *site, *role;
+    char state[24];
+} *notes;
+static int note_count, note_capacity;
+
+void ui_note(sw_ui *ui, int node, const char *role, const char *state) {
+    if (node <= 0 || node >= ui->count)
+        return;
+    while (note_count && notes[note_count - 1].node >= node)
+        note_count--;
+    reserve((void **)&notes, &note_capacity, note_count + 1, sizeof *notes);
+    struct ui_note *note = &notes[note_count++];
+    *note = (struct ui_note){ node, ui->nodes[node].site, role, "" };
+    snprintf(note->state, sizeof note->state, "%s", state);
+}
+
+static struct ui_item item_of(const sw_ui *ui, int id, const char *role,
+                              const char *text) {
+    const struct node *n = &ui->nodes[id];
+    /* A sw_textarea is as large as the div that scrolls it. */
+    int at = n->many ? ui->layout[id].parent : id;
+    const struct layout_node *l = &ui->layout[at];
+    struct rect box = { iround(l->x), iround(l->y), iround(l->width),
+                        iround(l->height) };
+
+    return (struct ui_item){
+        .node = id,
+        .role = role,
+        .text = text,
+        .state = "",
+        .site = app_line(ui, id),
+        .box = box,
+        .shown = shown_part(ui, &ui->nodes[at], box),
+        .disabled = n->disabled,
+        .focused = n->kind == K_INPUT && ui->focus == n->identity,
+    };
+}
+
+void ui_items(sw_ui *ui, bool (*found)(void *, const struct ui_item *),
+              void *data) {
+    int note = 0;
+
+    for (int id = 1; id < ui->count; id++) {
+        const struct node *n = &ui->nodes[id];
+        const struct ui_note *known = NULL;
+        bool takes = n->pointer_count > 0 && !n->many && !n->field;
+        const char *text = NULL;
+
+        while (note < note_count && notes[note].node < id)
+            note++;
+        if (note < note_count && notes[note].node == id &&
+            notes[note].site == n->site)
+            known = &notes[note];
+        if (n->hidden)
+            continue;
+        if (n->kind == K_INPUT) {
+            struct ui_item item =
+                item_of(ui, id, n->many ? "textarea" : "input",
+                        text_at(ui, n->text_at));
+            if (found(data, &item))
+                return;
+            continue;
+        }
+        /* Texts drawn beside each other are items of their own, but a control
+         * is one. */
+        for (int i = 0; i < ui->paint_count; i++) {
+            if (ui->paint[i].node != id)
+                continue;
+            const char *here = painted_text(ui, &ui->paint[i]);
+            if (!here || !*here)
+                continue;
+            text = here;
+            if (known || takes)
+                break;
+            struct ui_item item =
+                item_of(ui, id, n->kind == K_LABEL ? "label" : "text", here);
+            if (found(data, &item))
+                return;
+        }
+        if (!known && !takes)
+            continue;
+        if (!text && n->title_at != NO_TEXT)
+            text = text_at(ui, n->title_at);
+        struct ui_item item =
+            item_of(ui, id, known ? known->role : kind_names[n->kind],
+                    text ? text : "");
+        /* A range has only its value. */
+        if (known && !text && *known->state >= '0' && *known->state <= '9')
+            item.text = known->state;
+        else if (known)
+            item.state = known->state;
+        if (found(data, &item))
+            return;
     }
 }
 

@@ -40,7 +40,7 @@ PROTOCOL_HEADERS := $(PROTOCOLS:%=$(GEN)/%-client-protocol.h)
 PROTOCOL_OBJECTS := $(PROTOCOLS:%=$(OBJ)/%-protocol.o)
 
 LIB := $(BUILD)/libswan.a
-SOURCES := src/core/channel.c src/core/channel-io.c src/core/swan.c src/core/dock.c src/core/io.c src/core/work.c src/core/task.c src/core/task-thread.c src/core/keep.c src/core/surface.c src/core/img.c src/core/picture.c src/core/svg.c src/core/desktop.c src/core/shot.c src/core/clipboard.c src/core/compose.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
+SOURCES := src/core/channel.c src/core/channel-io.c src/core/swan.c src/core/dock.c src/core/io.c src/core/work.c src/core/task.c src/core/task-thread.c src/core/keep.c src/core/surface.c src/core/img.c src/core/picture.c src/core/svg.c src/core/desktop.c src/core/shot.c src/core/shot-controls.c src/core/clipboard.c src/core/compose.c src/core/ui.c src/core/edit.c src/core/layout.c src/core/themes.c src/core/palette.c src/core/system-theme.c src/core/canvas.c src/core/path.c src/core/tiny-font.c
 # The part of liburing that src/core/io.c uses, compiled in (third_party/liburing).
 URING := third_party/liburing
 URING_SOURCES := $(URING)/setup.c $(URING)/queue.c $(URING)/register.c
@@ -62,7 +62,7 @@ LIB_OBJECTS := $(SOURCES:src/core/%.c=$(OBJ)/%.o) $(COMPONENTS:src/components/%.
 # app's --gc-sections drops whatever it never calls, components included.
 $(LIB_OBJECTS) $(SYSTEM_OBJECTS): CFLAGS += -ffunction-sections -fdata-sections
 # Keep the installed CLI templates independent of the checkout galleries.
-CLI_EXAMPLES := blink battery cpu monitor dashboard search
+CLI_EXAMPLES := blink battery cpu monitor dashboard search form list
 EXAMPLES := $(CLI_EXAMPLES) counter find length copy pipe reader worker metronome cards departures swatches packing controls components player bar pictures
 SHOWCASE := dashboard processes daw editor glow fractal nebula sparks shaders swan swan-monitor swan-themes
 SWAN_CLI := cli/swan
@@ -175,7 +175,7 @@ gallery:
 			(cd showcase && $(CURDIR)/$(SWAN_CLI) build editor && HOME=$(CURDIR) SWAN_SHOT="$$png" ./editor ../cli/templates/starter.c); \
 			magick "$$png" -strip "docs/gallery/$$name.png"; continue; \
 		fi; \
-		(cd "$${src%/*}" && $(CURDIR)/$(SWAN_CLI) shot "$$name" -o "$$png"); \
+		(cd "$${src%/*}" && $(CURDIR)/$(SWAN_CLI) agent shot "$$name" -o "$$png"); \
 		magick "$$png" -strip "docs/gallery/$$name.png"; \
 	done
 
@@ -363,7 +363,7 @@ check-gc: dist
 		$(CC) -std=c11 -O2 -I$(DIST) -o $(BUILD)/gc-$$e $$source $(AMALGAMATION_O) \
 			$(WAYLAND_LIBS) -lm -Wl,--gc-sections; \
 		found=$$($(NM) --defined-only $(BUILD)/gc-$$e | \
-			awk '$$3 ~ /^(children_update|sw_(graph_with|waveform_with)|sw_sys_.*|(sw_)?keep_.*|desk_.*|(sw_)?dock_.*|act|act_.*|ui_report_overflow|ui_find_text|sw__shot_tools|(sw_)?task_.*|forget_task|sw_channel_.*|channel_.*|sw_io_work|(sw_)?work_.*|(sw_)?img_.*|picture_.*|stbi_.*)$$/ {print $$3}' | sort | paste -sd ' ' -); \
+			awk '$$3 ~ /^(children_update|sw_(graph_with|waveform_with)|sw_sys_.*|(sw_)?keep_.*|desk_.*|(sw_)?dock_.*|act|act_.*|sw_shot_.*|ui_items|ui_note|ui_report_overflow|ui_find_text|sw__shot_tools|(sw_)?task_.*|forget_task|sw_channel_.*|channel_.*|sw_io_work|(sw_)?work_.*|(sw_)?img_.*|picture_.*|stbi_.*)$$/ {print $$3}' | sort | paste -sd ' ' -); \
 		if [ "$$found" != "$$expected" ]; then \
 			echo "check: $$e linked [$$found], expected [$$expected]"; exit 1; \
 		fi; \
@@ -429,7 +429,7 @@ $(TEST_BIN)/ui-test: $(UI_TEST_SOURCES) $(HEADERS) tests/golden.h $(TEST_BIN)/st
 
 # Examples rendered headless (tests/example-test.c stands in for the window)
 # and compared against tests/golden/example-NAME.png.
-EXAMPLE_TESTS := dashboard
+EXAMPLE_TESTS := dashboard form list
 $(TEST_BIN)/example-%: examples/%.c tests/example-test.c $(UI_SOURCES) $(HEADERS) tests/golden.h \
 		$(TEST_BIN)/stb.o | $(TEST_BIN)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -Isrc/core -Ithird_party/stb -o $@ $< \
@@ -438,14 +438,14 @@ EXAMPLE_TEST_BINS := $(EXAMPLE_TESTS:%=$(TEST_BIN)/example-%)
 EXAMPLE_ENV := SWAN_GOLDEN_DIR=tests/golden SWAN_OUT_DIR=$(TEST_BIN)
 
 # Exercise sw_run itself without connecting to a compositor.
-SHOT_SOURCES := tests/shot-test.c $(SOURCES) src/components/btn.c $(FONT_SOURCE)
+SHOT_SOURCES := tests/shot-test.c $(SOURCES) $(COMPONENTS) $(FONT_SOURCE)
 $(TEST_BIN)/shot-test: $(SHOT_SOURCES) $(HEADERS) $(PROTOCOL_HEADERS) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o | $(TEST_BIN)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) -Iinclude -Isrc/core -I$(GEN) -Ithird_party/stb $(URING_CFLAGS) $(WAYLAND_CFLAGS) \
 		-o $@ $(SHOT_SOURCES) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o $(WAYLAND_LIBS) -lm
 
 # Pictures: what they look like, broken ones, and the thread that reads them.
 # It includes img.c, and gives up on an SVG sooner. Its own pictures are embedded from the root of the project.
-IMG_TEST_SOURCES := tests/img-test.c tests/golden.c $(filter-out src/core/img.c,$(SOURCES)) $(FONT_SOURCE)
+IMG_TEST_SOURCES := tests/img-test.c tests/golden.c $(filter-out src/core/img.c,$(SOURCES)) $(COMPONENTS) $(FONT_SOURCE)
 $(TEST_BIN)/img-test: $(IMG_TEST_SOURCES) src/core/img.c tests/picture.svg $(HEADERS) tests/golden.h $(PROTOCOL_HEADERS) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o | $(TEST_BIN)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) '-DSVG_MOST_WORK=(20 << 20)' -Iinclude -Isrc/core -I$(GEN) -I$(STB) $(URING_CFLAGS) $(WAYLAND_CFLAGS) \
 		-o $@ $(IMG_TEST_SOURCES) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o $(WAYLAND_LIBS) -lm -pthread
@@ -499,6 +499,7 @@ test: $(TEST_BIN)/work-test $(TEST_BIN)/channel-io-test $(TEST_BIN)/channel-test
 	@sh tests/hot-reload.sh
 	@sh tests/cli-install.sh
 	@sh tests/cli-shot.sh
+	@sh tests/cli-agent.sh
 	@sh tests/cli-project.sh
 	@sh tests/cli-update.sh
 	@sh tests/cli-watch.sh

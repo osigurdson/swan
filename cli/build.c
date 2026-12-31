@@ -376,7 +376,7 @@ static void add_mode(struct list *flags, enum mode mode, const char *hot) {
         add_words(flags,
                   "-fPIC -shared -Dsw_run=sw_hot_run -Dswan_run=swan_hot_run "
                   "-Wl,--require-defined=main");
-    } else if ((mode != MODE_RELEASE || !strcmp(project.command, "shot")) &&
+    } else if ((mode != MODE_RELEASE || project.tool) &&
                file_has(fmt("%s/swan.h", project.inc), "sw_run_shot")) {
         /* Input for screenshots and warnings about them, which release builds
          * leave out. */

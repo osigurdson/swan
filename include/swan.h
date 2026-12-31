@@ -230,8 +230,9 @@ typedef struct sw_app {
  * that sw_shortcut has for them. A click or the mouse goes to a place in the
  * window, or to the first text that says just that. It prints a warning about
  * what is outside the div or window around it, and about text that is cut off.
- * The input and the warnings are only in debug builds and those of swan shot. A
- * window that isn't solid gives a picture with an alpha channel. */
+ * The input and the warnings are only in debug builds and those of swan agent.
+ * SWAN_SHOT_RESULT names a file for what swan agent reads. A window that isn't
+ * solid gives a picture with an alpha channel. */
 int sw_run(const sw_app *app);
 /* What sw_run is in those builds, by -Dsw_run=sw_run_shot. Apps don't call it,
  * so that others leave out the code. */
@@ -360,7 +361,7 @@ int sw_io_watch_devices(sw_io *io, const char *subsystem,
  * When a task ends, its run continues but done isn't called, and the struct and
  * its cleanups wait for it. sw_io_cancel, closing the window and a reload of
  * swan run --watch wait until run returns. So if it takes long, it should look
- * at sw_thread_cancelled now and then, and return early. swan shot has no
+ * at sw_thread_cancelled now and then, and return early. swan agent shot has no
  * threads and calls run between frames. */
 typedef struct sw_thread sw_thread;
 int sw_io_thread(sw_io *io, void (*run)(sw_thread *thread, void *data),
@@ -2032,5 +2033,39 @@ static inline sw_ui *sw__clip_open(struct sw__clip clip) {
     sw_clip_begin(clip.ui, clip.r, clip.radius);
     return clip.ui;
 }
+
+/* What a control is and its state, for swan agent: builds with sw_run_shot get
+ * these, which make the control and note it. */
+bool sw_shot_btn_at(const char *site, sw_ui *ui, const char *text,
+                    const sw_style *styles, int count);
+bool sw_shot_range_at(const char *site, sw_ui *ui, int *value,
+                      const sw_style *styles, int count);
+bool sw_shot_checkbox_at(const char *site, sw_ui *ui, const char *text,
+                         bool *on, const sw_style *styles, int count);
+bool sw_shot_radio_at(const char *site, sw_ui *ui, const char *text, int *value,
+                      int choice, const sw_style *styles, int count);
+bool sw_shot_toggle_at(const char *site, sw_ui *ui, const char *text, bool *on,
+                       const sw_style *styles, int count);
+bool sw_shot_tabs_at(const char *site, sw_ui *ui, const char *const *names,
+                     int count, int *current, const sw_style *styles,
+                     int style_count);
+bool sw_shot_collapse_at(const char *site, sw_ui *ui, const char *text,
+                         bool *open, const sw_style *styles, int count);
+bool sw_shot_stepper_at(const char *site, sw_ui *ui, int *value, int min,
+                        int max, int step, const sw_style *styles, int count);
+bool sw_shot_pad_at(const char *site, sw_ui *ui, float *x, float *y,
+                    const sw_style *styles, int count);
+#define SW__SHOT_sw_run_shot 1
+#if SW__JOIN(SW__SHOT_, sw_run)
+#define sw_btn_at sw_shot_btn_at
+#define sw_range_at sw_shot_range_at
+#define sw_checkbox_at sw_shot_checkbox_at
+#define sw_radio_at sw_shot_radio_at
+#define sw_toggle_at sw_shot_toggle_at
+#define sw_tabs_at sw_shot_tabs_at
+#define sw_collapse_at sw_shot_collapse_at
+#define sw_stepper_at sw_shot_stepper_at
+#define sw_pad_at sw_shot_pad_at
+#endif
 
 #endif

@@ -6,7 +6,7 @@
  *   project.c   the project folder, and which version of swan it uses
  *   cache.c     the compiled parts of swan that projects share
  *   build.c     compiling apps, and explaining errors
- *   run.c       swan run, shot and build
+ *   run.c       swan run, agent and build
  *   watch.c     swan run --watch
  *   install.c   swan install
  *   init.c      swan init, and own.c the --project part of it
@@ -105,6 +105,7 @@ const char *pretty(const char *path);
 /* process.c */
 enum run {
     RUN_SHOWN,  /* its output is ours */
+    RUN_ASIDE,  /* the same, but its stdout is our stderr */
     RUN_BOTH,   /* stdout and stderr go into *output */
     RUN_OUTPUT, /* only stdout does */
 };
@@ -156,7 +157,8 @@ extern struct project {
     char *archive; /* the library, compiled */
     char *linked;  /* the checkout in .swan-local, or NULL */
     struct list sources; /* the app's files, its UI first */
-    const char *command;
+    const char *command; /* such as "run" or "agent shot" */
+    enum tool { TOOL_NONE, TOOL_SHOT, TOOL_INSPECT, TOOL_CHECK } tool;
     const char *name; /* -o, or NULL */
 } project;
 
