@@ -83,11 +83,44 @@ struct io_op {
     _Alignas(struct inotify_event) char events[];
 };
 
-int64_t io_now(void) {
+/* In a screenshot the clock stands still, and goes on when it is told to. A
+ * thread can look at it too. */
+static _Atomic int64_t clock_stopped, clock_ahead;
+
+static int64_t real_now(void) {
     struct timespec ts;
 
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+int64_t io_now(void) {
+    int64_t stopped = clock_stopped;
+    return stopped ? stopped : real_now() + clock_ahead;
+}
+
+int64_t sw_now_ms(void) {
+    return io_now();
+}
+
+void io_stop_clock(int64_t ms) {
+    clock_stopped = ms;
+    clock_ahead = 0;
+}
+
+/* It goes on while a thread's function runs, as that may wait for it. True if
+ * it stood still, for clock_stop. */
+static bool clock_go(void) {
+    if (!clock_stopped)
+        return false;
+    clock_ahead = clock_stopped - real_now();
+    clock_stopped = 0;
+    return true;
+}
+
+static void clock_stop(bool stopped) {
+    if (stopped)
+        io_stop_clock(io_now());
 }
 
 int io_loop_open(struct io_loop *loop) {
@@ -169,6 +202,8 @@ static void op_free(struct io_loop *loop, struct io_op *op) {
     }
     if (op->work)
         free(op->work->latest);
+    if (op->work)
+        free(op->work->hold);
     free(op->work);
     free(op);
 }
@@ -248,8 +283,11 @@ static bool op_in_flight(const struct io_op *op) {
 }
 
 static void work_cancel(struct io_op *op) {
-    if (op->work)
-        atomic_store_explicit(&op->work->cancelled, true, memory_order_relaxed);
+    if (!op->work)
+        return;
+    atomic_store_explicit(&op->work->cancelled, true, memory_order_relaxed);
+    if (op->work->hold)
+        op->work->hold->let_go(op->work);
 }
 
 static bool op_cancel_submit(struct io_loop *loop, struct io_op *op) {
@@ -444,7 +482,7 @@ void io_loop_close(struct io_loop *loop) {
     }
     if (loop->open)
         io_uring_queue_exit(&loop->ring);
-    if (loop->work_join && !loop->ops)
+    if (loop->open && loop->work_join && !loop->ops)
         close(loop->work_fd);
     *loop = (struct io_loop){ 0 };
 }
@@ -644,10 +682,27 @@ static void op_run(struct io_loop *loop, struct io_op *op, bool again) {
 
 /* Snapshot once per turn. An operation created in a callback waits for the
  * next one, except sw_io_every, whose first call comes before the next draw. */
-enum turn { TURN_WINDOW, TURN_SHOT, TURN_SHOT_TASKS };
+enum turn { TURN_WINDOW, TURN_SHOT, TURN_SHOT_TASKS, TURN_SHOT_TIME };
+
+/* Without a ring: run the function here, or with loop->hold up to where it
+ * first tells something. True if it has returned. */
+static bool work_in_place(struct io_loop *loop, struct io_op *op) {
+    bool stopped = clock_go();
+    if (loop->hold)
+        loop->hold(loop, op->work);
+    else
+        op->work->run(op->work, op->work->data);
+    clock_stop(stopped);
+    if (!op->work->hold ||
+        atomic_load_explicit(&op->work->finished, memory_order_acquire))
+        return true;
+    op->stage = OP_WORKING;
+    return false;
+}
 
 static bool dispatch_turn(struct io_loop *loop, enum turn turn) {
     bool shot = turn != TURN_WINDOW;
+    bool untimed = shot && turn != TURN_SHOT_TIME;
     int64_t now = io_now();
     loop->shot = shot;
     for (struct io_op *op = loop->ops; op; op = op->next)
@@ -660,13 +715,15 @@ static bool dispatch_turn(struct io_loop *loop, enum turn turn) {
             continue;
         }
         if ((op->stage == OP_TIMER || op->stage == OP_AFTER) &&
-            (shot || op->due <= now)) {
+            (untimed || op->due <= now)) {
             /* Preserve the timer's phase but never deliver a catch-up burst. */
             op->due += op->ms;
-            if (op->due <= now)
+            if (untimed || op->due <= now)
                 op->due = now + op->ms;
         } else if (shot && op->stage == OP_WORK) {
-            op->work->run(op->work, op->work->data);
+            again = !work_in_place(loop, op);
+        } else if (shot && op->work && op->stage == OP_DONE) {
+            /* it was held, and has returned */
         } else if (op->stage == OP_WORKING &&
                    (op->work->notes || op->work->latest)) {
             again = true;
@@ -722,6 +779,39 @@ bool io_tick(struct io_loop *loop) {
 
 bool io_tick_tasks(struct io_loop *loop) {
     return dispatch_turn(loop, TURN_SHOT_TASKS);
+}
+
+bool io_tick_time(struct io_loop *loop) {
+    return dispatch_turn(loop, TURN_SHOT_TIME);
+}
+
+int64_t io_next(const struct io_loop *loop, int64_t end) {
+    int64_t soon = io_now() + 1;
+
+    for (const struct io_op *op = loop->ops; op; op = op->next) {
+        int64_t at = end;
+        if (op->cancelled)
+            continue;
+        if (op->stage == OP_TIMER || op->stage == OP_AFTER)
+            at = op->due;
+        else if (op->stage == OP_DEFER || op->stage == OP_WORK)
+            at = soon;
+        if (at < end)
+            end = at < soon ? soon : at;
+    }
+    return end;
+}
+
+void io_finish_held(struct io_loop *loop) {
+    bool stopped = clock_go();
+    for (struct io_op *op = loop->ops; op; op = op->next) {
+        if (op->stage == OP_WORKING && op->work->hold && !op->cancelled) {
+            op->work->hold->let_go(op->work);
+            loop->work_join(op->work);
+            op->stage = OP_DONE;
+        }
+    }
+    clock_stop(stopped);
 }
 
 /* The public calls. */

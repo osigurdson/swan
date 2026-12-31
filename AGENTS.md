@@ -31,7 +31,8 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
   with `build.sh` when a source has changed, and runs it. Releases have static ones for x86_64 and aarch64.
   `swan run --watch` builds without sanitizers, to be fast; `cache.c` compiles what all apps share, as part of
   the install. `cli/templates/AGENTS.md` is the guide that
-  `swan init` gives app folders. Keep it to what `swan.h` doesn't say. `tools/agents-guide.py`
+  `swan init` gives app folders. It is read in every session, so keep it to what an agent wouldn't look up with
+  `swan agent docs`, which `docs.c` makes from the comments in the public headers. `tools/agents-guide.py`
   generates the folder and `--project` versions.
 - `cli/templates/shaders.py` turns each `SW_SHADER` block into C with slangc, and
   `shader-runtime.c` and `shader-present.h` run it with Vulkan. They are built into the apps that
@@ -67,6 +68,7 @@ make format        # clang-format (make format-check only reports)
 make ci            # what GitHub runs, for the last commit, on its Ubuntu; needs podman or docker
 make golden        # rewrite golden images, only after a deliberate visual change
 cd examples && ../cli/swan agent check search --type cal --expect button:Calgary  # or inspect, to list what is shown
+cd examples && ../cli/swan agent docs input  # the reference, from the headers' comments
 cd examples && ../cli/swan agent shot blink  # writes blink.png without Wayland; see --help for sizes and input
 cd examples && ../cli/swan run blink   # SWAN_DEBUG=1 logs each frame
 ```
@@ -97,6 +99,18 @@ than here. If it says that it doesn't know something in the workflow, teach `too
   `swan-system.h`) and link `libswan.a`. Don't put app-specific sizes, colours or behaviour in
   `src/`. If an app needs something swan can't do, add a public `sw_*` call. Don't work around
   it with a special case.
+- **The comments in the public headers are the reference**: `swan agent docs` prints them, and agents read that
+  instead of the headers. They are in Doxygen's style:
+  - Each function, macro and type that apps use has a comment of its own right above it, `/** ... */`. After a
+    field it is `/**< ... */`. In `sw_s`, a comment is for the members below it, up to an empty line or the next one.
+  - The first sentence is all that a topic's list shows, so it has to make sense alone. Say what the call is for in
+    the words that someone would search for. Not "The same, backwards".
+  - No `@param` or `@return`: say it in the text, with an example in C if it helps, indented by 4 more, with an
+    empty line before it.
+  - Topics are groups: `/** @defgroup input Text fields, ...`, up to `/** @} */`. `@addtogroup` adds to one from
+    elsewhere. Put a call in the topic where an app would look for it, and make a new topic only for several.
+  - What apps don't call goes between `/** @cond */` and `/** @endcond */`, with plain comments.
+  - `make check` tests most of this. Look at the result too: `cd examples && ../cli/swan agent docs input`.
 - Internal functions are `static` or use the `sw__` prefix, and never appear in `swan.h`.
 - `draw` only shows state. Reading the system belongs in the callbacks that `start` sets up, and
   motion the app works out in `step`. Shaders that use `f.time` move by themselves.

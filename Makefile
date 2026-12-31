@@ -353,6 +353,8 @@ check-gc: dist
 	@$(PYTHON) tests/reference.py docs/reference.typ include/swan.h include/swan-system.h > $(BUILD)/reference.c
 	@$(CC) -std=c11 -Wall -Wextra -Werror -Wno-unused -fsyntax-only -Iinclude $(BUILD)/reference.c
 	@echo "check: the book's API reference has all that the public headers have"
+	@$(PYTHON) tests/header-docs.py $(SWAN_CLI) $(PUBLIC_HEADERS)
+	@echo "check: swan agent docs has all that the public headers have"
 	@set -e; for e in blink battery monitor waveform; do \
 		source=examples/$$e.c; expected=; \
 		case $$e in \
@@ -500,6 +502,7 @@ test: $(TEST_BIN)/work-test $(TEST_BIN)/channel-io-test $(TEST_BIN)/channel-test
 	@sh tests/cli-install.sh
 	@sh tests/cli-shot.sh
 	@sh tests/cli-agent.sh
+	@sh tests/cli-docs.sh
 	@sh tests/cli-project.sh
 	@sh tests/cli-update.sh
 	@sh tests/cli-watch.sh

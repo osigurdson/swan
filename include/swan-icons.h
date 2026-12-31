@@ -1,4 +1,4 @@
-/* The Lucide icons, version 1.96.0, for sw_icon and sw_s.icon:
+/** @defgroup icons The Lucide icons, from swan-icons.h, for sw_icon and sw_s.icon
  *
  *     #include "swan.h"
  *     #include "swan-icons.h"
@@ -6,10 +6,11 @@
  *     sw_icon(ui, sw_icon_wifi);
  *     sw_btn(ui, "Save", sw_s.icon(sw_icon_save));
  *
- * To find one, search https://lucide.dev/icons, and write its name with _ for -.
- * An app only has the icons it uses in it.
- *
- * Made by tools/make-icons.py. Include this notice with an app that uses them:
+ * This file is long and has nothing but icons, so search it instead of reading
+ * it: swan agent docs icons wifi. They look as on https://lucide.dev/icons, with
+ * _ for - in their names. An app only has the icons it uses in it. */
+/* Lucide version 1.96.0, made by tools/make-icons.py. Include this notice with an
+ * app that uses them:
  *
  * ISC License
  *

@@ -9,6 +9,7 @@
 #include "liburing.h"
 #include "swan.h"
 #include <pthread.h>
+#include <semaphore.h>
 #include <stdatomic.h>
 #include <stddef.h>
 
@@ -20,6 +21,15 @@ struct keep;
 struct work_note {
     struct work_note *next;
     _Alignas(max_align_t) unsigned char event[];
+};
+
+/* For swan agent, which can hold a function where it first tells something
+ * (shot.c). Function pointers, so apps don't link it. */
+struct work_hold {
+    void (*park)(sw_thread *work);   /* on its thread */
+    void (*let_go)(sw_thread *work); /* it won't be held again */
+    sem_t stopped, go;
+    bool parked;
 };
 
 /* One call of sw_io_thread, with a thread of its own (work.c). */
@@ -37,6 +47,7 @@ struct sw_thread {
     /* From sw_thread_show: a newer one replaces it. */
     struct work_note *_Atomic latest;
     void (*tell)(sw_io *io, sw_thread *work); /* pass them on */
+    struct work_hold *hold;                   /* or NULL */
 };
 
 /* What sw_task_run_thread (work.c) keeps in a run of a task (task.c). */
@@ -96,6 +107,9 @@ struct io_loop {
     void (*work_join)(sw_thread *work);
     int work_fd;
     bool work_armed;
+    /* In a shot: start one, and return when it has told something or is done.
+     * NULL to run it all at once. */
+    void (*hold)(struct io_loop *loop, sw_thread *work);
 
     /* Settings (keep.c). Function pointers, so apps that keep none don't
      * link it. */
@@ -126,6 +140,8 @@ int io_work(sw_io *io, sw_thread *work);
 bool io_active(sw_io *io, int id);
 
 int64_t io_now(void); /* monotonic ms */
+/* For screenshots: it is ms, until the next call. 0 lets it go on. */
+void io_stop_clock(int64_t ms);
 
 /* 0, or a negative errno. */
 int io_loop_open(struct io_loop *loop);
@@ -144,5 +160,12 @@ bool io_tick(struct io_loop *loop);
 /* The same for the scopes that began while drawing, leaving the app's timers.
  */
 bool io_tick_tasks(struct io_loop *loop);
+/* As the window does: only the timers that are due. */
+bool io_tick_time(struct io_loop *loop);
+/* When something is due, if that is before end. What is deferred is due in a
+ * ms, as time only passes between turns. */
+int64_t io_next(const struct io_loop *loop, int64_t end);
+/* Let what loop->hold holds return. The next turn calls done. */
+void io_finish_held(struct io_loop *loop);
 
 #endif
