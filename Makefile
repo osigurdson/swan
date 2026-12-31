@@ -155,7 +155,7 @@ test-volume:
 # Keep the audio and shader tools optional for the rest of the checkout.
 showcase:
 	@set -e; cd showcase; for app in $(SHOWCASE); do \
-		if grep -q SW_SHADER "$$app.c" && ! (command -v slangc >/dev/null && $(PKG_CONFIG) --exists vulkan); then \
+		if grep -q SW_SHADER "$$app.c" && ! grep -q 'swan-shaders: optional' "$$app.c" && ! (command -v slangc >/dev/null && $(PKG_CONFIG) --exists vulkan); then \
 			echo "skipping $$app (Slang or Vulkan unavailable)"; continue; \
 		fi; \
 		if [ "$$app" = daw ] && ! $(PKG_CONFIG) --exists libpulse-simple; then \
@@ -507,6 +507,7 @@ test: $(TEST_BIN)/work-test $(TEST_BIN)/channel-io-test $(TEST_BIN)/channel-test
 	@sh tests/cli-update.sh
 	@sh tests/cli-watch.sh
 	@sh tests/swan-themes.sh
+	@sh tests/cli-optional-shaders.sh
 	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; $(abspath $(TEST_BIN))/theme-test "$$dir"
 	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; cd "$$dir" && $(abspath $(TEST_BIN))/system-test $(abspath $(TEST_BIN))/fake-libs.so
 	$(TEST_BIN)/io-test

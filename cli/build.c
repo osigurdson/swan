@@ -433,9 +433,18 @@ static bool compile_with(enum mode mode, const char *out, const char *hot,
         add_each(&inputs, "-include", fmt("%s/main.h", hot), NULL);
     }
     add_list(&inputs, &project.sources);
-    bool shaders = false;
+    bool shaders = false, optional = false;
     for (int i = 0; i < project.sources.count; i++) {
         shaders = shaders || file_has(project.sources.at[i], "SW_SHADER");
+        optional =
+            optional || file_has(project.sources.at[i], OPTIONAL_SHADERS);
+    }
+    const char *missing = shaders && optional ? missing_for_shaders() : NULL;
+    if (missing) {
+        note("left out the shaders: %s is missing. To have them: swan doctor",
+             missing);
+        add(&flags, "-DSW_NO_SHADERS");
+        shaders = false;
     }
     if (shaders &&
         !add_shaders(&inputs, fmt("%s-%s", modes[mode], hot ? "hot" : "exe"),

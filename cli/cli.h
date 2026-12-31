@@ -268,6 +268,9 @@ extern const char *const GPU_FILES[];
 
 /* doctor.c */
 void basics_check(bool gpu);
-bool uses_gpu(void);
+/* In a comment of an app that is as good without its shaders. */
+#define OPTIONAL_SHADERS "swan-shaders: optional"
+bool uses_gpu(bool optional);
+const char *missing_for_shaders(void);
 
 #endif

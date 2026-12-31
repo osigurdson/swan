@@ -269,7 +269,7 @@ void init_own(struct init *init) {
     }
     if (init->gpu) {
         add_gpu(init);
-    } else if (!is_dir(in_root("swan-gpu")) && uses_gpu()) {
+    } else if (!is_dir(in_root("swan-gpu")) && uses_gpu(true)) {
         warn("an app here uses SW_SHADER, which make can't build without the "
              "GPU "
              "files. Add them with: swan init --project --gpu");
