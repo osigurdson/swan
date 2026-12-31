@@ -246,15 +246,19 @@ SMALL bool path_follow(struct path_pen *pen, const char *path) {
     return true;
 }
 
-/* How far the middle of a pixel is from a line. */
-static float distance(const struct path_segment *s, float x, float y) {
+/* How far the middle of a pixel is from a line, or just reach if it is further
+ * than that, as most are. */
+static float distance(const struct path_segment *s, float x, float y,
+                      float reach) {
     float dx = s->b.x - s->a.x, dy = s->b.y - s->a.y;
     float length2 = dx * dx + dy * dy;
     x -= s->a.x;
     y -= s->a.y;
     float t = length2 > 0 ? (x * dx + y * dy) / length2 : 0;
-    t = fminf(fmaxf(t, 0), 1);
-    return hypotf(x - t * dx, y - t * dy);
+    t = t > 0 ? t < 1 ? t : 1 : 0;
+    x -= t * dx;
+    y -= t * dy;
+    return x * x + y * y > reach * reach ? reach : hypotf(x, y);
 }
 
 bool path_draw(struct canvas *canvas, const char *path, float x, float y,
@@ -304,8 +308,10 @@ bool path_draw(struct canvas *canvas, const char *path, float x, float y,
                 int from = low > (float)tile ? (int)low : tile;
                 int to = high < (float)end ? (int)high + 1 : end;
                 for (int px = from; px < to && px < end; px++) {
-                    float d = distance(s, (float)px + 0.5f, middle);
-                    cover[px - tile] = fmaxf(cover[px - tile], half + 0.5f - d);
+                    float in = half + 0.5f -
+                               distance(s, (float)px + 0.5f, middle, reach);
+                    if (in > cover[px - tile])
+                        cover[px - tile] = in;
                 }
             }
             for (int px = tile; px < end; px++) {
