@@ -2069,6 +2069,46 @@ static bool copy_test(void *data, uint32_t serial, const char *text,
     return true;
 }
 
+struct focus_fields {
+    char text[4][16];
+    bool hide_all;
+};
+
+static void hidden_fields(sw_ui *ui, void *data) {
+    struct focus_fields *fields = data;
+    char (*text)[16] = fields->text;
+    sw_input(ui, text[0], 16, sw_s.autofocus, sw_s.invisible(true));
+    sw_input(ui, text[1], 16, sw_s.invisible(true), sw_s.autofocus);
+    sw_div(ui, sw_s.invisible(true)) {
+        sw_textarea(ui, text[2], 16, sw_s.autofocus);
+    }
+    if (!fields->hide_all)
+        sw_textarea(ui, text[3], 16, sw_s.autofocus);
+}
+
+static void test_hidden_fields(void) {
+    struct focus_fields fields = { 0 };
+    sw_app app = {
+        .draw = hidden_fields, .state = &fields, .width = 300, .height = 400
+    };
+    uint32_t pixels[300 * 400];
+    sw_ui ui;
+    CHECK(ui_init(&ui, &app));
+    ui_render(&ui, pixels, 300, 400);
+    ui_edit(&ui, (struct edit_event){ .text = "x" });
+    ui_render(&ui, pixels, 300, 400);
+    CHECK(!strcmp(fields.text[3], "x"));
+    ui.focus = UI_NO_WIDGET; /* Escape */
+    ui_render(&ui, pixels, 300, 400);
+    CHECK(!ui.focus);
+    ui_free(&ui);
+    fields.hide_all = true;
+    CHECK(ui_init(&ui, &app));
+    ui_render(&ui, pixels, 300, 400);
+    CHECK(!ui.focus);
+    ui_free(&ui);
+}
+
 static void autofocus_draw(sw_ui *ui, void *data) {
     char (*text)[16] = data;
     sw_input(ui, text[0], 16);
@@ -5385,6 +5425,7 @@ int main(int argc, char **argv) {
     test_undo();
     test_code();
     test_autofocus();
+    test_hidden_fields();
     test_cache();
     test_mixed_cache();
     test_fixed();

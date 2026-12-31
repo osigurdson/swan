@@ -109,6 +109,7 @@ struct node {
     bool one_line, truncate; /* a label that doesn't wrap */
     bool fit;                /* and gets smaller, from full_px */
     unsigned char full_px;
+    bool autofocus;
     bool hidden; /* by sw_s.invisible, here or around it */
     /* A sw_textarea is a div that scrolls, with field, around an input as
      * tall as its text, with many. */
@@ -682,8 +683,7 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call) {
     case SW__AUTOFOCUS:
         if (n->kind != K_INPUT && !n->field)
             misuse(call, "sw_s.autofocus needs a sw_input or a sw_textarea");
-        if (ui->autofocus == 0)
-            ui->autofocus = id;
+        n->autofocus = true;
         break;
     case SW__TRUNCATE:
         if (n->kind != K_LABEL)
@@ -1239,6 +1239,8 @@ bool sw_input_at(const char *site, sw_ui *ui, char *text, size_t capacity,
         text_ascent(ui, n->text_px);
     n->site = n->id ? n->id : site;
     n->identity = identity(ui, n->site, K_INPUT);
+    if (!n->hidden && n->autofocus && ui->autofocus == 0)
+        ui->autofocus = id;
     ui->has_inputs = true;
     ui->last_field = id;
     if (n->hidden && ui->focus == n->identity)
@@ -1328,7 +1330,7 @@ bool sw_textarea_at(const char *site, sw_ui *ui, char *text, size_t capacity,
     n->identity = identity(ui, "", K_INPUT);
     ui->depth--;
     ui->draw_node = -1;
-    if (ui->autofocus == outer)
+    if (!n->hidden && ui->nodes[outer].autofocus && ui->autofocus == 0)
         ui->autofocus = id;
     ui->has_inputs = true;
     ui->last_field = id;

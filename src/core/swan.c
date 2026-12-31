@@ -942,6 +942,8 @@ static void keyboard_keymap(void *data, struct wl_keyboard *keyboard,
         fail("could not load the Wayland keyboard layout");
 }
 
+static void hold_key(struct window *win, xkb_keycode_t key, bool down);
+
 static void keyboard_enter(void *data, struct wl_keyboard *keyboard,
                            uint32_t serial, struct wl_surface *surface,
                            struct wl_array *keys) {
@@ -950,10 +952,12 @@ static void keyboard_enter(void *data, struct wl_keyboard *keyboard,
 
     (void)keyboard;
     (void)serial;
-    (void)keys;
     if (!win)
         return;
     run->keyboard_on = win;
+    uint32_t *code;
+    wl_array_for_each(code, keys)
+        hold_key(win, *code + 8, true);
     run->blink_at = io_now() + 550;
     win->ui.caret_hidden = false;
     if (win->ui.has_inputs)
@@ -1046,9 +1050,12 @@ static void hold_key(struct window *win, xkb_keycode_t key, bool down) {
     if (!win->ui.wants_held || !win->run->keys)
         return;
     if (down) {
+        xkb_layout_index_t layout =
+            xkb_state_key_get_layout(win->run->keys, key);
+        if (layout == XKB_LAYOUT_INVALID)
+            return;
         int count = xkb_keymap_key_get_syms_by_level(
-            xkb_state_get_keymap(win->run->keys), key,
-            xkb_state_key_get_layout(win->run->keys, key), 0, &syms);
+            xkb_state_get_keymap(win->run->keys), key, layout, 0, &syms);
         if (count != 1)
             return;
         name_key(latin(win->run, key, syms[0]), name);
@@ -1252,7 +1259,17 @@ static void keyboard_modifiers(void *data, struct wl_keyboard *keyboard,
     /* These can also come without the keyboard, for the pointer. */
     if (!run->keys)
         return;
-    xkb_state_update_mask(run->keys, depressed, latched, locked, 0, 0, group);
+    enum xkb_state_component changed =
+        xkb_state_update_mask(run->keys, depressed, latched, locked, 0, 0, group);
+    /* The compositor sends the current layout just after enter. */
+    if ((changed & XKB_STATE_LAYOUT_EFFECTIVE) && run->keyboard_on) {
+        sw_ui *ui = &run->keyboard_on->ui;
+        struct held_key held[sizeof ui->held / sizeof *ui->held];
+        int count = ui->held_count;
+        memcpy(held, ui->held, sizeof held);
+        for (int i = 0; i < count; i++)
+            hold_key(run->keyboard_on, held[i].code, true);
+    }
     unsigned mods = 0;
     if (modifier(run, XKB_MOD_NAME_SHIFT))
         mods |= UI_SHIFT;
