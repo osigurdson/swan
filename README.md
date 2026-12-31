@@ -69,8 +69,6 @@ with [swan-themes](showcase/README.md#theme-picker), or else [Omarchy](https://o
 
 [![Themes as cards in their own colors, beside controls and a shader in the selected one](docs/gallery/swan-themes.png)](showcase/swan-themes.c)
 
-[![Theme studio cycling through the built-in themes](docs/gallery/swatches.gif)](examples/swatches.c)
-
 ## Examples and showcase
 
 [Examples](examples/) are short, self-contained programs. Start with
