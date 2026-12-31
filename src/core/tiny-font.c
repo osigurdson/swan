@@ -30,6 +30,7 @@ struct tiny_font {
 	const unsigned char *data; /* TVF3, checked by tiny_font_open */
 	size_t size;
 	unsigned pixels64, count, used;
+	int x_height, capitals; /* the tops of x and H, or 0 */
 	struct entry entries[CACHE_SLOTS];
 	uint8_t cache[CACHE_BYTES];
 };
@@ -193,6 +194,8 @@ static bool valid_font(const unsigned char *data, size_t size)
 	return at == u32(data + 20);
 }
 
+static int top_of(const struct tiny_font *font, uint32_t cp);
+
 struct tiny_font *tiny_font_open(const unsigned char *data, size_t size)
 {
 	if (!data || !valid_font(data, size))
@@ -201,6 +204,10 @@ struct tiny_font *tiny_font_open(const unsigned char *data, size_t size)
 	if (font) {
 		font->data = data;
 		font->size = size;
+		font->x_height = top_of(font, 'x');
+		font->capitals = top_of(font, 'H');
+		if (font->x_height <= 0 || font->capitals <= font->x_height)
+			font->x_height = font->capitals = 0;
 	}
 	return font;
 }
@@ -366,22 +373,63 @@ static struct box bounds_of(struct outline o)
 	return b.left <= b.right ? b : (struct box){ 0 };
 }
 
-static void flatten(struct outline o, struct workspace *work, float scale,
-		    int left, int top)
+static int top_of(const struct tiny_font *font, uint32_t cp)
+{
+	const unsigned char *record = lookup(font->data, cp);
+	return record ? bounds_of(outline_of(font, record)).top : 0;
+}
+
+/* From font units to pixels. Going up, small letters and capitals are stretched
+ * a little to end on a whole pixel, so that their tops are sharp. */
+struct fit {
+	float scale;
+	int x_height, capitals; /* in font units, or 0 to leave it alone */
+	int x_pixels, capital_pixels;
+};
+
+static struct fit fit_of(const struct tiny_font *font, uint32_t cp, float scale)
+{
+	struct fit fit = { .scale = scale };
+	/* Arrows, box drawing and icons keep their shape. */
+	if (cp < 0x2190) {
+		fit.x_height = font->x_height;
+		fit.capitals = font->capitals;
+		fit.x_pixels = (int)(fit.x_height * scale + 0.5f);
+		fit.capital_pixels = (int)(fit.capitals * scale + 0.5f);
+	}
+	return fit;
+}
+
+static float fit_y(const struct fit *fit, int y)
+{
+	if (y <= 0 || !fit->x_height)
+		return y * fit->scale;
+	if (y <= fit->x_height)
+		return (float)(y * fit->x_pixels) / fit->x_height;
+	if (y <= fit->capitals)
+		return fit->x_pixels +
+		       (float)((y - fit->x_height) *
+			       (fit->capital_pixels - fit->x_pixels)) /
+			       (fit->capitals - fit->x_height);
+	return fit->capital_pixels + (y - fit->capitals) * fit->scale;
+}
+
+static void flatten(struct outline o, struct workspace *work,
+		    const struct fit *fit, int left, int top)
 {
 	float x = 0, y = 0, start_x = 0, start_y = 0;
 	for (enum command c; (c = next_command(&o)) != DONE;) {
 		float px = start_x, py = start_y;
 		if (c != CLOSE) {
-			px = o.x * scale - left;
-			py = top - o.y * scale;
+			px = o.x * fit->scale - left;
+			py = top - fit_y(fit, o.y);
 		}
 		if (c == MOVE) {
 			start_x = px;
 			start_y = py;
 		} else if (c == CURVE) {
-			quadratic(work, x, y, o.control_x * scale - left,
-				  top - o.control_y * scale, px, py);
+			quadratic(work, x, y, o.control_x * fit->scale - left,
+				  top - fit_y(fit, o.control_y), px, py);
 		} else {
 			edge(work, x, y, px, py);
 		}
@@ -403,7 +451,7 @@ static void resolve(const struct workspace *work, uint8_t *alpha)
 	}
 }
 
-  const struct tiny_glyph *tiny_font_glyph(struct tiny_font *font, uint32_t cp)
+const struct tiny_glyph *tiny_font_glyph(struct tiny_font *font, uint32_t cp)
 {
 	if (!font || !font->pixels64)
 		return NULL;
@@ -421,9 +469,11 @@ static void resolve(const struct workspace *work, uint8_t *alpha)
 	float scale = (float)font->pixels64 / (64 * u16(font_data + 4));
 	struct outline outline = outline_of(font, record);
 	struct box box = bounds_of(outline);
-	int left = floor_int(box.left * scale), top = ceil_int(box.top * scale);
+	struct fit fit = fit_of(font, cp, scale);
+	int left = floor_int(box.left * scale);
+	int top = ceil_int(fit_y(&fit, box.top));
 	int width = ceil_int(box.right * scale) - left;
-	int height = top - floor_int(box.bottom * scale);
+	int height = top - floor_int(fit_y(&fit, box.bottom));
 	if (width < 0 || height < 0 || width > MAX_DIMENSION ||
 	    height > MAX_DIMENSION)
 		return NULL;
@@ -439,7 +489,7 @@ static void resolve(const struct workspace *work, uint8_t *alpha)
 		work.cells = calloc((size_t)(width + 2) * height, sizeof(float));
 		if (!work.cells)
 			return NULL;
-		flatten(outline, &work, scale, left, top);
+		flatten(outline, &work, &fit, left, top);
 		resolve(&work, alpha);
 		free(work.cells);
 	}
