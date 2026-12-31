@@ -16,7 +16,7 @@ from PIL import Image, ImageChops
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 TICKS = {"meter": 60, "cache": 42, "focus": 1, "readings": 2}
-TIMES = {"pond": 3}  # seconds, for the shader programs
+TIMES = {"pond": 3, "swan-themes": 0.7}  # seconds, for the shader programs
 SOURCES = {p.stem: p for d in ("tutorial/src", "listings") for p in (HERE / d).glob("*.c")}
 
 # Where the mouse has been in the shader programs: the state after it, for the
