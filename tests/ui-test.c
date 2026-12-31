@@ -1410,6 +1410,48 @@ static void test_fit(void) {
 
 /* Everything that can have text, in sizes of its own. It all has an H, whose
  * feet are where the text stands. */
+static void wrap_limits_draw(sw_ui *ui, void *data) {
+    int size = *(int *)data;
+    for (int i = 0; i < 3; i++) {
+        sw_div(ui, sw_s.flex_row, sw_s.flex_wrap,
+               sw_s.w_px(size == 30 ? 99 : 100)) {
+            sw_space(ui, 1, 10, sw_s.w_full,
+                     i == 0 ? sw_s.max_w_px(60) : SW_STYLE(),
+                     i == 2 ? sw_s.flex_1 : SW_STYLE());
+            sw_space(ui, 32, 10);
+        }
+    }
+    sw_div(ui, sw_s.flex_row, sw_s.items.baseline) {
+        sw_label(ui, "H");
+        sw_div(ui, sw_s.flex_row, sw_s.items.baseline, sw_s.flex_wrap,
+               sw_s.p(1), sw_s.w_px(size == 50 ? 200 : 40)) {
+            sw_label(ui, "H");
+            sw_label(ui, "HH", sw_s.text.px(size));
+        }
+    }
+}
+
+static void test_wrap_limits(void) {
+    uint32_t pixels[300 * 300];
+    for (int size = 30; size <= 50; size += 10) {
+        sw_app app = { .draw = wrap_limits_draw,
+                       .state = &size,
+                       .width = 300,
+                       .height = 300 };
+        sw_ui ui;
+        CHECK(ui_init(&ui, &app));
+        ui_render_settled(&ui, pixels, 300, 300, NULL);
+        struct layout_node *l = ui.layout;
+        CHECK(l[2].width == 60);
+        CHECK((l[2].y == l[3].y) == (size != 30));
+        CHECK(l[5].y < l[6].y);
+        CHECK(l[8].y == l[9].y);
+        CHECK(NEAR(l[11].y, l[13].y));
+        CHECK((l[14].y > l[13].y) == (size != 50));
+        ui_free(&ui);
+    }
+}
+
 static void baseline_draw(sw_ui *ui, void *data) {
     static char text[] = "H", note[] = "H";
     bool wrap = *(bool *)data;
@@ -2025,6 +2067,46 @@ static bool copy_test(void *data, uint32_t serial, const char *text,
     CHECK(len == 2 && !memcmp(text, "é", 2));
     *(bool *)data = true;
     return true;
+}
+
+struct focus_fields {
+    char text[4][16];
+    bool hide_all;
+};
+
+static void hidden_fields(sw_ui *ui, void *data) {
+    struct focus_fields *fields = data;
+    char (*text)[16] = fields->text;
+    sw_input(ui, text[0], 16, sw_s.autofocus, sw_s.invisible(true));
+    sw_input(ui, text[1], 16, sw_s.invisible(true), sw_s.autofocus);
+    sw_div(ui, sw_s.invisible(true)) {
+        sw_textarea(ui, text[2], 16, sw_s.autofocus);
+    }
+    if (!fields->hide_all)
+        sw_textarea(ui, text[3], 16, sw_s.autofocus);
+}
+
+static void test_hidden_fields(void) {
+    struct focus_fields fields = { 0 };
+    sw_app app = {
+        .draw = hidden_fields, .state = &fields, .width = 300, .height = 400
+    };
+    uint32_t pixels[300 * 400];
+    sw_ui ui;
+    CHECK(ui_init(&ui, &app));
+    ui_render(&ui, pixels, 300, 400);
+    ui_edit(&ui, (struct edit_event){ .text = "x" });
+    ui_render(&ui, pixels, 300, 400);
+    CHECK(!strcmp(fields.text[3], "x"));
+    ui.focus = UI_NO_WIDGET; /* Escape */
+    ui_render(&ui, pixels, 300, 400);
+    CHECK(!ui.focus);
+    ui_free(&ui);
+    fields.hide_all = true;
+    CHECK(ui_init(&ui, &app));
+    ui_render(&ui, pixels, 300, 400);
+    CHECK(!ui.focus);
+    ui_free(&ui);
 }
 
 static void autofocus_draw(sw_ui *ui, void *data) {
@@ -4238,7 +4320,8 @@ static void clicks_draw(sw_ui *ui, void *data) {
         if (sw_btn(ui, "two", sw_s.h_px(20), sw_s.pointer(&s->btn)))
             s->inner++;
     }
-    sw_space(ui, 40, 20, sw_s.pointer(&s->space));
+    if (!s->disabled)
+        sw_space(ui, 40, 20, sw_s.pointer(&s->space));
     sw_div(ui, sw_s.h_px(20), sw_s.overflow_y_auto) {
         sw_space(ui, 40, s->changes, sw_s.pointer(&s->dial));
     }
@@ -4322,6 +4405,44 @@ static void test_clicks(void) {
     let_go(&ui);
     settle(&ui, pixels);
     CHECK(!s.space.dragged);
+
+    /* A second press cannot take the first drag's movement. */
+    move_to(&ui, 20, 58);
+    press(&ui);
+    move_to(&ui, 30, 58);
+    CHECK(ui_side_button(&ui, UI_RIGHT, true));
+    CHECK(ui_side_button(&ui, UI_RIGHT, false));
+    ui_render(&ui, pixels, 144, 112);
+    CHECK(s.space.down && s.space.right_down && s.space.dragged &&
+          s.space.dx == 10);
+    let_go(&ui);
+    settle(&ui, pixels);
+
+    for (int button = UI_RIGHT; button <= UI_MIDDLE; button++) {
+        move_to(&ui, 20, 58);
+        CHECK(ui_side_button(&ui, button, true));
+        move_to(&ui, 20, 38);
+        press(&ui);
+        move_to(&ui, 21, 38);
+        ui_render(&ui, pixels, 144, 112);
+        CHECK(s.space.dragged && s.space.dy == -20);
+        CHECK(!s.btn.dragged && s.btn.dy == 0 && s.btn.dx == 1);
+        s.disabled = true;
+        settle(&ui, pixels);
+        s.disabled = false;
+        settle(&ui, pixels);
+        CHECK(!s.space.right_down && !s.space.middle_down && s.btn.down);
+        move_to(&ui, 20, 58);
+        CHECK(!ui_side_button(&ui, button, false));
+        let_go(&ui);
+        ui_render(&ui, pixels, 144, 112);
+        CHECK(!s.space.right_clicked && !s.space.middle_clicked);
+        CHECK(s.btn.down && s.btn.dragged);
+        settle(&ui, pixels);
+        CHECK(!s.btn.down);
+    }
+    move_to(&ui, 37, 57);
+    settle(&ui, pixels);
 
     /* The wheel, with what is held at that moment. */
     CHECK(ui_mods(&ui, UI_SHIFT | UI_ALT) && !ui_mods(&ui, UI_SHIFT | UI_ALT));
@@ -5343,6 +5464,7 @@ int main(int argc, char **argv) {
     test_undo();
     test_code();
     test_autofocus();
+    test_hidden_fields();
     test_cache();
     test_mixed_cache();
     test_fixed();
@@ -5366,6 +5488,7 @@ int main(int argc, char **argv) {
     test_window_sizes();
     test_room();
     test_baseline();
+    test_wrap_limits();
     test_invisible();
     test_fit();
     test_title();

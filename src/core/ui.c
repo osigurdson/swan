@@ -109,6 +109,7 @@ struct node {
     bool one_line, truncate; /* a label that doesn't wrap */
     bool fit;                /* and gets smaller, from full_px */
     unsigned char full_px;
+    bool autofocus;
     bool hidden; /* by sw_s.invisible, here or around it */
     /* A sw_textarea is a div that scrolls, with field, around an input as
      * tall as its text, with many. */
@@ -682,8 +683,7 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call) {
     case SW__AUTOFOCUS:
         if (n->kind != K_INPUT && !n->field)
             misuse(call, "sw_s.autofocus needs a sw_input or a sw_textarea");
-        if (ui->autofocus == 0)
-            ui->autofocus = id;
+        n->autofocus = true;
         break;
     case SW__TRUNCATE:
         if (n->kind != K_LABEL)
@@ -1239,6 +1239,8 @@ bool sw_input_at(const char *site, sw_ui *ui, char *text, size_t capacity,
         text_ascent(ui, n->text_px);
     n->site = n->id ? n->id : site;
     n->identity = identity(ui, n->site, K_INPUT);
+    if (!n->hidden && n->autofocus && ui->autofocus == 0)
+        ui->autofocus = id;
     ui->has_inputs = true;
     ui->last_field = id;
     if (n->hidden && ui->focus == n->identity)
@@ -1328,7 +1330,7 @@ bool sw_textarea_at(const char *site, sw_ui *ui, char *text, size_t capacity,
     n->identity = identity(ui, "", K_INPUT);
     ui->depth--;
     ui->draw_node = -1;
-    if (ui->autofocus == outer)
+    if (!n->hidden && ui->nodes[outer].autofocus && ui->autofocus == 0)
         ui->autofocus = id;
     ui->has_inputs = true;
     ui->last_field = id;
@@ -1672,9 +1674,11 @@ static void tell_pointer(sw_ui *ui, int id) {
     };
     p.double_clicked = p.clicked && ui->double_clicked;
     if (p.down || p.right_down || p.middle_down) {
-        p.dragged = ui->dragged;
-        p.dx = ui->drag_x;
-        p.dy = ui->drag_y;
+        int button = p.down ? UI_LEFT : p.right_down ? UI_RIGHT : UI_MIDDLE;
+        const struct pointer_drag *drag = &ui->drag[button];
+        p.dragged = drag->dragged;
+        p.dx = drag->dx;
+        p.dy = drag->dy;
     }
     if (ui->wheel_on == hit->id) {
         p.wheel_x = ui->wheel_x;
@@ -4085,6 +4089,10 @@ bool sw__fit_again(sw_ui *ui) {
     return true;
 }
 
+static uint64_t *pressed_target(sw_ui *ui, int button) {
+    return button == UI_LEFT ? &ui->pressed : &ui->side_pressed[button];
+}
+
 /* Run the app's draw function and lay out what it asked for. */
 static void prepare_frame(sw_ui *ui, uint32_t *pixels, int width, int height) {
     build_frame(ui);
@@ -4124,7 +4132,7 @@ static void prepare_frame(sw_ui *ui, uint32_t *pixels, int width, int height) {
     }
 
     /* Hits must survive even a frame with no painting. */
-    bool pressed_present = false;
+    bool pressed_present[UI_BUTTONS] = { false };
     for (int id = 1; id < ui->count; id++) {
         if (ui->has_cache) {
             struct node *n = &ui->nodes[id];
@@ -4150,8 +4158,9 @@ static void prepare_frame(sw_ui *ui, uint32_t *pixels, int width, int height) {
             continue;
         }
         const struct layout_node *l = &ui->layout[id];
-        if (ui->nodes[id].identity == ui->pressed)
-            pressed_present = true;
+        for (int b = 0; b < UI_BUTTONS; b++)
+            if (ui->nodes[id].identity == *pressed_target(ui, b))
+                pressed_present[b] = true;
         reserve((void **)&ui->hits, &ui->hit_capacity, ui->hit_count + 1,
                 sizeof *ui->hits);
         struct hit *hit = &ui->hits[ui->hit_count++];
@@ -4171,15 +4180,20 @@ static void prepare_frame(sw_ui *ui, uint32_t *pixels, int width, int height) {
         if (ui->nodes[id].kind == K_INPUT)
             input_hit(ui, id, hit);
     }
-    if (!pressed_present)
-        ui->pressed = UI_NO_WIDGET;
+    for (int b = 0; b < UI_BUTTONS; b++) {
+        if (!pressed_present[b]) {
+            *pressed_target(ui, b) = UI_NO_WIDGET;
+            ui->drag[b] = (struct pointer_drag){ 0 };
+        }
+        ui->drag[b].dx = ui->drag[b].dy = 0;
+    }
 
     /* A click on a widget that no longer exists is dropped. */
     ui->released = ui->let_go = UI_NO_WIDGET;
     ui->side_clicked[UI_RIGHT] = ui->side_clicked[UI_MIDDLE] = UI_NO_WIDGET;
     ui->wheel_on = UI_NO_WIDGET;
     ui->side_let_go[UI_RIGHT] = ui->side_let_go[UI_MIDDLE] = UI_NO_WIDGET;
-    ui->wheel_x = ui->wheel_y = ui->drag_x = ui->drag_y = 0;
+    ui->wheel_x = ui->wheel_y = 0;
     ui->double_clicked = ui->clicked_mods = false;
     ui->stirred = false;
     reserve((void **)&ui->last_hits, &ui->last_hit_capacity, ui->hit_count,
@@ -4586,16 +4600,15 @@ static void keep_mods(sw_ui *ui) {
     ui->stirred = true;
 }
 
-static void start_press(sw_ui *ui) {
-    ui->press_x = ui->exact_x;
-    ui->press_y = ui->exact_y;
-    ui->dragged = false;
+static void start_press(sw_ui *ui, int button) {
+    ui->drag[button] =
+        (struct pointer_drag){ .x = ui->exact_x, .y = ui->exact_y };
     ui->stirred = true;
 }
 
 void ui_press(sw_ui *ui, uint64_t id) {
     ui->pressed = id;
-    start_press(ui);
+    start_press(ui, UI_LEFT);
 }
 
 void ui_release(sw_ui *ui, uint64_t id, uint32_t ms) {
@@ -4603,10 +4616,11 @@ void ui_release(sw_ui *ui, uint64_t id, uint32_t ms) {
 
     if (id != UI_NO_WIDGET && id == ui->pressed) {
         ui->released = id;
-        ui->double_clicked = id == ui->click_id && !ui->dragged &&
+        ui->double_clicked = id == ui->click_id && !ui->drag[UI_LEFT].dragged &&
                              ms - ui->click_time <= DOUBLE_CLICK_MS;
         /* A third click starts again. */
-        ui->click_id = ui->double_clicked || ui->dragged ? UI_NO_WIDGET : id;
+        ui->click_id =
+            ui->double_clicked || ui->drag[UI_LEFT].dragged ? UI_NO_WIDGET : id;
         ui->click_time = ms;
     }
     ui->let_go = ui->pressed;
@@ -4624,23 +4638,23 @@ bool ui_move(sw_ui *ui, float x, float y) {
     ui->pointer_y = (int)floorf(y);
     if (dx == 0 && dy == 0)
         return false;
-    uint64_t held = ui->pressed                  ? ui->pressed
-                    : ui->side_pressed[UI_RIGHT] ? ui->side_pressed[UI_RIGHT]
-                                                 : ui->side_pressed[UI_MIDDLE];
-    const struct hit *hit = NULL;
-    bool draw = false;
-    if (held) {
-        ui->drag_x += dx;
-        ui->drag_y += dy;
-        if (fabsf(x - ui->press_x) > SHAKE || fabsf(y - ui->press_y) > SHAKE)
-            ui->dragged = true;
-        for (int i = 0; !hit && i < ui->last_hit_count; i++) {
-            if (ui->last_hits[i].id == held)
-                hit = &ui->last_hits[i];
-        }
-        draw = hit && hit->drags;
-    } else {
-        hit = pointer_target(ui);
+    bool held = false, draw = false;
+    for (int b = 0; b < UI_BUTTONS; b++) {
+        uint64_t id = *pressed_target(ui, b);
+        if (!id)
+            continue;
+        held = true;
+        struct pointer_drag *drag = &ui->drag[b];
+        drag->dx += dx;
+        drag->dy += dy;
+        if (fabsf(x - drag->x) > SHAKE || fabsf(y - drag->y) > SHAKE)
+            drag->dragged = true;
+        for (int i = 0; !draw && i < ui->last_hit_count; i++)
+            if (ui->last_hits[i].id == id)
+                draw = ui->last_hits[i].drags;
+    }
+    if (!held) {
+        const struct hit *hit = pointer_target(ui);
         draw = hit && hit->follows;
     }
     if (draw)
@@ -4656,7 +4670,7 @@ bool ui_side_button(sw_ui *ui, int button, bool pressed) {
     if (pressed) {
         ui->side_pressed[button] = id;
         if (id)
-            start_press(ui);
+            start_press(ui, button);
         return id != UI_NO_WIDGET;
     }
     ui->side_pressed[button] = UI_NO_WIDGET;
