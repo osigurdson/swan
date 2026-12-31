@@ -2205,7 +2205,7 @@ The comments above `SW_SHADER` in `swan.h` have the rest.
 
 ```console
 $ swan install add blink
-installed ~/.local/bin/blink (256 KB)
+installed ~/.local/bin/blink (220 KB)
 added ~/.local/share/applications/swan-blink.desktop to the app menu
 To start it with your session, add it to your compositor's config. For Hyprland:
   exec-once = blink
@@ -2312,7 +2312,7 @@ Hyprland, that is `exec-once = NAME`. Other compositors have a similar setting.
 #heading(level: 2, numbering: none)[How much memory does a small app use?]
 
 A file size tells you how much space an executable takes on disk. On one
-Linux build the release examples ranged from 232 to 370 KiB.
+Linux build most of the release examples ranged from 204 to 266 KiB.
 The running app also needs space for its data, libraries and pixels.
 
 In a headless Sway session, `blink` used about 390 KiB of private memory.
@@ -2823,7 +2823,7 @@ command installed.
 / `make install`: Copies the apps to `BINDIR`, which is `~/.local/bin`
   by default. Unlike `swan install add`, it adds no icon or menu entry.
 
-The result is the same as with `swan build`: the starter app is about 256 KB either way. For a
+The result is the same as with `swan build`: the starter app is about 220 KB either way. For a
 screenshot without Wayland, run the app with `SWAN_SHOT` set, as in
 `SWAN_SHOT=shot.png ./myapp`. If you do have the `swan` command, it sees the folder's own
 `swan.c` and builds with it.
@@ -2933,12 +2933,12 @@ There are two versions. A folder made with `swan init` gets one that uses `swan 
 - *The compiler checks it.* Styles are C values, so a misspelled style or color is a
   build error, not a silent mistake.
 
-== It is yours
+== Keeping it up to date
 
-Swan does not read `AGENTS.md`, so it has no effect on builds. Edit it, add your own notes, and
-commit it or not. To get the guide from a newer version of swan, run `swan init --update`. If you have
-edited yours, it stays, and the new one is beside it in `AGENTS.md.new`. Swan can tell by a line at the
-end of the file, so leave that there. `.clang-format` works the same way.
+Swan does not read `AGENTS.md`, so it has no effect on builds. To get the guide from a newer version of
+swan, run `swan init --update`. If you have edited yours, it stays, and the new one is beside it in
+`AGENTS.md.new`. Swan can tell by a line at the end of the file, so leave that there. `.clang-format`
+works the same way.
 
 == If you do not want it
 
