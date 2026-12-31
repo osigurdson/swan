@@ -23,11 +23,16 @@ struct work_note {
     _Alignas(max_align_t) unsigned char event[];
 };
 
+/* The function pointers here that lead to optional parts are volatile, so the
+ * compiler stores and calls them as written. GCC 16 otherwise stores two at
+ * once, from one table with such pairs from all of swan.c, so an app that uses
+ * any of those parts links them all. make check looks for that. */
+
 /* For swan agent, which can hold a function where it first tells something
  * (shot.c). Function pointers, so apps don't link it. */
 struct work_hold {
-    void (*park)(sw_thread *work);   /* on its thread */
-    void (*let_go)(sw_thread *work); /* it won't be held again */
+    void (*volatile park)(sw_thread *work);   /* on its thread */
+    void (*volatile let_go)(sw_thread *work); /* it won't be held again */
     sem_t stopped, go;
     bool parked;
 };
@@ -77,11 +82,11 @@ struct sw_io {
     /* Task hooks. detach severs contact with the UI immediately. release
      * frees private state after the scope's last callback and kernel use. */
     void *task;
-    void (*detach)(sw_io *io);
-    void (*release)(sw_io *io);
-    void (*notify)(sw_io *io, const void *event);
-    void (*idle)(sw_io *io); /* it has nothing left to wait for */
-    void (*fail)(sw_io *io, const char *message);
+    void (*volatile detach)(sw_io *io);
+    void (*volatile release)(sw_io *io);
+    void (*volatile notify)(sw_io *io, const void *event);
+    void (*volatile idle)(sw_io *io); /* it has nothing left to wait for */
+    void (*volatile fail)(sw_io *io, const char *message);
     /* For .max_fps of a task: at least gap ms between the frames that this
      * scope asks for. redraw_at is when to ask, if one is held back, or 0. */
     int gap;
@@ -104,20 +109,20 @@ struct io_loop {
     /* Once an app has used sw_io_thread. A function pointer, so others don't
      * link it. Threads write to the eventfd when they are done or have
      * something to tell. */
-    void (*work_join)(sw_thread *work);
+    void (*volatile work_join)(sw_thread *work);
     int work_fd;
     bool work_armed;
     /* In a shot: start one, and return when it has told something or is done.
      * NULL to run it all at once. */
-    void (*hold)(struct io_loop *loop, sw_thread *work);
+    void (*volatile hold)(struct io_loop *loop, sw_thread *work);
 
     /* Settings (keep.c). Function pointers, so apps that keep none don't
      * link it. */
     struct keep *keeps;
     int64_t keep_at; /* when to save them, or 0 */
-    void (*keep_check)(struct io_loop *loop);
+    void (*volatile keep_check)(struct io_loop *loop);
     /* Save, then forget those of io, or all if it is NULL. */
-    void (*keep_close)(struct io_loop *loop, const sw_io *io);
+    void (*volatile keep_close)(struct io_loop *loop, const sw_io *io);
 };
 
 /* Borrow the parent's dispatch context. Retirement is immediate for callbacks

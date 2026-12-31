@@ -361,6 +361,12 @@ check-gc: dist
 	@echo "check: the book's API reference has all that the public headers have"
 	@$(PYTHON) tests/header-docs.py $(SWAN_CLI) $(PUBLIC_HEADERS)
 	@echo "check: swan agent docs has all that the public headers have"
+	@# See io.h. The two of stb_image are only for apps with pictures, or that set the brightness.
+	@found=$$(objdump -r -j .data.rel.ro.local $(AMALGAMATION_O) 2>/dev/null | \
+		awk '$$3 ~ /^\.text\./ && $$3 !~ /^\.text\.stbi_/ {print $$3}' | paste -sd ' ' -); \
+	if [ -n "$$found" ]; then \
+		echo "check: the compiler put these in one table, so apps link all or none: $$found"; exit 1; \
+	fi
 	@set -e; for e in blink battery monitor waveform; do \
 		source=examples/$$e.c; expected=; \
 		case $$e in \
