@@ -175,13 +175,15 @@ gallery:
 	@mkdir -p $(BUILD)/gallery docs/gallery
 	@set -e; unset SWAN_THEME SWAN_SHOT_SCALE SWAN_SHOT_TICKS SWAN_SHOT_SIZE SWAN_SHOT_INPUT XDG_STATE_HOME; \
 	export HOME=$(abspath $(BUILD))/gallery; \
-	for src in examples/departures examples/swatches examples/packing showcase/daw showcase/editor; do \
+	for src in examples/departures examples/swatches examples/packing showcase/daw showcase/editor showcase/swan-themes; do \
 		name=$${src##*/}; png=$(abspath $(BUILD))/gallery/$$name.png; \
 		if [ "$$name" = editor ]; then \
 			(cd showcase && $(CURDIR)/$(SWAN_CLI) build editor && HOME=$(CURDIR) SWAN_SHOT="$$png" ./editor ../cli/templates/starter.c); \
 			magick "$$png" -strip "docs/gallery/$$name.png"; continue; \
 		fi; \
-		(cd "$${src%/*}" && $(CURDIR)/$(SWAN_CLI) agent shot "$$name" -o "$$png"); \
+		state=; \
+		if [ "$$name" = swan-themes ]; then state="--key end --key up --key left --wait 0.7 --scale 2"; fi; \
+		(cd "$${src%/*}" && $(CURDIR)/$(SWAN_CLI) agent shot "$$name" $$state -o "$$png"); \
 		magick "$$png" -strip "docs/gallery/$$name.png"; \
 	done
 
