@@ -46,6 +46,10 @@ says 'void sw_io_keep_int(sw_io *io, const char *name, int *value, int min, int 
 says 'void sw_io_keep_int(sw_io *io, const char *name, int *value, int min, int max)' 'save preferences'
 says 'bool sw_copy(sw_ui *ui, const char *text)' clipboard
 says 'sw_s.overflow_y_auto' styles scroll
+says 'topic events' timer countdown
+says 'topic settings' remember setting
+says '    An icon, for sw_icon and sw_s.icon. Include swan-icons.h.' sw_icon_trash_2
+says 'topic events' timer every second
 # From the start of a word: not string.
 says 'void sw_radial_progress(sw_ui *ui, float percent, styles...)' ring
 if grep -q '^bool sw_input(' out; then exit 1; fi

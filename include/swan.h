@@ -1192,7 +1192,11 @@ void sw_task_fail(sw_io *io, const char *message);
 /** A button labelled with text. Returns true on the frame after it was clicked.
  * Identity follows the source file and line within the enclosing scopes.
  * Repeated calls at one site use occurrence order. Wrap each item in
- * sw_key(ui, item.id) if that order can change, including in helpers. */
+ * sw_key(ui, item.id) if that order can change, including in helpers.
+ *
+ * The keyboard doesn't reach buttons: give it a key with sw_shortcut. A click
+ * takes the focus from a text field, unless you call sw_input_focus after it.
+ */
 #define sw_btn(...) SW__CALL3(sw_btn_at, SW__SITE, __VA_ARGS__, )
 
 /** A slider for a whole number from 0 to 100: drag it, or click anywhere on it.
@@ -1205,7 +1209,8 @@ void sw_task_fail(sw_io *io, const char *message);
 /** A box to tick (checkbox), with text after it: click either. Returns true
  * when it changed *on. sw_s.primary and so on for its colour, sw_s.sm, sw_s.lg,
  * sw_s.disabled. It never shortens its text: for one that may be too long, use
- * "" and a sw_label with sw_s.truncate beside it, and sw_s.title to name it.
+ * "" and a sw_label with sw_s.truncate beside it, with
+ * sw_s.pointer to tick it by a click there too, and sw_s.title to name the box.
  *
  *     if (sw_checkbox(ui, "Start at login", &s->start)) save(s); */
 #define sw_checkbox(...) SW__CALL4(sw_checkbox_at, SW__SITE, __VA_ARGS__, )
@@ -1309,7 +1314,8 @@ void sw_highlight(sw_ui *ui, size_t from, size_t to, sw_color color);
 /** Was this key or shortcut pressed? "ctrl+s", "ctrl+shift+f", "alt+1", "f5",
  * "escape". Also enter, space, tab, backspace, delete, insert, home, end,
  * page_up, page_down, up, down, left and right. A text field with the focus
- * keeps the keys it uses, such as letters and ctrl+c. */
+ * keeps the keys it uses, such as letters and ctrl+c. Holding it down counts
+ * once: for as long as it is held, use sw_key_held. */
 bool sw_shortcut(sw_ui *ui, const char *keys);
 
 /** Put text on the clipboard, in answer to a click or a key, as compositors

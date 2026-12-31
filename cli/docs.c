@@ -591,21 +591,16 @@ static int by_score(const void *a, const void *b) {
     return x->score != y->score ? y->score - x->score : (x > y) - (x < y);
 }
 
+/* Fewer results than this may not be what was meant. */
+enum { FEW = 4 };
+
 /* Prints what has all of the words, or with some, what has any of them. */
 static bool search(const char *topic, const struct list *words, bool some) {
     struct entry **found = mem_new(((size_t)entry_count + 1) * sizeof *found);
+    int *near = mem_new(((size_t)topic_count + 1) * sizeof *near);
     const struct topic *only = NULL;
-    int count = 0, about = 0, matched;
+    int count = 0, about = 0, near_count = 0, matched;
 
-    for (int i = 0; i < topic_count && !topic && !some; i++) {
-        score(topics[i].name, topics[i].title, NULL, NULL, words, &matched);
-        if (matched == words->count) {
-            only = &topics[i];
-            printf("topic %s\n", topics[i].name);
-            print_wrapped(topics[i].title, 4);
-            about++;
-        }
-    }
     for (int i = 0; i < entry_count; i++) {
         struct entry *e = &entries[i];
         if (topic && strcmp(e->topic, topic)) {
@@ -617,8 +612,27 @@ static bool search(const char *topic, const struct list *words, bool some) {
             found[count++] = e;
         }
     }
+    for (int i = 0; i < topic_count && !topic; i++) {
+        score(topics[i].name, topics[i].title, NULL, NULL, words, &matched);
+        if (matched == words->count) {
+            only = &topics[i];
+            printf("topic %s\n", topics[i].name);
+            print_wrapped(topics[i].title, 4);
+            about++;
+        } else if (matched) {
+            near[near_count++] = i;
+        }
+    }
     if (some && count) {
         printf("Nothing has all of these words. With some of them:\n\n");
+    }
+    /* With few that have all of the words, a topic about one of them can be
+     * the better place to look. */
+    for (int i = 0; i < near_count && !about && (some || count < FEW); i++) {
+        if (some || count) {
+            printf("topic %s\n", topics[near[i]].name);
+            print_wrapped(topics[near[i]].title, 4);
+        }
     }
     if (about == 1 && !count) {
         print_calls(only->name);
@@ -674,6 +688,23 @@ static struct list find_icons(const struct list *words) {
         }
     }
     return found;
+}
+
+/* The exact name of one: there is nothing more to say about it. */
+static bool is_icon(const char *name) {
+    struct list words = { 0 };
+
+    if (!starts(name, "sw_icon_")) {
+        return false;
+    }
+    add(&words, name);
+    struct list found = find_icons(&words);
+    for (int i = 0; i < found.count; i++) {
+        if (!strcmp(found.at[i], name)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 static bool search_icons(const struct list *words) {
@@ -768,6 +799,12 @@ void cmd_docs(const struct list *args) {
         struct list missing = { 0 };
         for (int i = 0; i < words.count; i++) {
             const struct topic *each = find_topic(words.at[i]);
+            if (!each && is_icon(words.at[i])) {
+                printf("%s%s\n    An icon, for sw_icon and sw_s.icon. Include "
+                       "swan-icons.h.\n",
+                       printed++ ? "\n" : "", words.at[i]);
+                continue;
+            }
             if (!each && !print_name(words.at[i], false)) {
                 add(&missing, words.at[i]);
                 continue;

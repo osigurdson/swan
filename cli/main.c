@@ -112,9 +112,10 @@ static const struct help {
       "TEXT is what a control or label says, all of it. A role before it, as in\n"
       "button:OK, asks for that kind; inspect prints them. WHERE is a TEXT or a\n"
       "place in logical pixels, such as 40,120.\n"
+      "There is no clipboard, so sw_copy returns false.\n"
       "\n"
       "Settings aren't saved, nor are yours read. SWAN_PREFS_FILE=FILE before the\n"
-      "command reads them from there: lines such as volume = 40.",
+      "command reads them from there: lines such as volume = 40 or tab = \"Done\".",
       " [NAME] [more.c...] [flags] [-- app args...]",
       "  swan agent check\n"
       "  swan agent check search --type cal --expect button:Calgary \\\n"
