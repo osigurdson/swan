@@ -894,6 +894,9 @@ static void test_fairness(void) {
 int main(void) {
     char dir[] = "/tmp/swan-io-test-XXXXXX";
 
+    /* What starts us may ignore it, as GitHub's runner does, and we inherit
+     * that. */
+    signal(SIGPIPE, SIG_DFL);
     test_ticks();
     test_defer();
     test_retire();
