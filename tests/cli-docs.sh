@@ -46,6 +46,9 @@ says 'void sw_io_keep_int(sw_io *io, const char *name, int *value, int min, int 
 says 'void sw_io_keep_int(sw_io *io, const char *name, int *value, int min, int max)' 'save preferences'
 says 'bool sw_copy(sw_ui *ui, const char *text)' clipboard
 says 'sw_s.overflow_y_auto' styles scroll
+# From the start of a word: not string.
+says 'void sw_radial_progress(sw_ui *ui, float percent, styles...)' ring
+if grep -q '^bool sw_input(' out; then exit 1; fi
 says 'sw_icon_zoom_in sw_icon_zoom_out' icons zoom
 # What isn't there, also beside something that is.
 fails 'has no sw_buton' sw_btn sw_buton

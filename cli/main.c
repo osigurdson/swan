@@ -42,7 +42,7 @@ static const char USAGE[] =
     "      --size WxH       Set the window size, such as 760x440\n"              \
     "      --theme NAME     Use a theme, such as light\n"                        \
     "      --scale N        Draw N pixels for each logical one, from 1 to 8\n"   \
-    "      --ticks N        Run the app's timers N times first\n"                \
+    "      --ticks N        Run the app's timers N times, before any input\n"     \
     "      --time SECONDS   Show it after that long, with its steps done"
 
 /* Help is independent of the project, installed versions and build tools. */
@@ -128,7 +128,8 @@ static const struct help {
     { "agent inspect",
       "List the controls and texts that an app shows, a line for each: its role,\n"
       "what it says, its state, x,y and size in logical pixels, and the line of the\n"
-      "app that made it. Input is done first.",
+      "app that made it. For a text that is the line of the div around it. Input is\n"
+      "done first.",
       " [NAME] [more.c...] [flags] [-- app args...]",
       "  swan agent inspect search\n"
       "  swan agent inspect search --type cal --key enter",

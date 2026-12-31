@@ -1031,6 +1031,10 @@ void *sw_state_bytes(sw_ui *ui, const char *site, const char *type,
 /** @} */
 
 /** @defgroup tasks Work that takes longer than a frame
+ *
+ * On a thread, see also sw_thread_cancelled and sw_thread_notify. swan agent
+ * runs a task to its end between frames, so it shows what a task has done, but
+ * not one that is running.
  * @{ */
 
 /** What a task is doing. */
@@ -1082,7 +1086,11 @@ typedef struct {
  *
  * A task does one thing at a time, so running it again cancels what it was
  * doing. Cancelling leaves what it has found. Resetting goes back to idle, with
- * an empty state. */
+ * an empty state.
+ *
+ * To do something once when it is done, such as adding the result to a list,
+ * keep in the app's state that a result is wanted: set it where you run the
+ * task, and clear it when draw sees SW_TASK_DONE. */
 #define sw_task(ui, ...) SW__TASK((ui), __VA_ARGS__, )
 #define SW__TASK(ui, type, ...)                                                \
     sw_task_at(ui, SW__SITE, "sw_task " #type, sizeof(type),                   \
@@ -1171,9 +1179,10 @@ void sw_task_fail(sw_io *io, const char *message);
  *     if (sw_range(ui, &s->volume, sw_s.w_full)) set_volume(s->volume); */
 #define sw_range(...) SW__CALL3(sw_range_at, SW__SITE, __VA_ARGS__, )
 
-/** A box to tick, with text after it: click either. Returns true when it
- * changed *on. sw_s.primary and so on for its colour, sw_s.sm, sw_s.lg,
- * sw_s.disabled.
+/** A box to tick (checkbox), with text after it: click either. Returns true
+ * when it changed *on. sw_s.primary and so on for its colour, sw_s.sm, sw_s.lg,
+ * sw_s.disabled. It never shortens its text: for one that may be too long, use
+ * "" and a sw_label with sw_s.truncate beside it.
  *
  *     if (sw_checkbox(ui, "Start at login", &s->start)) save(s); */
 #define sw_checkbox(...) SW__CALL4(sw_checkbox_at, SW__SITE, __VA_ARGS__, )
@@ -1381,7 +1390,8 @@ bool sw_key_held(sw_ui *ui, const char *key);
 #define sw_progress(...) SW__CALL2(sw_progress_with, __VA_ARGS__, )
 
 /** sw_progress as a ring, with the percentage in it. Unless sized, 64 x 64;
- * 40 with sw_s.sm, which leaves out the text, and 96 with sw_s.lg. */
+ * 40 with sw_s.sm, which leaves out the text, and 96 with sw_s.lg. For
+ * another text in it, draw the ring with sw_arc. */
 #define sw_radial_progress(...)                                                \
     SW__CALL2(sw_radial_progress_with, __VA_ARGS__, )
 

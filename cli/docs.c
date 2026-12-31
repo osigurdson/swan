@@ -45,8 +45,15 @@ static const char *find_word(const char *text, const char *word) {
     return NULL;
 }
 
+/* At the start of a word, so that ring finds rings and radial_ring, but not
+ * string. */
 static bool mentions(const char *text, const char *word) {
-    return text && strcasestr(text, word);
+    for (const char *at = text; at && (at = strcasestr(at, word)); at++) {
+        if (at == text || !isalnum((unsigned char)at[-1])) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /* With one space for each run of them, and none at the ends. */
@@ -659,8 +666,8 @@ static struct list find_icons(const struct list *words) {
         char *name = text_copy(line + 8, strcspn(line + 8, " "));
         for (int i = 0; i < words->count; i++) {
             const char *word = words->at[i];
-            if (mentions(name + 8,
-                         starts(word, "sw_icon_") ? word + 8 : word)) {
+            if (strcasestr(name + 8,
+                           starts(word, "sw_icon_") ? word + 8 : word)) {
                 add(&found, name);
                 break;
             }
