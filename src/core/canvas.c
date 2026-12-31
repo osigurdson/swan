@@ -3,27 +3,28 @@
 #include <stddef.h>
 #include <string.h>
 
-static uint32_t premultiply(uint32_t argb, unsigned coverage) {
-    unsigned a = ((argb >> 24) * coverage + 127) / 255;
-    unsigned r = (((argb >> 16) & 0xff) * a + 127) / 255;
-    unsigned g = (((argb >> 8) & 0xff) * a + 127) / 255;
-    unsigned b = ((argb & 0xff) * a + 127) / 255;
-
-    return a << 24 | r << 16 | g << 8 | b;
-}
-
-/* Source-over: src is premultiplied. Two channels at a time, without a branch,
- * so that a see-through fill is vectorized. For every v here, v / 255 is
- * (v + 1 + (v >> 8)) >> 8. */
-static uint32_t over(uint32_t src, uint32_t dst) {
+/* All four channels * by / 255, rounded. Two channels at a time, without a
+ * branch, so that a see-through fill is vectorized. For every v here, v / 255
+ * is (v + 1 + (v >> 8)) >> 8. */
+static uint32_t scale_channels(uint32_t argb, uint32_t by) {
     const uint32_t two = 0xff00ff;
-    uint32_t keep = 255 - (src >> 24);
-    uint32_t rb = (dst & two) * keep + 0x7f007f;
-    uint32_t ag = (dst >> 8 & two) * keep + 0x7f007f;
+    uint32_t rb = (argb & two) * by + 0x7f007f;
+    uint32_t ag = (argb >> 8 & two) * by + 0x7f007f;
 
     rb = (rb + 0x10001 + (rb >> 8 & two)) >> 8 & two;
     ag = (ag + 0x10001 + (ag >> 8 & two)) & ~two;
-    return src + (rb | ag);
+    return rb | ag;
+}
+
+static uint32_t premultiply(uint32_t argb, unsigned coverage) {
+    unsigned a = ((argb >> 24) * coverage + 127) / 255;
+
+    return scale_channels(argb | 0xff000000, a);
+}
+
+/* Source-over: src is premultiplied. */
+static uint32_t over(uint32_t src, uint32_t dst) {
+    return src + scale_channels(dst, 255 - (src >> 24));
 }
 
 /* Premultiplied, so all four channels fade alike. */
@@ -111,24 +112,30 @@ static float rounded_coverage(struct rect r, struct corners c, int x, int y) {
     return least <= 0 ? 0 : least;
 }
 
+/* How many pixels at the end of a row a corner may cut into, for a row whose
+ * middle is this far from the corner's side. */
+static int corner_cut(float radius, float from_side) {
+    float down = radius - from_side, whole = radius - 0.5f;
+
+    if (down <= 0)
+        return 0;
+    /* Where the curve covers whole pixels, and one more for rounding. */
+    float across = whole > down ? sqrtf(whole * whole - down * down) : 0;
+    return (int)ceilf(fminf(radius, whole - across + 1));
+}
+
 /* The pixels from *left to *right of row y of r are inside whatever its
  * corners are; those beside them may be partly covered. */
 static void whole_run(struct rect r, struct corners c, int y, int *left,
                       int *right) {
-    int size[4], before = 0, after = 0;
+    float top = (float)(y - r.y) + 0.5f, bottom = (float)r.h - top;
+    int before = corner_cut(c.at[TOP_LEFT], top);
+    int below = corner_cut(c.at[BOTTOM_LEFT], bottom);
+    int after = corner_cut(c.at[TOP_RIGHT], top);
+    int below_after = corner_cut(c.at[BOTTOM_RIGHT], bottom);
 
-    for (int i = 0; i < 4; i++)
-        size[i] = (int)ceilf(c.at[i]);
-    if (y < r.y + size[TOP_LEFT])
-        before = size[TOP_LEFT];
-    if (y >= r.y + r.h - size[BOTTOM_LEFT] && size[BOTTOM_LEFT] > before)
-        before = size[BOTTOM_LEFT];
-    if (y < r.y + size[TOP_RIGHT])
-        after = size[TOP_RIGHT];
-    if (y >= r.y + r.h - size[BOTTOM_RIGHT] && size[BOTTOM_RIGHT] > after)
-        after = size[BOTTOM_RIGHT];
-    *left = r.x + before;
-    *right = r.x + r.w - after;
+    *left = r.x + (before > below ? before : below);
+    *right = r.x + r.w - (after > below_after ? after : below_after);
 }
 
 SMALL struct rect canvas_row(struct rect r, struct corners corners, int y) {
@@ -167,7 +174,7 @@ void canvas_blend(struct canvas *canvas, int x, int y, uint32_t argb,
 void canvas_line(struct canvas *canvas, float x1, float y1, float x2, float y2,
                  float thickness, uint32_t argb) {
     float half = thickness / 2, dx = x2 - x1, dy = y2 - y1;
-    float length2 = dx * dx + dy * dy;
+    float length2 = dx * dx + dy * dy, far = half + 1;
     int left = (int)floorf(fminf(x1, x2) - half - 1);
     int top = (int)floorf(fminf(y1, y2) - half - 1);
     int right = (int)ceilf(fmaxf(x1, x2) + half + 1);
@@ -180,7 +187,11 @@ void canvas_line(struct canvas *canvas, float x1, float y1, float x2, float y2,
             float px = x + 0.5f - x1, py = y + 0.5f - y1;
             float t = length2 > 0 ? (px * dx + py * dy) / length2 : 0;
             t = fminf(fmaxf(t, 0), 1);
-            float d = hypotf(px - t * dx, py - t * dy);
+            px -= t * dx;
+            py -= t * dy;
+            if (px * px + py * py > far * far)
+                continue; /* most of the box around a slanted line */
+            float d = hypotf(px, py);
             canvas_blend(canvas, x, y, argb, fminf(half + 0.5f - d, 1));
         }
     }
@@ -255,10 +266,15 @@ static void fill_run(struct canvas *canvas, int y, int start, int end,
                      uint32_t argb, uint32_t src) {
     uint32_t *row = canvas->pixels + (size_t)y * canvas->width;
     if (canvas->clipped) {
-        for (int x = start; x < end; x++) {
-            canvas_blend(canvas, x, y, argb, 1);
-        }
-    } else if ((src >> 24) == 255) {
+        /* Only near the corners does the clip need working out. */
+        int left, right;
+        whole_run(canvas->clip, canvas->clip_corners, y, &left, &right);
+        for (; start < end && start < left; start++)
+            canvas_blend(canvas, start, y, argb, 1);
+        for (; end > start && end > right; end--)
+            canvas_blend(canvas, end - 1, y, argb, 1);
+    }
+    if ((src >> 24) == 255) {
         for (int x = start; x < end; x++) {
             row[x] = src;
         }
@@ -536,15 +552,18 @@ void canvas_text(struct canvas *canvas, struct tiny_font *font, int x, int y,
         if (glyph) {
             int left = x + glyph->left;
             int top = y - glyph->top;
-            for (int gy = 0; gy < glyph->height; gy++) {
+            int from = area.x > left ? area.x - left : 0;
+            int to = area.x + area.w - left;
+            to = to < glyph->width ? to : glyph->width;
+            for (int gy = 0; from < to && gy < glyph->height; gy++) {
                 int py = top + gy;
                 if (py < area.y || py >= area.y + area.h) {
                     continue;
                 }
                 const uint8_t *alpha = glyph->alpha + (size_t)gy * glyph->width;
-                for (int gx = 0; gx < glyph->width; gx++) {
+                for (int gx = from; gx < to; gx++) {
                     int px = left + gx;
-                    if (px < area.x || px >= area.x + area.w || !alpha[gx]) {
+                    if (!alpha[gx]) {
                         continue;
                     }
                     if (rounded) {
