@@ -460,7 +460,7 @@ $(TEST_BIN)/shot-test: $(SHOT_SOURCES) $(HEADERS) $(PROTOCOL_HEADERS) $(PROTOCOL
 # Pictures: what they look like, broken ones, and the thread that reads them.
 # It includes img.c, and gives up on an SVG sooner. Its own pictures are embedded from the root of the project.
 IMG_TEST_SOURCES := tests/img-test.c tests/golden.c $(filter-out src/core/img.c,$(SOURCES)) $(COMPONENTS) $(FONT_SOURCE)
-$(TEST_BIN)/img-test: $(IMG_TEST_SOURCES) src/core/img.c tests/picture.svg $(HEADERS) tests/golden.h $(PROTOCOL_HEADERS) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o | $(TEST_BIN)
+$(TEST_BIN)/img-test: $(IMG_TEST_SOURCES) src/core/img.c tests/picture.svg docs/gallery/swatches.png $(HEADERS) tests/golden.h $(PROTOCOL_HEADERS) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o | $(TEST_BIN)
 	$(CC) $(CFLAGS) $(TEST_SANITIZE) '-DSVG_MOST_WORK=(20 << 20)' -Iinclude -Isrc/core -I$(GEN) -I$(STB) $(URING_CFLAGS) $(WAYLAND_CFLAGS) \
 		-o $@ $(IMG_TEST_SOURCES) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o $(WAYLAND_LIBS) -lm -pthread
 

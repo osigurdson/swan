@@ -33,6 +33,8 @@ double click or **Apply** uses it, and running apps change at once. Type to sear
 The pond behind the theme's name is a shader. It is optional: without the shader tools
 or Vulkan the picker works all the same, and the name is on a plain background.
 
+[![Themes as cards, beside controls and a shader in the selected one](../docs/gallery/swan-themes.png)](swan-themes.c)
+
 There are two choices, a light theme and a dark one, such as gruvbox-light and nord.
 A theme you use becomes the one of its kind. **Light** and **Dark** switch between the
 two, and make GTK apps, browsers and web pages light or dark as well:
