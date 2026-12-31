@@ -1,5 +1,5 @@
-// The Swan book. Build it from docs/ with
-//   typst compile --root .. --font-path fonts book.typ
+// The Swan book. Build it with
+//   make book
 // book-style.typ has its look, and says what step, after, shot and the others do.
 #import "book-style.typ": *
 #show: book

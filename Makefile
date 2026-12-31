@@ -164,6 +164,12 @@ showcase:
 		$(CURDIR)/$(SWAN_CLI) build --debug "$$app"; \
 	done
 
+# The book, as GitHub builds it: with no fonts but Typst's own and those in docs/.
+.PHONY: book
+book:
+	@mkdir -p $(BUILD)
+	typst compile --root . --font-path docs/fonts --ignore-system-fonts docs/book.typ $(BUILD)/book.pdf
+
 # Only deterministic frames, in no home folder that has a theme. Never publish a screenshot of the local process list.
 gallery:
 	@mkdir -p $(BUILD)/gallery docs/gallery

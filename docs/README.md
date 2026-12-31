@@ -1,16 +1,24 @@
 # The Swan book
 
-[The Swan book](book.pdf) introduces the library through working C programs.
+[The Swan book](https://osigurdson.github.io/swan/book.pdf) introduces the library through working C programs.
 
 ## Rebuild
 
-Run these commands from the repository root with the normal Swan build
-dependencies, Python 3, Pillow and [Typst](https://typst.app) installed.
+The PDF isn't in git. GitHub builds it for each pull request that changes the book, where it is
+under Artifacts on the page of the Pages run, and publishes it when that lands on main. To see
+it before that, run this from the repository root with [Typst](https://typst.app) installed. It
+writes `.build/book.pdf`:
+
+```sh
+make book
+```
+
+The screenshots are in git, since drawing them needs a GPU. When Swan or an example looks
+different, draw them again and commit those that changed. That needs the normal Swan build
+dependencies, Python 3 and Pillow:
 
 ```sh
 python3 docs/figures.py
-cd docs
-typst compile --root .. --font-path fonts book.typ
 ```
 
 `book.typ` is the text and `book-style.typ` the look. The fonts that Typst doesn’t have
