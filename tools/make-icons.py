@@ -84,7 +84,7 @@ for file in sorted((source / "icons").glob("*.svg")):
     # A macro costs nothing to compile until it is used, even in a debug build.
     lines.append(f'#define sw_icon_{name} "{data}"\n')
 notice = "".join(f" * {line}".rstrip() + "\n" for line in license_file.read_text().splitlines())
-output.write_text(f"""/* The Lucide icons, version {version}, for sw_icon and sw_s.icon:
+output.write_text(f"""/** @defgroup icons The Lucide icons, from swan-icons.h, for sw_icon and sw_s.icon
  *
  *     #include "swan.h"
  *     #include "swan-icons.h"
@@ -92,10 +92,11 @@ output.write_text(f"""/* The Lucide icons, version {version}, for sw_icon and sw
  *     sw_icon(ui, sw_icon_wifi);
  *     sw_btn(ui, "Save", sw_s.icon(sw_icon_save));
  *
- * To find one, search https://lucide.dev/icons, and write its name with _ for -.
- * An app only has the icons it uses in it.
- *
- * Made by tools/make-icons.py. Include this notice with an app that uses them:
+ * This file is long and has nothing but icons, so search it instead of reading
+ * it: swan agent docs icons wifi. They look as on https://lucide.dev/icons, with
+ * _ for - in their names. An app only has the icons it uses in it. */
+/* Lucide version {version}, made by tools/make-icons.py. Include this notice with an
+ * app that uses them:
  *
 {notice} */
 #ifndef SWAN_ICONS_H
