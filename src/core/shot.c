@@ -94,8 +94,63 @@ static int shot_option(const char *name, int max) {
 /* A task that began while drawing has had no turn yet. Reads aren't waited for,
  * as with the app's own. */
 static void run_tasks(struct io_loop *loop, int ticks) {
+    if (loop->hold) /* then they only go on with --wait */
+        return;
     for (int i = 0; loop->scopes && i < ticks; i++)
         io_tick_tasks(loop);
+}
+
+/* --tasks hold: a function of sw_io_thread gets a thread after all, which stops
+ * where it first tells something. Only one of the two threads runs at a time,
+ * until it is let go. */
+
+static void hold_park(sw_thread *w) {
+    if (w->hold->parked)
+        return;
+    w->hold->parked = true;
+    sem_post(&w->hold->stopped);
+    while (sem_wait(&w->hold->go) != 0) {
+    }
+}
+
+static void hold_let_go(sw_thread *w) {
+    sem_post(&w->hold->go);
+}
+
+static void *hold_thread(void *data) {
+    sw_thread *w = data;
+
+    w->run(w, w->data);
+    atomic_store_explicit(&w->finished, true, memory_order_release);
+    if (!w->hold->parked)
+        sem_post(&w->hold->stopped);
+    return NULL;
+}
+
+static void hold_join(sw_thread *w) {
+    if (w->started)
+        pthread_join(w->thread, NULL);
+    w->started = false;
+}
+
+static void hold_work(struct io_loop *loop, sw_thread *w) {
+    struct work_hold *hold = calloc(1, sizeof *hold);
+
+    if (!hold)
+        abort();
+    hold->park = hold_park;
+    hold->let_go = hold_let_go;
+    sem_init(&hold->stopped, 0, 0);
+    sem_init(&hold->go, 0, 0);
+    w->hold = hold;
+    loop->work_join = hold_join;
+    w->started = pthread_create(&w->thread, NULL, hold_thread, w) == 0;
+    if (!w->started) {
+        fprintf(stderr, "swan: couldn't start a thread for --tasks hold\n");
+        exit(1);
+    }
+    while (sem_wait(&hold->stopped) != 0) {
+    }
 }
 
 /* What a shot does before the picture is taken: the input, a line for each. */
@@ -110,7 +165,10 @@ struct actor {
 
 static void settle_input(struct actor *a) {
     ui_settle(a->ui, a->pixels, a->width, a->height);
-    if (a->loop->scopes) {
+    /* No time passes, but what this began can be due already: a new timer has
+     * its first call before the next draw. */
+    bool redraw = io_tick_time(a->loop);
+    if (redraw || a->loop->scopes) {
         run_tasks(a->loop, a->ticks);
         ui_settle(a->ui, a->pixels, a->width, a->height);
     }
@@ -122,6 +180,79 @@ static void settle_debounce(struct actor *a) {
         a->ui->frame_ms = a->ui->debounce_at;
         settle_input(a);
     }
+}
+
+/* Time passes, as in the window: the timers that are due are called, the steps
+ * done, and what asks for it is drawn, though not more than 1000 times. */
+static bool act_wait(struct actor *a, const char *text) {
+    sw_ui *ui = a->ui;
+    const sw_app *app = ui->app;
+    char *rest;
+    double seconds = strtod(text, &rest);
+
+    if (rest == text || *rest || !(seconds >= 0 && seconds <= 86400)) {
+        fprintf(stderr,
+                "swan: SWAN_SHOT_INPUT: can't wait \"%s\"; give seconds, from "
+                "0 to 86400\n",
+                text);
+        return false;
+    }
+    int64_t start = io_now(), now = start, drawn = start;
+    int64_t end = start + (int64_t)(seconds * 1000 + 0.5);
+    int64_t gap = (end - start) / 1000;
+    int64_t frame_ms = ui->frame_ms;
+    float time = ui->time;
+    int rate = app->steps_per_second ? app->steps_per_second : 60;
+    int64_t steps = 0;
+    bool moves = app->step, redraw = false, woke = false;
+
+    while (now < end) {
+        int64_t next = io_next(a->loop, end);
+        int64_t step_at = start + (steps + 1) * 1000 / rate;
+        if (moves && step_at < next)
+            next = step_at > now ? step_at : now;
+        now = next;
+        io_stop_clock(now);
+        ui->frame_ms = frame_ms + (now - start);
+        ui->time = time + (float)(now - start) / 1000;
+        while (moves && start + (steps + 1) * 1000 / rate <= now) {
+            steps++;
+            moves = app->step(app->state);
+            redraw = true;
+        }
+        woke |= io_tick_time(a->loop);
+        redraw |= woke;
+        now = io_now(); /* a thread's function took some */
+        if (redraw && now - drawn >= gap) {
+            ui_settle(ui, a->pixels, a->width, a->height);
+            drawn = now;
+            if (woke && !moves && app->step) { /* it can move again */
+                moves = true;
+                steps = (now - start) * rate / 1000;
+            }
+            redraw = woke = false;
+        }
+    }
+    ui_settle(ui, a->pixels, a->width, a->height);
+    return true;
+}
+
+/* Whether tasks run to their end, as they do unless told, or are left where
+ * they first show something. */
+static bool act_tasks(struct actor *a, const char *what) {
+    if (!strcmp(what, "hold")) {
+        a->loop->hold = hold_work;
+    } else if (!strcmp(what, "run")) {
+        a->loop->hold = NULL;
+        io_finish_held(a->loop);
+        settle_input(a);
+    } else {
+        fprintf(stderr,
+                "swan: SWAN_SHOT_INPUT: tasks can hold or run, not \"%s\"\n",
+                what);
+        return false;
+    }
+    return true;
 }
 
 static void type_letter(sw_ui *ui, const char *letter, size_t len) {
@@ -443,15 +574,21 @@ SHOT_OPTIONAL static bool act(sw_ui *ui, struct io_loop *loop, int ticks,
             ok = act_key(a, what);
         } else if (what && (!strcmp(line, "click") || !strcmp(line, "hover"))) {
             ok = act_pointer(a, what, *line == 'c');
+        } else if (what && !strcmp(line, "wait")) {
+            ok = act_wait(a, what);
+        } else if (what && !strcmp(line, "tasks")) {
+            ok = act_tasks(a, what);
         } else if (what &&
                    (!strcmp(line, "expect") || !strcmp(line, "enabled") ||
                     !strcmp(line, "absent"))) {
             ok = act_expect(a, name, line, what);
         } else {
-            fprintf(stderr,
-                    "swan: SWAN_SHOT_INPUT: can't do \"%s\"; each line is type "
-                    "TEXT, key NAME, click WHERE or hover WHERE\n",
-                    line);
+            fprintf(
+                stderr,
+                "swan: SWAN_SHOT_INPUT: can't do \"%s\"; each line is type "
+                "TEXT, key NAME, click WHERE, hover WHERE, wait SECONDS, tasks "
+                "hold or tasks run\n",
+                line);
             ok = false;
         }
         if (ok)
@@ -533,6 +670,7 @@ bool sw__shot(sw_ui *ui, struct io_loop *loop, const char *path,
     if (!scale || !ticks)
         return false;
     const sw_app *app = ui->app;
+    io_stop_clock(io_now());
     for (int i = 0; i < ticks; i++)
         io_tick(loop);
 

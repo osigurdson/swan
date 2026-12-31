@@ -71,6 +71,8 @@ void sw_thread_notify_bytes(sw_thread *w, const void *event, size_t size) {
      * woken for those and takes them all at once. */
     if (!before && w->wake >= 0)
         work_wake(w);
+    if (w->hold)
+        w->hold->park(w);
 }
 
 void work_show(sw_thread *w, const void *event, size_t size) {
@@ -87,6 +89,8 @@ void work_show(sw_thread *w, const void *event, size_t size) {
     free(before);
     if (!before && w->wake >= 0)
         work_wake(w);
+    if (w->hold)
+        w->hold->park(w);
 }
 
 /* On the loop's thread, from a callback of io. */

@@ -39,6 +39,11 @@ static const char USAGE[] =
     "      --key NAME       Press a key, such as enter or ctrl+z\n"              \
     "      --click WHERE    Click on some text or at a place, such as 40,120\n"  \
     "      --hover WHERE    Move the mouse there\n"                              \
+    "      --wait SECONDS   Let time pass, at once: timers are called when due,\n" \
+    "                       and sw_now_ms and sw_time go on\n" \
+    "      --tasks hold     From here, leave tasks running: a thread waits at its\n" \
+    "                       first sw_thread_show, the rest goes on with --wait\n" \
+    "      --tasks run      Let them finish, as they do otherwise\n" \
     "      --size WxH       Set the window size, such as 760x440\n"              \
     "      --theme NAME     Use a theme, such as light\n"                        \
     "      --scale N        Draw N pixels for each logical one, from 1 to 8\n"   \
@@ -103,11 +108,17 @@ static const struct help {
       "\n"
       "TEXT is what a control or label says, all of it. A role before it, as in\n"
       "button:OK, asks for that kind; inspect prints them. WHERE is a TEXT or a\n"
-      "place in logical pixels, such as 40,120.",
+      "place in logical pixels, such as 40,120.\n"
+      "\n"
+      "Settings aren't saved, nor are yours read. SWAN_PREFS_FILE=FILE before the\n"
+      "command reads them from there: lines such as volume = 40.",
       " [NAME] [more.c...] [flags] [-- app args...]",
       "  swan agent check\n"
       "  swan agent check search --type cal --expect button:Calgary \\\n"
-      "      --absent button:Banff --key enter --expect label:Calgary",
+      "      --absent button:Banff --key enter --expect label:Calgary\n"
+      "  swan agent check timer --click Start --wait 3 --expect 24:57\n"
+      "  swan agent check find --tasks hold --click Find --click Cancel \\\n"
+      "      --expect Cancelled",
       "      --expect TEXT    This is in sight\n"
       "      --absent TEXT    This isn't there, nor scrolled out of sight\n"
       "      --expect-enabled TEXT\n"

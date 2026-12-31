@@ -18,6 +18,7 @@ Each `NAME.c` here is a Wayland app built with swan, a small C11 library.
   - `swan agent check NAME --type 2+2 --key enter --expect label:4` uses the app and fails if it doesn't show
     that, if something doesn't fit, or for a bug that the sanitizers find. Check each thing the app does.
   - `swan agent shot NAME` writes `NAME.png`. Look at it before finishing, for what only eyes can judge.
+  - `--wait 3` lets time pass for timers, and `--tasks hold` leaves tasks running, to check progress and Cancel.
   - All take `--size 400x300`. Try the sizes that the app has to support.
 - To start from something close, run `swan init --example NAME`: `form` has fields and errors, `list` adds,
   removes and filters, `search` filters as you type, and `dashboard` and `monitor` show live data.
@@ -56,8 +57,8 @@ A Wayland app built with swan, a small C11 library. `swan.c` is generated: don't
 - A bar at an edge of the screen, or something small in a corner, calls `sw_dock` in `start`. Bars get the
   workspaces and the active window's title from `swan.h`: don't talk to Hyprland's or Sway's own socket. Copy with
   `sw_copy`, not `wl-copy`.
-- To use POSIX functions (`clock_gettime`, `opendir`), put `#define _POSIX_C_SOURCE 200809L`
-  before the includes.
+- To time something, use `sw_now_ms`. For POSIX functions (`localtime_r`, `opendir`), put
+  `#define _POSIX_C_SOURCE 200809L` before the includes.
 
 ## Rules
 
