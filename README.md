@@ -70,7 +70,7 @@ with [swan-themes](showcase/README.md#theme-picker), or else [Omarchy](https://o
 Themes carry through to shaders too. A shader reads your theme's colors, such as `f.theme.primary`, so
 when the theme changes, the shader changes with the rest of the window. The ripples below are one:
 
-[![Themes as cards in their own colors, beside controls and a shader in the selected one](docs/gallery/swan-themes.png)](showcase/swan-themes.c)
+[![Themes as cards, with controls and a rippling shader that change to the selected one](docs/gallery/swan-themes.gif)](showcase/swan-themes.c)
 
 ## Examples and showcase
 
