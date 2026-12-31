@@ -202,12 +202,17 @@ static bool act_key(struct actor *a, const char *keys) {
     } else if (tab && ui->has_inputs) {
         ui_tab(ui, shift);
     } else if (typing && i < count) {
+        bool vertical = edits[i].op == EDIT_UP || edits[i].op == EDIT_DOWN;
         bool redo = edits[i].op == EDIT_UNDO && shift;
-        ui_edit(ui, (struct edit_event){ .op = redo ? EDIT_REDO : edits[i].op,
-                                         .shift = shift,
-                                         .far = ctrl || edits[i].far });
+        ui_edit(ui,
+                (struct edit_event){ .op = redo ? EDIT_REDO : edits[i].op,
+                                     .shift = shift,
+                                     .far = vertical ? edits[i].far : ctrl });
     } else if (typing && !ctrl && (!name[1] || !strcmp(name, "space"))) {
-        type_letter(ui, name[1] ? " " : name, 1);
+        char letter = name[1] ? ' ' : name[0];
+        if (shift && letter >= 'a' && letter <= 'z')
+            letter -= 'a' - 'A';
+        type_letter(ui, &letter, 1);
     } else {
         if (!strcmp(name, "escape"))
             ui->focus = UI_NO_WIDGET;

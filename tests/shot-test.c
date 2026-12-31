@@ -163,6 +163,21 @@ static struct form check_input(const char *input, bool ok, char *said,
 
 static void check_inputs(void) {
     char said[1024];
+    struct form letters = check_input("key tab\nkey a\nkey shift+a\ntype b",
+                                      true, said, sizeof said);
+    assert(!strcmp(letters.name, "aAb"));
+    const char *keys[] = { "ctrl+up", "ctrl+down", "page_up", "page_down" };
+    for (int i = 0; i < 4; i++) {
+        char input[256];
+        snprintf(input, sizeof input,
+                 "key tab\nkey tab\ntype a\nkey enter\ntype b\nkey enter\ntype "
+                 "c\nkey enter\ntype d\nkey enter\ntype e\nkey up\nkey up\nkey "
+                 "%s\ntype X",
+                 keys[i]);
+        struct form lines = check_input(input, true, said, sizeof said);
+        const int positions[] = { 3, 7, 1, 9 };
+        assert(lines.note[positions[i]] == 'X');
+    }
     struct form f = check_input("key tab\ntype a\u00e9b\nkey left\nkey delete\n"
                                 "key tab\ntype one\nkey enter\nkey space\n"
                                 "type x y\nkey shift+home\nkey backspace\n"
