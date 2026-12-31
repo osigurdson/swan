@@ -19,7 +19,7 @@ for cmd in agent build doctor help init install path run version; do
 	[ "$("$swan" "$cmd" -h)" = "$page" ]
 	[ "$("$swan" "$cmd" --help)" = "$page" ]
 done
-for tool in check inspect shot; do
+for tool in check docs inspect shot; do
 	"$swan" agent | grep -q "^  $tool "
 	page=$("$swan" help agent "$tool")
 	printf '%s\n' "$page" | grep -q "^  swan agent $tool "

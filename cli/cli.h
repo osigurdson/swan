@@ -7,6 +7,7 @@
  *   cache.c     the compiled parts of swan that projects share
  *   build.c     compiling apps, and explaining errors
  *   run.c       swan run, agent and build
+ *   docs.c      swan agent docs
  *   watch.c     swan run --watch
  *   install.c   swan install
  *   init.c      swan init, and own.c the --project part of it
@@ -158,7 +159,13 @@ extern struct project {
     char *linked;  /* the checkout in .swan-local, or NULL */
     struct list sources; /* the app's files, its UI first */
     const char *command; /* such as "run" or "agent shot" */
-    enum tool { TOOL_NONE, TOOL_SHOT, TOOL_INSPECT, TOOL_CHECK } tool;
+    enum tool {
+        TOOL_NONE,
+        TOOL_SHOT,
+        TOOL_INSPECT,
+        TOOL_CHECK,
+        TOOL_DOCS
+    } tool;
     const char *name; /* -o, or NULL */
 } project;
 
@@ -235,6 +242,7 @@ void cmd_build(const struct list *args);
 void cmd_install(const struct list *args);
 void cmd_init(const struct list *args);
 void cmd_doctor(void);
+void cmd_docs(const struct list *args);
 struct build_args {
     bool debug;
     struct list files;

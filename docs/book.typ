@@ -2298,7 +2298,8 @@ Hyprland, that is `exec-once = NAME`. Other compositors have a similar setting.
 
 - Keep Appendix~#num(<app:field-guide>) at hand. It is the Field Guide, with all the basics on one page.
 - Look things up in Appendix~#num(<app:reference>), which has a line on every function and type.
-  The comments in `include/swan.h` and `include/swan-system.h` say more about each.
+  `swan agent docs` says more about each, and searches: `swan agent docs save preferences`. It is as good for people
+  as for agents.
 - Read and run the examples, which put everything in this book together:
   #link("https://github.com/osigurdson/swan/tree/main/examples"). Start with `blink`,
   `battery`, `cpu`, `dashboard`, `monitor` or `search`.
@@ -2307,7 +2308,7 @@ Hyprland, that is `exec-once = NAME`. Other compositors have a similar setting.
 - Build release binaries with `swan build`. The linker drops
   components you do not use.
 - Because each app is a single C file with a small, regular API, agents are good at writing them.
-  Give one `swan.h` and an example, and ask for the panel you want.
+  Start one in a folder made with `swan init`, and ask for the panel you want.
 
 #heading(level: 2, numbering: none)[How much memory does a small app use?]
 
@@ -2910,9 +2911,9 @@ x86\_64. `ldd ./helloswan` lists the libraries that an app is linked to.
 = The AGENTS.md file <app:agents>
 
 `swan init` writes a file called `AGENTS.md` into the folder. Coding agents read a file by
-that name for instructions about a project. Swan's version tells an agent what `swan.h` does not:
-how to build an app and check its result, such as rendering it with `swan agent shot` and looking at the
-PNG, and the conventions it would otherwise guess at.
+that name for instructions about a project. Swan's version tells an agent how to look things up with
+`swan agent docs`, how to build an app and check its result, such as rendering it with `swan agent shot` and
+looking at the PNG, and the mistakes that are easy to make.
 
 There are two versions. A folder made with `swan init` gets one that uses `swan run`,
 `swan build` and `swan agent`. A `--project` folder gets one that uses `make`,
@@ -2920,8 +2921,10 @@ There are two versions. A folder made with `swan init` gets one that uses `swan 
 
 == Why agents do well with swan
 
-- *A small vocabulary.* The whole UI API is in `swan.h`, which an agent can read in
-  full before it writes any code. With few ways to do each thing, there are few wrong guesses.
+- *A small vocabulary.* With few ways to do each thing, there are few wrong guesses.
+- *It can look things up.* `swan agent docs` lists the topics, `swan agent docs input` the calls for text
+  fields, and `swan agent docs sw_input` all about one. It reads the headers of the version that the
+  project uses, so it is never out of date, and an agent reads only what the app needs.
 - *Names it already knows.* Layout follows Tailwind and color follows DaisyUI, which
   agents have seen a great deal of. Names such as `sw_s.items.center`, `sw_s.gap(2)`
   and `sw_s.bg.base_200` mean what an agent expects them to mean.

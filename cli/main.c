@@ -18,7 +18,7 @@ static const char USAGE[] =
     "  swan [command]\n"
     "\n"
     "Available Commands:\n"
-    "  agent       Picture, list or check what an app shows, without a window\n"
+    "  agent       Look up Swan's calls, and test what an app shows, for coding agents\n"
     "  build       Compile one app or every app in the project\n"
     "  doctor      Check build tools and dependencies\n"
     "  help        Show help for a command\n"
@@ -42,7 +42,7 @@ static const char USAGE[] =
     "      --size WxH       Set the window size, such as 760x440\n"              \
     "      --theme NAME     Use a theme, such as light\n"                        \
     "      --scale N        Draw N pixels for each logical one, from 1 to 8\n"   \
-    "      --ticks N        Run the app's timers N times first\n"                \
+    "      --ticks N        Run the app's timers N times, before any input\n"     \
     "      --time SECONDS   Show it after that long, with its steps done"
 
 /* Help is independent of the project, installed versions and build tools. */
@@ -82,14 +82,16 @@ static const struct help {
       "  -o NAME              Set the executable name\n"
       "  -w, --watch          Hot reload with fresh state, otherwise restart" },
     { "agent",
-      "See and test what an app shows, without Wayland or a window. For coding\n"
-      "agents, and as good for scripts and CI.\n"
+      "Look up Swan's calls, and see and test what an app shows, without Wayland or a\n"
+      "window. For coding agents, and as good for scripts and CI.\n"
       "\n"
       "  check       Do some input and check what is shown. Fails if it is wrong,\n"
       "              or if something doesn't fit\n"
+      "  docs        Look up topics, calls and styles, or search them\n"
       "  inspect     List the controls and texts, with their state and place\n"
       "  shot        Save a PNG",
-      " <check|inspect|shot> [NAME] [flags]",
+      " <check|docs|inspect|shot> [flags]",
+      "  swan agent docs layout\n"
       "  swan agent inspect search --type cal\n"
       "  swan agent check search --type cal --key enter --expect label:Calgary\n"
       "  swan agent shot search --type cal",
@@ -101,7 +103,11 @@ static const struct help {
       "\n"
       "TEXT is what a control or label says, all of it. A role before it, as in\n"
       "button:OK, asks for that kind; inspect prints them. WHERE is a TEXT or a\n"
-      "place in logical pixels, such as 40,120.",
+      "place in logical pixels, such as 40,120.\n"
+      "There is no clipboard, so sw_copy returns false.\n"
+      "\n"
+      "Settings aren't saved, nor are yours read. SWAN_PREFS_FILE=FILE before the\n"
+      "command reads them from there: lines such as volume = 40 or tab = \"Done\".",
       " [NAME] [more.c...] [flags] [-- app args...]",
       "  swan agent check\n"
       "  swan agent check search --type cal --expect button:Calgary \\\n"
@@ -111,10 +117,23 @@ static const struct help {
       "      --expect-enabled TEXT\n"
       "                       This is in sight, and not disabled\n"
       INPUT_FLAGS },
+    { "agent docs",
+      "Look things up in the headers of the Swan version that the project uses. With\n"
+      "nothing to look up, it says how Swan works and lists the topics. A TOPIC lists\n"
+      "its calls, with a sentence on each. A NAME, such as sw_btn or sw_s.gap, has all\n"
+      "about it. Other words are searched for.",
+      " [TOPIC|NAME|WORDS...]",
+      "  swan agent docs\n"
+      "  swan agent docs controls\n"
+      "  swan agent docs sw_input sw_s.debounce\n"
+      "  swan agent docs save preferences\n"
+      "  swan agent docs icons battery wifi",
+      "" },
     { "agent inspect",
       "List the controls and texts that an app shows, a line for each: its role,\n"
       "what it says, its state, x,y and size in logical pixels, and the line of the\n"
-      "app that made it. Input is done first.",
+      "app that made it. For a text that is the line of the div around it. Input is\n"
+      "done first.",
       " [NAME] [more.c...] [flags] [-- app args...]",
       "  swan agent inspect search\n"
       "  swan agent inspect search --type cal --key enter",
@@ -284,6 +303,7 @@ int main(int argc, char **argv) {
         project.tool = !strcmp(first, "shot")      ? TOOL_SHOT
                        : !strcmp(first, "inspect") ? TOOL_INSPECT
                        : !strcmp(first, "check")   ? TOOL_CHECK
+                       : !strcmp(first, "docs")    ? TOOL_DOCS
                                                    : TOOL_NONE;
         if (!project.tool) {
             die("unknown command: agent %s (see: swan help agent)", first);
@@ -306,6 +326,8 @@ int main(int argc, char **argv) {
     signals_open();
     if (!strcmp(command, "init")) {
         cmd_init(&args);
+    } else if (project.tool == TOOL_DOCS) {
+        cmd_docs(&args);
     } else if (!strcmp(command, "run") || project.tool) {
         cmd_run(&args);
     } else if (!strcmp(command, "build")) {

@@ -8,7 +8,7 @@
 
 = API Reference <app:reference>
 
-Every function and type in `swan.h` and `swan-system.h`, by what it is for. The comments in those files say more about each.
+Every function and type in `swan.h` and `swan-system.h`, by what it is for. `swan agent docs NAME` says more about each.
 `styles...` is any number of styles, or none.
 
 == The app and its window

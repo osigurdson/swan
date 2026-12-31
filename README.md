@@ -54,6 +54,9 @@ command to install it.
 `--watch` builds without sanitizers, so that a change shows sooner. Plain `swan run` has them, and so does
 `swan run --watch --sanitize`.
 
+To look something up, `swan agent docs` lists the topics, and `swan agent docs input` or `swan agent docs sw_btn`
+says more. It is as good for people as for agents.
+
 `swan init` also writes `AGENTS.md`, a short guide for coding agents, and `.clang-format`, Swan's code
 style, unless the folder already has one.
 
