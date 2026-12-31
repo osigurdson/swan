@@ -114,6 +114,6 @@ int canvas_next_column(uint32_t c, int column, int tab);
 /* Text at the font's current size. y is the baseline. */
 int canvas_text_width(const struct tiny_font *font, const char *text);
 void canvas_text(struct canvas *canvas, struct tiny_font *font, int x, int y,
-                 const char *text, uint32_t argb);
+                 const char *text, bool bold, uint32_t argb);
 
 #endif

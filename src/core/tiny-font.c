@@ -16,14 +16,17 @@
 #define MAX_CONTOURS 64
 #define RECORD_BYTES 4
 #define HEADER_BYTES 24
+#define BOLD 0.035f /* of the em: as much as JetBrains Mono Bold adds to a stem */
 
 /* Signed area and height of the edges in each pixel, summed along a row later. */
 struct workspace {
 	float *cells;
 	int width, height;
+	float bolder; /* pixels to add to the right of every stem */
 };
 struct entry {
 	uint32_t codepoint, pixels64;
+	bool bold;
 	struct tiny_glyph glyph;
 };
 struct tiny_font {
@@ -282,6 +285,9 @@ static void edge(struct workspace *work, float x0, float y0, float x1, float y1)
 		float x = x0, y = y0;
 		x0 = x1, y0 = y1, x1 = x, y1 = y;
 		sign = -1;
+	} else {
+		/* TrueType's contours go down on the right of what they fill. */
+		x0 += work->bolder;
 	}
 	if (y0 < 0) {
 		x0 -= y0 * slope;
@@ -451,7 +457,8 @@ static void resolve(const struct workspace *work, uint8_t *alpha)
 	}
 }
 
-const struct tiny_glyph *tiny_font_glyph(struct tiny_font *font, uint32_t cp)
+const struct tiny_glyph *tiny_font_glyph(struct tiny_font *font, uint32_t cp,
+					 bool bold)
 {
 	if (!font || !font->pixels64)
 		return NULL;
@@ -464,15 +471,17 @@ const struct tiny_glyph *tiny_font_glyph(struct tiny_font *font, uint32_t cp)
 	cp = u16(record);
 	for (unsigned i = 0; i < font->count; ++i)
 		if (font->entries[i].codepoint == cp &&
-		    font->entries[i].pixels64 == font->pixels64)
+		    font->entries[i].pixels64 == font->pixels64 &&
+		    font->entries[i].bold == bold)
 			return &font->entries[i].glyph;
 	float scale = (float)font->pixels64 / (64 * u16(font_data + 4));
+	float bolder = bold ? font->pixels64 / 64.0f * BOLD : 0;
 	struct outline outline = outline_of(font, record);
 	struct box box = bounds_of(outline);
 	struct fit fit = fit_of(font, cp, scale);
 	int left = floor_int(box.left * scale);
 	int top = ceil_int(fit_y(&fit, box.top));
-	int width = ceil_int(box.right * scale) - left;
+	int width = ceil_int(box.right * scale + bolder) - left;
 	int height = top - floor_int(fit_y(&fit, box.bottom));
 	if (width < 0 || height < 0 || width > MAX_DIMENSION ||
 	    height > MAX_DIMENSION)
@@ -485,7 +494,9 @@ const struct tiny_glyph *tiny_font_glyph(struct tiny_font *font, uint32_t cp)
 			0; /* Simple bounded arena: flush, never grow. */
 	uint8_t *alpha = font->cache + font->used;
 	if (bytes) {
-		struct workspace work = { .width = width, .height = height };
+		struct workspace work = { .width = width,
+					  .height = height,
+					  .bolder = bolder };
 		work.cells = calloc((size_t)(width + 2) * height, sizeof(float));
 		if (!work.cells)
 			return NULL;
@@ -496,6 +507,7 @@ const struct tiny_glyph *tiny_font_glyph(struct tiny_font *font, uint32_t cp)
 	struct entry *entry = &font->entries[font->count++];
 	*entry = (struct entry){ cp,
 				 font->pixels64,
+				 bold,
 				 { width, height, left, top, alpha } };
 	font->used += bytes;
 	return &entry->glyph;

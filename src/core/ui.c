@@ -2454,10 +2454,7 @@ static void paint_text(sw_ui *ui, int x, struct rect r, const char *text,
     struct tiny_font_metrics m = tiny_font_metrics(ui->font);
     int top = centre ? (r.h - (m.ascender - m.descender)) / 2 : 0;
     int baseline = r.y + top + m.ascender;
-    canvas_text(&ui->canvas, ui->font, x, baseline, text, argb);
-    if (bold) {
-        canvas_text(&ui->canvas, ui->font, x + 1, baseline, text, argb);
-    }
+    canvas_text(&ui->canvas, ui->font, x, baseline, text, bold, argb);
 }
 
 /* As many characters as fit in r and an ellipsis. False if the text fits. */
@@ -3783,7 +3780,7 @@ static void paint_all(sw_ui *ui) {
             sw__text_size(ui, TEXT_PX);
             canvas_text(&ui->canvas, ui->font, at.x,
                         at.y + tiny_font_metrics(ui->font).ascender,
-                        text_at(ui, p->text_at), p->argb);
+                        text_at(ui, p->text_at), false, p->argb);
             break;
         }
         case P_CLIP_BEGIN:
@@ -4277,7 +4274,7 @@ static void paint_node_title(sw_ui *ui) {
         char *end = ui->arena + (line.end - ui->arena), saved = *end;
         *end = 0;
         canvas_text(&ui->canvas, ui->font, box.x + pad, y + m.ascender,
-                    line.start, on);
+                    line.start, false, on);
         *end = saved;
     }
 }

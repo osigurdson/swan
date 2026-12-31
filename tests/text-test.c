@@ -164,14 +164,15 @@ static void test_languages(struct tiny_font *font, const char *golden_dir,
         uint32_t c;
         while ((c = utf8_next(&text))) {
             /* A character the font lacks gets the same drawing. */
-            missing = tiny_font_glyph(font, 0xfffd);
-            if (tiny_font_glyph(font, c) == missing) {
+            missing = tiny_font_glyph(font, 0xfffd, false);
+            if (tiny_font_glyph(font, c, false) == missing) {
                 fprintf(stderr, "no U+%04X, in: %s\n", (unsigned)c,
                         languages[i]);
                 failures++;
             }
         }
-        canvas_text(&canvas, font, 8, 21 + i * LINE, languages[i], 0xffe4e4e8);
+        canvas_text(&canvas, font, 8, 21 + i * LINE, languages[i], false,
+                    0xffe4e4e8);
     }
     golden(&canvas, "languages", golden_dir, out_dir);
     free(pixels);
@@ -264,7 +265,7 @@ static void test_damaged_font(void) {
         }
         tiny_font_set_size(font, 20 * 64);
         for (uint32_t c = 32; c < 0x500; c++)
-            tiny_font_glyph(font, c);
+            tiny_font_glyph(font, c, c % 2);
         tiny_font_close(font);
     }
     CHECK(refused > 100);
@@ -388,7 +389,7 @@ static void test_pill(struct tiny_font *font, unsigned scale120,
     int text_width = canvas_text_width(font, "12:34");
     canvas_text(&canvas, font, pill.x + (pill.w - text_width) / 2,
                 pill.y + (pill.h - (m.ascender - m.descender)) / 2 + m.ascender,
-                "12:34", 0xfffafafa);
+                "12:34", false, 0xfffafafa);
 
     golden(&canvas, name, golden_dir, out_dir);
     free(pixels);
@@ -417,7 +418,7 @@ static void test_label_and_button(struct tiny_font *font, unsigned scale120,
     struct rect row = scale_rect((struct rect){ 8, 8, 0, 32 }, scale120);
     int baseline =
         row.y + (row.h - (m.ascender - m.descender)) / 2 + m.ascender;
-    canvas_text(&canvas, font, row.x, baseline, label, 0xffe0e2e8);
+    canvas_text(&canvas, font, row.x, baseline, label, false, 0xffe0e2e8);
 
     /* Button: logical x 120, as wide as its text plus 12 each side. */
     int text_width = canvas_text_width(font, "Toggle");
@@ -427,7 +428,7 @@ static void test_label_and_button(struct tiny_font *font, unsigned scale120,
     canvas_fill(&canvas, button, 0xff3a3a44);
     canvas_outline(&canvas, button, scale_length(1, scale120), 0xff6a6a7a);
     canvas_text(&canvas, font, button.x + (button.w - text_width) / 2, baseline,
-                "Toggle", 0xffe0e2e8);
+                "Toggle", false, 0xffe0e2e8);
 
     /* Some text was drawn: the label area isn't all background. */
     size_t lit = 0;
