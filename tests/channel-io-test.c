@@ -30,11 +30,16 @@ static bool turn(int ms) {
     return io_dispatch(&loop);
 }
 
+/* However slow the machine is, unless nothing happens for 10 seconds. */
 static void run(const int *count, int want) {
-    int64_t end = io_now() + 10000;
+    int64_t moved = io_now();
 
-    while (*count < want && io_now() < end)
+    while (*count < want && io_now() - moved < 10000) {
+        int before = *count;
         turn(100);
+        if (*count != before)
+            moved = io_now();
+    }
     assert(*count == want);
 }
 
@@ -205,8 +210,7 @@ static void test_wake(void) {
     assert(io_loop_open(&loop) == 0);
 }
 
-/* A thread that sends in bursts, with pauses around the moment the loop goes
- * to sleep. A lost wake-up would leave the last messages in the queue. */
+/* A thread that sends in bursts, faster and slower than the loop receives. */
 enum { SENT = 60000 };
 
 static void *produce(void *data) {
@@ -237,8 +241,50 @@ static void test_thread(bool listen) {
 
     assert(listen ? sw_io_listen(&io, ch, got) : sw_io_drain(&io, ch, 1, got));
     assert(pthread_create(&thread, NULL, produce, ch) == 0);
-    /* No timers with listen: if a wake-up is lost, this runs out of time. */
     run(&s.got, SENT);
+    assert(pthread_join(thread, NULL) == 0);
+    io_loop_close(&loop);
+    sw_channel_free(ch);
+    assert(io_loop_open(&loop) == 0);
+}
+
+/* A thread that sends a few and waits until they have arrived. So if a wake-up
+ * is lost, nothing comes after it to make up for that, and both wait in vain.
+ * The pause between two messages varies, to hit the moment in which the loop
+ * has seen an empty queue but isn't waiting yet. */
+enum { ROUNDS = 40000 };
+static _Atomic int arrived;
+
+static bool got_one(sw_io *io, void *data, const void *message) {
+    bool redraw = got(io, data, message);
+
+    arrived = ((struct state *)data)->got;
+    return redraw;
+}
+
+static void *take_turns(void *data) {
+    for (int i = 0; i < 2 * ROUNDS;) {
+        assert(sw_channel_send(data, &i));
+        i++;
+        for (volatile int n = i / 2 % 400; n; n--) {
+        }
+        assert(sw_channel_send(data, &i));
+        i++;
+        while (arrived < i)
+            sched_yield();
+    }
+    return NULL;
+}
+
+static void test_no_lost_wake(void) {
+    struct state s = { 0 };
+    sw_io io = { .loop = &loop, .state = &s };
+    sw_channel *ch = sw_channel_new(int, 2);
+    pthread_t thread;
+
+    assert(sw_io_listen(&io, ch, got_one));
+    assert(pthread_create(&thread, NULL, take_turns, ch) == 0);
+    run(&s.got, 2 * ROUNDS);
     assert(pthread_join(thread, NULL) == 0);
     io_loop_close(&loop);
     sw_channel_free(ch);
@@ -280,6 +326,7 @@ int main(void) {
     test_wake();
     test_thread(false);
     test_thread(true);
+    test_no_lost_wake();
     io_loop_close(&loop);
     puts("channel-io-test: ok");
     return 0;
