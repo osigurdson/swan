@@ -1,5 +1,4 @@
 /* Live memory use, with a minute of history drawn as a graph. */
-#include "swan-system.h"
 #include "swan.h"
 #include <stdio.h>
 #include <string.h>

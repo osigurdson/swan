@@ -27,7 +27,6 @@
  * shows state. The shaders take their own time from f.time. Screenshots use
  * invented processes. */
 #define _POSIX_C_SOURCE 200809L
-#include "swan-system.h"
 #include "swan.h"
 #include <ctype.h>
 #include <limits.h>

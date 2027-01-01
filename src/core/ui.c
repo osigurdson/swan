@@ -9,6 +9,7 @@
 #include "ui.h"
 #include "font-default.h"
 #include "path.h"
+#include "swan-host.h"
 #include <errno.h>
 #include <limits.h>
 #include <math.h>
@@ -781,10 +782,8 @@ static void show_hover(sw_ui *ui, int id) {
     if (!n->hovers)
         return;
     const struct hit *hit = last_hit(ui, n->identity);
-#ifdef SWAN_BACKDROP
     if (ui->input_blocked)
         hit = NULL;
-#endif
     /* One that is off may still be there, for its sw_s.title. */
     n->hovered = hit && hit->over && !n->disabled;
     if (n->hovered && n->hover_has_bg) {
@@ -1652,10 +1651,8 @@ static void tell_pointer(sw_ui *ui, int id) {
         return;
     if (n->asks_all)
         ui->wants_mods = true;
-#ifdef SWAN_BACKDROP
     if (ui->input_blocked)
         return;
-#endif
     const struct hit *hit = last_hit(ui, n->identity);
     if (!hit)
         return; /* new this frame */
@@ -1962,7 +1959,6 @@ const char *sw_prev_theme(sw_ui *ui) {
     return theme_step(ui, -1);
 }
 
-#ifdef SWAN_BACKDROP
 void sw_release_surfaces(sw_ui *ui) {
     /* The next module is a new app, so its time starts at 0. */
     ui->shared->clock_started = false;
@@ -1981,7 +1977,6 @@ void sw_backdrop(sw_ui *ui, void (*draw)(sw_ui *, void *), void *state) {
     draw(ui, state);
     ui->draw_node = -1;
 }
-#endif
 
 static int draw_node(const sw_ui *ui) {
     return ui->draw_node >= 0 ? ui->draw_node : ui->stack[ui->depth - 1];
@@ -2372,13 +2367,11 @@ static void release_memory(sw_ui *ui, void *bytes) {
     free(bytes);
 }
 
-#ifdef SWAN_BACKDROP
 sw_io *sw_io_bind(sw_ui *ui, sw_io *io) {
     sw_io *old = ui->app_io;
     ui->app_io = io;
     return old;
 }
-#endif
 
 /* Let go of the state that nothing asked for in this frame. */
 static void forget(sw_ui *ui) {
@@ -2566,10 +2559,8 @@ static bool move_view(struct layout_scroll *scroll, float delta) {
 static bool points_at(const sw_ui *ui, int id) {
     const struct layout_node *l = &ui->layout[id];
     float x = ui->pointer_x, y = ui->pointer_y;
-#ifdef SWAN_BACKDROP
     if (ui->input_blocked)
         return false;
-#endif
     return !ui->nodes[id].hidden && ui->pointer_inside && x >= l->x &&
            x < l->x + l->width && y >= l->y && y < l->y + l->height &&
            in_views(ui, id, x, y);
@@ -3383,10 +3374,8 @@ static struct rect shown_part(const sw_ui *ui, const struct node *n,
 
 enum ui_motion ui_motion(const sw_ui *ui) {
     enum ui_motion motion = UI_STILL;
-#ifdef SWAN_BACKDROP
     if (ui->input_blocked)
         return motion;
-#endif
     for (int i = 0; i < ui->paint_count; i++) {
         const struct paint *p = &ui->paint[i];
         const struct node *n = &ui->nodes[p->node];
@@ -3404,10 +3393,8 @@ enum ui_motion ui_motion(const sw_ui *ui) {
  * the window paints clips and covers them. Drawings inside a sw_clip, or on
  * more than a plain colour, are left to the canvas. */
 void sw__place_surfaces(sw_ui *ui, surface_place_fn place) {
-#ifdef SWAN_BACKDROP
     if (ui->input_blocked)
         return;
-#endif
     bool clipped = false;
     for (int i = 0; i < ui->paint_count; i++) {
         const struct paint *p = &ui->paint[i];
@@ -4030,9 +4017,7 @@ static void build_frame(sw_ui *ui) {
         apply_styles(ui, root, &ui->app->style, 1, "sw_app.style");
     }
 
-#ifdef SWAN_BACKDROP
     ui->input_blocked = false;
-#endif
     ui->in_frame = true;
     if (ui->app->draw) {
         ui->app->draw(ui, ui->app->state);
@@ -4044,13 +4029,11 @@ static void build_frame(sw_ui *ui) {
         }
     }
     ui->in_frame = false;
-#ifdef SWAN_BACKDROP
     if (ui->input_blocked) {
         ui->has_inputs = false;
         /* The overlay can cover cached regions and change on every frame. */
         ui->has_cache = false;
     }
-#endif
     for (struct viewport *v = ui->old_views; v; v = v->next)
         if (v->identity == ui->drag_view)
             ui->drag_view = 0;
@@ -4192,10 +4175,8 @@ static void prepare_frame(sw_ui *ui, uint32_t *pixels, int width, int height) {
                 }
             }
         }
-#ifdef SWAN_BACKDROP
         if (ui->input_blocked)
             continue;
-#endif
         bool on = !ui->nodes[id].disabled;
         bool takes = on && (ui->nodes[id].kind == K_INPUT ||
                             ui->nodes[id].pointer_count);
@@ -4252,10 +4233,8 @@ static void prepare_frame(sw_ui *ui, uint32_t *pixels, int width, int height) {
 
     /* Something else is under the pointer, though it didn't move: a list
      * scrolled, or the app drew something new. */
-#ifdef SWAN_BACKDROP
     if (ui->input_blocked)
         return;
-#endif
     if (hover_under(ui) != ui->top)
         ui->acted = true;
 }
@@ -4264,10 +4243,8 @@ static void prepare_frame(sw_ui *ui, uint32_t *pixels, int width, int height) {
 static int find_titled(const sw_ui *ui) {
     int hit, id;
 
-#ifdef SWAN_BACKDROP
     if (ui->input_blocked)
         return 0;
-#endif
     if (!ui->pointer_inside || ui->pressed || ui->drag_view)
         return 0;
     id = node_at(ui, (float)ui->pointer_x, (float)ui->pointer_y, &hit);
@@ -4525,13 +4502,16 @@ bool ui_find_text(const sw_ui *ui, const char *text, bool clicks, float *x,
     return false;
 }
 
-/* Is this a line of the app? A component's is in its own file, or in swan.c
- * together with this one. */
+/* Is this a line of the app, and not of this file or a component? Those are in
+ * a folder beside this one's: swan/components/ in a release, so that an app can
+ * have a src/components/ of its own. */
 static bool is_app_line(const char *site) {
-    static const char components[] = "src/components/";
-    return site && *site &&
-           strncmp(site, components, sizeof components - 1) != 0 &&
-           strncmp(site, __FILE__, sizeof __FILE__ - 1) != 0;
+    static const char here[] = __FILE__, name[] = "core/ui.c";
+    static const char components[] = "components/";
+    size_t above = sizeof here - sizeof name;
+    return site && *site && strncmp(site, here, sizeof here - 1) != 0 &&
+           (strncmp(site, here, above) != 0 ||
+            strncmp(site + above, components, sizeof components - 1) != 0);
 }
 
 /* The app's line that made this node, or NULL. A label has none of its own, so

@@ -1,7 +1,6 @@
 /* Live Linux system dashboard. A timer gathers samples and draw presents them.
  */
 #define _GNU_SOURCE
-#include "swan-system.h"
 #include "swan.h"
 #include <glob.h>
 #include <math.h>

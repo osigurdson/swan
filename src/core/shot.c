@@ -531,7 +531,7 @@ static bool act_pointer(struct actor *a, const char *where, bool click) {
     return true;
 }
 
-/* For what is only called through shot_tools. In swan.c GCC guesses which
+/* For what is only called through shot_tools. In swan-all.c GCC guesses which
  * function that is, and calls it directly, so every app would link it. */
 #if defined(__GNUC__) && !defined(__clang__)
 #define SHOT_OPTIONAL __attribute__((noipa))

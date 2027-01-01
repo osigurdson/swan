@@ -4,8 +4,10 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
 
 ## Layout
 
-- `include/`: the public API. `swan.h` (UI, `sw_ui` is opaque) and `swan-system.h`.
-- `src/core/`: the library's core. All of `src/` is built into `.build/libswan.a`.
+- `include/`: the public API. `swan.h` (`sw_ui` is opaque) and `swan-icons.h`. `swan-host.h` isn't for apps: it has
+  what only the host of `swan run --watch` calls. `swan-system.h` is there for older apps, and only includes `swan.h`.
+- `src/core/`: the library's core. All of `src/` is built into `.build/libswan.a`, for the tests and examples here.
+  `src/swan-all.c` includes all of it, and is compiled as the `swan.o` that people get. `make check` fails if it lacks a source.
   `swan.c` is the window, input and frames; `io.c` is the event loop, on io_uring; `task.c` is `sw_task`, work in
   an I/O scope of its own; `work.c` runs functions on threads of their own, for `sw_io_thread`; `task-thread.c` makes a
   task of one such function, with a copy of its state; `channel.c` is a queue between two threads, which `channel-io.c` empties from the loop; `keep.c` saves settings; `compose.c` makes letters of several keys, such as dead keys; `ui.c` builds
@@ -29,8 +31,8 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
 - `cli/`: the `swan` command, in C; `cli.h` says what each file is for. It uses libc and
   `third_party/liburing`, nothing else. `cli/swan` is a small script for this checkout: it compiles the command
   with `build.sh` when a source has changed, and runs it. Releases have static ones for x86_64 and aarch64.
-  `swan run --watch` builds without sanitizers, to be fast; `cache.c` compiles what all apps share, as part of
-  the install. `cli/templates/AGENTS.md` is the guide that
+  `swan run --watch` builds without sanitizers, to be fast; `library.c` tells whether the
+  compiled library fits the computer, and links the host for `--watch`, as part of the install. `cli/templates/AGENTS.md` is the guide that
   `swan init` gives app folders. It is read in every session, so keep it to what an agent wouldn't look up with
   `swan agent docs`, which `docs.c` makes from the comments in the public headers. `tools/agents-guide.py`
   generates the folder and `--project` versions.
@@ -41,8 +43,11 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
   tests. Golden images are in `tests/golden/`. `tests/fuzz/` has the programs for `make fuzz`, which GitHub runs each
   night. A picture that it broke goes in `tests/broken/` with the fix, and `img-test` draws it from then on.
   Don't put pictures from icon themes in either: they have licences of their own.
-- `tools/amalgamate.py`: joins the library into one `swan.c` for `make dist`, as SQLite does.
-  It relies on clang-format's layout: file-scope declarations start in column 0.
+- `tools/amalgamate.py`: makes one `swan.c` of what `swan-all.c` includes, for `swan init --project` and as a download.
+  It relies on clang-format's layout: file-scope declarations start in column 0. It has to compile with a plain `cc -c`.
+- `tools/package-release.sh`: the release archive for one kind of processor. `.github/workflows/release.yml` makes them on Ubuntu
+  22.04, whose glibc is the oldest that the library fits, and installs them on other distributions with `tests/released.sh`.
+- `third_party/wayland/`: the protocols, and Wayland's own, so that Swan compiles where the system's are older.
 - `fonts/`, `tools/embed-font.py`: the built-in font, compiled in as C data. `tools/subset-font.py`
   makes it, and says what is in it.
 - `include/swan-icons.h`: the Lucide icons, made by `tools/make-icons.py`. `src/core/path.c` draws them.
@@ -55,7 +60,7 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
 ```sh
 make               # library and compile_commands.json
 make test          # all tests, with ASan/UBSan and golden images
-make check         # exports match the public headers; swan.c builds with -Werror
+make check         # exports match the public headers; swan-all.c has every source; swan.c compiles by itself
 make examples      # builds each example with cli/swan
 make showcase      # builds the showcase apps, skipping those whose libraries are missing
 make test-shaders test-presentation  # if you touched shaders; needs slangc, Vulkan and sway
@@ -96,11 +101,11 @@ than here. If it says that it doesn't know something in the workflow, teach `too
   background it sits on. Choose layouts by window width with `sw_sm(ui)` and its siblings.
 - **Everything public is `sw_`**, controls and components alike, with DaisyUI's name if it has one.
   A component costs nothing in an app that doesn't call it, and `make check` tests that, so there can be many.
-- C names use `sw_` and `SW_`. Swan Sys, the readers in `swan-system.h`, has `sw_sys_`.
+- C names use `sw_` and `SW_`. Swan Sys, the Linux readers, has `sw_sys_`.
   Environment variables, build flags and headers keep the full name.
 - Add to the core vocabulary only when an app needs it and can't be written well without it.
 - **Keep the library and the apps separate.** Apps include `swan.h` (and optionally
-  `swan-system.h`) and link `libswan.a`. Don't put app-specific sizes, colours or behaviour in
+  `swan-icons.h`) and link `libswan.a`. Don't put app-specific sizes, colours or behaviour in
   `src/`. If an app needs something swan can't do, add a public `sw_*` call. Don't work around
   it with a special case.
 - **The comments in the public headers are the reference**: `swan agent docs` prints them, and agents read that

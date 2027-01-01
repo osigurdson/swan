@@ -316,13 +316,11 @@ static bool line_like(const char *text, const char *pattern) {
  * signature at compile time, including on subsequent edits. */
 bool hot_app(void) {
     const char *lib = project.lib ? project.lib : "";
-    const char *header = fmt("%s/swan.h", project.inc);
     const char *source = read_file(project.sources.at[0], NULL);
 
-    /* Vendored projects may predate the host's input-blocking overlay. */
-    if (!is_file(fmt("%s/templates/hot-host.c", lib)) || !source ||
-        !(file_has(header, "sw_backdrop") ||
-          file_has(header, "swan_backdrop")) ||
+    /* A project's own swan.c may be from before the host could block input. */
+    bool old = project.own && !file_has(in_root("swan.c"), "sw_backdrop");
+    if (!is_file(fmt("%s/templates/swan-host.h", lib)) || !source || old ||
         !line_like(source, "(sw|swan)_run[[:space:]]*\\(") ||
         strstr(source, "custom_theme")) {
         return false;
@@ -421,9 +419,10 @@ static bool change_host(enum mode mode) {
 static uint64_t host_parts(void) {
     uint64_t sum = 0;
 
-    add_file(&sum, fmt("%s/swan.c", project.inc));
+    add_file(&sum, project.archive);
     add_file(&sum, fmt("%s/swan.h", project.inc));
     add_file(&sum, fmt("%s/templates/hot-host.c", project.lib));
+    add_file(&sum, fmt("%s/templates/swan-host.h", project.lib));
     return sum;
 }
 
@@ -572,7 +571,6 @@ noreturn void watch(enum mode mode, bool hot, const struct list *app_args) {
            0);
 
     uint64_t built_checkout = seen.checkout;
-    bool own = !strcmp(project.archive, in_root(".build/swan.o"));
     if (hot) {
         char *folder = in_root(".build/hot.XXXXXX");
         if (!mkdtemp(folder)) {
@@ -597,7 +595,7 @@ noreturn void watch(enum mode mode, bool hot, const struct list *app_args) {
         const char *kept = app.pid ? "still running the previous version"
                                    : "waiting for changes";
         int64_t started = now_ms();
-        if (own && !build_project_swan()) {
+        if (!build_project_swan()) {
             note("── swan didn't build; %s ──", kept);
             continue;
         }

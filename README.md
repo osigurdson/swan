@@ -39,7 +39,8 @@ controls, reading the system, drawing with shaders and installing your finished 
 curl -fsSL https://osigurdson.github.io/swan/install.sh | sh
 ```
 
-This also compiles Swan once, so your first build only compiles your app. Then make that app:
+Swan comes compiled, for x86_64 and ARM (aarch64), so only your app is compiled here. It needs glibc 2.35 or
+later, as in Ubuntu 22.04 and Debian 12. On anything else, [build it from source](#building-swan). Then make an app:
 
 ```sh
 swan doctor                  # checks that you have what apps need to build
@@ -59,6 +60,18 @@ says more. It is as good for people as for agents.
 
 `swan init` also writes `AGENTS.md`, a short guide for coding agents, and `.clang-format`, Swan's code
 style, unless the folder already has one.
+
+### In a project of your own
+
+Swan is also one C file, as SQLite is. Copy `swan.c` and `swan.h` into your project, and `swan-icons.h` if you want icons.
+They are in `swan-VERSION-amalgamation.tar.gz` in each [release](https://github.com/osigurdson/swan/releases), and in the
+folder that `swan path` prints.
+
+```sh
+cc -O2 -o myapp main.c swan.c -lwayland-client -lxkbcommon -lm
+```
+
+`swan init --project` makes a folder with these, a Makefile and a starter app, which builds without the `swan` command.
 
 ## Themes
 
@@ -105,7 +118,13 @@ Both directories build against this checkout through `.swan-local`:
 
 ## Building Swan
 
-Needs `wayland-client`, `xkbcommon`, `wayland-protocols` and `wayland-scanner`. liburing is included.
+```sh
+git clone https://github.com/osigurdson/swan
+make -C swan install
+```
+
+Needs a C compiler, Python 3, `wayland-client`, `xkbcommon`, `wayland-protocols` and `wayland-scanner`. liburing is
+included.
 
 Apps need io_uring: Linux 5.11 or later, and not blocked by the `kernel.io_uring_disabled` sysctl or a
 container's seccomp profile. `swan agent shot` works without it.
@@ -118,9 +137,9 @@ make examples   # learning examples with sanitizers (examples-release for optimi
 make showcase   # larger apps, skipping those whose tools or libraries are missing
 make test-shaders test-presentation  # shaders (needs slangc, Vulkan, ImageMagick; the second also Sway, grim and wl-clipboard)
 make test-volume  # against a private PipeWire (needs pipewire-pulse, wireplumber, pactl and bwrap)
-make dist       # sources, header and starter for this version, in .build/dist/
-make package    # the release archive and SHA256SUMS in .build/release/
-make install    # the swan command and this version: ~/.local, or /usr/local as root; compiles what apps share
+make dist       # the library, headers, templates and sources for this version, in .build/dist/
+make package    # the release archives, for this kind of processor and with swan.c, in .build/release/
+make install    # the swan command and this version: ~/.local, or /usr/local as root
 make golden     # rewrite golden images after a deliberate visual change
 make format     # clang-format; format-check only reports
 make gallery    # refresh the screenshots with swan agent shot (needs libpulse-simple and ImageMagick)
@@ -128,9 +147,14 @@ make gallery    # refresh the screenshots with swan agent shot (needs libpulse-s
 
 The `swan` command is C as well, in `cli/`. `cli/swan` compiles it when it has changed, and runs it.
 `make install` copies everything, so run it again after changing the command or the library, or use
-`cli/swan` directly. `make package` needs `aarch64-linux-gnu-gcc` for the ARM command, and leaves that one
-out without it. With `--watch`, saving a file in `src/` or `include/` rebuilds both the
+`cli/swan` directly. With `--watch`, saving a file in `src/` or `include/` rebuilds both the
 library and the app.
+
+GitHub compiles the releases, on Ubuntu 22.04, and signs what it made. To check that an archive is one of them:
+
+```sh
+gh attestation verify swan-0.2.0-linux-x86_64.tar.gz --repo osigurdson/swan
+```
 
 ## Licences
 
@@ -141,4 +165,4 @@ Swan is [MIT licensed](LICENSE). Every app also contains third-party work: the
 [stb_image](third_party/stb/LICENSE), which is in the public domain. If you give your app to
 other people, include their notices. The comment at the top of `swan.c` has the first three,
 `swan-icons.h` has the icons' own, and each protocol's notice is above its code in the same
-file, so shipping a copy of `swan.c` with the app covers all of them.
+file, so shipping a copy of `swan.c` with the app covers all of them. It is in the folder that `swan path` prints.

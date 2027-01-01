@@ -71,8 +71,7 @@ int main(void) {
 }
 EOF
 cat > stub.c <<'EOF'
-#define SWAN_BACKDROP
-#include "swan.h"
+#include "swan-host.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

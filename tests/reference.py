@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare docs/reference.typ with the public headers.
 
-    reference.py docs/reference.typ include/swan.h include/swan-system.h
+    reference.py docs/reference.typ include/swan.h
 
 Everything public has to be in the first column of a #fns(...), with the arguments
 that it has in the header. Prints the styles it names as C, for make check to compile.
@@ -132,7 +132,7 @@ def main():
     if wrong:
         sys.exit("reference.py: " + "\nreference.py: ".join(wrong))
 
-    print('#include "swan-icons.h"\n#include "swan-system.h"\n#include "swan.h"\nvoid reference(void);')
+    print('#include "swan-icons.h"\n#include "swan.h"\nvoid reference(void);')
     print("void reference(void) {")
     for use in sorted(set(re.findall(r"\bsw_[sc]\.[a-z0-9_.]*[a-z0-9_]", reference))):
         print(f"(void){use};")

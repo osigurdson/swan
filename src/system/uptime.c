@@ -1,4 +1,4 @@
-#include "swan-system.h"
+#include "swan.h"
 #include <sys/sysinfo.h>
 
 bool sw_sys_read_uptime(struct sw_sys_uptime *uptime) {

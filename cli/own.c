@@ -63,7 +63,7 @@ static const char MAKEFILE_FLAGS[] =
 static const char MAKEFILE_RULES[] =
     "all: $(APPS)\n"
     "\n"
-    "$(SWAN_OBJ): swan.c swan.h $(wildcard swan-system.h)\n"
+    "$(SWAN_OBJ): swan.c swan.h\n"
     "\t@mkdir -p $(@D)\n"
     "\t$(CC) $(SWAN_CFLAGS) $(DEPS_CFLAGS) -c -o $@ swan.c\n"
     "\n"
@@ -177,12 +177,10 @@ static void add_gpu(struct init *init) {
 }
 
 static void add_library(struct init *init) {
-    static const char *const files[] = { "swan.h", "swan.c", "swan-system.h",
-                                         "swan-icons.h" };
+    static const char *const files[] = { "swan.h", "swan.c", "swan-icons.h" };
     const char *lib = project.lib ? project.lib : "";
 
-    if (exists(in_root("swan.c")) || exists(in_root("swan.h")) ||
-        exists(in_root("swan-system.h"))) {
+    if (exists(in_root("swan.c")) || exists(in_root("swan.h"))) {
         note("kept your existing swan library files (to update them: swan init "
              "--update)");
         return;
@@ -264,7 +262,7 @@ void init_own(struct init *init) {
     if (!exists(in_root(".clang-format-ignore"))) {
         write_file(in_root(".clang-format-ignore"),
                    "# Swan's own files, not yours to format.\nswan.c\nswan.h\n"
-                   "swan-system.h\nswan-icons.h\nswan-gpu/*\n");
+                   "swan-icons.h\nswan-gpu/*\n");
         created(init, ".clang-format-ignore");
     }
     if (init->gpu) {

@@ -12,8 +12,12 @@ static const struct need {
     const char *what, *packages[4], *words;
 } NEEDS[] = {
     { "cc",
-      { "", "base-devel", "build-essential", "gcc" },
+      { "", "base-devel", "build-essential", "gcc libasan libubsan" },
       "a C compiler, such as gcc, with the C library's headers" },
+    /* Fedora has these apart from gcc. */
+    { "sanitizers",
+      { "", "base-devel", "build-essential", "libasan libubsan" },
+      "the compiler's libraries for its address and undefined sanitizers" },
     { "make", { "", "base-devel", "build-essential", "make" }, "make" },
     { "objcopy",
       { "", "base-devel", "build-essential", "binutils" },
@@ -114,37 +118,59 @@ static char *first_line(const char *text) {
     return line ? line : fmt("%s", "");
 }
 
+/* Compiles and links a small program. Says what the compiler did. */
+static bool can_compile(const struct list *compiler, const char *flags,
+                        char **out) {
+    struct list args = { 0 };
+    char folder[] = "/tmp/swan-doctor.XXXXXX";
+
+    *out = "";
+    if (!mkdtemp(folder)) {
+        return true; /* can't tell */
+    }
+    add_list(&args, compiler);
+    add_words(&args, flags);
+    add_each(&args, "-x", "c", "-o", fmt("%s/program", folder), "-", NULL);
+    int status = run_with(&args,
+                          "#include <stdio.h>\n"
+                          "int main(void) { return puts(\"\") < 0; }\n",
+                          RUN_BOTH, out);
+    remove_tree(folder);
+    return status == 0;
+}
+
 /* A compiler that is there may still lack the C library's headers, or a linker.
  */
 static void check_compiler(void) {
-    struct list words = { 0 }, args = { 0 }, version = { 0 };
-    char folder[] = "/tmp/swan-doctor.XXXXXX", *out;
+    struct list words = { 0 }, version = { 0 };
+    char *out;
 
     add_compiler(&words);
     if (!have(words.count ? words.at[0] : "")) {
         check_missing("cc", fmt("C compiler: %s not found", compiler()));
         return;
     }
-    if (mkdtemp(folder)) {
-        const char *program = fmt("%s/program", folder);
-        add_list(&args, &words);
-        add_each(&args, "-x", "c", "-o", program, "-", NULL);
-        int status = run_with(&args,
-                              "#include <stdio.h>\n"
-                              "int main(void) { return puts(\"\") < 0; }\n",
-                              RUN_BOTH, &out);
-        remove_tree(folder);
-        if (status) {
-            check_missing("cc", fmt("C compiler: %s can't compile a small "
-                                    "program: %s",
-                                    compiler(), first_line(out)));
-            return;
-        }
+    if (!can_compile(&words, "", &out)) {
+        check_missing("cc",
+                      fmt("C compiler: %s can't compile a small program: %s",
+                          compiler(), first_line(out)));
+        return;
     }
     add_list(&version, &words);
     add(&version, "--version");
     run(&version, RUN_OUTPUT, &out);
     check_ok(fmt("C compiler: %s", first_line(out)));
+
+    if (can_compile(&words, SANITIZE, &out)) {
+        check_ok("the sanitizers, for debug builds");
+    } else if (doctor.distro == OTHER || strstr(compiler(), "clang")) {
+        /* There may be none to install, as with musl. */
+        check_optional("", "sanitizers: not found; debug builds need them, or "
+                           "--no-sanitize");
+    } else {
+        check_missing("sanitizers",
+                      "sanitizers: not found; debug builds need them");
+    }
 }
 
 /* A package's version, or NULL. */
@@ -355,10 +381,18 @@ static void advise(void) {
     const char *command = commands[doctor.distro];
 
     if (!doctor.problems) {
-        /* What an installer couldn't compile while something was missing. */
+        /* What an installer couldn't try while something was missing. */
         const char *newest = newest_version();
-        if (newest && geteuid() != 0) {
-            prepare(newest);
+        char *log;
+        if (newest && is_file(fmt("%s/lib/swan.o", newest)) &&
+            !prepare(newest, &log)) {
+            if (*log) {
+                show(log);
+                error("apps can't be linked with the swan library in %s",
+                      pretty(newest));
+            }
+            doctor.problems++;
+            return;
         }
         say("%sEverything Swan needs is installed. Happy Swaning!%s",
             colors.green, colors.reset);

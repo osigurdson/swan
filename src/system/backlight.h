@@ -1,7 +1,7 @@
 #ifndef SWAN_BACKLIGHT_H
 #define SWAN_BACKLIGHT_H
 #include "paths.h"
-#include "swan-system.h"
+#include "swan.h"
 #include <dirent.h>
 #include <stdio.h>
 #include <string.h>

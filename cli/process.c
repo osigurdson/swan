@@ -23,7 +23,6 @@ void (*on_quit)(void);
 static sigset_t mask_before;
 static pid_t running;      /* by run */
 static bool running_group; /* it has a process group of its own */
-static pid_t helpers[8];
 static const char *temps[8];
 
 void signals_open(void) {
@@ -56,16 +55,6 @@ static void clean_up(void) {
         kill(running_group ? -running : running, SIGTERM);
         waitpid(running, NULL, 0);
         running = 0;
-    }
-    for (size_t i = 0; i < sizeof helpers / sizeof *helpers; i++) {
-        if (helpers[i] > 0) {
-            kill(helpers[i], SIGTERM);
-        }
-    }
-    for (size_t i = 0; i < sizeof helpers / sizeof *helpers; i++) {
-        if (helpers[i] > 0) {
-            waitpid(helpers[i], NULL, 0);
-        }
     }
     if (on_quit) {
         on_quit();
@@ -273,39 +262,6 @@ int run_with(const struct list *args, const char *input, enum run how,
 
 int run(const struct list *args, enum run how, char **output) {
     return run_with(args, NULL, how, output);
-}
-
-pid_t start_helper(void) {
-    pid_t self = getpid();
-
-    fflush(stdout);
-    pid_t child = fork();
-    if (!child) {
-        memset(helpers, 0, sizeof helpers); /* they are not its own */
-        prctl(PR_SET_PDEATHSIG, SIGTERM);
-        if (getppid() != self) {
-            _exit(1);
-        }
-    }
-    for (size_t i = 0; child > 0 && i < sizeof helpers / sizeof *helpers; i++) {
-        if (!helpers[i]) {
-            helpers[i] = child;
-            break;
-        }
-    }
-    return child;
-}
-
-bool helper_ended(pid_t helper, int *status) {
-    if (waitpid(helper, status, WNOHANG) == 0) {
-        return false;
-    }
-    for (size_t i = 0; i < sizeof helpers / sizeof *helpers; i++) {
-        if (helpers[i] == helper) {
-            helpers[i] = 0;
-        }
-    }
-    return true;
 }
 
 pid_t start_beside(const struct list *args) {

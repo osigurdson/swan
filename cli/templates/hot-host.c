@@ -1,7 +1,6 @@
 /* Development-only host: keep the real Swan window and UI alive. */
 #define _POSIX_C_SOURCE 200809L
-#define SWAN_BACKDROP
-#include "swan.h"
+#include "swan-host.h"
 #include <dlfcn.h>
 #include <pthread.h>
 #include <stdint.h>

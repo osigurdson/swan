@@ -5,7 +5,6 @@
  * taller they would all move, so a click on the battery makes that wider.
  * SWAN_MONITOR=DP-3 picks the monitor. */
 #include "swan-icons.h"
-#include "swan-system.h"
 #include "swan.h"
 #include <stdio.h>
 #include <string.h>

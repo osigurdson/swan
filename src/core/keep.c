@@ -46,8 +46,9 @@ struct keep_file {
 };
 static struct keep_file keep_file;
 
-/* For what the loop only calls through a pointer. In swan.c GCC can tell which
- * function that must be, and would call it directly, so every app linked it. */
+/* For what the loop only calls through a pointer. In swan-all.c GCC can tell
+ * which function that must be, and would call it directly, so every app linked
+ * it. */
 #if defined(__GNUC__) && !defined(__clang__)
 #define KEEP_OPTIONAL __attribute__((noipa))
 #else

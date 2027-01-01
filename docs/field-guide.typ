@@ -127,7 +127,7 @@ sw_io_keep_int(io, "volume", &volume, 0, 100);
 sw_io_keep_bool(io, "on", &on);       // saved between runs
 sw_dock(io, SW_DOCK_TOP);          // a bar, not a window
 ```]
-#part[Linux, from `swan-system.h`][
+#part[Linux][
 ```c
 sw_sys_read_cpu(&cpu);          // cpu.percent
 sw_sys_read_memory(&memory);    // memory.percent

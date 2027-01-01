@@ -1,7 +1,7 @@
 #ifndef SWAN_COUNTERS_H
 #define SWAN_COUNTERS_H
 #include "paths.h"
-#include "swan-system.h"
+#include "swan.h"
 #include <stdio.h>
 
 static bool sys_counters(struct sw_sys_cpu *cpu, const char *line) {

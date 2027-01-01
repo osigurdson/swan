@@ -1,4 +1,4 @@
-#include "swan-system.h"
+#include "swan.h"
 #include <stdlib.h>
 
 void sw_sys_free_processes(struct sw_sys_processes *table) {

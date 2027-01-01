@@ -147,10 +147,11 @@ static void update_library_file(char **updated, const char *source,
 /* swan init --update: an existing project's files, from the linked checkout or
  * the newest version installed. */
 static void init_update(bool no_agents) {
+    /* Projects from 0.1.7 and before have a swan-system.h too. */
     static const char *const library[] = { "swan.c", "swan.h", "swan-system.h",
                                            "swan-icons.h" };
     bool linked = is_file(in_root(".swan-local"));
-    bool own = is_file(in_root("swan.c")) && is_file(in_root("swan.h"));
+    bool own = own_library();
     char *updated = fmt("%s", ""), *pin = NULL, *version = NULL;
 
     if (!linked && !is_file(in_root(".swan-version"))) {

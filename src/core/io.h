@@ -25,8 +25,8 @@ struct work_note {
 
 /* The function pointers here that lead to optional parts are volatile, so the
  * compiler stores and calls them as written. GCC 16 otherwise stores two at
- * once, from one table with such pairs from all of swan.c, so an app that uses
- * any of those parts links them all. make check looks for that. */
+ * once, from one table with such pairs from all of swan-all.c, so an app that
+ * uses any of those parts links them all. make check looks for that. */
 
 /* For swan agent, which can hold a function where it first tells something
  * (shot.c). Function pointers, so apps don't link it. */

@@ -98,12 +98,10 @@ static const char *part_of(const char *line, regmatch_t part) {
 static void explain_missing(const char *name, const char *where) {
     where = pretty(where);
     if (starts(name, "sw_") || starts(name, "swan_")) {
-        const char *header =
-            starts(name, "sw_sys_") ? "swan-system.h" : "swan.h";
         error("%s: %s isn't in swan %s.", where, name,
               lib_info(project.lib ? project.lib : "", "version"));
-        say("  Check the spelling against %s: %s", header,
-            pretty(fmt("%s/%s", project.inc, header)));
+        say("  Check the spelling against swan.h: %s",
+            pretty(fmt("%s/swan.h", project.inc)));
     } else {
         error("%s: %s is used but never defined.", where, name);
         say("  Check the spelling, or that the file defining it is part of the "
@@ -467,10 +465,14 @@ static bool compile_with(enum mode mode, const char *out, const char *hot,
     add_words(&args, getenv("LDFLAGS"));
     int status = run(&args, RUN_BOTH, &compile_log);
     bool built = status == 0;
-    if (built ||
-        !(strstr(compile_log, "undefined reference") ||
-          strstr(compile_log, "multiple definition")) ||
-        !explain_link_errors(compile_log)) {
+    /* GCC's word for a linker that failed, and Clang's. */
+    bool unlinked = !built && (strstr(compile_log, "collect2") ||
+                               strstr(compile_log, "linker command failed"));
+    if (!(unlinked && !hot && explain_library()) &&
+        (built ||
+         !(strstr(compile_log, "undefined reference") ||
+           strstr(compile_log, "multiple definition")) ||
+         !explain_link_errors(compile_log))) {
         show(compile_log);
     }
     if (status == 127) {

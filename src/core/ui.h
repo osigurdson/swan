@@ -268,9 +268,7 @@ struct sw_ui {
 
     /* The frame being built. Arrays grow as needed and are reused. */
     bool in_frame;
-#ifdef SWAN_BACKDROP
     bool input_blocked;
-#endif
     bool has_cache;
     /* Spaces that styles gave another size, as the last frame had them. */
     struct space_size *sizes;

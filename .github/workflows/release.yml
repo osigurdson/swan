@@ -1,27 +1,43 @@
 name: Release
 
 # Push a tag such as v0.1.3 to publish it. The version comes from the tag.
+# A pull request that changes what a release is made of does all but publish.
 on:
   push:
     tags: ['v*']
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - install.sh
+      - Makefile
+      - cli/**
+      - src/swan-all.c
+      - tools/amalgamate.py
+      - tests/released.sh
+      - tools/package-release.sh
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  check:
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Take the version from the tag
+        id: version
         run: |
-          version=${GITHUB_REF_NAME#v}
-          case $version in
-          [0-9]*.[0-9]*.[0-9]*) ;;
-          *) echo "tag $GITHUB_REF_NAME isn't vMAJOR.MINOR.PATCH" >&2; exit 1 ;;
-          esac
-          echo "SWAN_VERSION=$version" >> "$GITHUB_ENV"
+          version=0.0.0
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version=${GITHUB_REF_NAME#v}; fi
+          if ! printf '%s\n' "$version" | grep -qxE '[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "tag $GITHUB_REF_NAME isn't vMAJOR.MINOR.PATCH" >&2
+            exit 1
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
 
       - name: Install build dependencies
         run: |
@@ -29,28 +45,117 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config python3 python3-venv \
             libwayland-dev libwayland-bin libxkbcommon-dev wayland-protocols \
-            libx11-data desktop-file-utils curl \
-            gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user-static
+            libx11-data desktop-file-utils curl
 
       - name: Test
+        env:
+          SWAN_VERSION: ${{ steps.version.outputs.version }}
         run: |
           make test
           make check
           sh tests/install-script.sh
 
-      # One swan command for each processor. The one for ARM runs under qemu here.
-      - name: Package
+  # On the oldest system that the library is to fit: Ubuntu 22.04 has glibc 2.35, and
+  # Debian 12 has 2.36. Each kind of processor compiles its own.
+  package:
+    needs: check
+    strategy:
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    container: ubuntu:22.04
+    steps:
+      # git is for the checkout, which has no history without it.
+      - name: Install build dependencies
         run: |
-          SWAN_RELEASE_ALL=1 make package
-          mkdir "$RUNNER_TEMP/release"
-          tar -xzf .build/release/swan-*-linux.tar.gz -C "$RUNNER_TEMP/release"
-          "$RUNNER_TEMP/release/swan-x86_64" version | grep -qx "swan CLI $SWAN_VERSION"
-          qemu-aarch64-static "$RUNNER_TEMP/release/swan-aarch64" version | grep -qx "swan CLI $SWAN_VERSION"
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential ca-certificates gcc-12 git pkg-config python3 \
+            libwayland-dev libwayland-bin libxkbcommon-dev wayland-protocols
+
+      - uses: actions/checkout@v4
+
+      - name: Package
+        env:
+          SWAN_VERSION: ${{ needs.check.outputs.version }}
+          CC: gcc-12 # the newest that 22.04 has: apps are smaller than with its 11
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          make package
+          test -f ".build/release/swan-$SWAN_VERSION-linux-${{ matrix.arch }}.tar.gz"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.arch }}
+          path: .build/release/
+          if-no-files-found: error
+          # .build starts with a dot.
+          include-hidden-files: true
+
+  # The archives, on distributions as they come. Arch has no image for ARM.
+  install:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+        image: ['ubuntu:22.04', 'ubuntu:24.04', 'ubuntu:26.04', 'debian:12', 'debian:13', 'fedora:latest', 'archlinux:latest', 'alpine:latest']
+        exclude:
+          - { arch: aarch64, image: 'archlinux:latest' }
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ matrix.arch }}
+          path: release
+
+      # Docker's seccomp profile blocks io_uring, which every app needs.
+      - name: Install and build
+        run: |
+          docker run --rm --security-opt seccomp=unconfined \
+            -v "$PWD:/swan:ro" -v "$PWD/release:/release:ro" \
+            '${{ matrix.image }}' sh /swan/tests/released.sh
+
+  publish:
+    needs: [check, install]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: parts
+
+      - name: Put the archives together
+        run: |
+          mkdir release
+          # swan.c comes from both, and has to be the same.
+          cmp parts/release-*/swan-*-amalgamation.tar.gz
+          mv parts/*/*.tar.gz release/
+          cd release
+          [ "$(ls | wc -l)" = 3 ]
+          sha256sum *.tar.gz >SHA256SUMS
+          cat SHA256SUMS
+
+      # Signed by GitHub, with the commit and the workflow that made them. To check one:
+      # gh attestation verify swan-0.1.8-linux-x86_64.tar.gz --repo osigurdson/swan
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: release/*
 
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            .build/release/swan-*-linux.tar.gz .build/release/SHA256SUMS \
+          gh release create "$GITHUB_REF_NAME" release/* \
             --verify-tag --title "swan $GITHUB_REF_NAME" --generate-notes

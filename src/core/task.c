@@ -13,7 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* For what is only called through pointers. In swan.c GCC guesses which
+/* For what is only called through pointers. In swan-all.c GCC guesses which
  * function that is, and calls it directly, so every app would link it. */
 #if defined(__GNUC__) && !defined(__clang__)
 #define TASK_OPTIONAL __attribute__((noipa))

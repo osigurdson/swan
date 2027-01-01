@@ -17,8 +17,8 @@
 struct places places;
 struct project project;
 
-/* Installed versions: the user's first, then the system's. Built libraries are
- * cached per version, and safe to delete. */
+/* Installed versions: the user's first, then the system's. The cache is safe to
+ * delete. */
 void places_init(void) {
     const char *home = getenv("HOME"), *data = getenv("XDG_DATA_HOME");
     const char *cache = getenv("XDG_CACHE_HOME");
@@ -275,11 +275,39 @@ char *read_pin(void) {
 
 /* The library. */
 
-/* Compiles the library, as the swan repo's make check builds it. */
-bool compile_swan_c(const char *source, const char *out, const char *flag) {
+bool own_library(void) {
+    return is_file(in_root("swan.c")) && is_file(in_root("swan.h"));
+}
+
+/* A project's own swan.c is often the one that is installed, which is compiled
+ * already. */
+static bool is_installed(void) {
+    return project.lib && is_file(fmt("%s/lib/swan.o", project.lib)) &&
+           same_files(in_root("swan.c"), fmt("%s/swan.c", project.lib)) &&
+           same_files(in_root("swan.h"), fmt("%s/swan.h", project.lib));
+}
+
+/* Compiles a project's own swan.c, when it has changed. Not where its Makefile
+ * does, as the host needs more of one from 0.1.7 or before. */
+bool build_project_swan(void) {
     struct list packages = { 0 }, args = { 0 };
+    const char *source = in_root("swan.c");
     char *flags, *log;
 
+    if (!project.own) {
+        return true;
+    }
+    if (is_installed()) {
+        project.archive = fmt("%s/lib/swan.o", project.lib);
+        return true;
+    }
+    project.archive = in_root(".build/library.o");
+    if (is_file(project.archive) && !newer(source, project.archive) &&
+        !newer(in_root("swan.h"), project.archive) &&
+        !newer(in_root("swan-system.h"), project.archive)) {
+        return true;
+    }
+    note("compiling this project's swan.c ...");
     add_each(&packages, "wayland-client", "xkbcommon", NULL);
     if (!package_flags("--cflags", &packages, &flags)) {
         say("%s", no_end(flags));
@@ -287,139 +315,35 @@ bool compile_swan_c(const char *source, const char *out, const char *flag) {
               "swan doctor");
         return false;
     }
+    make_dirs(in_root(".build"));
+    char *object = fmt("%s.%d", project.archive, getpid());
+    temp_add(object);
     add_compiler(&args);
     add_words(&args, "-std=c11 -O2 -g -fPIC -ffunction-sections "
-                     "-fdata-sections -Wall -Wextra");
+                     "-fdata-sections -Wall -Wextra -DSWAN_BACKDROP");
     add_words(&args, flags);
-    add_words(&args, flag);
-    add_each(&args, "-c", "-o", out, source, NULL);
-    if (run(&args, RUN_BOTH, &log)) {
-        unlink(out);
+    add_each(&args, "-c", "-o", object, source, NULL);
+    bool built = run(&args, RUN_BOTH, &log) == 0;
+    if (built) {
+        move_file(object, project.archive);
+    } else {
+        unlink(object);
         show(log);
         error("%s didn't build with %s. Check: swan doctor", pretty(source),
               compiler());
-        return false;
     }
-    return true;
-}
-
-bool library_built(const char *lib, const char *folder) {
-    return is_file(fmt("%s/swan.o", folder)) &&
-           same_files(fmt("%s/VERSION", lib), fmt("%s/VERSION", folder));
-}
-
-/* Drops cached builds of versions that are no longer installed. */
-static void prune_cache(void) {
-    struct list built = names_in(places.cache, "");
-    struct versions all = installed_versions();
-
-    for (int i = 0; i < built.count; i++) {
-        char *folder = fmt("%s/%s", places.cache, built.at[i]);
-        bool keep = !is_dir(folder) || strstr(built.at[i], ".tmp.") ||
-                    !strcmp(built.at[i], "watch");
-        for (int k = 0; k < all.count; k++) {
-            keep = keep || !strcmp(all.at[k].number, built.at[i]);
-        }
-        if (!keep) {
-            remove_tree(folder);
-        }
-    }
-}
-
-/* Compiles swan.c of a version into the cache, unless it is there already from
- * the same sources. */
-bool build_library(const char *lib) {
-    char *version = lib_info(lib, "version");
-    char *out = fmt("%s/%s", places.cache, version);
-
-    project.archive = fmt("%s/swan.o", out);
-    if (library_built(lib, out)) {
-        return true;
-    }
-    note("setting up swan %s for first use (takes a few seconds) ...", version);
-    make_dirs(out);
-    int lock = lock_take(fmt("%s/.lock", places.cache));
-    bool built =
-        library_built(lib, out); /* by another swan, while this one waited */
-    if (!built) {
-        char *object = fmt("%s.%d", project.archive, getpid());
-        temp_add(object);
-        built = compile_swan_c(fmt("%s/swan.c", lib), object, NULL);
-        if (built) {
-            move_file(object, project.archive);
-            copy_file(fmt("%s/VERSION", lib), fmt("%s/VERSION", out));
-            prune_cache();
-        } else {
-            rmdir(out); /* if it is empty */
-        }
-        temp_done(object);
-    }
-    lock_drop(lock);
+    temp_done(object);
     return built;
 }
 
-static bool project_swan_built(void) {
-    return is_file(project.archive) &&
-           !newer(in_root("swan.c"), project.archive) &&
-           !newer(in_root("swan.h"), project.archive) &&
-           !newer(in_root("swan-system.h"), project.archive);
-}
-
-/* The project's swan is often the installed one, which is compiled already. */
-static bool copy_built(void) {
-    static const char *const files[] = { "swan.c", "swan.h", "swan-system.h" };
-    const char *lib = project.lib;
-    const char *built =
-        lib ? fmt("%s/%s", places.cache, lib_info(lib, "version")) : NULL;
-
-    if (!lib || !library_built(lib, built)) {
-        return false;
-    }
-    for (int i = 0; i < 3; i++) {
-        if (!same_files(in_root(files[i]), fmt("%s/%s", lib, files[i]))) {
-            return false;
-        }
-    }
-    copy_file(fmt("%s/swan.o", built), project.archive);
-    return true;
-}
-
-/* A project with its own swan.c and headers, from swan init --project, builds
- * with those: into its .build, when they change. */
-bool build_project_swan(void) {
-    if (!project.archive) {
-        project.archive = in_root(".build/swan.o");
-    }
-    if (project_swan_built()) {
-        return true;
-    }
-    make_dirs(in_root(".build"));
-    if (copy_built()) {
-        return true;
-    }
-    note("building this project's swan.c ...");
-    int lock = lock_take(in_root(".build/swan.lock"));
-    bool built = project_swan_built();
-    if (!built) {
-        char *object = fmt("%s.%d", project.archive, getpid());
-        temp_add(object);
-        built = compile_swan_c(in_root("swan.c"), object, NULL);
-        if (built) {
-            move_file(object, project.archive);
-        }
-        temp_done(object);
-    }
-    lock_drop(lock);
-    return built;
-}
-
-/* Fills in the project's library: its own swan.c first, then a linked checkout,
+/* Fills in the project's library: its own first, then a linked checkout,
  * then the installed version it pins. */
 void resolve_lib(bool quiet) {
     const char *root = project.root;
 
     project.linked = NULL;
-    if (is_file(in_root("swan.c")) && is_file(in_root("swan.h"))) {
+    project.own = own_library();
+    if (project.own) {
         project.inc = project.root;
         /* The installed version still provides starters and examples. */
         project.lib = newest_version();
@@ -450,7 +374,7 @@ void resolve_lib(bool quiet) {
         project.linked = linked;
         project.lib = fmt("%s/.build/dist", linked);
         project.inc = project.lib;
-        project.archive = fmt("%s/lib/libswan.a", project.lib);
+        project.archive = fmt("%s/lib/swan.o", project.lib);
         if (!quiet) {
             note("using local swan at %s (%s)", pretty(linked),
                  checkout_desc(linked));
@@ -477,8 +401,12 @@ void resolve_lib(bool quiet) {
         }
     }
     project.inc = project.lib;
-    if (!build_library(project.lib)) {
-        quit(1);
+    project.archive = fmt("%s/lib/swan.o", project.lib);
+    if (!is_file(project.archive)) {
+        die("swan %s in %s has no compiled library: it is from before swan "
+            "came with one. Install it again, or update this project to the "
+            "newest version installed with: swan init --update",
+            lib_info(project.lib, "version"), pretty(project.lib));
     }
 }
 

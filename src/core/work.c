@@ -11,8 +11,8 @@
 #include <string.h>
 #include <sys/eventfd.h>
 
-/* For what the loop only calls through a pointer. In swan.c GCC guesses which
- * function that is, and calls it directly, so every app would link it. */
+/* For what the loop only calls through a pointer. In swan-all.c GCC guesses
+ * which function that is, and calls it directly, so every app would link it. */
 #if defined(__GNUC__) && !defined(__clang__)
 #define WORK_OPTIONAL __attribute__((noipa))
 #else

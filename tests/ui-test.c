@@ -3,6 +3,7 @@
  * directly, and apps render into memory and are compared against
  * tests/golden like text-test. SWAN_UPDATE_GOLDEN=1 rewrites them. */
 #include "golden.h"
+#include "swan-host.h"
 #include "swan-icons.h"
 #include "titlebar.h"
 #include "ui.h"

@@ -1,4 +1,4 @@
-#include "swan-system.h"
+#include "swan.h"
 #include <stdio.h>
 
 bool sw_sys_read_temperature(float *celsius, const char *path) {

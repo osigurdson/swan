@@ -7,7 +7,7 @@ Changes from upstream:
 
 - `lib.h` and `syscall.h` always use the libc syscall wrappers in `arch/generic`. The inline
   assembly for each architecture is left out.
-- `syscall.h` includes `"liburing.h"` with quotes, so `tools/amalgamate.py` inlines it.
+- `syscall.h` includes `"liburing.h"` with quotes, so that it is the one here.
 - `include/liburing/compat.h` is written by hand. Upstream's `configure` generates it.
 
 To update, copy the same files from a newer release and make these changes again.
