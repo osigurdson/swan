@@ -41,6 +41,19 @@ cat >clock.svg <<'SVG'
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><circle cx="128" cy="128" r="100" fill="#333"/></svg>
 SVG
 
+# A compiler can lack the sanitizers that debug builds use, as Fedora's gcc does alone.
+mkdir "$dir/lacking"
+cat >"$dir/lacking/cc" <<SH
+#!/bin/sh
+case " \$* " in *" -fsanitize="*) echo "cannot find libasan" >&2; exit 1 ;; esac
+exec $(command -v cc) "\$@"
+SH
+chmod +x "$dir/lacking/cc"
+"$swan" doctor >out 2>&1 || : # no version is installed here
+grep -q '✓.* the sanitizers, for debug builds' out
+CC="$dir/lacking/cc" "$swan" doctor >out 2>&1 || :
+grep -q 'sanitizers: not found; debug builds need them' out
+
 # Install with the app's own icon and an app menu entry.
 "$swan" install add clock >out 2>&1 || { cat out; exit 1; }
 [ -x "$bin/clock" ]

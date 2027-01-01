@@ -2901,7 +2901,7 @@ needs them, so it also runs where they are missing.
 ```console
 Arch:            sudo pacman -S --needed base-devel wayland libxkbcommon
 Debian, Ubuntu:  sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev
-Fedora:          sudo dnf install gcc pkgconf-pkg-config wayland-devel libxkbcommon-devel
+Fedora:          sudo dnf install gcc libasan libubsan pkgconf-pkg-config wayland-devel libxkbcommon-devel
 ```
 
 == Checking the kernel
