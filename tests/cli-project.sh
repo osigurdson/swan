@@ -22,6 +22,9 @@ grep -q -- '--gpu goes with --project' out
 if grep -q SW_SHADER out; then cat out; exit 1; fi
 make >out 2>&1 || { cat out; exit 1; }
 [ -x app ]
+# The library comes compiled, with the notices that whoever passes it on has to keep.
+if grep -q -e '-o .build/swan.o' out; then cat out; exit 1; fi
+grep -q 'SIL OPEN FONT LICENSE' swan-licenses.txt
 
 # An app is built again for a changed picture, wherever it is, and not otherwise.
 mkdir art
@@ -51,9 +54,9 @@ if grep -q -e vulkan -e shaders.py out; then exit 1; fi
 sed '$d' .clang-format | cmp "$repo/.clang-format" -
 if command -v clang-format >/dev/null && [ "$(clang-format --version | sed 's/.*version \([0-9]*\).*/\1/')" -ge 18 ]; then
 	clang-format --dry-run --Werror main.c
-	cksum ./*.h swan.c swan-gpu/* >before
+	cksum ./*.h swan.o swan-gpu/* >before
 	clang-format -i ./*.c ./*.h swan-gpu/*.c swan-gpu/*.h
-	cksum ./*.h swan.c swan-gpu/* | cmp - before
+	cksum ./*.h swan.o swan-gpu/* | cmp - before
 fi
 # A style of one's own is kept, here or in a folder above, and named only if it
 # doesn't know swan's blocks.

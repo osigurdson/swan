@@ -1,6 +1,6 @@
 /* Renders the watch host's build-error card over the last good app, for the
  * book. It includes the real host, so draw_error and sw_backdrop are the
- * code that runs in swan run --watch. Build it with -DSWAN_BACKDROP. */
+ * code that runs in swan run --watch. */
 #define main hot_main
 #include "../../cli/templates/hot-host.c"
 #undef main

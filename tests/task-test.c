@@ -3,6 +3,7 @@
  * on a real ring. Without io_uring only the parts with timers are tested. */
 #define _GNU_SOURCE
 #include "io.h"
+#include "swan-host.h"
 #include "ui.h"
 #include <assert.h>
 #include <errno.h>

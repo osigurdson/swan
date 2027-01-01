@@ -4,7 +4,7 @@
  *   util.c      memory, text, files and messages
  *   process.c   running other programs, signals and locks
  *   project.c   the project folder, and which version of swan it uses
- *   cache.c     the compiled parts of swan that projects share
+ *   library.c   whether the compiled library fits, and the host for --watch
  *   build.c     compiling apps, and explaining errors
  *   run.c       swan run, agent and build
  *   docs.c      swan agent docs
@@ -120,10 +120,6 @@ int run_with(const struct list *args, const char *input, enum run how,
 noreturn void become(const struct list *args);
 /* Starts one that goes on beside swan, and stops with it. */
 pid_t start_beside(const struct list *args);
-/* Another swan, for a part of the work: 0 in it, as from fork. It stops with
- * this one. */
-pid_t start_helper(void);
-bool helper_ended(pid_t helper, int *status);
 bool have(const char *tool);
 
 /* From here on, signals only arrive where swan waits, and it stops what it
@@ -153,10 +149,11 @@ void places_init(void);
 /* The project in use. */
 extern struct project {
     char *root;
-    char *lib;     /* a version's folder: swan.h, swan.c, templates and more */
+    char *lib;     /* a version's folder: swan.h, lib, templates and more */
     char *inc;     /* the folder with swan.h */
     char *archive; /* the library, compiled */
     char *linked;  /* the checkout in .swan-local, or NULL */
+    bool own;      /* the library is the project's, from swan init --project */
     struct list sources; /* the app's files, its UI first */
     const char *command; /* such as "run" or "agent shot" */
     enum tool {
@@ -192,10 +189,11 @@ char *read_pin(void);
 char *linked_path(void);
 bool is_checkout(const char *path);
 char *checkout_desc(const char *path);
-bool build_dist(const char *checkout);
-bool compile_swan_c(const char *source, const char *out, const char *flag);
-bool library_built(const char *lib, const char *folder);
-bool build_library(const char *lib);
+/* target is dist, or release-dist for the library as releases have it. */
+bool build_dist(const char *checkout, const char *target);
+/* The library of a --project folder: swan.o, or swan.c from before swan came
+ * compiled. NULL in other folders. */
+const char *own_library(void);
 bool build_project_swan(void);
 void resolve_lib(bool quiet);
 
@@ -210,11 +208,10 @@ const char *app_name(void);
 /* Adds a line to .gitignore, once. */
 void ignore(const char *line);
 
-/* cache.c */
-char *watch_library(void);
+/* library.c */
+bool explain_library(void);
 char *watch_host(bool sanitize, bool args);
-/* Compiles all of a version that a first app needs, and shows how far it is. */
-bool prepare(const char *lib);
+bool prepare(const char *lib, char **log);
 
 /* build.c */
 extern const char DEBUG_CFLAGS[], SANITIZE[];
@@ -265,6 +262,9 @@ extern const char DEFAULT_CLANGD[];
 void init_own(struct init *init);
 /* The files that --project copies into swan-gpu. */
 extern const char *const GPU_FILES[];
+/* Its files of the library, and where a version has them. */
+extern const char *const LIBRARY_FILES[][2];
+char *moved_makefile(void);
 
 /* doctor.c */
 void basics_check(bool gpu);

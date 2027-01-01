@@ -262,21 +262,21 @@ static void cmd_version(void) {
     }
 }
 
-/* swan _prepare DIR: what the installers run, so that the wait for the compiler
- * is part of the install and not of the first build. Never fails: installing
- * needs no compiler. Does nothing for a version that this user's builds
- * wouldn't find. */
+/* swan _prepare DIR: what the installers run, to find out whether the library
+ * fits this computer. Never fails: installing needs no compiler. Does nothing
+ * for a version that this user's builds wouldn't find. */
 static void cmd_prepare(const char *folder) {
     struct versions all = installed_versions();
     bool found = false;
+    char *log;
 
     prctl(PR_SET_PDEATHSIG, SIGTERM); /* a stopped install stops this too */
     for (int i = 0; i < all.count; i++) {
         found = found || (folder && !strcmp(all.at[i].folder, folder));
     }
-    if (found && !prepare(folder)) {
-        say("couldn't compile it yet, so the first build will. To see what is "
-            "missing: swan doctor");
+    if (found && !prepare(folder, &log) && *log) {
+        say("something that building apps needs is missing. To see what: swan "
+            "doctor");
     }
 }
 

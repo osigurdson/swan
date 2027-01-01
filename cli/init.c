@@ -144,13 +144,64 @@ static void update_library_file(char **updated, const char *source,
     *updated = fmt("%s %s", *updated, name);
 }
 
+/* The library of a --project folder. One from before swan came compiled moves
+ * over: swan.o takes the place of swan.c, and the Makefile's rule changes. */
+static void update_library(char **updated, const char *now) {
+    bool new = !now || !strcmp(now, "swan.c");
+    char *makefile = new ? moved_makefile() : "";
+
+    if (!is_file(fmt("%s/lib/swan.o", project.lib))) {
+        die("%s has no compiled library; install swan again",
+            pretty(project.lib));
+    }
+    if (!makefile) {
+        die("swan comes compiled now, as swan.o in place of swan.c, and this "
+            "project's Makefile compiles swan.c in its own way. Change it to "
+            "link swan.o, without a mention of swan.c, then run this again");
+    }
+    if (now && new && exists(in_root("swan.c.old")) && !git_has("swan.c")) {
+        die("swan.c isn't committed in git, and swan.c.old is there already. "
+            "Commit or move them, then run this again");
+    }
+    for (int i = 0; LIBRARY_FILES[i][0]; i++) {
+        const char *name = LIBRARY_FILES[i][0];
+        const char *source = fmt("%s/%s", project.lib, LIBRARY_FILES[i][1]);
+        if (new && !exists(in_root(name)) && is_file(source)) {
+            copy_file(source, in_root(name));
+            *updated = fmt("%s %s", *updated, name);
+        } else {
+            update_library_file(updated, source, name);
+        }
+    }
+    if (!new) {
+        return;
+    }
+    ignore("!/swan.o");
+    if (*makefile) {
+        write_file(in_root("Makefile"), makefile);
+        *updated = fmt("%s Makefile", *updated);
+    }
+    if (is_file(in_root("swan.c"))) {
+        if (!git_has("swan.c")) {
+            move_file(in_root("swan.c"), in_root("swan.c.old"));
+            say("kept the old swan.c as swan.c.old, since git doesn't have it");
+        } else {
+            unlink(in_root("swan.c"));
+        }
+    }
+    say("swan comes compiled now: swan.o has taken the place of swan.c%s",
+        *makefile ? ", and the Makefile links it"
+                  : ". If a build of your own compiles swan.c, link swan.o "
+                    "instead");
+}
+
 /* swan init --update: an existing project's files, from the linked checkout or
  * the newest version installed. */
 static void init_update(bool no_agents) {
-    static const char *const library[] = { "swan.c", "swan.h", "swan-system.h",
-                                           "swan-icons.h" };
     bool linked = is_file(in_root(".swan-local"));
-    bool own = is_file(in_root("swan.c")) && is_file(in_root("swan.h"));
+    const char *library = own_library();
+    /* Its swan.c may be gone already, for a Makefile of its own. */
+    bool own = library || is_file(in_root("swan.h"));
     char *updated = fmt("%s", ""), *pin = NULL, *version = NULL;
 
     if (!linked && !is_file(in_root(".swan-version"))) {
@@ -164,10 +215,11 @@ static void init_update(bool no_agents) {
             die("%s points at %s, which isn't a swan checkout",
                 pretty(in_root(".swan-local")), pretty(checkout));
         }
-        if (!build_dist(checkout)) {
+        if (!build_dist(checkout, own ? "release-dist" : "dist")) {
             quit(1);
         }
-        project.lib = fmt("%s/.build/dist", checkout);
+        project.lib =
+            fmt("%s/.build/%s", checkout, own ? "release-dist" : "dist");
     } else {
         project.lib = newest_version();
         if (!project.lib) {
@@ -182,9 +234,8 @@ static void init_update(bool no_agents) {
                 pin, version);
         }
     }
-    for (size_t i = 0; own && i < sizeof library / sizeof *library; i++) {
-        update_library_file(&updated, fmt("%s/%s", project.lib, library[i]),
-                            library[i]);
+    if (own) {
+        update_library(&updated, library);
     }
     for (int i = 0; own && GPU_FILES[i]; i++) {
         update_library_file(&updated,
@@ -362,6 +413,13 @@ static void set_up(struct init *init) {
         created(init, ".swan-version");
     }
     resolve_lib(true);
+    if (init->own && project.linked) {
+        /* The project takes the library along, so as releases have it. */
+        if (!build_dist(project.linked, "release-dist")) {
+            quit(1);
+        }
+        project.lib = fmt("%s/.build/release-dist", project.linked);
+    }
     const char *version = project.lib ? lib_info(project.lib, "version") : "";
     if (!is_file(in_root(".swan-version"))) {
         write_file(in_root(".swan-version"), fmt("%s\n", version));

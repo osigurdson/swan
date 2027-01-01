@@ -408,7 +408,8 @@ void copy_file(const char *from, const char *to) {
         die("can't read %s: %s", pretty(from), strerror(errno));
     }
     char *temp = beside(to);
-    write_all(temp, O_TRUNC, data, len, st.st_mode & 0777);
+    /* An installed swan is read-only, and what is made from it is not. */
+    write_all(temp, O_TRUNC, data, len, (st.st_mode & 0777) | S_IWUSR);
     move_file(temp, to);
 }
 

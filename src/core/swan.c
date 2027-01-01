@@ -395,7 +395,8 @@ SMALL static void send_shape(struct window *win) {
         wl_region_destroy(region);
 }
 
-static void redraw(struct window *win) {
+/* Two places call this, and GCC would copy all of it, 5 KB, into both. */
+__attribute__((noinline)) static void redraw(struct window *win) {
     if (win->rescaled && !win->maximized && !win->fullscreen &&
         sw__fit_again(&win->ui)) {
         win->want_width = win->tile_width = win->ui.width;
@@ -1381,10 +1382,14 @@ static void registry_global(void *data, struct wl_registry *registry,
     struct app_run *run = data;
 
     if (strcmp(interface, wl_compositor_interface.name) == 0) {
-        /* Version 6 sends the preferred integer scale. */
+        /* Version 6 sends the preferred integer scale. The libwayland here can
+         * be older than that, and ends the app if it gets an event that it
+         * doesn't know. */
+        uint32_t most = (uint32_t)wl_compositor_interface.version;
+        most = most < 6 ? most : 6;
         run->shared.compositor =
             wl_registry_bind(registry, name, &wl_compositor_interface,
-                             version < 6 ? version : 6);
+                             version < most ? version : most);
     } else if (strcmp(interface, "wl_subcompositor") == 0) {
         run->shared.subcompositor_name = name;
     } else if (strcmp(interface, wp_viewporter_interface.name) == 0) {

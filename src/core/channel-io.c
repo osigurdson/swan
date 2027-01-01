@@ -16,8 +16,8 @@ struct channel_listener {
     _Alignas(max_align_t) unsigned char message[];
 };
 
-/* Only called through a pointer, which GCC would otherwise guess in swan.c, so
- * that every app linked it. */
+/* Only called through a pointer, which GCC would otherwise guess in swan-all.c,
+ * so that every app linked it. */
 #if defined(__GNUC__) && !defined(__clang__)
 #define CHANNEL_OPTIONAL __attribute__((noipa))
 #else

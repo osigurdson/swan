@@ -467,10 +467,14 @@ static bool compile_with(enum mode mode, const char *out, const char *hot,
     add_words(&args, getenv("LDFLAGS"));
     int status = run(&args, RUN_BOTH, &compile_log);
     bool built = status == 0;
-    if (built ||
-        !(strstr(compile_log, "undefined reference") ||
-          strstr(compile_log, "multiple definition")) ||
-        !explain_link_errors(compile_log)) {
+    /* GCC's word for a linker that failed, and Clang's. */
+    bool unlinked = !built && (strstr(compile_log, "collect2") ||
+                               strstr(compile_log, "linker command failed"));
+    if (!(unlinked && !hot && explain_library()) &&
+        (built ||
+         !(strstr(compile_log, "undefined reference") ||
+           strstr(compile_log, "multiple definition")) ||
+         !explain_link_errors(compile_log))) {
         show(compile_log);
     }
     if (status == 127) {

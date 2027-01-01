@@ -1,6 +1,7 @@
 /* Settings: what is loaded, when it is saved, and what else is in the file. */
 #define _GNU_SOURCE
 #include "io.h"
+#include "swan-host.h"
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>

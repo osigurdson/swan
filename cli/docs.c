@@ -726,7 +726,7 @@ static bool search_icons(const struct list *words) {
 
 static void find_headers(void) {
     find_root();
-    if (is_file(in_root("swan.c")) && is_file(in_root("swan.h"))) {
+    if (own_library()) {
         project.inc = project.root;
     } else if (is_file(in_root(".swan-local"))) {
         /* Not its .build/dist, which would have to be made first. */

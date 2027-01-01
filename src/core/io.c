@@ -6,6 +6,7 @@
  * runs while the loop is looking at the ring. */
 #define _GNU_SOURCE
 #include "io.h"
+#include "swan-host.h"
 #include <errno.h>
 #include <limits.h>
 #include <linux/netlink.h>
@@ -1067,7 +1068,6 @@ void sw_io_cancel(sw_io *io, int id) {
         op_cancel(io->loop, op);
 }
 
-#ifdef SWAN_BACKDROP
 sw_io *sw_io_open(sw_io *parent, void *state,
                   void (*call)(void *data, void (*run)(void *arg), void *arg),
                   void *data) {
@@ -1095,4 +1095,3 @@ void sw_io_close(sw_io *io) {
     }
     scope_reap(loop);
 }
-#endif

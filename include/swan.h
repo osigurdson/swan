@@ -594,28 +594,6 @@ const char *sw_active_title(sw_ui *ui);
 
 /** @} */
 
-/** @cond */
-#ifdef SWAN_BACKDROP
-/* Drop what the app's code owns on the GPU, before the watch host unloads it.
- */
-void sw_release_surfaces(sw_ui *ui);
-/* Draw the window contents behind a non-interactive overlay. Call first in
- * draw. Input is blocked for this frame. Subsequent sw_fill and sw_text
- * calls use window coordinates, even if draw ended with sw_space. */
-void sw_backdrop(sw_ui *ui, void (*draw)(sw_ui *, void *), void *state);
-
-/* For swan run --watch: events with their own state, all cancelled by
- * sw_io_close. call must run run(arg), and can do it on another thread as
- * long as it waits for it to finish. */
-sw_io *sw_io_open(sw_io *parent, void *state,
-                  void (*call)(void *data, void (*run)(void *arg), void *arg),
-                  void *data);
-void sw_io_close(sw_io *io);
-/* Draw a hot module with its own event scope, then restore the host's. */
-sw_io *sw_io_bind(sw_ui *ui, sw_io *io);
-#endif
-/** @endcond */
-
 /** @defgroup styles Size, place, colour and text, as members of sw_s
  * @{ */
 

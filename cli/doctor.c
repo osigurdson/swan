@@ -355,10 +355,18 @@ static void advise(void) {
     const char *command = commands[doctor.distro];
 
     if (!doctor.problems) {
-        /* What an installer couldn't compile while something was missing. */
+        /* What an installer couldn't try while something was missing. */
         const char *newest = newest_version();
-        if (newest && geteuid() != 0) {
-            prepare(newest);
+        char *log;
+        if (newest && is_file(fmt("%s/lib/swan.o", newest)) &&
+            !prepare(newest, &log)) {
+            if (*log) {
+                show(log);
+                error("apps can't be linked with the swan library in %s",
+                      pretty(newest));
+            }
+            doctor.problems++;
+            return;
         }
         say("%sEverything Swan needs is installed. Happy Swaning!%s",
             colors.green, colors.reset);

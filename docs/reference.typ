@@ -401,9 +401,4 @@ Its name ends in `_with`, or in `_at` if it also takes a text for the place in t
   [`sw_shot_collapse_at(site, ui, text, open, styles, count)`], [`sw_collapse`],
   [`sw_shot_stepper_at(site, ui, value, min, max, step, styles, count)`], [`sw_stepper`],
   [`sw_shot_pad_at(site, ui, x, y, styles, count)`], [`sw_pad`],
-  [`sw_io_open(parent, state, call, data)`], [for `swan run --watch`: events with their own state],
-  [`sw_io_bind(ui, io)`], [draw with those],
-  [`sw_io_close(io)`], [end them],
-  [`sw_backdrop(ui, draw, state)`], [draw the window behind an overlay],
-  [`sw_release_surfaces(ui)`], [drop what is on the GPU],
 )

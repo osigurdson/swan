@@ -9,9 +9,30 @@
 
 /* The Makefile that a project gets. */
 /* clang-format off */
+/* The library is compiled, for one kind of processor and for glibc, so the
+ * first make looks whether it fits, by linking all of it. The rule is the same
+ * in name as the one of older projects, which compiled swan.c. */
+#define LIBRARY_RULE \
+    "# It is compiled already, for one kind of processor and glibc. So see whether it fits.\n" \
+    "$(SWAN_OBJ): swan.o\n" \
+    "\t@mkdir -p $(@D)\n" \
+    "\t@$(PKG_CONFIG) --exists wayland-client xkbcommon || \\\n" \
+    "\t\t{ echo \"libwayland-client or libxkbcommon is missing, or its headers\" >&2; exit 1; }\n" \
+    "\t@echo 'int main(void) { return 0; }' >.build/fits.c\n" \
+    "\t@$(CC) $(CFLAGS) -c -o .build/fits.o .build/fits.c\n" \
+    "\t@[ \"$$(od -An -tx1 -j18 -N2 swan.o)\" = \"$$(od -An -tx1 -j18 -N2 .build/fits.o)\" ] || \\\n" \
+    "\t\t{ echo \"swan.o is for another kind of processor than $(CC) compiles for.\" \\\n" \
+    "\t\t\"To get the one for this computer, install swan and run: swan init --update\" >&2; exit 1; }\n" \
+    "\t@$(CC) $(CFLAGS) -o .build/fits .build/fits.o swan.o $$($(PKG_CONFIG) --libs wayland-client xkbcommon) \\\n" \
+    "\t\t-lm -ldl -pthread $(LDFLAGS) >.build/fits.log 2>&1 || \\\n" \
+    "\t\t{ echo \"swan.o doesn't fit this system. It needs glibc, and not one much older than swan.o.\" \\\n" \
+    "\t\t\"What the linker said is in .build/fits.log. To use a swan that is compiled here, run\" \\\n" \
+    "\t\t\"make install in a clone of https://github.com/osigurdson/swan, and then here: swan init --update\" >&2; exit 1; }\n" \
+    "\t@cp swan.o $@\n"
+
 static const char MAKEFILE_TOP[] =
     "# Builds the apps listed in APPS. Made by `swan init --project`: the swan\n"
-    "# library is swan.c and its headers, so this needs only a C compiler, make,\n"
+    "# library is swan.o and its headers, so this needs only a C compiler, make,\n"
     "# pkg-config, libwayland-client and libxkbcommon.\n"
     "#\n"
     "#   make             every app, optimised and stripped\n"
@@ -35,9 +56,7 @@ static const char MAKEFILE_APPS[] =
  * characters in one string. */
 static const char MAKEFILE_FLAGS[] =
     "\n"
-    "# The swan library: swan.c and its headers, compiled once.\n"
-    "SWAN_CFLAGS := -std=c11 -O2 -g -fPIC -ffunction-sections -fdata-sections -Wall -Wextra\n"
-    "DEPS_CFLAGS := $(shell $(PKG_CONFIG) --cflags wayland-client xkbcommon)\n"
+    "# The swan library: swan.o and its headers.\n"
     "DEPS_LIBS := $(shell $(PKG_CONFIG) --libs wayland-client xkbcommon) -lm -Wl,--gc-sections\n"
     "SWAN_OBJ := .build/swan.o\n"
     "SWAN_LIB := $(SWAN_OBJ)\n"
@@ -63,9 +82,7 @@ static const char MAKEFILE_FLAGS[] =
 static const char MAKEFILE_RULES[] =
     "all: $(APPS)\n"
     "\n"
-    "$(SWAN_OBJ): swan.c swan.h $(wildcard swan-system.h)\n"
-    "\t@mkdir -p $(@D)\n"
-    "\t$(CC) $(SWAN_CFLAGS) $(DEPS_CFLAGS) -c -o $@ swan.c\n"
+    LIBRARY_RULE
     "\n"
     ".build/swan-release.o: $(SWAN_OBJ)\n"
     "\t$(OBJCOPY) -g -R .eh_frame -R .rela.eh_frame $< $@\n"
@@ -105,6 +122,16 @@ const char *const GPU_FILES[] = { "gpu.mk",
                                   "shader-runtime.h",
                                   "shader-present.h",
                                   NULL };
+
+const char *const LIBRARY_FILES[][2] = {
+    { "swan.h", "swan.h" },
+    { "swan-system.h", "swan-system.h" },
+    { "swan-icons.h", "swan-icons.h" },
+    { "swan-licenses.txt", "licenses/swan-licenses.txt" },
+    /* The last, as with it a project counts as moved over from swan.c. */
+    { "swan.o", "lib/swan.o" },
+    { NULL, NULL },
+};
 
 static void created(struct init *init, const char *name) {
     init->created = fmt("%s %s", init->created, name);
@@ -177,43 +204,37 @@ static void add_gpu(struct init *init) {
 }
 
 static void add_library(struct init *init) {
-    static const char *const files[] = { "swan.h", "swan.c", "swan-system.h",
-                                         "swan-icons.h" };
     const char *lib = project.lib ? project.lib : "";
 
-    if (exists(in_root("swan.c")) || exists(in_root("swan.h")) ||
+    if (own_library() || exists(in_root("swan.h")) ||
         exists(in_root("swan-system.h"))) {
         note("kept your existing swan library files (to update them: swan init "
              "--update)");
         return;
     }
-    if (!is_file(fmt("%s/swan.c", lib)) || !is_file(fmt("%s/swan.h", lib))) {
-        die("%s has no swan.c; reinstall swan with make install", pretty(lib));
+    if (!is_file(fmt("%s/lib/swan.o", lib)) ||
+        !is_file(fmt("%s/swan.h", lib))) {
+        die("%s has no compiled library; install swan again", pretty(lib));
     }
-    for (size_t i = 0; i < sizeof files / sizeof *files; i++) {
-        const char *file = fmt("%s/%s", lib, files[i]);
-        if (is_file(file)) {
-            copy_file(file, in_root(files[i]));
-            created(init, files[i]);
-        }
+    for (int i = 0; LIBRARY_FILES[i][0]; i++) {
+        copy_file(fmt("%s/%s", lib, LIBRARY_FILES[i][1]),
+                  in_root(LIBRARY_FILES[i][0]));
+        created(init, LIBRARY_FILES[i][0]);
     }
 }
 
 /* clangd reads compile_flags.txt when it finds no compile_commands.json. */
 static void add_compile_flags(void) {
     struct list files = names_in(project.root, ".c"), sources = { 0 };
-    struct list packages = { 0 }, flags = { 0 };
+    struct list packages, flags = { 0 };
     char *text;
 
     for (int i = 0; i < files.count; i++) {
         add(&sources, in_root(files.at[i]));
     }
     add_each(&flags, "-std=c11", "-Wall", "-Wextra", NULL);
-    /* swan.c needs the Wayland headers; apps need their swan-pkg: ones. */
-    add_each(&packages, "wayland-client", "xkbcommon", NULL);
-    struct list extra = source_packages(&sources);
-    add_list(&packages, &extra);
-    if (package_flags("--cflags", &packages, &text)) {
+    packages = source_packages(&sources);
+    if (packages.count && package_flags("--cflags", &packages, &text)) {
         add_words(&flags, text);
     }
     write_file(in_root("compile_flags.txt"), fmt("%s\n", join(&flags, "\n")));
@@ -246,6 +267,60 @@ static void add_git(struct init *init) {
     created(init, ".git/");
 }
 
+/* Without the lines from the one that starts with this, up to the next that
+ * isn't part of its recipe. NULL if it isn't there. */
+static char *without_rule(const char *text, const char *start,
+                          const char *new) {
+    const char *at = strstr(text, start), *end = at;
+
+    if (!at || (at > text && at[-1] != '\n')) {
+        return NULL;
+    }
+    do {
+        end += strcspn(end, "\n");
+        end += *end == '\n';
+    } while (*end == '\t');
+    return fmt("%.*s%s%s", (int)(at - text), text, new, end);
+}
+
+/* The Makefile of a project from before swan came compiled, with the rule that
+ * compiled swan.c changed into the one for swan.o, and the rest as it was. NULL
+ * if it compiles swan.c in another way. "" if there is none that does. */
+char *moved_makefile(void) {
+    static const char *const words[][2] = {
+        { "# library is swan.c and its headers,",
+          "# library is swan.o and its headers," },
+        { "# The swan library: swan.c and its headers, compiled once.",
+          "# The swan library: swan.o and its headers." },
+    };
+    char *text = read_file(in_root("Makefile"), NULL);
+
+    if (!makefile_has("swan.c")) {
+        return "";
+    }
+    text =
+        text ? without_rule(text, "$(SWAN_OBJ): swan.c", LIBRARY_RULE) : NULL;
+    if (!text || !strstr(text, "SWAN_OBJ := .build/swan.o\n")) {
+        return NULL;
+    }
+    for (int i = 0; i < 2; i++) {
+        const char *at = strstr(text, words[i][0]);
+        if (at) {
+            text = fmt("%.*s%s%s", (int)(at - text), text, words[i][1],
+                       at + strlen(words[i][0]));
+        }
+    }
+    char *less = without_rule(text, "SWAN_CFLAGS := ", "");
+    if (less && !strstr(less, "SWAN_CFLAGS)")) {
+        text = less;
+    }
+    less = without_rule(text, "DEPS_CFLAGS := ", "");
+    if (less && !strstr(less, "DEPS_CFLAGS)")) {
+        text = less;
+    }
+    return text;
+}
+
 /* Keeps anything already there, so running it again only fills in what is
  * missing;
  * --update updates the library. */
@@ -263,7 +338,7 @@ void init_own(struct init *init) {
      */
     if (!exists(in_root(".clang-format-ignore"))) {
         write_file(in_root(".clang-format-ignore"),
-                   "# Swan's own files, not yours to format.\nswan.c\nswan.h\n"
+                   "# Swan's own files, not yours to format.\nswan.h\n"
                    "swan-system.h\nswan-icons.h\nswan-gpu/*\n");
         created(init, ".clang-format-ignore");
     }
@@ -287,6 +362,10 @@ void init_own(struct init *init) {
     }
     for (int i = 0; i < uis.count; i++) {
         ignore(fmt("/%s", ui_name(uis.at[i])));
+    }
+    /* People often tell git to ignore *.o everywhere. */
+    if (is_file(in_root("swan.o"))) {
+        ignore("!/swan.o");
     }
     if (!init->no_git) {
         add_git(init);

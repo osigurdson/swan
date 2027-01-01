@@ -129,10 +129,12 @@ int main(void) {
 END
 "$root/cli/swan" build front
 "$root/cli/swan" build behind
-# The same app with swan.c in it, to reach what apps can't.
-printf '#include "%s"\n' "$root/.build/dist/swan.c" front.c >reopen.c
+# The same app with all of swan in it, to reach what apps can't.
+make -s -C "$root" --no-print-directory release-dist
+printf '#include "%s"\n' "$root/src/swan-all.c" front.c >reopen.c
 # shellcheck disable=SC2046
-${CC:-cc} -std=c11 -O1 -DREOPEN -I. -I"$root/.build/dist" -o reopen reopen.c $(pkg-config --cflags --libs wayland-client xkbcommon) -lm
+${CC:-cc} -std=c11 -O1 -DREOPEN -I. -I"$root/include" -I"$root/src/core" -I"$root/.build/generated" \
+	-I"$root/third_party/stb" -I"$root/third_party/liburing" -isystem "$root/third_party/liburing/include" -o reopen reopen.c $(pkg-config --cflags --libs wayland-client xkbcommon) -lm
 # shellcheck disable=SC2046
 ${CC:-cc} -std=c11 -O1 -Wno-deprecated-declarations -o vp "$root/tests/virtual-pointer.c" $(pkg-config --cflags --libs wayland-client xkbcommon)
 unset DISPLAY WAYLAND_DISPLAY SWAYSOCK
