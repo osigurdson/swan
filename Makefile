@@ -464,7 +464,7 @@ $(TEST_BIN)/shot-test: $(SHOT_SOURCES) $(HEADERS) $(PROTOCOL_HEADERS) $(PROTOCOL
 # It includes img.c, and gives up on an SVG sooner. Its own pictures are embedded from the root of the project.
 IMG_TEST_SOURCES := tests/img-test.c tests/golden.c $(filter-out src/core/img.c,$(SOURCES)) $(COMPONENTS) $(FONT_SOURCE)
 $(TEST_BIN)/img-test: $(IMG_TEST_SOURCES) src/core/img.c tests/picture.svg docs/gallery/swatches.png $(HEADERS) tests/golden.h $(PROTOCOL_HEADERS) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o | $(TEST_BIN)
-	$(CC) $(CFLAGS) $(TEST_SANITIZE) '-DSVG_MOST_WORK=(20 << 20)' -Iinclude -Isrc/core -I$(GEN) -I$(STB) $(URING_CFLAGS) $(WAYLAND_CFLAGS) \
+	$(CC) $(CFLAGS) $(TEST_SANITIZE) $(if $(TEST_SANITIZE),-fsanitize=float-cast-overflow -fno-sanitize-recover=all -Wno-format-truncation) '-DSVG_MOST_WORK=(20 << 20)' -Iinclude -Isrc/core -I$(GEN) -I$(STB) $(URING_CFLAGS) $(WAYLAND_CFLAGS) \
 		-o $@ $(IMG_TEST_SOURCES) $(PROTOCOL_OBJECTS) $(URING_OBJECTS) $(TEST_BIN)/stb.o $(WAYLAND_LIBS) -lm -pthread
 
 # Timers, reads and watches on a real ring, without a window.
@@ -543,6 +543,43 @@ golden: $(TEST_BIN)/text-test $(TEST_BIN)/ui-test $(TEST_BIN)/img-test $(EXAMPLE
 	SWAN_UPDATE_GOLDEN=1 $(TEST_BIN)/img-test tests/golden $(TEST_BIN)
 	@for t in $(EXAMPLE_TEST_BINS); do SWAN_UPDATE_GOLDEN=1 $(EXAMPLE_ENV) $$t; done
 
+# Broken files and text, made up by libFuzzer (tests/fuzz), for FUZZ_TIME seconds each. It needs Clang.
+# What makes one fail is left in .build/fuzz/found. Once fixed, a picture goes in tests/broken, which
+# img-test draws. The files it starts from are in tests/fuzz/seeds, and those it learned from in
+# .build/fuzz/corpus. Try one alone with make fuzz FUZZ=svg, and a file with .build/fuzz/svg FILE.
+FUZZ ?= picture svg palette keep paste
+FUZZ_TIME ?= 60
+FUZZ_CC ?= clang
+FUZZ_DIR := $(BUILD)/fuzz
+FUZZ_SANITIZE := -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -fno-omit-frame-pointer
+FUZZ_CFLAGS := -std=c11 -g -O1 $(FUZZ_SANITIZE) '-DSVG_MOST_WORK=(20 << 20)' -Iinclude -Isrc/core -I$(GEN) -I$(STB) $(URING_CFLAGS) $(WAYLAND_CFLAGS)
+FUZZ_SOURCES := picture svg io ui edit layout themes palette system-theme canvas path tiny-font
+FUZZ_OBJECTS := $(FUZZ_SOURCES:%=$(FUZZ_DIR)/obj/%.o) $(FUZZ_DIR)/obj/font-default.o
+.PHONY: fuzz
+fuzz: $(FUZZ:%=$(FUZZ_DIR)/%)
+	@mkdir -p $(FUZZ_DIR)/found; failed=; for name in $(FUZZ); do \
+		echo "fuzz: $$name, for $(FUZZ_TIME) s"; \
+		corpus=$(FUZZ_DIR)/corpus/$$name; mkdir -p $$corpus; \
+		dict=; if [ -f tests/fuzz/$$name.dict ]; then dict=-dict=tests/fuzz/$$name.dict; fi; \
+		$(FUZZ_DIR)/$$name -max_total_time=$(FUZZ_TIME) -rss_limit_mb=1200 -timeout=10 -max_len=6000 $$dict \
+			-artifact_prefix=$(FUZZ_DIR)/found/$$name- $$corpus tests/fuzz/seeds/$$name >$(FUZZ_DIR)/$$name.log 2>&1 || \
+			{ failed="$$failed $$name"; grep -vE '^#[0-9]' $(FUZZ_DIR)/$$name.log | tail -40; }; \
+		grep -E '^Done|DONE' $(FUZZ_DIR)/$$name.log || true; \
+	done; \
+	if [ -n "$$failed" ]; then echo "fuzz: these failed:$$failed. See $(FUZZ_DIR)/found"; exit 1; fi
+# An archive, as palette.c there includes the real one and so replaces its object.
+$(FUZZ_DIR)/%: tests/fuzz/%.c src/core/keep.c $(FUZZ_DIR)/libswan.a
+	$(FUZZ_CC) $(FUZZ_CFLAGS) -Wall -Wextra -Werror -fsanitize=fuzzer -o $@ $< $(FUZZ_DIR)/libswan.a -lm
+$(FUZZ_DIR)/libswan.a: $(FUZZ_OBJECTS) $(URING_OBJECTS)
+	rm -f $@
+	$(AR) rcs $@ $^
+$(FUZZ_DIR)/obj/%.o: src/core/%.c $(HEADERS) | $(FUZZ_DIR)/obj
+	$(FUZZ_CC) $(FUZZ_CFLAGS) -fsanitize=fuzzer-no-link -c -o $@ $<
+$(FUZZ_DIR)/obj/%.o: $(GEN)/%.c | $(FUZZ_DIR)/obj
+	$(FUZZ_CC) $(FUZZ_CFLAGS) -c -o $@ $<
+$(FUZZ_DIR)/obj:
+	mkdir -p $@
+
 # compile_commands.json tells clangd (and other editor tooling) the include paths and
 # flags each file is built with. It needs the generated protocol headers to exist.
 COMPILE_CFLAGS := $(CFLAGS) $(WAYLAND_CFLAGS)
@@ -571,7 +608,7 @@ compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(SYSTEM_SOURCES) $(wildcard
 # tiny-font.c keeps mib's formatting so it stays easy to compare with mib. The book's
 # pond-start.c is a shader that clang-format would join up. swan-icons.h is generated.
 FORMAT_FILES := $(filter-out src/core/tiny-font.% include/swan-icons.h docs/tutorial/src/pond-start.c, \
-	$(wildcard include/*.h src/*/*.c src/*/*.h cli/*.c cli/*.h cli/templates/*.c cli/templates/*.h tests/*.c tests/*.h \
+	$(wildcard include/*.h src/*/*.c src/*/*.h cli/*.c cli/*.h cli/templates/*.c cli/templates/*.h tests/*.c tests/*.h tests/fuzz/*.c \
 	docs/listings/*.c docs/tutorial/*.c docs/tutorial/src/*.c) $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c))
 format:
 	$(CLANG_FORMAT) -i $(FORMAT_FILES)

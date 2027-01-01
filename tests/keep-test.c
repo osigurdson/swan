@@ -155,6 +155,7 @@ static void test_loading(void) {
         "text = \"\xff\"",
         "text = \"\xed\xa0\x80\"",
         "text = \"\"\"a\"\"\"",
+        "places =\n5", /* not the next line's */
         "[table]\nplaces = 5",
     };
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
@@ -185,6 +186,15 @@ static void test_merging(void) {
     strcpy(s.text, "c");
     run(&s);
     is(file, "places = 8\ntext = \"c\"\non = true\n");
+
+    /* A stray carriage return is part of one. Left there, it would keep what
+     * is saved from being read. */
+    put(file, "places = 4\r\x08 x\r\n");
+    s = defaults();
+    s.places = 7;
+    run(&s);
+    is(file, "places = 7\r\n");
+    same(run(NULL), s);
 
     put(file, "[table]\nx = 1\n");
     s = defaults();

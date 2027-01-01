@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="48" height="48">
+  <linearGradient id="0"><stop stop-color="#123"/><stop offset="1" stop-color="#abc"/></linearGradient>
+  <linearGradient id="1" xlink:href="#0" y1="512" x2="0" y2="536" gradientUnits="userSpaceOnUse" gradientTransform="translate(-1,-4)"/>
+  <g transform="translate(-384.57,-499.8)">
+    <g transform="matrix(1.4,0,0,1.3999hhhhh977,-155.4,-207.1)">
+      <rect x="388" y="503" width="40" height="40" rx="4" fill="url(#1)" stroke="url(#0)" stroke-width="2"/>
+      <path d="m386 505h28l14 14v28h-42z" fill="url(#1)" opacity=".4"/>
+    </g>
+  </g>
+</svg>
