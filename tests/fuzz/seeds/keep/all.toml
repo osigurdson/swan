@@ -1,0 +1,4 @@
+on = true
+places = 7 # digits
+format = "FIX"
+text = "a\tb \u00e9 \"q\""

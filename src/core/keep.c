@@ -278,8 +278,12 @@ static bool keep_is(const struct keep_line *line, const char *name) {
 /* Where a value ends, so that a comment after it can stay. Anything that swan
  * doesn't write, such as a list, goes on to the end of the line. */
 static const char *keep_value_end(const char *value) {
-    const char *s = value, *end = value + strcspn(value, "\r\n");
+    const char *s = value, *end = strchrnul(value, '\n');
 
+    /* Of a line break only: one in the middle is part of the value. */
+    if (end > value && end[-1] == '\r') {
+        end--;
+    }
     if (*s == '"' || *s == '\'') {
         char quote = *s++;
         while (s < end && *s != quote) {
@@ -408,6 +412,10 @@ static bool keep_parse(struct keep *k, const char *s) {
     }
     if (k->kind == KEEP_INT) {
         char *end;
+        /* strtol would go on to the next line to find one. */
+        if (strspn(s, "+-0123456789") == 0) {
+            return false;
+        }
         errno = 0;
         long n = strtol(s, &end, 10);
         if (end == s || errno || !keep_ends(end) || n < k->min || n > k->max) {
