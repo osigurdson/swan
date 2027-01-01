@@ -72,7 +72,7 @@ static const char *c_library(bool *glibc) {
 /* Without a compiler, the system itself says enough to know that installing one
  * won't help. */
 static enum fit without_tools(char **why) {
-    const char *needs = project.own ? "" : lib_info(project.lib, "glibc");
+    const char *needs = lib_info(project.lib, "glibc");
     struct list ask = { 0 };
     char *out;
 
@@ -139,8 +139,7 @@ static enum fit library_fit(char **why) {
             fit = UNFIT;
         } else if (run(&link, RUN_BOTH, &log)) {
             bool glibc;
-            const char *needs =
-                project.own ? "" : lib_info(project.lib, "glibc");
+            const char *needs = lib_info(project.lib, "glibc");
             const char *found = c_library(&glibc);
             struct list names = missing_names(log);
             *why = *needs ? fmt("it needs glibc %s or later, and this computer "
@@ -174,17 +173,10 @@ bool explain_library(void) {
     if (library_fit(&why) != UNFIT) {
         return false;
     }
-    if (project.own) {
-        error("this project's %s doesn't fit this computer: %s.",
-              base_name(project.archive), why);
-        say("  To replace it with that of the swan installed here:\n"
-            "    swan init --update");
-    } else {
-        error("the compiled swan library doesn't fit this computer: %s.", why);
-        say("  To compile swan on this computer instead:\n"
-            "    git clone https://github.com/osigurdson/swan\n"
-            "    make -C swan install");
-    }
+    error("the compiled swan library doesn't fit this computer: %s.", why);
+    say("  To compile swan on this computer instead:\n"
+        "    git clone https://github.com/osigurdson/swan\n"
+        "    make -C swan install");
     return true;
 }
 

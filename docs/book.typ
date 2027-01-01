@@ -1398,16 +1398,16 @@ they differ. Its timer runs four times a second, but it redraws only when the ti
 
 == Example: Reading memory usage
 
-Linux readings come from `swan-system.h`, which we call Swan Sys. A reader is a function that fills
+Linux readings come from a part of Swan that we call Swan Sys, whose names start with `sw_sys_`. A reader is a function that fills
 a struct you own. Call it from a timer, check the return value, and keep the result in your state.
 This example reads RAM with one function, `sw_sys_read_memory`.
 
 #lead[The callback compares only the whole percentage the window shows, so the window redraws when that
 number changes and not on every read. Until the first successful read, `draw` shows dashes.]
 
-#listing("tutorial/src/memory.c", lines: (11, 24), "memory-tick")
+#listing("tutorial/src/memory.c", lines: (10, 23), "memory-tick")
 
-#listing("tutorial/src/memory.c", lines: (26, 37), "memory-draw")
+#listing("tutorial/src/memory.c", lines: (25, 36), "memory-draw")
 
 #shot("memory", 720, scale: 0.4)[`memory.c`: RAM as a percentage and a bar]
 
@@ -1418,7 +1418,7 @@ counters with `sw_sys_read_cpu`. On the second, it can say how much of the inter
 spent busy. Until `ready` is true there is no percentage to show, and drawing zero would claim the
 CPU was idle. The window shows dashes until then.]
 
-#listing("listings/readings.c", lines: (11, 17), "readings-tick")
+#listing("listings/readings.c", lines: (10, 16), "readings-tick")
 
 #shot("readings", 540, scale: 0.4)[`readings.c` after the second reading: CPU and RAM]
 
@@ -2689,7 +2689,7 @@ ends for free.
 
 Swan Sys is the optional part of swan that reads Linux. You never need it: a callback can read
 anything with ordinary C, as the clock in Chapter~#num(<chap:system>) does. The readers save you
-parsing `/proc` and `/sys` for common values. Swan Sys comes in `swan-system.h`, and every
+parsing `/proc` and `/sys` for common values. They are in `swan.h` too, with names that start with `sw_sys_`, and every
 reader but the volume is synchronous: the call finishes before it returns and fills a struct you own. The readers
 are optional. An app that calls only some of them
 gets only those.
@@ -2735,7 +2735,7 @@ If the name changes or a counter goes down, the reader starts again and `ready` 
 
 PulseAudio and PipeWire tell Swan Sys when the volume changes, so there is nothing to ask for on a timer.
 `sw_sys_open_volume` returns a descriptor for `sw_io_read`, which has something to read after
-each change. The callback then calls `sw_sys_read_volume`. The comment in `swan-system.h` has
+each change. The callback then calls `sw_sys_read_volume`. `swan agent docs sw_sys_open_volume` has
 the code. `sw_sys_set_volume` and `sw_sys_set_muted` change it.
 
 This uses a library called libpulse, and setting the brightness uses libsystemd. Both are loaded when they are first
@@ -2760,8 +2760,9 @@ the waiting for you.
 
 An unused reader adds no code to your binary. To check, build a debug copy with `swan build --debug`
 and list the system functions in the binary with `nm --defined-only` and a grep for
-`sw_sys_`. If you link `swan.o` with a build of your own, pass `-Wl,--gc-sections`, which is what leaves
-them out. Swan's build tools already do.
+`sw_sys_`. If you compile `swan.c` in a build of your own, use `-ffunction-sections` and
+`-fdata-sections` when compiling it, and `-Wl,--gc-sections` when linking, which is what leaves them out. Swan's build
+tools already do.
 
 == How much it adds
 
@@ -2774,21 +2775,22 @@ compiles them.
 = Standalone projects <app:project>
 
 `swan init --project` makes a folder that builds with plain `make`. It copies the library
-into the folder, as the compiled `swan.o` and its headers, and writes a Makefile.
+into the folder as `swan.c`, `swan.h` and `swan-icons.h`, the way SQLite ships `sqlite3.c`, and writes a
+Makefile.
 
 ```console
 $ swan init myapp --project
-created in ~/myapp: .swan-version main.c AGENTS.md .clang-format .gitignore swan.h swan-system.h swan-icons.h swan-licenses.txt swan.o Makefile .clang-format-ignore compile_flags.txt .git/
+created in ~/myapp: .swan-version main.c AGENTS.md .clang-format .gitignore swan.h swan.c swan-icons.h Makefile .clang-format-ignore compile_flags.txt .git/
 $ cd myapp
 $ make myapp && ./myapp
 ```
 
 == When to use it
 
-- *Sharing your app.* Push the folder to GitHub, and anyone with the same kind of processor can clone it and run
+- *Sharing your app.* Push the folder to GitHub, and anyone can clone it and run
   `make`. They need a C compiler, `make`, `pkg-config`, `libwayland-client` and
   `libxkbcommon`, but not the `swan` command.
-- *Pinning the library.* The copy of `swan.o` is the version your project builds
+- *Pinning the library.* The copy of `swan.c` is the version your project builds
   with. Updating it is a step you choose.
 - *Packaging and CI.* A plain Makefile with an `install` target is what build
   servers and packagers expect.
@@ -2799,8 +2801,9 @@ command installed.
 
 == What is in the folder
 
-/ `swan.o`, `swan.h`, `swan-system.h`, `swan-icons.h`: The library, compiled, and its headers. Commit them with your app.
-/ `swan-licenses.txt`: The notices of swan, its font and the rest. Include it when you give your app to others.
+/ `swan.c`, `swan.h`: The library. `swan.c` is generated, so
+  do not edit it. It carries the licence notices for swan and its font.
+/ `swan-icons.h`: The icons. Without them in your apps, you can delete it.
 / `Makefile`: Builds the apps in `APPS`. Add a file to an app with
   `NAME_SOURCES`, and a `pkg-config` library with `NAME_PKGS`.
 / `main.c`: A starter app, added only when the folder has no apps yet. It builds an app
@@ -2828,22 +2831,27 @@ command installed.
 The result is the same as with `swan build`: the starter app is about 220 KB either way. For a
 screenshot without Wayland, run the app with `SWAN_SHOT` set, as in
 `SWAN_SHOT=shot.png ./myapp`. If you do have the `swan` command, it sees the folder's own
-`swan.o` and builds with it.
+`swan.c` and builds with it.
 
-== On another kind of processor
+== Only the library
 
-`swan.o` is for one kind of processor, that of the computer where you ran `swan init`. On another, such as a
-Raspberry Pi, `make` stops and says so. Run `swan init --update` there, and the folder has the library for that one.
+To use Swan in a project that has a build already, you need only `swan.c` and `swan.h`, and `swan-icons.h` for icons. They
+are in the folder that `swan path` prints, and each release has them as `swan-VERSION-amalgamation.tar.gz`. No special flags
+are needed:
+
+```console
+$ cc -O2 -o myapp main.c swan.c -lwayland-client -lxkbcommon -lm
+```
+
+Compiling `swan.c` takes some seconds, so a build of your own should do that once, and link the result. The comment at the
+top of it has the flags that keep the app small.
 
 == Updating the library
 
-Running `swan init --project` again only fills in what is missing. It keeps your library,
-headers and Makefile. To update the library, run `swan init --update`. It replaces `swan.o`, the headers and
-the shader files, but not the Makefile. If git doesn't have the old ones, it keeps them, as `swan.o.old`
+Running `swan init --project` again only fills in what is missing. It keeps your `swan.c`,
+headers and Makefile. To update the library, run `swan init --update`. It replaces `swan.c`, the headers and
+the shader files, but not the Makefile. If git doesn't have the old ones, it keeps them, as `swan.c.old`
 and so on.
-
-Folders made with swan 0.1.7 or earlier have a `swan.c` instead, and still build as they did. There, `--update` puts
-`swan.o` in its place and changes the Makefile to link it.
 
 = What Swan needs <app:needs>
 

@@ -189,11 +189,9 @@ char *read_pin(void);
 char *linked_path(void);
 bool is_checkout(const char *path);
 char *checkout_desc(const char *path);
-/* target is dist, or release-dist for the library as releases have it. */
-bool build_dist(const char *checkout, const char *target);
-/* The library of a --project folder: swan.o, or swan.c from before swan came
- * compiled. NULL in other folders. */
-const char *own_library(void);
+bool build_dist(const char *checkout);
+/* Whether the project has its own swan.c and swan.h, from --project. */
+bool own_library(void);
 bool build_project_swan(void);
 void resolve_lib(bool quiet);
 
@@ -262,9 +260,6 @@ extern const char DEFAULT_CLANGD[];
 void init_own(struct init *init);
 /* The files that --project copies into swan-gpu. */
 extern const char *const GPU_FILES[];
-/* Its files of the library, and where a version has them. */
-extern const char *const LIBRARY_FILES[][2];
-char *moved_makefile(void);
 
 /* doctor.c */
 void basics_check(bool gpu);

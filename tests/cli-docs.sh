@@ -64,12 +64,12 @@ fails 'unknown option' --nothing
 
 # A --project folder has headers of its own, and nothing is compiled.
 cd "$dir/own"
-: >swan.o
+: >swan.c
 sed 's/A button labelled with text/My own button/' "$repo/include/swan.h" >swan.h
 says '    My own button.' controls
 echo 'int x;' >swan.h
 fails 'too old' controls
-rm swan.h swan.o
+rm swan.h swan.c
 fails "swan isn't installed" controls
 [ ! -e "$XDG_CACHE_HOME" ] || [ -z "$(find "$XDG_CACHE_HOME" -name '*.a')" ]
 echo 'cli-docs: ok'

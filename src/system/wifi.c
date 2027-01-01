@@ -1,4 +1,4 @@
-#include "swan-system.h"
+#include "swan.h"
 #include <linux/genetlink.h>
 #include <linux/netlink.h>
 #include <linux/nl80211.h>

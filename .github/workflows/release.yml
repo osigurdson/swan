@@ -12,6 +12,7 @@ on:
       - Makefile
       - cli/**
       - src/swan-all.c
+      - tools/amalgamate.py
       - tests/released.sh
       - tools/package-release.sh
   workflow_dispatch:
@@ -138,9 +139,11 @@ jobs:
       - name: Put the archives together
         run: |
           mkdir release
+          # swan.c comes from both, and has to be the same.
+          cmp parts/release-*/swan-*-amalgamation.tar.gz
           mv parts/*/*.tar.gz release/
           cd release
-          [ "$(ls | wc -l)" = 2 ]
+          [ "$(ls | wc -l)" = 3 ]
           sha256sum *.tar.gz >SHA256SUMS
           cat SHA256SUMS
 

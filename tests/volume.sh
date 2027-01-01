@@ -9,7 +9,7 @@ if [ "${1:-}" != inside ]; then
 	dir=$(mktemp -d)
 	trap 'rm -rf "$dir"' EXIT
 	cat >"$dir/volume.c" <<'END'
-#include "swan-system.h"
+#include "swan.h"
 #include <poll.h>
 #include <stdint.h>
 #include <stdio.h>

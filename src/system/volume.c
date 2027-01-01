@@ -1,6 +1,6 @@
 #define _GNU_SOURCE
 #include "pulse.h"
-#include "swan-system.h"
+#include "swan.h"
 #include <dlfcn.h>
 #include <errno.h>
 #include <stdio.h>

@@ -122,14 +122,14 @@ char *linked_path(void) {
 
 /* Quiet unless it fails. One at a time, as two makes in one folder break each
  * other. */
-bool build_dist(const char *checkout, const char *target) {
+bool build_dist(const char *checkout) {
     struct list args = { 0 };
     char *out;
 
     mkdir(fmt("%s/.build", checkout), 0777);
     int lock = lock_take(fmt("%s/.build/dist.lock", checkout));
     add_each(&args, "make", "-s", "--no-print-directory", "-C", checkout,
-             target, NULL);
+             "dist", NULL);
     int status = run(&args, RUN_BOTH, &out);
     lock_drop(lock);
     if (status) {
@@ -275,30 +275,39 @@ char *read_pin(void) {
 
 /* The library. */
 
-const char *own_library(void) {
-    if (!is_file(in_root("swan.h"))) {
-        return NULL;
-    }
-    return is_file(in_root("swan.o"))   ? "swan.o"
-           : is_file(in_root("swan.c")) ? "swan.c"
-                                        : NULL;
+bool own_library(void) {
+    return is_file(in_root("swan.c")) && is_file(in_root("swan.h"));
 }
 
-/* Compiles the swan.c of a project from before swan came compiled, when it has
- * changed. Not where its Makefile does, which leaves out the host's part. */
+/* A project's own swan.c is often the one that is installed, which is compiled
+ * already. */
+static bool is_installed(void) {
+    return project.lib && is_file(fmt("%s/lib/swan.o", project.lib)) &&
+           same_files(in_root("swan.c"), fmt("%s/swan.c", project.lib)) &&
+           same_files(in_root("swan.h"), fmt("%s/swan.h", project.lib));
+}
+
+/* Compiles a project's own swan.c, when it has changed. Not where its Makefile
+ * does, as the host needs more of one from 0.1.7 or before. */
 bool build_project_swan(void) {
     struct list packages = { 0 }, args = { 0 };
     const char *source = in_root("swan.c");
     char *flags, *log;
 
-    if (!project.own || ends(project.archive, "/swan.o") ||
-        (is_file(project.archive) && !newer(source, project.archive) &&
-         !newer(in_root("swan.h"), project.archive) &&
-         !newer(in_root("swan-system.h"), project.archive))) {
+    if (!project.own) {
         return true;
     }
-    note("compiling this project's swan.c. For a compiled one: swan init "
-         "--update");
+    if (is_installed()) {
+        project.archive = fmt("%s/lib/swan.o", project.lib);
+        return true;
+    }
+    project.archive = in_root(".build/library.o");
+    if (is_file(project.archive) && !newer(source, project.archive) &&
+        !newer(in_root("swan.h"), project.archive) &&
+        !newer(in_root("swan-system.h"), project.archive)) {
+        return true;
+    }
+    note("compiling this project's swan.c ...");
     add_each(&packages, "wayland-client", "xkbcommon", NULL);
     if (!package_flags("--cflags", &packages, &flags)) {
         say("%s", no_end(flags));
@@ -332,20 +341,17 @@ bool build_project_swan(void) {
 void resolve_lib(bool quiet) {
     const char *root = project.root;
 
-    const char *own = own_library();
-
     project.linked = NULL;
-    project.own = own != NULL;
-    if (own) {
+    project.own = own_library();
+    if (project.own) {
         project.inc = project.root;
         /* The installed version still provides starters and examples. */
         project.lib = newest_version();
-        project.archive = in_root(ends(own, ".o") ? own : ".build/library.o");
         if (!build_project_swan()) {
             quit(1);
         }
         if (!quiet) {
-            note("using this project's %s", own);
+            note("using this project's swan.c");
         }
         return;
     }
@@ -362,7 +368,7 @@ void resolve_lib(bool quiet) {
                 "it. "
                 "Run: swan doctor");
         }
-        if (!build_dist(linked, "dist")) {
+        if (!build_dist(linked)) {
             quit(1);
         }
         project.linked = linked;

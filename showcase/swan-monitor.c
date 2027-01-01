@@ -12,7 +12,6 @@
  * it, and a label that follows the facet you point at. Click to keep it. Drag
  * to turn. Click the water or press Space to scatter the swan. */
 #define _POSIX_C_SOURCE 200809L
-#include "swan-system.h"
 #include "swan.h"
 #include <glob.h>
 #include <math.h>

@@ -98,12 +98,10 @@ static const char *part_of(const char *line, regmatch_t part) {
 static void explain_missing(const char *name, const char *where) {
     where = pretty(where);
     if (starts(name, "sw_") || starts(name, "swan_")) {
-        const char *header =
-            starts(name, "sw_sys_") ? "swan-system.h" : "swan.h";
         error("%s: %s isn't in swan %s.", where, name,
               lib_info(project.lib ? project.lib : "", "version"));
-        say("  Check the spelling against %s: %s", header,
-            pretty(fmt("%s/%s", project.inc, header)));
+        say("  Check the spelling against swan.h: %s",
+            pretty(fmt("%s/swan.h", project.inc)));
     } else {
         error("%s: %s is used but never defined.", where, name);
         say("  Check the spelling, or that the file defining it is part of the "

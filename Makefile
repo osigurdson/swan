@@ -55,12 +55,12 @@ COMPONENT_HEADERS := $(wildcard src/components/*.h)
 COMPONENTS := $(wildcard src/components/*.c)
 SYSTEM_SOURCES := $(wildcard src/system/*.c)
 SYSTEM_OBJECTS := $(SYSTEM_SOURCES:src/system/%.c=$(OBJ)/system-%.o)
-PUBLIC_HEADERS := include/swan.h include/swan-system.h include/swan-icons.h
+PUBLIC_HEADERS := include/swan.h include/swan-icons.h
 # What only the host of swan run --watch calls.
 HOST_HEADER := include/swan-host.h
 STB := third_party/stb
 HEADERS := include/swan.h $(HOST_HEADER) $(wildcard src/core/*.h) $(COMPONENT_HEADERS) $(URING_HEADERS) $(STB)/stb_image.h
-SYSTEM_HEADERS := include/swan-system.h $(wildcard src/system/*.h)
+SYSTEM_HEADERS := include/swan.h $(wildcard src/system/*.h)
 FONT_SOURCE := $(GEN)/font-default.c
 LIB_OBJECTS := $(SOURCES:src/core/%.c=$(OBJ)/%.o) $(COMPONENTS:src/components/%.c=$(OBJ)/component-%.o) \
 	$(OBJ)/font-default.o $(PROTOCOL_OBJECTS) $(URING_OBJECTS)
@@ -146,6 +146,7 @@ $(LIB): $(LIB_OBJECTS) $(SYSTEM_OBJECTS)
 # which is src/core/ui.c. -fwhole-program is GCC's. Clang doesn't know it, and its
 # library is larger, so objcopy hides the internal names, which GCC has dropped already.
 WHOLE := $(BUILD)/whole/swan.o
+SINGLE_O := $(BUILD)/single/swan.o
 WHOLE_CFLAGS := -std=c11 -O2 -g1 -fno-ident -fPIC -ffunction-sections -fdata-sections -Wall -Wextra -Wpedantic -Werror \
 	-ffile-prefix-map=src/=swan/ -ffile-prefix-map=$(GEN)/=swan/generated/ -ffile-prefix-map=third_party/=swan/third_party/ \
 	-ffile-prefix-map=$(CURDIR)=.
@@ -252,7 +253,7 @@ RELEASE_DIST := $(BUILD)/release-dist
 DIST ?= $(BUILD)/dist
 RELEASE_GUIDES := $(RELEASE_DIST)/templates/agents-folder.md $(RELEASE_DIST)/templates/agents-project.md
 AGENTS_GUIDES := $(DIST)/templates/agents-folder.md $(DIST)/templates/agents-project.md
-DIST_FILES := $(DIST)/lib/swan.o $(DIST)/swan.h $(DIST)/swan-system.h $(DIST)/swan-icons.h \
+DIST_FILES := $(DIST)/lib/swan.o $(DIST)/swan.h $(DIST)/swan-system.h $(DIST)/swan-icons.h $(DIST)/swan.c \
 	$(patsubst %,$(DIST)/%,$(shell find src -name '*.[ch]')) \
 	$(DIST)/templates/gpu.mk $(DIST)/templates/shaders.py $(DIST)/templates/colors.slang \
 	$(DIST)/templates/shader-runtime.c $(DIST)/templates/shader-runtime.h $(DIST)/templates/shader-present.h \
@@ -261,7 +262,7 @@ DIST_FILES := $(DIST)/lib/swan.o $(DIST)/swan.h $(DIST)/swan-system.h $(DIST)/sw
 	$(DIST)/licenses/LICENSE $(DIST)/licenses/OFL.txt $(DIST)/licenses/NERD-FONTS-LICENSE.txt \
 	$(DIST)/licenses/THEMES-LICENSES.txt $(DIST)/licenses/LUCIDE-LICENSE.txt \
 	$(DIST)/licenses/LIBURING-LICENSE.txt $(DIST)/licenses/STB-LICENSE.txt \
-	$(DIST)/licenses/swan-licenses.txt $(DIST)/VERSION
+	$(DIST)/VERSION
 dist:
 	@$(MAKE) --no-print-directory BUILD=$(BUILD)/dist-build DIST=$(DIST) OPT="$(DIST_OPT)" DIST_LIBRARY=$(BUILD)/dist-build/parts.o dist-files
 release-dist:
@@ -281,15 +282,17 @@ $(DIST)/src/%: src/%
 $(DIST)/templates/swan-host.h: $(HOST_HEADER)
 	install -Dm444 $< $@
 
-# All the notices in one file, for a --project folder: whoever passes its library on
-# has to pass these on too.
-SWAN_LICENSES := LICENSE fonts/OFL.txt fonts/NERD-FONTS-LICENSE.txt third_party/themes/THEMES-LICENSES.txt third_party/lucide/LICENSE \
-	$(URING)/LICENSE $(STB)/LICENSE
-$(DIST)/licenses/swan-licenses.txt: $(SWAN_LICENSES)
+# The library as one file for a project of its own, which swan init --project copies, with
+# the Wayland protocol code, the font and the licences in it. From src/swan-all.c too.
+SWAN_LICENSES := LICENSE fonts/OFL.txt fonts/NERD-FONTS-LICENSE.txt third_party/themes/THEMES-LICENSES.txt $(URING)/LICENSE $(STB)/LICENSE
+$(DIST)/swan.c: tools/amalgamate.py src/swan-all.c $(WHOLE_SOURCES) $(HEADERS) $(SYSTEM_HEADERS) $(PROTOCOL_HEADERS) \
+		$(LIB_OBJECTS) $(SYSTEM_OBJECTS) $(SWAN_LICENSES) $(DIST)/VERSION
 	@mkdir -p $(@D)
-	@{ echo "swan.o is the swan library, compiled. These are its licence and those of what is in it:"; \
-		echo "a font, themes, icons, and parts of liburing and stb."; \
-		for f in $(SWAN_LICENSES); do printf '\n\n---- %s ----\n\n' "$$f"; cat "$$f"; done; } > $@
+	$(PYTHON) tools/amalgamate.py $@.tmp $(SWAN_VERSION) "$$(sed -n 's/^commit=//p' $(DIST)/VERSION)" src/swan-all.c \
+		--include include src/core src/system src/components $(GEN) $(STB) $(URING) $(URING)/include \
+		--hide $(LIB_OBJECTS) $(SYSTEM_OBJECTS) --license $(SWAN_LICENSES)
+	@chmod 444 $@.tmp
+	mv -f $@.tmp $@
 
 # The AGENTS.md swan init gives app folders: one for a swan folder, one for
 # a --project, from one template, with the font's characters filled in.
@@ -396,6 +399,16 @@ check-gc: release-dist $(WHOLE) $(GEN)/public.txt
 		exit 1; \
 	fi
 	@echo "check: swan.o compiles with -Werror and exports only what the public headers declare"
+	@# swan.c, for projects of their own: with a plain command, and as their Makefile does.
+	@mkdir -p $(BUILD)/single
+	@$(CC) -O2 -Wall -Wextra -Werror -c -o $(BUILD)/single/plain.o $(RELEASE_DIST)/swan.c
+	@$(CC) -std=c11 -O2 -g -fPIC -ffunction-sections -fdata-sections -Wall -Wextra -Wpedantic -Werror -c -o $(SINGLE_O) $(RELEASE_DIST)/swan.c
+	@$(NM) -g --defined-only $(BUILD)/single/plain.o | awk 'NF == 3 { print $$3 }' | LC_ALL=C sort > $(BUILD)/single/exported.txt
+	@if ! diff -u $(GEN)/public.txt $(BUILD)/single/exported.txt; then \
+		echo "check: swan.c exports differ from public headers (- declared only, + exported only)"; \
+		exit 1; \
+	fi
+	@echo "check: swan.c compiles without special flags and exports only what the public headers declare"
 	@# The app guides may only name what the public headers have.
 	@missing=$$(cat $(RELEASE_GUIDES) | grep -oE '\b(sw|swan|SW|SWAN)_[A-Za-z0-9_]+' | grep -v '_$$' | sort -u | \
 		while read -r n; do grep -qw "$$n" $(PUBLIC_HEADERS) || echo "$$n"; done); \
@@ -408,7 +421,7 @@ check-gc: release-dist $(WHOLE) $(GEN)/public.txt
 	@$(PYTHON) tests/field-guide.py docs/field-guide.typ > $(BUILD)/field-guide.c
 	@$(CC) -std=c11 -Wall -Wextra -Werror -Wno-unused -fsyntax-only -Iinclude $(BUILD)/field-guide.c
 	@echo "check: the code in the book's field guide compiles"
-	@$(PYTHON) tests/reference.py docs/reference.typ include/swan.h include/swan-system.h > $(BUILD)/reference.c
+	@$(PYTHON) tests/reference.py docs/reference.typ include/swan.h > $(BUILD)/reference.c
 	@$(CC) -std=c11 -Wall -Wextra -Werror -Wno-unused -fsyntax-only -Iinclude $(BUILD)/reference.c
 	@echo "check: the book's API reference has all that the public headers have"
 	@$(PYTHON) tests/header-docs.py $(SWAN_CLI) $(PUBLIC_HEADERS)
@@ -448,11 +461,11 @@ check: $(LIB) check-gc
 	@echo "check: a plain channel links without the UI"
 	@for f in $(CLI_SOURCES); do $(CC) $(CLI_CFLAGS) -Werror -c -o $(BUILD)/cli-check.o $$f || exit 1; done
 	@echo "check: the swan command compiles with -Werror"
-	@set -e; for fn in $$(grep -oE 'sw_sys_[a-z0-9_]+\(' include/swan-system.h | tr -d '('); do \
+	@set -e; for fn in $$(grep -oE '^[a-z].*\bsw_sys_[a-z0-9_]+\(' include/swan.h | grep -oE 'sw_sys_[a-z0-9_]+\(' | tr -d '(' | sort -u); do \
 		for obj in $(LIB) $(WHOLE); do \
 			flags=; if [ "$$obj" = "$(WHOLE)" ]; then flags=-Wl,--gc-sections; fi; \
-			printf '#include "swan-system.h"\nvoid (*volatile keep)(void) = (void (*)(void)) %s;\nint main(void){return !keep;}\n' "$$fn" | \
-				$(CC) -std=c11 -Iinclude -x c - -x none $$obj $$flags -o $(BUILD)/gc-system; \
+			printf '#include "swan.h"\nvoid (*volatile keep)(void) = (void (*)(void)) %s;\nint main(void){return !keep;}\n' "$$fn" | \
+				$(CC) -std=c11 -O2 -Iinclude -x c - -x none $$obj $$flags -o $(BUILD)/gc-system; \
 			actual=$$($(NM) --defined-only $(BUILD)/gc-system | awk '$$3 ~ /^sw_/ {print $$3}'); \
 			case "$(LIB)  $(VOLUME_FNS) " in "$$obj "*" $$fn "*) \
 				[ "$$actual" != "$$(printf '%s\n' $(VOLUME_FNS))" ] || actual=$$fn ;; esac; \
@@ -460,7 +473,7 @@ check: $(LIB) check-gc
 		done; \
 	done
 	@echo "check: system readers link independently in both builds"
-	@NM='$(NM)' CC='$(CC)' bash tests/components-link.sh $(BUILD)/components '$(WAYLAND_LIBS)' $(LIB) $(WHOLE) \
+	@NM='$(NM)' CC='$(CC)' bash tests/components-link.sh $(BUILD)/components '$(WAYLAND_LIBS)' $(LIB) $(WHOLE) $(SINGLE_O) \
 		-- $(COMPONENTS:src/components/%.c=$(OBJ)/component-%.o) $(OBJ)/img.o
 	@# sw_waveform's copy of sw_s and the app's, and none from other components.
 	@$(CC) -std=c11 -O2 -ffunction-sections -fdata-sections -Iinclude -o $(BUILD)/gc-archive \

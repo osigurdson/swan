@@ -33,8 +33,7 @@ Each `NAME.c` here is a Wayland app built with swan, a small C11 library.
   filled shapes, no text, images or filters. `swan install add NAME` uses it in the app menu, else
   swan's origami swan. The app doesn't draw it.
 <!-- project -->
-A Wayland app built with swan, a small C11 library. The library is `swan.o`, which comes
-compiled. Don't edit it or its headers: `swan init --update` replaces them.
+A Wayland app built with swan, a small C11 library. `swan.c` is generated: don't read or edit it.
 
 ## Look things up
 
@@ -56,7 +55,7 @@ compiled. Don't edit it or its headers: `swan init --update` replaces them.
 <!-- end -->
 - If `clang-format` is installed, run `clang-format -i` on the `.c` files you change. Around a shader
   with a function that is one statement, put `// clang-format off` and `// clang-format on`.
-- For Linux metrics, include `swan-system.h`. Its readers are synchronous, so keep slow ones off the UI thread.
+- For Linux metrics, `swan.h` has readers that start with `sw_sys_`. They are synchronous, so keep slow ones off the UI thread.
 - A bar at an edge of the screen, or something small in a corner, calls `sw_dock` in `start`. Bars get the
   workspaces and the active window's title from `swan.h`: don't talk to Hyprland's or Sway's own socket. Copy with
   `sw_copy`, not `wl-copy`.

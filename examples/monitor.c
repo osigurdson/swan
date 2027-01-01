@@ -2,7 +2,6 @@
  *
  * tick reads /proc once a second; draw only shows the state. Try it in
  * another theme: SWAN_THEME=light swan run monitor */
-#include "swan-system.h"
 #include "swan.h"
 #include <stdio.h>
 #include <string.h>

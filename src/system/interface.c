@@ -1,5 +1,5 @@
 #include "paths.h"
-#include "swan-system.h"
+#include "swan.h"
 #include <net/route.h>
 #include <stdio.h>
 

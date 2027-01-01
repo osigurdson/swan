@@ -8,7 +8,7 @@
 
 = API Reference <app:reference>
 
-Every function and type in `swan.h` and `swan-system.h`, by what it is for. `swan agent docs NAME` says more about each.
+Every function and type in `swan.h`, by what it is for. `swan agent docs NAME` says more about each.
 `styles...` is any number of styles, or none.
 
 == The app and its window
@@ -344,7 +344,7 @@ Call these in `start`. The value is kept from one run to the next.
 
 == Reading Linux
 
-These are in `swan-system.h`. Set each struct to zeros before the first read, and keep it for the next.
+Set each struct to zeros before the first read, and keep it for the next.
 
 #fns(
   [`sw_sys_read_cpu(cpu)`], [how busy the CPU is],

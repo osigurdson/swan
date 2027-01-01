@@ -1,5 +1,5 @@
 #include "paths.h"
-#include "swan-system.h"
+#include "swan.h"
 #include <stdio.h>
 
 bool sw_sys_read_memory(struct sw_sys_memory *memory) {

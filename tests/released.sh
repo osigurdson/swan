@@ -82,9 +82,22 @@ if [ "${1:-}" = user ]; then
 		swan init --project --no-git own >out 2>&1 || fail "swan init --project"
 		cd own
 		mv "$HOME/.local/bin/swan" "$HOME/.local/bin/swan.away"
+		[ "$(ls ./*.[cho] | xargs)" = "./main.c ./swan-icons.h ./swan.c ./swan.h" ] || fail "the files of a --project folder"
+		start=$(date +%s%N)
 		make >out 2>&1 || fail "make in a --project folder"
+		echo "--project: make took $((($(date +%s%N) - start) / 1000000)) ms"
 		SWAN_SHOT=own.png ./own >out 2>&1 || fail "the app of a --project folder"
 		[ -s own.png ] || fail "no picture of the --project app"
+
+		# The download for a build of one's own, with nothing but a plain command.
+		cd "$HOME"
+		tar -xzf "/releases/v$SWAN_VERSION/swan-$SWAN_VERSION-amalgamation.tar.gz"
+		cd "swan-$SWAN_VERSION-amalgamation"
+		cmp swan.c "$HOME/own/swan.c" || fail "the swan.c to download is another one"
+		cp "$HOME/own/main.c" .
+		cc -O2 -o app main.c swan.c -lwayland-client -lxkbcommon -lm >out 2>&1 || fail "swan.c with a plain command"
+		SWAN_SHOT=app.png ./app >out 2>&1 || fail "the app with a plain swan.c"
+		[ -s app.png ] || fail "no picture of the app with a plain swan.c"
 		;;
 	alpine)
 		sh /swan/install.sh >out 2>&1 || fail "install.sh failed"
@@ -119,7 +132,7 @@ ubuntu | debian)
 	apt-get -qq update
 	apt-get -qq install -y --no-install-recommends curl ca-certificates sway >/dev/null
 	;;
-fedora) dnf -qy install curl tar sway ;;
+fedora) dnf -qy install curl tar sway util-linux >/dev/null ;; # util-linux has su
 arch) pacman -Syu --noconfirm --needed curl sway >/dev/null ;;
 alpine) apk add -q curl gcc musl-dev pkgconf wayland-dev libxkbcommon-dev ;;
 *) fail "don't know $ID" ;;
@@ -129,6 +142,9 @@ if [ "$ID" = alpine ]; then
 	adduser -D someone
 else
 	useradd -m someone
+	# Some give sway a capability, and a container without it then refuses to start it. A
+	# copy has none.
+	cp "$(command -v sway)" /usr/local/bin/sway
 fi
 as_user() {
 	# su starts afresh, so that nothing of root's is left.

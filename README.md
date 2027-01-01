@@ -61,6 +61,18 @@ says more. It is as good for people as for agents.
 `swan init` also writes `AGENTS.md`, a short guide for coding agents, and `.clang-format`, Swan's code
 style, unless the folder already has one.
 
+### In a project of your own
+
+Swan is also one C file, as SQLite is. Copy `swan.c` and `swan.h` into your project, and `swan-icons.h` if you want icons.
+They are in `swan-VERSION-amalgamation.tar.gz` in each [release](https://github.com/osigurdson/swan/releases), and in the
+folder that `swan path` prints.
+
+```sh
+cc -O2 -o myapp main.c swan.c -lwayland-client -lxkbcommon -lm
+```
+
+`swan init --project` makes a folder with these, a Makefile and a starter app, which builds without the `swan` command.
+
 ## Themes
 
 Every app has all 30 themes. Pick one in the code, let people switch while it runs, or set
@@ -126,7 +138,7 @@ make showcase   # larger apps, skipping those whose tools or libraries are missi
 make test-shaders test-presentation  # shaders (needs slangc, Vulkan, ImageMagick; the second also Sway, grim and wl-clipboard)
 make test-volume  # against a private PipeWire (needs pipewire-pulse, wireplumber, pactl and bwrap)
 make dist       # the library, headers, templates and sources for this version, in .build/dist/
-make package    # the release archive for this kind of processor, in .build/release/
+make package    # the release archives, for this kind of processor and with swan.c, in .build/release/
 make install    # the swan command and this version: ~/.local, or /usr/local as root
 make golden     # rewrite golden images after a deliberate visual change
 make format     # clang-format; format-check only reports
@@ -151,5 +163,6 @@ Swan is [MIT licensed](LICENSE). Every app also contains third-party work: the
 [theme colours](third_party/themes/THEMES-LICENSES.txt), and Wayland protocol code. Apps that use
 `swan-icons.h` contain [Lucide icons](third_party/lucide/LICENSE), and those with a `sw_img` contain
 [stb_image](third_party/stb/LICENSE), which is in the public domain. If you give your app to
-other people, include their notices. They are all in `swan-licenses.txt`, so shipping a copy of that with the app
-covers them. It is in `$(swan path)/licenses`, and `swan init --project` puts it in the folder.
+other people, include their notices. The comment at the top of `swan.c` has the first three,
+`swan-icons.h` has the icons' own, and each protocol's notice is above its code in the same
+file, so shipping a copy of `swan.c` with the app covers all of them. It is in the folder that `swan path` prints.

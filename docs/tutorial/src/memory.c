@@ -1,5 +1,4 @@
 /* One reader: tick reads RAM, and draw shows the percentage and a bar. */
-#include "swan-system.h"
 #include "swan.h"
 #include <stdio.h>
 

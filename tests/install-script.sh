@@ -28,9 +28,9 @@ data=$dir/prefix/share/swan/$series
 sh "$repo/install.sh" >"$dir/out" 2>&1 || { cat "$dir/out"; exit 1; }
 [ -x "$installed" ]
 [ -f "$data/swan.h" ] && [ -f "$data/lib/swan.o" ] && [ -f "$data/VERSION" ]
-# Sources to read, not to change, and nothing that compiles them.
-[ -f "$data/src/core/ui.c" ] && [ ! -e "$data/swan.c" ]
-writable=$(find "$data/src" "$data/lib" "$data"/*.h -type f -perm /222)
+# Sources to read, and swan.c for projects of their own. None of it is to be changed here.
+[ -f "$data/src/core/ui.c" ] && [ -f "$data/swan.c" ]
+writable=$(find "$data/src" "$data/lib" "$data"/*.[ch] -type f -perm /222)
 [ -z "$writable" ] || { echo "can be changed by accident: $writable"; exit 1; }
 "$installed" version | grep -q "swan CLI $version"
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the comments in the public headers, and that swan agent docs finds them all.
 
-    header-docs.py cli/swan include/swan.h include/swan-system.h include/swan-icons.h
+    header-docs.py cli/swan include/swan.h include/swan-icons.h
 
 AGENTS.md has the rules for these comments.
 """
@@ -30,7 +30,7 @@ def main():
             wrong.append(f"{path.name}: start this with /**, or put it in a @cond: {comment}")
         declared, macros = public(text)
         # Behind a macro, such as sw_key_begin and sw_task_at.
-        for name in (set(declared) | set(macros)) - {"SWAN_SWAN_H", "SWAN_SYSTEM_H"}:
+        for name in (set(declared) | set(macros)) - {"SWAN_SWAN_H"}:
             if re.sub(r"_(at|with|begin|bytes)$", "", name) not in set(macros) - {name}:
                 names.add(name)
         if body := re.search(r"struct sw__styles \{(.*?)\n\};", text, re.S):

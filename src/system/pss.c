@@ -1,5 +1,5 @@
 #include "paths.h"
-#include "swan-system.h"
+#include "swan.h"
 #include <stdio.h>
 #include <string.h>
 

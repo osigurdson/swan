@@ -12,7 +12,7 @@ blocks = re.findall(r"```c\n(.*?)```", Path(sys.argv[1]).read_text(), re.S)
 if len(blocks) < 8:
     sys.exit("field-guide.py: where are the blocks?")
 program, *rest = blocks
-print('#include "swan-icons.h"\n#include "swan-system.h"\n' + program + """
+print('#include "swan-icons.h"\n' + program + """
 struct item { unsigned id; const char *name; };
 void sheet(sw_ui *ui, sw_io *io, void (*start)(sw_io *, void *), bool (*tick)(sw_io *, void *));
 void sheet(sw_ui *ui, sw_io *io, void (*start)(sw_io *, void *), bool (*tick)(sw_io *, void *)) {

@@ -4,7 +4,6 @@
  * clock_pill claims a space with sw_space and draws in it. The _argb calls take
  * raw colours, for a pill that looks the same in every theme. */
 #include "swan-icons.h"
-#include "swan-system.h"
 #include "swan.h"
 #include <stdio.h>
 #include <string.h>

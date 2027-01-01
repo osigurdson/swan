@@ -1,6 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "fake-libs.h"
-#include "swan-system.h"
+#include "swan.h"
 #include <assert.h>
 #include <dlfcn.h>
 #include <limits.h>
@@ -92,7 +92,7 @@ static void io_test(void) {
     put("proc/net/dev",
         "Inter-| Receive | Transmit\n  eth0: 100 1 2 3 4 5 6 7 200 0\n");
     assert(sw_sys_read_network(&net, "eth0") && !net.ready);
-    net.sample.time.tv_sec -= 2;
+    net.sample.time -= 2;
     put("proc/net/dev",
         "eth0: 200 1 2 3 4 5 6 7 400 0\neth1: 300 1 2 3 4 5 6 7 500 0\n");
     assert(sw_sys_read_network(&net, "eth0") && net.ready);
@@ -109,7 +109,7 @@ static void io_test(void) {
     put("block/sda/stat", "0 1 2 3 4 5 6 7\n");
     assert(sw_sys_read_disk_io(&io, "sda") && !io.ready);
     assert(io.sample.in_bytes == 1024 && io.sample.out_bytes == 3072);
-    io.sample.time.tv_sec--;
+    io.sample.time--;
     put("block/sda/stat", "0 1 3 3 4 5 6 7\n");
     assert(sw_sys_read_disk_io(&io, "sda") && io.ready);
     assert(io.read_bytes_per_second > 0 && !io.write_bytes_per_second);

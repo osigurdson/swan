@@ -221,8 +221,8 @@ static void add_file(uint64_t *sum, const char *path) {
 
 static bool matters(const char *name) {
     return ends(name, ".h") || ends(name, ".slang") ||
-           !strcmp(name, "swan.o") || !strcmp(name, "swan.c") ||
-           !strcmp(name, ".swan-version") || !strcmp(name, ".swan-local");
+           !strcmp(name, "swan.c") || !strcmp(name, ".swan-version") ||
+           !strcmp(name, ".swan-local");
 }
 
 /* The files in a folder and those below it that matter, or all of them. Each
@@ -316,13 +316,11 @@ static bool line_like(const char *text, const char *pattern) {
  * signature at compile time, including on subsequent edits. */
 bool hot_app(void) {
     const char *lib = project.lib ? project.lib : "";
-    const char *header = fmt("%s/swan.h", project.inc);
     const char *source = read_file(project.sources.at[0], NULL);
 
     /* A project's own swan.c may be from before the host could block input. */
-    bool old = project.own && !ends(project.archive, "/swan.o");
-    if (!is_file(fmt("%s/templates/swan-host.h", lib)) || !source ||
-        (old && !file_has(header, "sw_backdrop")) ||
+    bool old = project.own && !file_has(in_root("swan.c"), "sw_backdrop");
+    if (!is_file(fmt("%s/templates/swan-host.h", lib)) || !source || old ||
         !line_like(source, "(sw|swan)_run[[:space:]]*\\(") ||
         strstr(source, "custom_theme")) {
         return false;
@@ -602,7 +600,7 @@ noreturn void watch(enum mode mode, bool hot, const struct list *app_args) {
             continue;
         }
         if (project.linked && seen.checkout != built_checkout) {
-            if (!build_dist(project.linked, "dist")) {
+            if (!build_dist(project.linked)) {
                 note("── swan didn't build; %s ──", kept);
                 continue;
             }

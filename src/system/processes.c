@@ -1,5 +1,5 @@
 #include "paths.h"
-#include "swan-system.h"
+#include "swan.h"
 #include <dirent.h>
 #include <errno.h>
 #include <limits.h>

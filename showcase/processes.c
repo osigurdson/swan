@@ -1,7 +1,6 @@
 /* Linux process monitor. Sample Linux metrics on a timer and render a sortable
  * table. */
 #define _POSIX_C_SOURCE 200809L
-#include "swan-system.h"
 #include "swan.h"
 #include <errno.h>
 #include <glob.h>
