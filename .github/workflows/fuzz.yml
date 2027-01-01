@@ -1,0 +1,55 @@
+name: Fuzz
+
+# make fuzz, a few minutes for each kind of file, every night. What it learns is kept
+# for the next one. If something fails, the file that did it is at the bottom of the
+# run's page, under Artifacts.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: fuzz
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang libclang-rt-18-dev pkg-config python3 \
+            libwayland-dev libwayland-bin libxkbcommon-dev wayland-protocols
+
+      - name: Get what earlier nights learned
+        uses: actions/cache/restore@v4
+        with:
+          path: .build/fuzz/corpus
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
+
+      - name: Fuzz
+        run: make fuzz FUZZ_TIME=240
+
+      - name: Keep what it learned
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .build/fuzz/corpus
+          key: fuzz-corpus-${{ github.run_id }}
+
+      - name: Keep what failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-found
+          path: |
+            .build/fuzz/found
+            .build/fuzz/*.log
+          if-no-files-found: ignore

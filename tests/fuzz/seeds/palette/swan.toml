@@ -1,0 +1,6 @@
+bg = "#fff"
+fg = "#111"
+"purple" = rgba(1,2,3,0.5)
+swan_primary = "#3366cc"
+swan_base_200 = "0x80ffffff"
+swan_radius = 12

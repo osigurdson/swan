@@ -1,0 +1,8 @@
+mode = "dark"
+accent = "#7aa2f7"
+background = "#1a1b26" # a comment
+foreground = "#a9b1d6"
+color0 = "#32344a"
+color1 = "0xfff7768e"
+green = 'rgb(158, 206, 106)'
+yellow = "rgba(e0af68ff)"

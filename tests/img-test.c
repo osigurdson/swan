@@ -9,7 +9,9 @@
 /* To see what is kept, and to wait less for it to be freed. */
 #define IMG_KEEP 300
 #include "../src/core/img.c"
+#include <dirent.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -569,6 +571,40 @@ static void test_broken_svg(void) {
     }
 }
 
+/* Files that once broke it, mostly found by make fuzz, at the size that is
+ * drawn there. They may be drawn or not. */
+static void test_found(const char *golden_dir) {
+    char path[PATH_MAX];
+    int count = 0;
+
+    snprintf(path, sizeof path, "%s/../broken", golden_dir);
+    DIR *dir = opendir(path);
+    for (struct dirent *e; dir && (e = readdir(dir));) {
+        static uint32_t out[40 * 31];
+        struct bytes b = { 0 };
+        unsigned char byte;
+        if (*e->d_name == '.')
+            continue;
+        snprintf(path, sizeof path, "%s/../broken/%s", golden_dir, e->d_name);
+        FILE *f = fopen(path, "rb");
+        while (f && fread(&byte, 1, 1, f) == 1)
+            add_bytes(&b, &byte, 1);
+        if (f)
+            fclose(f);
+        /* A copy, so that reading past its end is noticed. */
+        struct bytes exact = { malloc(b.size + !b.size), b.size };
+        if (b.size)
+            memcpy(exact.data, b.data, b.size);
+        draw_all(exact, out, 40, 31);
+        free(exact.data);
+        free(b.data);
+        count += b.size > 0;
+    }
+    if (dir)
+        closedir(dir);
+    CHECK(count >= 4);
+}
+
 /* Files. */
 
 static void put(const char *path, struct bytes b) {
@@ -1064,6 +1100,7 @@ int main(int argc, char **argv) {
     test_broken();
     test_svg();
     test_broken_svg();
+    test_found(golden_dir);
     test_layout();
     test_changes();
     test_odd_files();
