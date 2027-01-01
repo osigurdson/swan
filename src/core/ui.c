@@ -91,7 +91,7 @@ struct node {
     const char *site; /* the line that made it, or NULL */
     bool crowded;     /* ui_report_overflow has something in it already */
     bool w_auto, h_auto;
-    uint32_t drawing;   /* a hash of what is drawn in a cached space */
+    uint64_t drawing;   /* a hash of what it looks like */
     bool spills;        /* it may be drawn outside its box */
     bool told;          /* pointer was given something */
     int told_w, told_h; /* the size sw_space returned, if styles may set it */
@@ -609,7 +609,7 @@ static void apply_style(sw_ui *ui, int id, sw_style s, const char *call) {
         if (!l->container) {
             misuse(call, "sw_s.cache needs a sw_div");
         }
-        ui->has_cache = n->cached = true;
+        n->cached = true;
         n->version = s.version;
         break;
     case SW__GAP:
@@ -3242,7 +3242,8 @@ struct snapshot {
     struct corners hole; /* of a direct one */
     struct layout_scroll scroll;
     int told_w, told_h;
-    uint32_t drawing;
+    uint64_t drawing;
+    bool spills;
 };
 
 static struct rect intersect(struct rect a, struct rect b) {
@@ -3432,9 +3433,6 @@ void sw__place_surfaces(sw_ui *ui, surface_place_fn place) {
         if (place(ui, &at, n->bytes ? ui->arena + n->data_at : NULL,
                   n->bytes)) {
             n->paint = NULL;
-            /* Shaders tend to move every frame when the rest of the
-             * window doesn't, so repaint only what changed. */
-            ui->has_cache = true;
         } else if (!n->paint) {
             ui->surface_lost = true;
         }
@@ -3515,42 +3513,92 @@ static void keep_sizes(sw_ui *ui) {
     }
 }
 
-static uint32_t hash_int(uint32_t hash, int value) {
-    return (hash ^ (uint32_t)value) * UINT32_C(16777619);
+static uint64_t hash_int(uint64_t hash, int value) {
+    hash = (hash ^ (uint32_t)value) * UINT64_C(0x9e3779b97f4a7c15);
+    return hash ^ hash >> 32;
 }
 
-/* What is drawn in each space: does it stay inside, and in a cached div, has
- * it changed though the version hasn't? A control changes with the mouse. */
+static uint64_t hash_floats(uint64_t hash, const float *values, int count) {
+    for (int i = 0; i < count; i++) {
+        int bits;
+        memcpy(&bits, &values[i], sizeof bits);
+        hash = hash_int(hash, bits);
+    }
+    return hash;
+}
+
+static uint64_t hash_letters(uint64_t hash, const char *text) {
+    for (; *text; text++)
+        hash = hash_int(hash, *text);
+    return hash_int(hash, 0);
+}
+
+/* All that paint_node goes by for a box or a label, but for the theme, and its
+ * place, which has to be the same too. Others are always painted. */
+static uint64_t hash_node(const sw_ui *ui, int id) {
+    const struct node *n = &ui->nodes[id];
+    const struct layout_node *l = &ui->layout[id];
+    const float place[] = { l->x, l->y, l->width, l->height };
+    uint64_t h = hash_int(n->kind, n->variant);
+
+    h = hash_int(hash_int(h, n->has_bg), (int)n->bg);
+    h = hash_int(hash_int(h, (int)n->surface), (int)n->content);
+    h = hash_int(hash_int(h, n->text_px), n->full_px);
+    h = hash_int(hash_int(h, n->bold), n->fit);
+    h = hash_int(hash_int(h, n->align), n->tab);
+    h = hash_int(hash_int(h, n->one_line), n->truncate);
+    h = hash_floats(h, place, 4);
+    h = hash_floats(h, l->pad, 4);
+    h = hash_floats(h, n->radius.at, 4);
+    return n->text_at == NO_TEXT ? h : hash_letters(h, text_at(ui, n->text_at));
+}
+
+/* What everything looks like, to paint only what changed: each box and label,
+ * and what is drawn in each space. In a cached div the version says that, but a
+ * control there changes with the mouse. */
 static void look_over_drawings(sw_ui *ui) {
+    uint64_t clip = 0; /* what a sw_clip leaves of the nodes in it */
+    int last = 0;      /* the node before it: what it is drawn over */
+
     for (int i = 0; i < ui->paint_count; i++) {
         const struct paint *p = &ui->paint[i];
         struct node *n = &ui->nodes[p->node];
-        if (n->kind != K_SPACE || p->type == P_NODE)
-            continue;
         const struct layout_node *l = &ui->layout[p->node];
-        if (p->type == P_TEXT || p->r.x < 0 || p->r.y < 0 ||
+        if (p->type == P_CLIP_END) {
+            clip = 0;
+            continue;
+        }
+        if (p->type == P_NODE) {
+            last = p->node;
+            if (!n->owner)
+                n->drawing = hash_node(ui, p->node) ^ clip;
+            /* Text can stick out of a label. */
+            n->spills = n->kind == K_LABEL &&
+                        ((!n->truncate && n->least_w > l->width + 0.01f) ||
+                         l->natural_h > l->height);
+            continue;
+        }
+        /* A path may leave its grid. */
+        if (n->kind != K_SPACE || p->type == P_TEXT || p->type == P_PATH ||
+            p->r.x < 0 || p->r.y < 0 ||
             (float)(p->r.x + p->r.w) > l->width + 0.5f ||
             (float)(p->r.y + p->r.h) > l->height + 0.5f)
-            n->spills = p->type != P_TEXT_IN;
-        if (!n->owner || !n->pointer_count)
+            n->spills |= p->type != P_TEXT_IN;
+        if (n->owner && !n->pointer_count)
             continue;
-        uint32_t h = hash_int(n->drawing, p->type);
+        uint64_t h = hash_int(n->drawing ^ clip, p->type);
         h = hash_int(hash_int(h, p->r.x), p->r.y);
         h = hash_int(hash_int(h, p->r.w), p->r.h);
         h = hash_int(hash_int(h, p->radius), (int)p->argb);
         h = hash_int(hash_int(h, (int)p->line), p->px + 256 * p->bold);
-        if (p->type == P_LINE || p->type == P_ARC || p->type == P_PATH) {
-            int bits[5];
-            memcpy(bits, p->at, sizeof p->at);
-            memcpy(bits + 4, &p->thickness, sizeof p->thickness);
-            for (int b = 0; b < 5; b++)
-                h = hash_int(h, bits[b]);
-        }
-        if (p->type == P_TEXT || p->type == P_TEXT_IN || p->type == P_PATH) {
-            for (const char *c = text_at(ui, p->text_at); *c; c++)
-                h = hash_int(h, *c);
-        }
+        h = hash_int(hash_int(h, p->align), last);
+        if (p->type == P_LINE || p->type == P_ARC || p->type == P_PATH)
+            h = hash_floats(hash_floats(h, p->at, 4), &p->thickness, 1);
+        if (p->type == P_TEXT || p->type == P_TEXT_IN || p->type == P_PATH)
+            h = hash_letters(h, text_at(ui, p->text_at));
         n->drawing = h;
+        if (p->type == P_CLIP_BEGIN)
+            clip = h;
     }
 }
 
@@ -3571,6 +3619,7 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c) {
     c->title = ui->titled != 0;
     c->damage_count = 0;
     c->count = ui->has_cache ? ui->count : 0;
+    int out = iround(scaled(ui, 4)); /* letters can stick out a little */
     reserve((void **)&c->nodes, &c->capacity, c->count, sizeof *c->nodes);
     for (int i = 0; i < c->count; i++) {
         struct node *n = &ui->nodes[i];
@@ -3586,6 +3635,7 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c) {
             .told_w = n->told_w,
             .told_h = n->told_h,
             .drawing = n->drawing,
+            .spills = n->spills,
             .direct = n->kind == K_CUSTOM && !n->paint,
             .hovered = n->hovered,
             .hidden = n->hidden,
@@ -3629,18 +3679,16 @@ static void prepare_damage(sw_ui *ui, struct frame_cache *c) {
                     old->drawing != next.drawing || (n->moves && n->paint)) {
                     damage(c, ui->nodes[n->owner].region);
                 }
-            } else if ((n->kind == K_SPACE && n->spills) ||
-                       (n->kind == K_LABEL &&
-                        ((!n->truncate &&
-                          n->least_w > ui->layout[i].width + 0.01f) ||
-                         ui->layout[i].natural_h > ui->layout[i].height))) {
-                /* Uncached custom paint and overflowing text can extend outside
-                 * their layout boxes. */
-                full = true;
-            } else if (i && !next.direct && /* the hole stays */
-                       (n->has_bg || old->background ||
-                        (!ui->layout[i].container && n->kind != K_SPACER))) {
-                damage(c, r);
+            } else if (!next.direct && /* the hole stays */
+                       (old->drawing != next.drawing || n->field ||
+                        n->kind == K_INPUT || n->kind == K_CUSTOM)) {
+                /* What is drawn outside its box could be anywhere. */
+                if (n->spills || old->spills)
+                    full = true;
+                else if (n->has_bg || old->background || n->field ||
+                         (!ui->layout[i].container && n->kind != K_SPACER))
+                    damage(c, (struct rect){ r.x - out, r.y - out,
+                                             r.w + 2 * out, r.h + 2 * out });
             }
         }
         *old = next;
@@ -3937,7 +3985,7 @@ static void build_frame(sw_ui *ui) {
     ui->old_views = reverse_views(ui->views);
     ui->old_events = ui->event_count;
     ui->views = NULL;
-    ui->has_cache = false;
+    ui->has_cache = true;
     if (ui->next_theme) {
         ui->theme = ui->next_theme;
         ui->next_theme = NULL;

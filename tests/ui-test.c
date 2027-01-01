@@ -2941,6 +2941,105 @@ static void test_cache(void) {
     ui_free(&ui);
 }
 
+struct change_state {
+    unsigned seed;
+    int part[12];
+    bool on;
+    char text[16];
+};
+
+static int change_random(struct change_state *s, int below) {
+    s->seed = s->seed * 1103515245u + 12345u;
+    return (int)((s->seed >> 16) % (unsigned)below);
+}
+
+/* No cached div, and a part for each thing that can change by itself. */
+static void change_draw(sw_ui *ui, void *data) {
+    static const char *const words[] = { "one", "gjW", "\u2192\u2502",
+                                         "a longer one" };
+    static const sw_color colors[] = { SW_PRIMARY, SW_BASE_200, SW_ERROR,
+                                       SW_BASE_CONTENT };
+    struct change_state *s = data;
+    const int *v = s->part;
+
+    sw_label(ui, words[v[0]], sw_s.w(20), sw_s.h(5), sw_s.truncate);
+    sw_label(ui, words[v[1]], sw_s.w(8), sw_s.h(5)); /* may stick out */
+    sw_div(ui, sw_s.flex_row, sw_s.hover.bg.base_300) {
+        sw_btn(ui, "press", sw_s.w(16));
+        sw_btn(ui, words[v[2]], sw_s.w(16), sw_s.disabled(v[3] == 1));
+        sw_checkbox(ui, "", &s->on);
+    }
+    sw_input(ui, s->text, sizeof s->text);
+    sw_div(ui, sw_s.h(8), sw_s.p(1),
+           v[4] % 2 ? sw_s.rounded.lg : sw_s.rounded.none, sw_s.bg.base_200) {
+        sw_label(ui, "in a box");
+    }
+    sw_rect r = sw_space(ui, 100, 24);
+    sw_clip(ui, r, v[5] * 4) {
+        sw_fill(ui, (sw_rect){ 0, 0, 40 + 20 * v[6], 24 }, 6, colors[v[7]]);
+        sw_line(ui, 4, 4, 90, 10 + (float)v[8], 2, sw_c.success);
+    }
+    sw_space(ui, 40, 12);
+    sw_arc(ui, (sw_rect){ 0, 0, 12, 12 }, 2, 0, 0.2f * (float)(v[9] + 1),
+           sw_c.primary);
+    sw_fill(ui, (sw_rect){ 20 + (v[10] == 3 ? 60 : 0), 0, 12, 12 }, 0,
+            colors[v[10]]); /* may leave its space */
+    if (v[11] == 3)
+        sw_label(ui, "more");
+}
+
+/* Whatever changes, what is painted over the last frame is the same as
+ * painting it all, and the mouse on a button isn't the whole window. */
+static void test_changes(void) {
+    enum { W = 330, H = 450 };
+    static uint32_t pixels[2][W * H], fresh[W * H];
+    struct change_state s = { .seed = 7, .text = "text" };
+    sw_app app = { .draw = change_draw, .state = &s };
+    struct frame_cache caches[2] = { 0 };
+    sw_ui ui;
+    int parts = 0;
+
+    CHECK(ui_init(&ui, &app));
+    ui.width = 220;
+    ui.height = 300;
+    ui_set_scale(&ui, 180);
+    ui.pointer_inside = true;
+    for (int i = 0; i < 400; i++) {
+        int b = change_random(&s, 3) == 0; /* as when one is still shown */
+        switch (change_random(&s, 4)) {
+        case 0:
+            ui_move(&ui, (float)change_random(&s, 220),
+                    (float)change_random(&s, 300));
+            break;
+        case 1:
+            s.on = !s.on;
+            break;
+        default:
+            s.part[change_random(&s, 12)] = change_random(&s, 4);
+        }
+        ui_render_settled(&ui, pixels[b], W, H, &caches[b]);
+        parts += caches[b].damage_count &&
+                 caches[b].damage[0].w * caches[b].damage[0].h < W * H;
+        ui_render(&ui, fresh, W, H);
+        CHECK(!memcmp(pixels[b], fresh, sizeof fresh));
+    }
+    CHECK(parts > 200);
+
+    const struct layout_node *btn = &ui.layout[4];
+    ui_move(&ui, btn->x + 4, btn->y + 4);
+    s.part[11] = 0;
+    ui_render_settled(&ui, pixels[0], W, H, &caches[0]);
+    ui_move(&ui, 200, 290);
+    ui_render_settled(&ui, pixels[0], W, H, &caches[0]);
+    int area = 0;
+    for (int i = 0; i < caches[0].damage_count; i++)
+        area += caches[0].damage[i].w * caches[0].damage[i].h;
+    CHECK(area > 0 && area < W * H / 3);
+    free(caches[0].nodes);
+    free(caches[1].nodes);
+    ui_free(&ui);
+}
+
 static void mixed_draw(sw_ui *ui, void *data) {
     bool *on = data;
     sw_label(ui, *on ? "Live" : "Idle");
@@ -3878,7 +3977,6 @@ static void test_holes(void) {
     struct frame_cache cache = { 0 };
     ui_render_cached(&ui, pixels, 144, 112, &cache);
     ui_render_cached(&ui, pixels, 144, 112, &cache);
-    CHECK(ui.has_cache);
     snprintf(s.label, sizeof s.label, "two");
     ui_render_cached(&ui, pixels, 144, 112, &cache);
     CHECK(cache.damage_count == 1);
@@ -5467,6 +5565,7 @@ int main(int argc, char **argv) {
     test_hidden_fields();
     test_cache();
     test_mixed_cache();
+    test_changes();
     test_fixed();
     test_natural_size();
     test_grow();
