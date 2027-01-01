@@ -39,7 +39,8 @@ controls, reading the system, drawing with shaders and installing your finished 
 curl -fsSL https://osigurdson.github.io/swan/install.sh | sh
 ```
 
-This also compiles Swan once, so your first build only compiles your app. Then make that app:
+Swan comes compiled, for x86_64 and ARM (aarch64), so only your app is compiled here. It needs glibc 2.35 or
+later, as in Ubuntu 22.04 and Debian 12. On anything else, [build it from source](#building-swan). Then make an app:
 
 ```sh
 swan doctor                  # checks that you have what apps need to build
@@ -105,7 +106,13 @@ Both directories build against this checkout through `.swan-local`:
 
 ## Building Swan
 
-Needs `wayland-client`, `xkbcommon`, `wayland-protocols` and `wayland-scanner`. liburing is included.
+```sh
+git clone https://github.com/osigurdson/swan
+make -C swan install
+```
+
+Needs a C compiler, Python 3, `wayland-client`, `xkbcommon`, `wayland-protocols` and `wayland-scanner`. liburing is
+included.
 
 Apps need io_uring: Linux 5.11 or later, and not blocked by the `kernel.io_uring_disabled` sysctl or a
 container's seccomp profile. `swan agent shot` works without it.
@@ -118,9 +125,9 @@ make examples   # learning examples with sanitizers (examples-release for optimi
 make showcase   # larger apps, skipping those whose tools or libraries are missing
 make test-shaders test-presentation  # shaders (needs slangc, Vulkan, ImageMagick; the second also Sway, grim and wl-clipboard)
 make test-volume  # against a private PipeWire (needs pipewire-pulse, wireplumber, pactl and bwrap)
-make dist       # sources, header and starter for this version, in .build/dist/
-make package    # the release archive and SHA256SUMS in .build/release/
-make install    # the swan command and this version: ~/.local, or /usr/local as root; compiles what apps share
+make dist       # the library, headers, templates and sources for this version, in .build/dist/
+make package    # the release archive for this kind of processor, in .build/release/
+make install    # the swan command and this version: ~/.local, or /usr/local as root
 make golden     # rewrite golden images after a deliberate visual change
 make format     # clang-format; format-check only reports
 make gallery    # refresh the screenshots with swan agent shot (needs libpulse-simple and ImageMagick)
@@ -128,9 +135,14 @@ make gallery    # refresh the screenshots with swan agent shot (needs libpulse-s
 
 The `swan` command is C as well, in `cli/`. `cli/swan` compiles it when it has changed, and runs it.
 `make install` copies everything, so run it again after changing the command or the library, or use
-`cli/swan` directly. `make package` needs `aarch64-linux-gnu-gcc` for the ARM command, and leaves that one
-out without it. With `--watch`, saving a file in `src/` or `include/` rebuilds both the
+`cli/swan` directly. With `--watch`, saving a file in `src/` or `include/` rebuilds both the
 library and the app.
+
+GitHub compiles the releases, on Ubuntu 22.04, and signs what it made. To check that an archive is one of them:
+
+```sh
+gh attestation verify swan-0.2.0-linux-x86_64.tar.gz --repo osigurdson/swan
+```
 
 ## Licences
 
@@ -139,6 +151,5 @@ Swan is [MIT licensed](LICENSE). Every app also contains third-party work: the
 [theme colours](third_party/themes/THEMES-LICENSES.txt), and Wayland protocol code. Apps that use
 `swan-icons.h` contain [Lucide icons](third_party/lucide/LICENSE), and those with a `sw_img` contain
 [stb_image](third_party/stb/LICENSE), which is in the public domain. If you give your app to
-other people, include their notices. The comment at the top of `swan.c` has the first three,
-`swan-icons.h` has the icons' own, and each protocol's notice is above its code in the same
-file, so shipping a copy of `swan.c` with the app covers all of them.
+other people, include their notices. They are all in `swan-licenses.txt`, so shipping a copy of that with the app
+covers them. It is in `$(swan path)/licenses`, and `swan init --project` puts it in the folder.

@@ -10,6 +10,8 @@ Each `NAME.c` here is a Wayland app built with swan, a small C11 library.
 - Before you use a call for the first time, read all about it: `swan agent docs sw_input sw_s.debounce`.
 - To find something, use other words: `swan agent docs save preferences`, or `swan agent docs icons battery wifi`.
 - Don't read the headers whole. `swan.h` is long, and `swan-icons.h` is far longer.
+- If the docs don't explain what swan does, its source is in `$(swan path)/src`. It is only for reading: swan comes
+  compiled, so changes there do nothing.
 
 ## Build
 
@@ -31,7 +33,8 @@ Each `NAME.c` here is a Wayland app built with swan, a small C11 library.
   filled shapes, no text, images or filters. `swan install add NAME` uses it in the app menu, else
   swan's origami swan. The app doesn't draw it.
 <!-- project -->
-A Wayland app built with swan, a small C11 library. `swan.c` is generated: don't read or edit it.
+A Wayland app built with swan, a small C11 library. The library is `swan.o`, which comes
+compiled. Don't edit it or its headers: `swan init --update` replaces them.
 
 ## Look things up
 

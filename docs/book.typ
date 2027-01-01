@@ -41,8 +41,7 @@ from source is also straightforward and described in the README.md on the GitHub
 curl -fsSL https://osigurdson.github.io/swan/install.sh | sh
 ```
 
-The last part of the install compiles Swan itself, which takes some seconds. After that only your own
-apps are compiled.
+Swan itself comes compiled, so only your own apps are compiled on your computer.
 
 #lead[Then run swan doctor as shown below. If anything is missing, swan doctor will let you know and provide you with the pacman / apt command to install what's needed. Run swan doctor again to verify. Note that more advanced apps using shaders require a few additional dev dependencies - Swan lists these as well.]
 
@@ -2692,8 +2691,8 @@ Swan Sys is the optional part of swan that reads Linux. You never need it: a cal
 anything with ordinary C, as the clock in Chapter~#num(<chap:system>) does. The readers save you
 parsing `/proc` and `/sys` for common values. Swan Sys comes in `swan-system.h`, and every
 reader but the volume is synchronous: the call finishes before it returns and fills a struct you own. The readers
-are optional. Each one is its own object in `libswan.a`, so an app that calls only some of them
-links only those.
+are optional. An app that calls only some of them
+gets only those.
 
 == Rules for every reader
 
@@ -2761,9 +2760,8 @@ the waiting for you.
 
 An unused reader adds no code to your binary. To check, build a debug copy with `swan build --debug`
 and list the system functions in the binary with `nm --defined-only` and a grep for
-`sw_sys_`. If you compile the combined `swan.c` by hand, use `-ffunction-sections` and
-`-fdata-sections` when compiling it, and `-Wl,--gc-sections` when linking. Swan's build tools
-already set these flags.
+`sw_sys_`. If you link `swan.o` with a build of your own, pass `-Wl,--gc-sections`, which is what leaves
+them out. Swan's build tools already do.
 
 == How much it adds
 
@@ -2776,22 +2774,21 @@ compiles them.
 = Standalone projects <app:project>
 
 `swan init --project` makes a folder that builds with plain `make`. It copies the library
-into the folder as `swan.c` and its headers, the way SQLite ships `sqlite3.c`, and writes a
-Makefile.
+into the folder, as the compiled `swan.o` and its headers, and writes a Makefile.
 
 ```console
 $ swan init myapp --project
-created in ~/myapp: .swan-version main.c AGENTS.md .clang-format .gitignore swan.h swan.c swan-system.h swan-icons.h Makefile .clang-format-ignore compile_flags.txt .git/
+created in ~/myapp: .swan-version main.c AGENTS.md .clang-format .gitignore swan.h swan-system.h swan-icons.h swan-licenses.txt swan.o Makefile .clang-format-ignore compile_flags.txt .git/
 $ cd myapp
 $ make myapp && ./myapp
 ```
 
 == When to use it
 
-- *Sharing your app.* Push the folder to GitHub, and anyone can clone it and run
+- *Sharing your app.* Push the folder to GitHub, and anyone with the same kind of processor can clone it and run
   `make`. They need a C compiler, `make`, `pkg-config`, `libwayland-client` and
   `libxkbcommon`, but not the `swan` command.
-- *Pinning the library.* The copy of `swan.c` is the version your project builds
+- *Pinning the library.* The copy of `swan.o` is the version your project builds
   with. Updating it is a step you choose.
 - *Packaging and CI.* A plain Makefile with an `install` target is what build
   servers and packagers expect.
@@ -2802,8 +2799,8 @@ command installed.
 
 == What is in the folder
 
-/ `swan.c`, `swan.h`, `swan-system.h`: The library. `swan.c` is generated, so
-  do not edit it. It carries the licence notices for swan and its font.
+/ `swan.o`, `swan.h`, `swan-system.h`, `swan-icons.h`: The library, compiled, and its headers. Commit them with your app.
+/ `swan-licenses.txt`: The notices of swan, its font and the rest. Include it when you give your app to others.
 / `Makefile`: Builds the apps in `APPS`. Add a file to an app with
   `NAME_SOURCES`, and a `pkg-config` library with `NAME_PKGS`.
 / `main.c`: A starter app, added only when the folder has no apps yet. It builds an app
@@ -2831,14 +2828,22 @@ command installed.
 The result is the same as with `swan build`: the starter app is about 220 KB either way. For a
 screenshot without Wayland, run the app with `SWAN_SHOT` set, as in
 `SWAN_SHOT=shot.png ./myapp`. If you do have the `swan` command, it sees the folder's own
-`swan.c` and builds with it.
+`swan.o` and builds with it.
+
+== On another kind of processor
+
+`swan.o` is for one kind of processor, that of the computer where you ran `swan init`. On another, such as a
+Raspberry Pi, `make` stops and says so. Run `swan init --update` there, and the folder has the library for that one.
 
 == Updating the library
 
-Running `swan init --project` again only fills in what is missing. It keeps your `swan.c`,
-headers and Makefile. To update the library, run `swan init --update`. It replaces `swan.c`, the headers and
-the shader files, but not the Makefile. If git doesn't have the old ones, it keeps them, as `swan.c.old`
+Running `swan init --project` again only fills in what is missing. It keeps your library,
+headers and Makefile. To update the library, run `swan init --update`. It replaces `swan.o`, the headers and
+the shader files, but not the Makefile. If git doesn't have the old ones, it keeps them, as `swan.o.old`
 and so on.
+
+Folders made with swan 0.1.7 or earlier have a `swan.c` instead, and still build as they did. There, `--update` puts
+`swan.o` in its place and changes the Makefile to link it.
 
 = What Swan needs <app:needs>
 
