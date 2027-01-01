@@ -609,7 +609,8 @@ static void test_found(const char *golden_dir) {
 
 static void put(const char *path, struct bytes b) {
     FILE *f = fopen(path, "wb");
-    fwrite(b.data, 1, b.size, f);
+    if (b.size)
+        fwrite(b.data, 1, b.size, f);
     fclose(f);
     free(b.data);
 }
