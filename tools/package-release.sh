@@ -1,12 +1,13 @@
 #!/bin/sh
-# Packages this checkout as a release: swan-VERSION-linux.tar.gz, with the swan command
-# compiled for each processor and the library files `make install` would put in
-# share/swan/VERSION (no lib/, which the install builds on demand). Writes the archive and
-# SHA256SUMS to .build/release/.
+# Packages this checkout as a release for one kind of processor, that of the compiler:
+# swan-VERSION-linux-ARCH.tar.gz in .build/release/, with the swan command and what
+# `make install` would put in share/swan/VERSION: the compiled library, the headers, the
+# templates, the examples and the sources to read. Writes SHA256SUMS beside it, which the
+# release workflow makes again for all of them together.
 #
-# The swan commands are static, so they run on any Linux, whatever its C library. For
-# aarch64 on x86_64, and the other way round, it needs a cross-compiler. Without one the
-# archive has only this computer's, unless SWAN_RELEASE_ALL is set, as for a real release.
+# The library fits systems with this one's glibc or a newer one, so releases are compiled
+# in a container of Ubuntu 22.04: see .github/workflows/release.yml. The swan command is
+# static, so it runs on any Linux, to say so where the library doesn't fit.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -14,34 +15,22 @@ cd "$(dirname "$0")/.."
 version=${SWAN_VERSION:-}
 [ -n "$version" ] || { echo "package-release: run it with make package" >&2; exit 1; }
 
+arch=$(${CC:-cc} -dumpmachine)
+arch=${arch%%-*}
 out=.build/release
 stage=$out/stage
-name=swan-$version-linux.tar.gz
+name=swan-$version-linux-$arch.tar.gz
 rm -rf "$out"
 mkdir -p "$stage/share/swan/$version"
 
-make --no-print-directory dist
-cp -R .build/dist/. "$stage/share/swan/$version/"
-rm -rf "$stage/share/swan/$version/lib"
-
-commands=
-for arch in x86_64 aarch64; do
-	cc=$arch-linux-gnu-gcc
-	[ "$(uname -m)" != $arch ] || cc=${CC:-cc}
-	if ! command -v "${cc%% *}" >/dev/null 2>&1; then
-		echo "package-release: no $cc, so there is no swan for $arch in this archive" >&2
-		[ -z "${SWAN_RELEASE_ALL:-}" ] || exit 1
-		continue
-	fi
-	CC=$cc sh cli/build.sh "$stage/swan-$arch" "$version" -static
-	chmod 755 "$stage/swan-$arch"
-	commands="$commands swan-$arch"
-done
+make --no-print-directory release-dist
+cp -R .build/release-dist/. "$stage/share/swan/$version/"
+sh cli/build.sh "$stage/swan" "$version" -static
+chmod 755 "$stage/swan"
 
 # Sorted names, owner 0 and fixed mtimes, so the same commit gives the same archive.
-# shellcheck disable=SC2086 # the names have no spaces
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='@0' \
-	-C "$stage" -czf "$out/$name" $commands share
+	-C "$stage" -czf "$out/$name" swan share
 rm -rf "$stage"
 (cd "$out" && sha256sum "$name" >SHA256SUMS)
 echo "packaged $out/$name"

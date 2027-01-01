@@ -1,6 +1,6 @@
 #!/bin/sh
-# Installs the swan command and the library files from a GitHub release. No compiler needed
-# to install; apps compile against the installed library the first time they build.
+# Installs the swan command and the compiled library from a GitHub release, for this kind
+# of processor. No compiler needed to install, only to build apps.
 #
 #   curl -fsSL https://osigurdson.github.io/swan/install.sh | sh
 #
@@ -36,28 +36,35 @@ case $version in
 	*) die "not a version: $version" ;;
 esac
 
-archive=swan-$version-linux.tar.gz
+# There is an archive for each kind of processor. Releases up to 0.1.7 have one for all.
+arch=$(uname -m)
+archive=swan-$version-linux-$arch.tar.gz
+old_archive=swan-$version-linux.tar.gz
 tmp=$(mktemp -d) || die "couldn't make a temporary folder"
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 
 say "downloading swan $version"
+curl -fsSL -o SHA256SUMS "$base/v$version/SHA256SUMS" ||
+	die "couldn't download version $version from $base/v$version/"
+if ! grep -q " $archive\$" SHA256SUMS; then
+	grep -q " $old_archive\$" SHA256SUMS ||
+		die "swan $version isn't compiled for $arch, only for x86_64 and aarch64. With a C compiler it
+builds from source: clone https://github.com/$repo and run make install there."
+	archive=$old_archive
+fi
 curl -fsSL -o "$archive" "$base/v$version/$archive" ||
-	die "no release archive for version $version at $base/v$version/"
-curl -fsSL -o SHA256SUMS "$base/v$version/SHA256SUMS" || die "couldn't download SHA256SUMS"
+	die "couldn't download $base/v$version/$archive"
 # Checks the one archive we fetched against its line in SHA256SUMS.
 grep " $archive\$" SHA256SUMS | sha256sum -c - >/dev/null || die "checksum mismatch; not installing"
 
 mkdir unpacked
 tar -xzf "$archive" -C unpacked
 [ -f "unpacked/share/swan/$version/VERSION" ] || die "the archive doesn't hold swan $version"
-arch=$(uname -m)
-command=unpacked/swan-$arch
-# Releases up to 0.1.5 have one command for all, a shell script.
-[ -f "$command" ] || command=unpacked/swan
-[ -f "$command" ] ||
-	die "swan $version has no ready-made command for $arch, only for x86_64 and aarch64. With a C compiler it
-builds from source: clone https://github.com/$repo and run make install there."
+command=unpacked/swan
+# Releases 0.1.6 and 0.1.7 have a command for each processor in the one archive.
+[ -f "$command" ] || command=unpacked/swan-$arch
+[ -f "$command" ] || die "swan $version has no swan command for $arch"
 
 if [ -n "${SWAN_PREFIX:-}" ]; then
 	prefix=$SWAN_PREFIX
@@ -85,17 +92,19 @@ for old in "$swan_data/$series" "$swan_data/$series".*; do
 	[ -d "$old" ] || continue
 	[ "$old" = "$dest" ] || say "replacing swan ${old##*/}"
 	rm -rf "$old"
-	rm -rf "$cache/${old##*/}"
 done
 mv "$dest.new" "$dest"
+# Up to 0.1.7 the library was compiled here, into the cache.
+rm -rf "$cache"/[0-9]*.[0-9]* "$cache"/watch/swan-*.o
 
 cp "$command" "$bindir/swan.new"
 chmod 755 "$bindir/swan.new"
 mv "$bindir/swan.new" "$bindir/swan"
 
 say "installed swan $version: $bindir/swan and $dest"
-# Only for the user who will build with it, and never a reason to fail.
-if [ "$(id -u)" != 0 ] && [ -z "${SWAN_PREFIX:-}" ]; then
+# Says so if the library doesn't fit this computer. Not for someone else's, and never a
+# reason to fail.
+if [ -z "${SWAN_PREFIX:-}" ]; then
 	"$bindir/swan" _prepare "$dest" || true
 fi
 case ":$PATH:" in
