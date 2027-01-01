@@ -3570,7 +3570,8 @@ static void look_over_drawings(sw_ui *ui) {
         }
         if (p->type == P_NODE) {
             last = p->node;
-            if (!n->owner)
+            /* A field is always painted, and its text can be long. */
+            if (!n->owner && n->kind != K_INPUT)
                 n->drawing = hash_node(ui, p->node) ^ clip;
             /* Text can stick out of a label. */
             n->spills = n->kind == K_LABEL &&
