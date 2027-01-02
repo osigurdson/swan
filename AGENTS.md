@@ -43,6 +43,8 @@ swan is a small C11 library for Wayland panels. `README.md` covers usage and the
   tests. Golden images are in `tests/golden/`. `tests/fuzz/` has the programs for `make fuzz`, which GitHub runs each
   night. A picture that it broke goes in `tests/broken/` with the fix, and `img-test` draws it from then on.
   Don't put pictures from icon themes in either: they have licences of their own.
+- `verify/`: proofs about small parts of the C, for `make verify`, which needs CBMC. `README.md` there says what
+  they cover. Nothing else uses it, and apps never get it. If you change what one is about, run it again.
 - `tools/amalgamate.py`: makes one `swan.c` of what `swan-all.c` includes, for `swan init --project` and as a download.
   It relies on clang-format's layout: file-scope declarations start in column 0. It has to compile with a plain `cc -c`.
 - `tools/package-release.sh`: the release archive for one kind of processor. `.github/workflows/release.yml` makes them on Ubuntu
@@ -71,6 +73,7 @@ make wayland-tasks # if you touched sw_task, sw_io or sw_s.debounce; needs sway
 make wayland-dock  # if you touched sw_dock or opening windows; needs sway and grim
 make wayland-max-size  # if you touched max_width or window sizes; needs slangc, Vulkan and sway
 make fuzz          # if you touched pictures, settings files, themes in files or pasting; needs clang. FUZZ=svg FUZZ_TIME=300
+make verify        # if you touched canvas_bounds or canvas_rect; needs CBMC
 make test-volume   # if you touched the volume; needs pipewire-pulse and bwrap
 make book          # the book, as .build/book.pdf; needs typst
 make format        # clang-format (make format-check only reports)

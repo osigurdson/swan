@@ -2181,17 +2181,15 @@ void sw_line_argb(sw_ui *ui, float x1, float y1, float x2, float y2,
     if (!(width > 0) || !isfinite(width) || !isfinite(sum))
         misuse("sw_line", "the width must be above 0, and all of it finite");
     /* What it covers, in whole pixels. */
-    int left = (int)floorf(fminf(x1, x2) - width / 2);
-    int top = (int)floorf(fminf(y1, y2) - width / 2);
-    int right = (int)ceilf(fmaxf(x1, x2) + width / 2);
-    int bottom = (int)ceilf(fmaxf(y1, y2) + width / 2);
-    add_paint(ui,
-              (struct paint){ .type = P_LINE,
-                              .node = draw_node(ui),
-                              .r = { left, top, right - left, bottom - top },
-                              .at = { x1, y1, x2, y2 },
-                              .thickness = width,
-                              .argb = argb });
+    struct rect r = canvas_rect(
+        floorf(fminf(x1, x2) - width / 2), floorf(fminf(y1, y2) - width / 2),
+        ceilf(fmaxf(x1, x2) + width / 2), ceilf(fmaxf(y1, y2) + width / 2));
+    add_paint(ui, (struct paint){ .type = P_LINE,
+                                  .node = draw_node(ui),
+                                  .r = { r.x, r.y, r.w, r.h },
+                                  .at = { x1, y1, x2, y2 },
+                                  .thickness = width,
+                                  .argb = argb });
 }
 
 void sw_arc(sw_ui *ui, sw_rect r, float width, float from, float to,
@@ -2410,9 +2408,7 @@ int sw_text_height(sw_ui *ui) {
 static struct rect to_buffer(const sw_ui *ui, float x, float y, float w,
                              float h) {
     float s = (float)ui->scale120 / 120;
-    int x0 = iround(x * s), y0 = iround(y * s);
-    int x1 = iround((x + w) * s), y1 = iround((y + h) * s);
-    return (struct rect){ x0, y0, x1 - x0, y1 - y0 };
+    return canvas_rect(x * s, y * s, (x + w) * s, (y + h) * s);
 }
 
 /* A node's corners in buffer pixels, as they fit in r. unset is for those
@@ -3213,9 +3209,9 @@ static struct rect custom_rect(const sw_ui *ui, const struct paint *p) {
 
     /* sw_space rounds the size it returns. What reaches its far edges
      * should still reach them. */
-    if (n->sized && p->r.x + p->r.w == n->told_w)
+    if (n->sized && (int64_t)p->r.x + p->r.w == n->told_w)
         w = l->width - (float)p->r.x;
-    if (n->sized && p->r.y + p->r.h == n->told_h)
+    if (n->sized && (int64_t)p->r.y + p->r.h == n->told_h)
         h = l->height - (float)p->r.y;
     return to_buffer(ui, l->x + (float)p->r.x, l->y + (float)p->r.y, w, h);
 }
@@ -3569,8 +3565,8 @@ static void look_over_drawings(sw_ui *ui) {
         /* A path may leave its grid. */
         if (n->kind != K_SPACE || p->type == P_TEXT || p->type == P_PATH ||
             p->r.x < 0 || p->r.y < 0 ||
-            (float)(p->r.x + p->r.w) > l->width + 0.5f ||
-            (float)(p->r.y + p->r.h) > l->height + 0.5f)
+            (float)p->r.x + (float)p->r.w > l->width + 0.5f ||
+            (float)p->r.y + (float)p->r.h > l->height + 0.5f)
             n->spills |= p->type != P_TEXT_IN;
         if (n->owner && !n->pointer_count)
             continue;

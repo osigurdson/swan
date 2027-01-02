@@ -7,6 +7,7 @@
 #include "swan-icons.h"
 #include "titlebar.h"
 #include "ui.h"
+#include <limits.h>
 #include <math.h>
 #include <signal.h>
 #include <stdio.h>
@@ -5319,6 +5320,43 @@ static void test_shapes(void) {
     ui_free(&ui);
 }
 
+/* As large as an app can ask for, such as to fill all that is to the right. */
+static void far_draw(sw_ui *ui, void *data) {
+    (void)data;
+    sw_space(ui, 40, 40);
+    sw_fill(ui, (sw_rect){ 1, 0, INT_MAX, 4 }, 0, sw_c.primary);
+    sw_fill(ui, (sw_rect){ -2000000000, 8, INT_MAX, 4 }, 0, sw_c.error);
+    sw_line(ui, -2e9f, 18, 2e9f, 18, 4, sw_c.info);
+    sw_clip(ui, (sw_rect){ 20, 24, INT_MAX, INT_MAX }, 0) {
+        sw_fill(ui, (sw_rect){ INT_MIN, 24, INT_MAX, 4 }, 0, sw_c.error);
+        sw_fill(ui, (sw_rect){ 0, 24, INT_MAX, INT_MAX }, 0, sw_c.success);
+    }
+}
+
+static void test_far_shapes(void) {
+    sw_app app = { .draw = far_draw, .width = 64, .height = 64 };
+    for (unsigned scale = 120; scale <= 240; scale += 30) {
+        int size = scale_length(64, scale);
+        uint32_t *pixels = malloc(sizeof *pixels * (size_t)size * (size_t)size);
+        sw_ui ui;
+        CHECK(pixels && ui_init(&ui, &app));
+        ui.scale120 = scale;
+        ui_render(&ui, pixels, size, size);
+#define AT(x, y)                                                               \
+    pixels[scale_length((y) + 8, scale) * size + scale_length((x) + 8, scale)]
+        const uint32_t *c = ui.theme->colors;
+        CHECK(AT(-2, 2) == c[SW_BASE_100] && AT(2, 2) == c[SW_PRIMARY]);
+        CHECK(AT(54, 2) == c[SW_PRIMARY]);
+        CHECK(AT(-7, 10) == c[SW_ERROR] && AT(54, 10) == c[SW_ERROR]);
+        CHECK(AT(-7, 18) == c[SW_INFO] && AT(54, 18) == c[SW_INFO]);
+        CHECK(AT(18, 30) == c[SW_BASE_100] && AT(22, 30) == c[SW_SUCCESS]);
+        CHECK(AT(54, 54) == c[SW_SUCCESS]);
+#undef AT
+        ui_free(&ui);
+        free(pixels);
+    }
+}
+
 static void paths_draw(sw_ui *ui, void *data) {
     (void)data;
     /* Every letter a path can have: absolute, then the same relative. */
@@ -5550,6 +5588,7 @@ int main(int argc, char **argv) {
     test_controls();
     test_pad();
     test_shapes();
+    test_far_shapes();
     test_paths();
     test_cached_btn();
     test_custom();

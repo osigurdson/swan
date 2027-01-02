@@ -41,7 +41,14 @@ int scale_length(int logical, unsigned scale120);
 /* Converts both edges, so rects that touch in logical pixels still touch. */
 struct rect scale_rect(struct rect r, unsigned scale120);
 
-/* The part of r that drawing can change. */
+/* The rectangle between these edges, each at the nearest whole pixel. An app
+ * can ask for any size, so what is further out than CANVAS_FAR stops there:
+ * past an int's range a float can't be one, nor can x + w. */
+enum { CANVAS_FAR = 1 << 29 };
+struct rect canvas_rect(float left, float top, float right, float bottom);
+
+/* The part of r that drawing can change. For r, and for limit and clip while
+ * they count, x + w and y + h have to fit in an int. */
 struct rect canvas_bounds(const struct canvas *canvas, struct rect r);
 /* Paint one pixel, covered from 0 to 1. It must be inside canvas_bounds. */
 void canvas_blend(struct canvas *canvas, int x, int y, uint32_t argb,

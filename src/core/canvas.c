@@ -37,6 +37,18 @@ static uint32_t fade(uint32_t argb, float keep) {
     return out;
 }
 
+static int nearest_pixel(float v) {
+    v = fminf(fmaxf(v, -(float)CANVAS_FAR), (float)CANVAS_FAR);
+    return v >= 0 ? (int)(v + 0.5f) : -(int)(-v + 0.5f);
+}
+
+struct rect canvas_rect(float left, float top, float right, float bottom) {
+    int x0 = nearest_pixel(left), y0 = nearest_pixel(top);
+
+    return (struct rect){ x0, y0, nearest_pixel(right) - x0,
+                          nearest_pixel(bottom) - y0 };
+}
+
 struct rect canvas_bounds(const struct canvas *canvas, struct rect r) {
     int x0 = r.x < 0 ? 0 : r.x;
     int y0 = r.y < 0 ? 0 : r.y;
@@ -175,12 +187,11 @@ void canvas_line(struct canvas *canvas, float x1, float y1, float x2, float y2,
                  float thickness, uint32_t argb) {
     float half = thickness / 2, dx = x2 - x1, dy = y2 - y1;
     float length2 = dx * dx + dy * dy, far = half + 1;
-    int left = (int)floorf(fminf(x1, x2) - half - 1);
-    int top = (int)floorf(fminf(y1, y2) - half - 1);
-    int right = (int)ceilf(fmaxf(x1, x2) + half + 1);
-    int bottom = (int)ceilf(fmaxf(y1, y2) + half + 1);
-    struct rect r = canvas_bounds(
-        canvas, (struct rect){ left, top, right - left, bottom - top });
+    struct rect r =
+        canvas_bounds(canvas, canvas_rect(floorf(fminf(x1, x2) - half - 1),
+                                          floorf(fminf(y1, y2) - half - 1),
+                                          ceilf(fmaxf(x1, x2) + half + 1),
+                                          ceilf(fmaxf(y1, y2) + half + 1)));
 
     for (int y = r.y; y < r.y + r.h; y++) {
         for (int x = r.x; x < r.x + r.w; x++) {

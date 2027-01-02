@@ -642,6 +642,13 @@ $(FUZZ_DIR)/obj/%.o: $(GEN)/%.c | $(FUZZ_DIR)/obj
 $(FUZZ_DIR)/obj:
 	mkdir -p $@
 
+# Proofs about small parts of the C, with CBMC, which only these targets need. verify/README.md says
+# how to get it and what the results mean. What it printed is in .build/verify.
+.PHONY: verify verify-canvas
+verify: verify-canvas
+verify-canvas:
+	@$(PYTHON) verify/run.py canvas
+
 # compile_commands.json tells clangd (and other editor tooling) the include paths and
 # flags each file is built with. It needs the generated protocol headers to exist.
 COMPILE_CFLAGS := $(CFLAGS) $(WAYLAND_CFLAGS)
@@ -670,7 +677,7 @@ compile_commands.json: Makefile $(PROTOCOL_HEADERS) $(SYSTEM_SOURCES) $(wildcard
 # tiny-font.c keeps mib's formatting so it stays easy to compare with mib. The book's
 # pond-start.c is a shader that clang-format would join up. swan-icons.h is generated.
 FORMAT_FILES := $(filter-out src/core/tiny-font.% include/swan-icons.h docs/tutorial/src/pond-start.c, \
-	$(wildcard include/*.h src/*.c src/*/*.c src/*/*.h cli/*.c cli/*.h cli/templates/*.c cli/templates/*.h tests/*.c tests/*.h tests/fuzz/*.c \
+	$(wildcard include/*.h src/*.c src/*/*.c src/*/*.h cli/*.c cli/*.h cli/templates/*.c cli/templates/*.h tests/*.c tests/*.h tests/fuzz/*.c verify/*.c \
 	docs/listings/*.c docs/tutorial/*.c docs/tutorial/src/*.c) $(EXAMPLES:%=examples/%.c) $(SHOWCASE:%=showcase/%.c))
 format:
 	$(CLANG_FORMAT) -i $(FORMAT_FILES)
