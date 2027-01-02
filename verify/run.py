@@ -78,8 +78,7 @@ Callers that add to a rectangle from canvas_rect, and aren't checked:
   a multiple of its height or width. It takes hundreds of megabytes of text for
   that to overflow.
 - intersect in ui.c, which makes the limit, has the same sums and the same
-  assumption. paint_reach gives it a path's box with the line's width added,
-  which overflows from a width of about 2^29.
+  assumption.
 Callers that don't use canvas_rect: path_draw keeps its box on the canvas,
 sw_canvas_fill works in 64 bits, and the title bar's are small.
 Not checked at all: that pixels are written inside the buffer, and rounded corners.""",

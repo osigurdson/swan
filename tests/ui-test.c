@@ -3891,6 +3891,7 @@ static void test_held(void) {
 struct hole_state {
     int inside; /* what is around the drawing */
     char label[8];
+    float line; /* of the path before it */
 };
 
 static void hole_paint(const sw_canvas *c, const void *data, size_t bytes) {
@@ -3925,7 +3926,12 @@ static void hole_draw(sw_ui *ui, void *data) {
                       sw_s.rounded.lg);
             sw__surface_node(ui);
         }
-    else if (s->inside == 3)
+    else if (s->inside == 6) {
+        sw_space(ui, 40, 20);
+        sw_path(ui, (sw_rect){ 0, 0, 20, 20 }, "M4 4H20", 24, s->line,
+                sw_c.error);
+        hole_drawing(ui);
+    } else if (s->inside == 3)
         sw_div(ui, sw_s.outline, sw_s.p_px(8))
             hole_drawing(ui);
     else
@@ -3994,6 +4000,15 @@ static void test_holes(void) {
     ui_render_cached(&ui, pixels, 144, 112, &cache);
     CHECK(!pixels[40 * 144 + 10]);
     free(cache.nodes);
+
+    /* Over a path whose line reaches it, however wide that is, it can't. */
+    s.inside = 6;
+    const float lines[] = { 2, 200, 1.2e9f, 3e9f, 3e38f };
+    for (int i = 0; i < 5; i++) {
+        s.line = lines[i];
+        settle(&ui, pixels);
+        CHECK(hole_count == 1 && h->crop.w == (i ? 0 : 40));
+    }
 
     /* On another plain colour, whole or inside an outline. */
     s.inside = 1;

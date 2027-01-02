@@ -3286,8 +3286,9 @@ static struct rect paint_reach(sw_ui *ui, const struct paint *p) {
         r.h = m.ascender - m.descender;
     } else if (p->type == P_PATH) {
         /* A path may go to the edge, and its line past it. */
-        int out = (int)ceilf(scaled(ui, p->thickness));
-        r = (struct rect){ r.x - out, r.y - out, r.w + 2 * out, r.h + 2 * out };
+        float out = ceilf(scaled(ui, p->thickness));
+        r = canvas_rect((float)r.x - out, (float)r.y - out,
+                        (float)(r.x + r.w) + out, (float)(r.y + r.h) + out);
     }
     return in_sight(ui, p->node, r);
 }
@@ -3738,8 +3739,8 @@ static void paint_path(sw_ui *ui, const struct paint *p) {
     float y = l->y + (float)p->r.y + ((float)p->r.h - size) / 2;
     if (size <= 0)
         return;
-    if (!p->draw_path(&ui->canvas, path, (float)iround(scaled(ui, x)),
-                      (float)iround(scaled(ui, y)), scaled(ui, size) / p->at[0],
+    if (!p->draw_path(&ui->canvas, path, roundf(scaled(ui, x)),
+                      roundf(scaled(ui, y)), scaled(ui, size) / p->at[0],
                       scaled(ui, p->thickness), p->argb))
         misuse("sw_path",
                "can't read \"%s\"; pass the d of an SVG path, or an icon from "
