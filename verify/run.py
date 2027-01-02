@@ -211,7 +211,11 @@ def mutate(source, old, new, folder):
 
 
 def revision():
-    git = lambda *a: subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True)
+    if not shutil.which("git"):
+        return "unknown"
+    # In a container the checkout can be someone else's, which git refuses otherwise.
+    git = lambda *a: subprocess.run(["git", "-c", f"safe.directory={ROOT}", *a],
+                                    cwd=ROOT, capture_output=True, text=True)
     at = git("rev-parse", "HEAD")
     if at.returncode:
         return "unknown"

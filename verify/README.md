@@ -24,8 +24,10 @@ Elsewhere, run the checks in a container (`docker` works too):
 
 ```sh
 podman run --rm -v "$PWD:/swan" -w /swan docker.io/library/ubuntu:24.04 sh -c \
-  'apt-get update && apt-get install -y --no-install-recommends cbmc gcc libc6-dev python3 && python3 verify/run.py canvas'
+  'apt-get update && apt-get install -y --no-install-recommends cbmc gcc git libc6-dev python3 && python3 verify/run.py canvas'
 ```
+
+In a git worktree the report then has no revision, as the container sees only this folder.
 
 `CBMC=PATH make verify` uses another copy of that version. Without it the checks fail; they are never skipped.
 
