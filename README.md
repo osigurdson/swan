@@ -13,6 +13,32 @@
 
 <p align="center"><i>Made with Swan: <a href="examples/player.c">one small C file</a> in two of the built-in themes, Catppuccin and Latte.</i></p>
 
+## A tiny example
+
+```c
+#include "swan.h"
+#include <stdio.h>
+
+void draw(sw_ui *ui, void *data) {
+    (void)data;
+    char btn_text[32];
+    int *clicks = sw_state(ui, int);
+    snprintf(btn_text, sizeof btn_text, "Clicked %d", *clicks);
+    sw_div(ui, sw_s.items.center) {
+        sw_label(ui, "Hello, Swan!");
+        if (sw_btn(ui, btn_text)) {
+            *clicks += 1;
+        }
+    }
+}
+
+int main(void) {
+    return sw_run(&(sw_app){ .name = "hello", .draw = draw });
+}
+```
+
+<img src="docs/gallery/hello.png" width="118" alt="A small window that says Hello, Swan! above a button, which says Clicked 3">
+
 ## Learn it with the Swan book
 
 You only need to know a little C, and it is easy to get started. Download the swan cli and build your first app in 30 seconds.
