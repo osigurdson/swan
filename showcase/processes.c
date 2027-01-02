@@ -576,7 +576,6 @@ int main(void) {
         .state = &state,
         .draw = draw,
         .start = start,
-        .theme = "catppuccin",
     };
     load_names(&state);
     find_sensor(&state, "/sys/class/hwmon/hwmon*/temp*_label", "label",
